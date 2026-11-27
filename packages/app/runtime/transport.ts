@@ -9,6 +9,7 @@ import { AdapterRegistry } from '../../../src/core/bot/adapter/registry.ts'
 import { wrapAdapterBot } from '../../../src/core/bot/instance/bot.ts'
 import { BotRegistry } from '../../../src/core/bot/instance/registry.ts'
 import { Pipeline } from '../../../src/core/pipeline/index.ts'
+import { commandPrefixesOf } from '../../../src/core/config/global.ts'
 import { inboundSession } from '../../../src/core/pipeline/session.ts'
 import { personaNow, personaScope } from '../../../src/persona/personas.ts'
 import type { InboundMessage } from '../../../src/types/adapter/adapter.ts'
@@ -42,10 +43,7 @@ export function createTransport({
 }: TransportOptions) {
   let closed = false
   const quotes = createQuoteHistory(() => { ensureDir(dataDir()); return dataDir('quotes.db') })
-  const config = getConfig()
   const pipeline = new Pipeline({
-    commandPrefixes: config.commandPrefixes ?? [null, '/'],
-    middlewareAfterCommand: config.middlewareAfterCommand,
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
   })
   pipeline.onLlm(respond)
@@ -82,7 +80,10 @@ export function createTransport({
       session.reparsed = reparsed
       const result = await personaScope.run(personaNow(getConfig()), async () => {
         if (hasListeners('message')) await emitAsync('message', session)
-        if (!closed) return pipeline.dispatch(session)
+        if (closed) return
+        const cfg = getConfig()
+        pipeline.config = { commandPrefixes: commandPrefixesOf(cfg), middlewareAfterCommand: !!cfg.middlewareAfterCommand }
+        return pipeline.dispatch(session)
       })
       if (result?.error) log.error('处理消息出错', result.by, result.error)
       return result
