@@ -250,7 +250,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       }
 
       // 2) 治理范围外（非 owner 私聊）→ allow 不治理
-      if (!isGovernedTarget(to, owner)) {
+      if (!isGovernedTarget(to, cfg)) {
         stats.allowed++
         stats.passThrough++
         return { action: 'allow', reason: 'out-of-scope', cause, managed: false }
@@ -494,7 +494,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       const link = input.link === null || input.link === undefined ? null : String(input.link)
 
       // 治理范围外（非 owner 私聊）：仍然记账但不参与治理
-      const managed = isGovernedTarget(to, owner)
+      const managed = isGovernedTarget(to, cfg)
 
       // 单条文本 8KB 上限：超限直接拒绝落账（不抛错）
       if (textBytes(text) > MAX_TEXT_BYTES) return { deliveryId: null, state: 'too-large' }
@@ -824,8 +824,8 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   function isGoverned(to) {
     try {
       const cfg = resolveConfig(getConfig)
-      const owner = ensureOwnerFresh(readOwner(cfg))
-      return isGovernedTarget(normalizeTarget(to), owner)
+      ensureOwnerFresh(readOwner(cfg))
+      return isGovernedTarget(to, cfg)
     } catch {
       return false
     }

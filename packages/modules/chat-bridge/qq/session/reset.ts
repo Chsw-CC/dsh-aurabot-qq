@@ -1,8 +1,9 @@
-import { userOf } from '../../../../../src/core/bot/room.ts'
+import { roomKey, userOf } from '../../../../../src/core/bot/room.ts'
 import { sessionKey, workspaceDirOf } from '../context/context.ts'
 import { personaDataRoots } from '../../../../../src/persona/personas.ts'
 import type { createSessionStore } from '../store/sessions.ts'
 export function createSessionReset({
+  scope,
   dsh,
   getConfig,
   log,
@@ -70,7 +71,7 @@ export function createSessionReset({
   }
 
   function resetPersonChat(qq) {
-    const chatId = `private:${qq}`
+    const chatId = roomKey({ ...scope, type: 'private', id: String(qq) })
     if (isBusy(chatId) || running.has(chatId) || sendChain.has(chatId) || isCreating(chatId)) {
       return { ok: false, message: '该私聊正在回复，请等这轮结束后再清理' }
     }

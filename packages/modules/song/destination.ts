@@ -8,7 +8,6 @@ export interface SongDestination {
   actor?: string
   persona?: string
   scope?: string
-  primary?: boolean
   current(): boolean
   voice(file: string): Promise<boolean>
   text(line: string): Promise<unknown>

@@ -20,7 +20,7 @@ function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-recall-period-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: '20000001', model: { provider: 'p', model: 'm' } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], model: { provider: 'p', model: 'm' } })
   const builders = []
   const mem = memoryModule.setup({
     core: { hub: {}, http: { query: () => ({}), body: async () => ({}) } },
@@ -33,7 +33,7 @@ function setup(t) {
     route: () => {},
     tool: (builder) => builders.push(builder),
   })
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
   const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'recall_memory')
   assert.ok(tool, '应该注册 recall_memory 工具')
   t.after(() => {
@@ -46,7 +46,7 @@ function setup(t) {
 
 test('recall_memory：period 定点翻出已过期的记忆，不填保持原行为', async (t) => {
   const { mem, tool } = setup(t)
-  const r = mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
+  const r = mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
   assert.equal(r.ok, true)
 
   const outside = await tool.execute({ query: '樱花' })

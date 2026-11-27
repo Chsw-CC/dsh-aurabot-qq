@@ -39,9 +39,9 @@ before(async () => {
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, setupDone: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }],
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
-    onebot: { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' },
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
   }))
   fake = createFakeDsh({ brain: async () => '嗯' })
   fake.ctx.llm.stream = stream

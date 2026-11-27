@@ -71,7 +71,7 @@ function normalizeNotice (v: unknown, legacyNotify: unknown): AurabotConfig['not
 
 export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
-  for (const key of ['snowluma', 'gateway', 'onebot', 'botQQ']) delete (c as RawConfig)[key]
+  for (const key of ['snowluma', 'gateway', 'onebot', 'botQQ', 'ownerQQ', 'ownerIds']) delete (c as RawConfig)[key]
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
   const rawMemory = isObj(raw?.memory) ? raw.memory : {} as RawConfig
   c.enabled = bool(c.enabled, false)
@@ -88,8 +88,6 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.middlewareAfterCommand = bool(c.middlewareAfterCommand, false)
   c.conversationContext = { enabled: bool(c.conversationContext?.enabled, false) }
   c.owners = ownersOf(raw || {})
-  delete (c as RawConfig).ownerQQ
-  delete (c as RawConfig).ownerIds
   c.approvalNotify = bool(c.approvalNotify, true)
   // 老配置只有 approvalNotify：没写过 notice 时用它当审批上报的默认值，免得更一次版本被重新打开
   c.notice = normalizeNotice(isObj(raw?.notice) ? raw.notice : null, raw?.approvalNotify)

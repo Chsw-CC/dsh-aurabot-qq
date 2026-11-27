@@ -3,7 +3,7 @@ import type { OutputScope } from '../context/context.ts'
 import { currentPromptSources, type PromptSources } from '../../../../../src/security/leak-guard.ts'
 
 export function createDeliverySources(
-  ownerId: () => string,
+  ownerRoom: (chatId: string) => boolean,
   secrets: (chatId: string) => Iterable<string>,
   warn: (message: string) => void,
 ) {
@@ -33,7 +33,7 @@ export function createDeliverySources(
         ...(sources?.memory ?? []),
       ],
       userText: sources?.userText ?? '',
-      ownerPrivate: chatId === 'private:' + ownerId(),
+      ownerPrivate: ownerRoom(chatId),
     }
   }
   return { outputScope, outputSources, sourcesFor, cleaningFor }

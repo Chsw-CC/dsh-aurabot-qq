@@ -81,7 +81,7 @@ test('流报错也记（已经计费了），但仍然只有一行', async () =>
 test('聊天回合与后台任务口径互斥：各模块加起来正好等于总调用数', () => {
   // 会话事件那一路的入参形状：hub 在 assistant/message 上按 { module: 聊天, chat, model, usage } 记
   const before = snap()
-  usage.recordUsage({ module: usage.moduleLabel('group:1'), chat: 'group:1', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
+  usage.recordUsage({ module: usage.moduleLabel('group:1#qq/adapter-qq-onebot-v11'), chat: 'group:1#qq/adapter-qq-onebot-v11', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
   const after = snap()
   assert.equal(after.runs - before.runs, 1)
   assert.equal(moduleRuns(after.modules, '聊天') - moduleRuns(before.modules, '聊天'), 1)

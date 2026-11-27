@@ -124,7 +124,7 @@ export function apply(ctx, config) {
   })
   ctx.on('prompt', (content, where) => {
     if (where.chat.kind === 'system') return content
-    const line = (where.primaryChat ? purpose : where.target && purpose.select(where.target))?.drivesRule()
+    const line = (where.target && purpose.select(where.target))?.drivesRule()
     return line ? [...content, { type: 'text', text: line }] : content
   })
   return purpose

@@ -1,4 +1,4 @@
-import { ownerId } from '../../../../../src/core/config/owners.ts'
+import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
 // 她的小闹钟：对话里设定的一次性提醒。到点只把她叫醒（进主人私聊的真实会话），不替她发消息。
 
 import type { OwnerChannel } from '../../owners.ts'
@@ -129,7 +129,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       (channel ? channel.available() : (primaryIdentity?.() === primary && String(ownerId(getConfig()) || '') === owner))
     async function dispatch() {
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人')
-      const room = 'private:' + owner
+      const room = personRoom(cfg, owner)
       if (channel?.busy()) return { ok: false, error: '私聊忙或账号离线' }
       const turn = channel ? { ok: true, raw: await channel.generate(prompt) }
         : await hub.runTurnInChat(room, prompt, { noTools: true, timeoutMs: REMINDER_WAIT_MS, kind: 'reminder', suppressDelivery: true })

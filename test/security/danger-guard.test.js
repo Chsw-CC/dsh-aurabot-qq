@@ -5,7 +5,7 @@ import { test } from 'node:test'
 const { isDangerousCommand, createDangerGuard } = await import('../../src/security/danger.ts')
 
 const owner = '10001'
-const ownerChat = `private:${owner}`
+const ownerChat = `private:${owner}#qq/adapter-qq-onebot-v11`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 function makeGuard ({ enabled = true, timeoutMs = 5000 } = {}) {
@@ -14,7 +14,7 @@ function makeGuard ({ enabled = true, timeoutMs = 5000 } = {}) {
   const guard = createDangerGuard({
     getConfig: () => cfg,
     deliver: async (chatId, text) => { delivered.push({ chatId, text }) },
-    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-other' ? 'private:999' : ''),
+    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-other' ? 'private:999#qq/adapter-qq-onebot-v11' : ''),
     timeoutMs,
   })
   return { guard, delivered, cfg }
@@ -149,7 +149,7 @@ function makeScopedGuard ({ enabled = true, timeoutMs = 5000, owned = () => true
   const guard = createDangerGuard({
     getConfig: () => cfg,
     deliver: async (chatId, text) => { delivered.push({ chatId, text }) },
-    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-other' ? 'private:999' : ''),
+    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-other' ? 'private:999#qq/adapter-qq-onebot-v11' : ''),
     isOwnedSession: (sid) => owned(sid),
     timeoutMs,
   })

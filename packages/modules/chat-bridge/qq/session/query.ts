@@ -1,4 +1,4 @@
-import { isPrivateRoom, userOf } from '../../../../../src/core/bot/room.ts'
+import { isPrivateRoom, scopeOfRoom, userOf } from '../../../../../src/core/bot/room.ts'
 
 export interface SessionQueryDeps {
   getConfig: () => any
@@ -14,10 +14,17 @@ export interface SessionQueryDeps {
   systemStarting: any
   map: (persona?: string) => any
   personaDataRoots: (cfg: any) => Array<{ id: string }>
+  scope?: { platform: string; botId: string }
 }
 
 export function createSessionQuery(deps: SessionQueryDeps) {
-  const { getConfig, isOwner, sessionKey, turnState, sessionToChat, sessionPersona, mounted, busy, isBusy, running, systemStarting, map, personaDataRoots } = deps
+  const { getConfig, isOwner, sessionKey, turnState, sessionToChat, sessionPersona, mounted, busy, isBusy, running, systemStarting, map, personaDataRoots, scope } = deps
+
+  function ownRoom(chatId: string): boolean {
+    if (!scope) return true
+    const room = scopeOfRoom(chatId)
+    return Boolean(room && room.platform === scope.platform && room.botId === scope.botId)
+  }
 
   function chatOfSession(sessionId: string): string {
     const key = sessionKey(sessionId)
@@ -32,7 +39,7 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     for (const { id } of personaDataRoots(getConfig())) {
       try {
         for (const [chatId, entry] of Object.entries(map(id).chats || {})) {
-          if (!(entry as any)?.sessionId || sessionKey((entry as any).sessionId) !== key) continue
+          if (!(entry as any)?.sessionId || sessionKey((entry as any).sessionId) !== key || !ownRoom(chatId)) continue
           sessionPersona.set(key, id)
           return { chatId, persona: id }
         }

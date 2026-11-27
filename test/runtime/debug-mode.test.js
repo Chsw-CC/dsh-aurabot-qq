@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readClientSource } from '../helpers/client-source.js'
+import { stickerBot, stickerHome } from '../helpers/stickers.js'
 
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-debug-'))
 
@@ -86,10 +87,10 @@ test('调试模式：不收表情（不往表情库里添东西）', async () =>
     log,
   })
   const seg = { type: 'image', data: { url: 'https://example.com/x.jpg', sub_type: 1, summary: '[动画表情]' } }
-  const r = await store.collect(seg, 'private:1')
+  const r = await store.collect(seg, 'private:1#qq/adapter-qq-onebot-v11')
   assert.equal(r.ok, false)
   assert.match(r.reason, /调试/)
   assert.equal(store.library().items.length, 0)
   assert.equal(calls.length, 0, '不该去下载/收藏')
-  assert.equal(existsSync(join(process.env.AURABOT_DATA_DIR, 'stickers', 'index.json')), false)
+  assert.equal(existsSync(join(stickerHome(process.env.AURABOT_DATA_DIR, stickerBot('20000002')), 'index.json')), false)
 })

@@ -23,14 +23,14 @@ test('主人私聊：能发，走 sendFile', async () => {
   const r = await s.tool.execute({ file: '/tmp/a.zip' })
   assert.equal(r.ok, true)
   assert.equal(r.message, '文件发出去了：a.zip')
-  assert.deepEqual(s.sent, ['private:1'])
+  assert.deepEqual(s.sent, ['private:1#qq/adapter-qq-onebot-v11'])
 })
 
 test('群聊里这一轮说话的全是主人：能发到群里', async () => {
   const s = setup({ kind: 'group', level: 'social' })
   const r = await s.tool.execute({ file: '/tmp/a.zip' })
   assert.equal(r.ok, true)
-  assert.deepEqual(s.sent, ['group:9'])
+  assert.deepEqual(s.sent, ['group:9#qq/adapter-qq-onebot-v11'])
 })
 
 test('群里主人和别人同处这一轮：拒绝，一条都不发', async () => {
@@ -55,7 +55,7 @@ test('图片：先按图发，不走 sendFile', async () => {
   const r = await s.tool.execute({ file: '/tmp/a.png' })
   assert.equal(r.ok, true)
   assert.equal(r.message, '图片发出去了：a.png')
-  assert.deepEqual(s.images, ['private:1'])
+  assert.deepEqual(s.images, ['private:1#qq/adapter-qq-onebot-v11'])
   assert.deepEqual(s.sent, [])
 })
 
@@ -64,7 +64,7 @@ test('图片明确发不出去时，按文件发', async () => {
   const r = await s.tool.execute({ file: '/tmp/a.png' })
   assert.equal(r.ok, true)
   assert.equal(r.message, '文件发出去了：a.png')
-  assert.deepEqual(s.sent, ['private:1'])
+  assert.deepEqual(s.sent, ['private:1#qq/adapter-qq-onebot-v11'])
 })
 
 test('图片结果不确定（超时）：报错，绝不按文件再发一份', async () => {
@@ -86,7 +86,7 @@ test('路径不在允许目录里：图片也不发，直接报原因', async ()
 
 test('target 不在白名单里：拒绝', async () => {
   const s = setup()
-  const r = await s.tool.execute({ file: '/tmp/a.zip', target: 'group:12345' })
+  const r = await s.tool.execute({ file: '/tmp/a.zip', target: 'group:12345#qq/adapter-qq-onebot-v11' })
   assert.equal(r.ok, false)
   assert.match(r.message, /不在白名单里/)
   assert.deepEqual(s.sent, [])

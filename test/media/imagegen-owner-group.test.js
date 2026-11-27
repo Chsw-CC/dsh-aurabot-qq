@@ -45,7 +45,7 @@ function setup(t, { beforeDraw } = {}) {
     const sid = [...fake.agents.keys()][0]
     await beforeDraw?.()
     snapshots.push({ allOwner: hub.turnSendersAllOwner(sid), directOwner: Boolean(hub.turnDirectFromOwner?.(sid)) })
-    await callTool('qq_draw_image', { prompt: '测试图片' })
+    await callTool('draw_image', { prompt: '测试图片' })
     return ''
   } })
   hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log,
@@ -68,7 +68,7 @@ function setup(t, { beforeDraw } = {}) {
     const before = fake.turns.length
     for (const message of messages) await hub.onMessage(message)
     await until(() => fake.turns.length > before)
-    return fake.turns.at(-1).toolCalls.find(c => c.name === 'qq_draw_image').result
+    return fake.turns.at(-1).toolCalls.find(c => c.name === 'draw_image').result
   } }
 }
 
@@ -108,7 +108,7 @@ test('排队给下一轮的主人请求不能授权正在执行的群友轮次',
   const gate = new Promise(resolve => { release = resolve })
   const s = setup(t, { beforeDraw: () => { if (!entered) { entered = true; return gate } } })
   t.after(() => release())
-  const chat = { kind: 'group', chatId: `group:${GROUP}`, groupId: GROUP, userId: OTHER }
+  const chat = { kind: 'group', chatId: `group:${GROUP}#qq/adapter-qq-onebot-v11`, groupId: GROUP, userId: OTHER }
   const first = s.hub.pushToSession(chat, [{ type: 'text', text: '群友请求' }], OTHER)
   await until(() => entered)
   const second = s.hub.pushToSession(chat, [{ type: 'text', text: '主人下一轮请求' }], OWNER, { directRequester: { uid: OWNER, mid: '999' } })

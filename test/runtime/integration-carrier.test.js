@@ -87,7 +87,7 @@ test('carrier=pet 且桌宠在线：只推气泡（dispatch 一次、带 purpose
   assert.equal(pet.calls[0].text, '主人，想到一件事想跟你说', '气泡推的是本轮生成的发言')
   assert.ok(pet.calls[0].purpose, '事件带 purpose 字段（PET_MODULE_API 契约）')
   assert.equal(hub.delivered.length, 0, '互斥：本轮不发 QQ')
-  assert.deepEqual(hub.noted, [{ chatId: `private:${OWNER}`, text: '主人，想到一件事想跟你说' }], '气泡的话记进主人私聊（#133）')
+  assert.deepEqual(hub.noted, [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, text: '主人，想到一件事想跟你说' }], '气泡的话记进主人私聊（#133）')
   assert.equal(p.state().lastOutcome, 'sent')
   assert.equal(p.state().countToday, 1)
   assert.equal(cfg.ext.pet.carrier, 'pet', '投递前对齐 pet 侧镜像设置')
@@ -107,13 +107,13 @@ for (const petFallbackToQQ of [true, false]) {
     const originalDispatch = pet.dispatch
     pet.dispatch = async (args) => {
       // 模拟 online 检查后连接断开：pet 自己回落并实际发送 QQ。
-      sendQQ(`private:${OWNER}`, args.text)
+      sendQQ(`private:${OWNER}#qq/adapter-qq-onebot-v11`, args.text)
       return originalDispatch(args)
     }
 
     const { r, p } = await runPurpose(hub, pet, { carrier: 'pet', petFallbackToQQ })
     assert.equal(pet.calls.length, 1)
-    assert.deepEqual(qqSends, [{ chatId: `private:${OWNER}`, text: '主人，想到一件事想跟你说' }], 'QQ 物理发送恰好一次')
+    assert.deepEqual(qqSends, [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, text: '主人，想到一件事想跟你说' }], 'QQ 物理发送恰好一次')
     assert.deepEqual(hub.delivered, [], 'pet 已发出 QQ，purpose 不应调用 hub.deliver')
     assert.deepEqual(hub.noted, [], 'pet 已处理 QQ，不重复记聊天流水')
     assert.equal(r.outcome, 'sent')
@@ -129,7 +129,7 @@ test('carrier=pet 桌宠离线 + petFallbackToQQ=true：回落走原 hub.deliver
   assert.equal(r.outcome, 'sent')
   assert.equal(pet.calls.length, 0, '离线不调 dispatch（回落由 purpose 自己发，靠 userText 标记来源）')
   assert.equal(hub.delivered.length, 1)
-  assert.equal(hub.delivered[0].chatId, `private:${OWNER}`)
+  assert.equal(hub.delivered[0].chatId, `private:${OWNER}#qq/adapter-qq-onebot-v11`)
   // 本 PR 去掉了 own:true：桥接改由 hub 按「实际发出的文本」记 saidElsewhere（见 packages/modules/purpose/impl/module.js 注释）
   assert.deepEqual(hub.deliveryOptions, [{ userText: '【系统提醒，不是主人说的话】（她主动找你）' }])
 })
@@ -151,7 +151,7 @@ test('carrier=qq（默认）：行为与从前完全一致——QQ 投递，完�
   const { r, cfg } = await runPurpose(hub, pet, {}, before)
   assert.equal(r.outcome, 'sent')
   assert.equal(hub.delivered.length, 1)
-  assert.equal(hub.delivered[0].chatId, `private:${OWNER}`)
+  assert.equal(hub.delivered[0].chatId, `private:${OWNER}#qq/adapter-qq-onebot-v11`)
   assert.equal(pet.calls.length, 0, 'carrier=qq 不碰 pet')
   assert.deepEqual(cfg.ext.pet, before, 'ext.pet 镜像未被改动')
 })
@@ -180,7 +180,7 @@ for (const petFallbackToQQ of [true, false]) {
     assert.equal(r.outcome, petFallbackToQQ ? 'sent' : 'silent')
     assert.equal(p.state().lastOutcome, petFallbackToQQ ? 'sent' : 'silent')
     assert.deepEqual(hub.delivered, petFallbackToQQ
-      ? [{ chatId: `private:${OWNER}`, text: '主人，想到一件事想跟你说' }]
+      ? [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, text: '主人，想到一件事想跟你说' }]
       : [])
   })
 }
@@ -196,7 +196,7 @@ for (const failure of ['fallback-failed', 'throw']) {
     }
     const pet = makePet({ online: true })
     pet.dispatch = async ({ text }) => {
-      qqSends.push({ chatId: `private:${OWNER}`, text }) // 模拟发送后才遇到超时或异常
+      qqSends.push({ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, text }) // 模拟发送后才遇到超时或异常
       if (failure === 'throw') throw new Error('投递结果不确定')
       return { ok: false, reason: failure }
     }

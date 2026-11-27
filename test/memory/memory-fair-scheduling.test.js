@@ -23,7 +23,6 @@ function setup(t, patch = {}) {
   const calls = []
   const cfg = normalize({
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    botQQ: BOT,
     model: { provider: 'p', model: 'm' },
     memory: {
       dailyConsolidate: true,
@@ -68,8 +67,8 @@ test('#31 空闲提炼：大群在前积压时，私聊仍然先轮到，且一�
   const s = setup(t)
   const start = Date.now() - 3 * 3600_000
   // 故意把大群放在最前面：旧实现按插入顺序会先把它排满 12 批。
-  const group = lines('group:999', '888', '大群消息', 2000, start)
-  const priv = lines(`private:${A}`, A, '私聊消息', 40, start + 1)
+  const group = lines('group:999#qq/adapter-qq-onebot-v11', '888', '大群消息', 2000, start)
+  const priv = lines(`private:${A}#qq/adapter-qq-onebot-v11`, A, '私聊消息', 40, start + 1)
   s.logs.set(dayKey(), [...group, ...priv])
   await s.make().tick()
   const calls = extractCalls(s)
@@ -82,8 +81,8 @@ test('#31 空闲提炼：大群在前积压时，私聊仍然先轮到，且一�
 test('#31 空闲提炼：积压更少的小群先于千人大群', async (t) => {
   const s = setup(t)
   const start = Date.now() - 3 * 3600_000
-  const big = lines('group:999', '888', '大群消息', 2000, start)
-  const small = lines('group:2', '777', '小群消息', 40, start + 1)
+  const big = lines('group:999#qq/adapter-qq-onebot-v11', '888', '大群消息', 2000, start)
+  const small = lines('group:2#qq/adapter-qq-onebot-v11', '777', '小群消息', 40, start + 1)
   s.logs.set(dayKey(), [...big, ...small])
   await s.make().tick()
   const calls = extractCalls(s)
@@ -95,8 +94,8 @@ test('#31 空闲提炼：积压更少的小群先于千人大群', async (t) => 
 test('#31 定时整理：同一窗口内私聊先于群聊，群流水不会占满首轮', async (t) => {
   const s = setup(t)
   const start = Date.now() - 3 * 3600_000
-  const group = lines('group:999', '888', '大群消息', 40, start)
-  const priv = lines(`private:${A}`, A, '私聊消息', 40, start + 1)
+  const group = lines('group:999#qq/adapter-qq-onebot-v11', '888', '大群消息', 40, start)
+  const priv = lines(`private:${A}#qq/adapter-qq-onebot-v11`, A, '私聊消息', 40, start + 1)
   s.logs.set(dayKey(), [...group, ...priv])
   const result = await s.make().consolidate({ includeToday: true })
   assert.equal(result.ok, true)
@@ -108,8 +107,8 @@ test('#31 定时整理：同一窗口内私聊先于群聊，群流水不会占�
 test('#31 总预算仍由 extractDailyBatches 控制，旧配置默认值不变', async (t) => {
   const s = setup(t, { memory: { dailyConsolidate: true, consolidateTimes: [], extractIdleMinutes: 1, extractMinLines: 2, extractDailyBatches: 3, gistEnabled: false, shortTerm: false, compress: false } })
   const start = Date.now() - 3 * 3600_000
-  const group = lines('group:999', '888', '大群消息', 2000, start)
-  const priv = lines(`private:${A}`, A, '私聊消息', 40, start + 1)
+  const group = lines('group:999#qq/adapter-qq-onebot-v11', '888', '大群消息', 2000, start)
+  const priv = lines(`private:${A}#qq/adapter-qq-onebot-v11`, A, '私聊消息', 40, start + 1)
   s.logs.set(dayKey(), [...group, ...priv])
   const mem = s.make()
   await mem.tick()

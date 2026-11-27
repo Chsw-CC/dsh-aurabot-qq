@@ -214,7 +214,6 @@ export interface ChatFacade {
   runSystemTurn(key: string, title: string, prompt: string, options?: Record<string, unknown>): Promise<string>
   remountAll(): void
   transcribe(element: Element): Promise<string>
-  primaryBot(): BotLike | undefined
   owner(): string
   readonly modules: { dir(): string; status(): Array<{ id: string; running?: boolean; [key: string]: unknown }> }
   connections(): Array<{ platform: string; [key: string]: unknown }>

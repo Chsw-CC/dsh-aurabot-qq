@@ -8,18 +8,19 @@ import { createHub } from '../../helpers/hub.js'
 import { normalize } from '../../../src/core/config/index.ts'
 import { apply as installStickers } from '../../../packages/modules/stickers/index.ts'
 import { hostCtx } from '../../helpers/chat-facade.js'
+import { stickerCtx, stickerHome, stickerTarget } from '../../helpers/stickers.js'
 
 const OWNER = '10000001'
 const BOT = '20000002'
-const CHAT = `private:${OWNER}`
+const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
 const log = { info() {}, debug() {}, warn() {}, error() {} }
 const image = (name, sticker = true) => ({ type: 'image', data: { file: name, sub_type: sticker ? 1 : 0 } })
 function setup() {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-media-'))
   const dir = process.env.AURABOT_DATA_DIR
-  const cfg = normalize({ botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, dryRun: true, stickers: { collect: false, caption: false }, allow: { private: ['10000002'], groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, dryRun: true, stickers: { collect: false, caption: false }, allow: { private: ['10000002'], groups: ['123'] } })
   const hub = (logger = log) => createHub({ dsh: {}, getConfig: () => cfg, log: logger, onebot: {}, stickers: {} })
-  const accountDir = join(dir, 'primary-media', BOT)
+  const accountDir = join(dir, 'bots', 'qq-adapter-qq-onebot-v11', 'media', BOT)
   mkdirSync(accountDir, { recursive: true })
   return { hub, cfg, dir, file: join(accountDir, 'recent-media.json') }
 }
@@ -71,7 +72,7 @@ test('恢复时清掉已过期、未来时间、坏条目，保留有效图片�
   const market = item(now, { type: 'image', attrs: { url: '', sticker: true, 'qq:emoji': '123', 'qq:pack': '', 'qq:key': 'market-key' } })
   writeFileSync(s.file, JSON.stringify({
     [CHAT]: [null, item(now - 30 * 60_000), item(now + 1), item('bad'), item(now, { type: 'text', attrs: { content: '不是图片' } }), valid, market],
-    'group:123': '坏列表', 'private:10000002': [],
+    'group:123#qq/adapter-qq-onebot-v11': '坏列表', 'private:10000002#qq/adapter-qq-onebot-v11': [],
   }))
   const hub = s.hub()
   assert.deepEqual(hub.recentMedia(CHAT), [valid, market])
@@ -98,10 +99,10 @@ test('重启后按私聊 / 群聊和发图人隔离，维持每个聊天的顺�
   await send(before, image('other-group.png'), '10000002', '123')
   const after = s.hub(), files = (chat, user) => after.recentMedia(chat, user).map((x) => x.element.attrs.url)
   assert.deepEqual(files(CHAT), ['owner-private.png'])
-  assert.deepEqual(files('private:10000002'), ['other-private.png'])
-  assert.deepEqual(files('group:123'), ['owner-group.png', 'other-group.png'])
-  assert.deepEqual(files('group:123', OWNER), ['owner-group.png'])
-  assert.deepEqual(files('group:999'), [])
+  assert.deepEqual(files('private:10000002#qq/adapter-qq-onebot-v11'), ['other-private.png'])
+  assert.deepEqual(files('group:123#qq/adapter-qq-onebot-v11'), ['owner-group.png', 'other-group.png'])
+  assert.deepEqual(files('group:123#qq/adapter-qq-onebot-v11', OWNER), ['owner-group.png'])
+  assert.deepEqual(files('group:999#qq/adapter-qq-onebot-v11'), [])
 })
 
 test('只记白名单聊天，不持久化机器人自己和无权限来源的图片', async () => {
@@ -110,8 +111,8 @@ test('只记白名单聊天，不持久化机器人自己和无权限来源的�
   await send(hub, image('denied-group.png'), OWNER, '999')
   await send(hub, image('self.png'), BOT)
   assert.equal(existsSync(s.file), false)
-  assert.deepEqual(s.hub().recentMedia('private:999'), [])
-  assert.deepEqual(s.hub().recentMedia('group:999'), [])
+  assert.deepEqual(s.hub().recentMedia('private:999#qq/adapter-qq-onebot-v11'), [])
+  assert.deepEqual(s.hub().recentMedia('group:999#qq/adapter-qq-onebot-v11'), [])
 })
 
 test('每个聊天只保留最近 6 张，纯文字不覆盖暂存或更新时间', async () => {
@@ -158,27 +159,27 @@ test('媒体缓存关闭后旧实例不可取图，迟到消息不再改写暂�
 function saveTool(hub, cfg, chat = { kind: 'private', chatId: CHAT, userId: OWNER }) {
   let build
   installStickers({
-    effect() {}, on() {}, ...hostCtx({ hub, http: {} }), root: { config: cfg, read: () => cfg }, harness: {}, logger: log,
+    ...stickerCtx(cfg), ...hostCtx({ hub, http: {} }), root: { config: cfg, read: () => cfg }, harness: {}, logger: log,
     tool: (fn) => { build = fn }, server: { get() {}, post() {} }, rule() {},
   })
-  return build({ chat, sessionId: 'save-test', level: 'full' }).find((tool) => tool.name === 'qq_save_sticker')
+  return build({ chat, target: stickerTarget(chat), sessionId: 'save-test', level: 'full' }).find((tool) => tool.name === 'save_sticker')
 }
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)])
 
-test('现有 qq_save_sticker 可在重启后从暂存保存原图、备注及标签，权限仍在执行时检查', async () => {
+test('现有 save_sticker 可在重启后从暂存保存原图、备注及标签，权限仍在执行时检查', async () => {
   const s = setup(), before = s.hub()
   await send(before, image('base64://' + png.toString('base64')))
   before.dispose()
   const after = s.hub(), tool = saveTool(after, s.cfg)
   assert.equal((await tool.execute({ name: '不应保存' })).ok, false)
-  assert.equal(existsSync(join(s.dir, 'stickers', 'index.json')), false)
+  assert.equal(existsSync(join(stickerHome(s.dir), 'index.json')), false)
   after.simulateTurn('save-test', [OWNER])
   const result = await tool.execute({ name: '重启后的表情', tags: ['开心'] })
   assert.equal(result.ok, true, result.message)
-  const item = JSON.parse(readFileSync(join(s.dir, 'stickers', 'index.json'), 'utf8')).items[0]
+  const item = JSON.parse(readFileSync(join(stickerHome(s.dir), 'index.json'), 'utf8')).items[0]
   assert.equal(item.name, '重启后的表情')
   assert.deepEqual(item.tags, ['开心'])
-  assert.deepEqual(readFileSync(join(s.dir, 'stickers', item.file)), png)
+  assert.deepEqual(readFileSync(join(stickerHome(s.dir), item.file)), png)
 })
 
 test('现有存表情工具在恢复的群聊中仍优先取主人图片', async () => {
@@ -186,11 +187,11 @@ test('现有存表情工具在恢复的群聊中仍优先取主人图片', async
   other[40] = 1
   await send(before, image('base64://' + png.toString('base64')), OWNER, '123')
   await send(before, image('base64://' + other.toString('base64')), '10000002', '123')
-  const after = s.hub(), tool = saveTool(after, s.cfg, { kind: 'group', chatId: 'group:123', groupId: '123' })
+  const after = s.hub(), tool = saveTool(after, s.cfg, { kind: 'group', chatId: 'group:123#qq/adapter-qq-onebot-v11', groupId: '123' })
   after.simulateTurn('save-test', [OWNER])
   assert.equal((await tool.execute({ name: '主人的图' })).ok, true)
-  const item = JSON.parse(readFileSync(join(s.dir, 'stickers', 'index.json'), 'utf8')).items[0]
-  assert.deepEqual(readFileSync(join(s.dir, 'stickers', item.file)), png)
+  const item = JSON.parse(readFileSync(join(stickerHome(s.dir), 'index.json'), 'utf8')).items[0]
+  assert.deepEqual(readFileSync(join(stickerHome(s.dir), item.file)), png)
 })
 
 test('过期表情不能经过现有保存工具绕过有效期', async (t) => {
@@ -203,7 +204,7 @@ test('过期表情不能经过现有保存工具绕过有效期', async (t) => {
   const result = await saveTool(hub, s.cfg).execute({ name: '过期' })
   assert.equal(result.ok, false)
   assert.match(result.message, /最近半小时/)
-  assert.equal(existsSync(join(s.dir, 'stickers', 'index.json')), false)
+  assert.equal(existsSync(join(stickerHome(s.dir), 'index.json')), false)
 })
 
 test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文件', async () => {
@@ -211,7 +212,7 @@ test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文�
   const { startMockOneBot } = await import('../../helpers/mock-onebot.js')
   const gateway = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(s.dir, 'config.json'), JSON.stringify({ ...s.cfg, enabled: true,
-    onebot: { httpUrl: gateway.httpUrl, wsUrl: gateway.wsUrl, httpToken: gateway.token, wsToken: gateway.token } }))
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: gateway.httpUrl, wsUrl: gateway.wsUrl, httpToken: gateway.token, wsToken: gateway.token } } }))
   const { createFakeDsh } = await import('../../helpers/fake-dsh.js')
   const { apply } = await import('../../../packages/app/index.ts')
   const fake = createFakeDsh({ brain: async () => '' }), api = apply(fake.ctx)
@@ -223,7 +224,7 @@ test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文�
     for (let i = 0; i < 100 && !existsSync(s.file); i++) await new Promise(r => setTimeout(r, 10))
     const disk = readFileSync(s.file, 'utf8')
     fake.dispose()
-    assert.deepEqual(api.hub.recentMedia(CHAT), [])
+    assert.deepEqual(api.hub.recentMedia(CHAT) ?? [], [])
     push(image('late-after-unload.png'))
     await new Promise(r => setTimeout(r, 100))
     assert.equal(readFileSync(s.file, 'utf8'), disk)
@@ -232,22 +233,19 @@ test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文�
 
 test('同一实例切换登录后，旧读取无法把后到的图片交给新账号', async t => {
   const s = setup()
-  const { createMediaScope } = await import('../../../packages/modules/chat-bridge/qq/media/account.ts')
-  let self = BOT
-  const scope = createMediaScope(() => self, log)
   const started = Promise.withResolvers(), downloaded = Promise.withResolvers()
   const hub = createHub({ dsh: {}, getConfig: () => s.cfg, log, stickers: {},
-    hooks: { media: () => scope.current() }, onebot: { async call() { started.resolve(); return downloaded.promise } } })
-  t.after(() => { scope.dispose(); hub.dispose() })
-  const first = scope.current()
-  first.images.remember(CHAT, [{ userId: OWNER, sticker: false, element: { type: 'image', attrs: { url: 'file-id', file: 'file-id' } } }])
+    onebot: { async call(action) { if (action !== 'get_image') return {}; started.resolve(); return downloaded.promise } } })
+  t.after(() => hub.dispose())
+  const bot = hub.bot()
+  bot.setSelfId(BOT)
+  await send(hub, { type: 'image', data: { file: 'file-id', url: 'file-id', sub_type: 0 } })
   const reading = hub.referenceImage({ chatId: CHAT }, 'last')
   await started.promise
-  self = '20000003'
+  bot.setSelfId('20000003')
   assert.deepEqual(hub.recentMedia(CHAT), [])
   downloaded.resolve({ file: 'base64://' + png.toString('base64') })
   await assert.rejects(reading, /登录账号已改变/)
-  first.images.clear(CHAT)
-  self = BOT
+  bot.setSelfId(BOT)
   assert.equal(hub.recentMedia(CHAT)[0].element.attrs.url, 'file-id')
 })

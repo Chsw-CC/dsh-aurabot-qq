@@ -41,7 +41,7 @@ function setup(cfg, { look = { image: PNG, appearance: '蓝色短发' }, owner =
       sendSegments: async (...args) => { sent.push(args); return send },
     } }),
   })
-  const tool = build({ chat: { kind: 'private', chatId: 'private:10001', userId: '10001' }, sessionId: 'self-test' })
+  const tool = build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'self-test' })
   return { tool, gen, sent, events, notices, lookSessions, reads: () => reads }
 }
 

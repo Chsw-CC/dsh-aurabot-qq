@@ -12,7 +12,7 @@ import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts
 const QQ = '10000001'
 const OTHER = '10000002'
 const log = { info() {}, warn() {}, debug() {} }
-const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}`, userId: qq })
+const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapter-qq-onebot-v11`, userId: qq })
 
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'short-term-'))
@@ -53,12 +53,12 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   assert.match(memory.recallHint(chat(QQ), '继续'), /正在聊旅行/)
   assert.match(memory.contextVia({ qq: QQ }), /正在聊旅行/)
   assert.doesNotMatch(memory.recallHint(chat(OTHER), '继续'), /正在聊旅行/)
-  assert.doesNotMatch(memory.recallHint({ kind: 'group', chatId: 'group:123', groupId: '123', userId: QQ }, '继续'), /正在聊旅行/)
+  assert.doesNotMatch(memory.recallHint({ kind: 'group', chatId: 'group:123#qq/adapter-qq-onebot-v11', groupId: '123', userId: QQ }, '继续'), /正在聊旅行/)
   assert.equal(memory.personaPerson(QQ).shortTerm.text, '正在聊旅行，还答应帮忙查路线。')
   await memory.tick()
   assert.equal(calls.length, 1)
   answer('旅行计划改为下周，对方有点累。')
-  hub.logChat(`private:${QQ}`, '主人', '改到下周', QQ, { at: now - 1000 })
+  hub.logChat(`private:${QQ}#qq/adapter-qq-onebot-v11`, '主人', '改到下周', QQ, { at: now - 1000 })
   await memory.tick()
   assert.equal(calls.length, 2) // 抖音切到 QQ
   assert.match(calls[1].text, /旧印象.*正在聊旅行/)

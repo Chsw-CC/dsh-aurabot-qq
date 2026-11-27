@@ -59,7 +59,6 @@ export function collectMaterials({
   }
 
   // ① 和主人的私聊：最重要，也最不容易「隔着群」。
-  ownerKey ||= ownerUin ? 'private:' + ownerUin : '';
   const ownerConv = ownerKey ? list.find((c) => c.key === ownerKey) : null;
   if (ownerConv) {
     const recent = (Array.isArray(ownerConv.recentMessages) ? ownerConv.recentMessages : [])

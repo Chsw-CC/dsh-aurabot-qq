@@ -168,7 +168,7 @@ test('工具面只在她的会话出现；主人的会话一个都拿不到', as
   for (const bad of ['bash', 'pwsh', 'spawn_teammate', 'send_message', 'fs_write_framework']) {
     assert.equal(hers.tools.some((x) => x.name === bad), false, `工具清单里永远没有 ${bad}（场景 13）`)
   }
-  const owners = mkApi(t, { chatId: 'private:123' })
+  const owners = mkApi(t, { chatId: 'private:123#qq/adapter-qq-onebot-v11' })
   assert.equal(owners.tools.length, 0, '主人的私聊里这些工具不出现')
 })
 

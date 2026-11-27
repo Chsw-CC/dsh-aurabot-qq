@@ -11,7 +11,7 @@ import { cleanReply } from '../../packages/modules/purpose/impl/module/index.ts'
 
 const screenshot = ['@苏眠眠 </ | | DSML | | invoke>', '</ | | DSML | | calls>']
 const closing = '</ | | DSML | | invoke>'
-const block = '<｜DSML｜function_calls><｜DSML｜invoke name="qq_draw_image"><｜DSML｜parameter name="prompt">内部参数</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>'
+const block = '<｜DSML｜function_calls><｜DSML｜invoke name="draw_image"><｜DSML｜parameter name="prompt">内部参数</｜DSML｜parameter></｜DSML｜invoke></｜DSML｜function_calls>'
 
 for (const input of [
   ...screenshot,
@@ -26,9 +26,9 @@ for (const input of [
   block,
   '<function_calls><invoke name="x"><parameter name="p">内部参数</parameter></invoke></function_calls>',
   '< ANtMl : FUNCTION_CALLS ><antml:invoke name="x">内部参数</ antml : invoke ></ antml : function_calls >',
-  '<tool_call>{"name":"qq_draw_image","arguments":{"prompt":"内部参数"}}</tool_call>',
+  '<tool_call>{"name":"draw_image","arguments":{"prompt":"内部参数"}}</tool_call>',
   '< | tool ▁ calls ▁ begin | >内部参数< | tool ▁ calls ▁ end | >',
-  '{"name":"qq_draw_image","arguments":{"prompt":"内部参数"}}',
+  '{"name":"draw_image","arguments":{"prompt":"内部参数"}}',
   `<reply:7><voice>${block}</voice>|||${closing}`,
   `\`\`\`xml\n${block}\n\`\`\``,
 ]) {
@@ -107,7 +107,7 @@ function setup(t, { hooks, voice = false, ttsFailure = false } = {}) {
   return { hub, cfg, sent, warnings, spoken, log }
 }
 
-for (const target of ['group:9', 'private:1', 'private:2']) {
+for (const target of ['group:9#qq/adapter-qq-onebot-v11', 'private:1#qq/adapter-qq-onebot-v11', 'private:2#qq/adapter-qq-onebot-v11']) {
   test(`统一出口：${target} 的正常投递、直接文字、消息段全都拦，纯标记不发`, async (t) => {
     const s = setup(t)
     for (const input of [...screenshot, block, `|||${closing}`]) {
@@ -124,9 +124,9 @@ for (const target of ['group:9', 'private:1', 'private:2']) {
 
 test('正常群聊引用和真实 @ 保留，模型正文里的 @ 不受影响', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('group:9', `你好${closing}`, { autoReply: { mid: '42', uid: '22', direct: true }, simulate: true })
+  await s.hub.deliver('group:9#qq/adapter-qq-onebot-v11', `你好${closing}`, { autoReply: { mid: '42', uid: '22', direct: true }, simulate: true })
   assert.deepEqual(s.sent[0].message, [quote, at, text(' 你好')])
-  await s.hub.sendText('group:9', `@苏眠眠 你好${closing}`)
+  await s.hub.sendText('group:9#qq/adapter-qq-onebot-v11', `@苏眠眠 你好${closing}`)
   assert.ok(s.sent[1].message.some((seg) => seg.type === 'at' && seg.data.qq === '22'))
   assert.ok(s.sent[1].message.some((seg) => seg.type === 'text' && seg.data.text.includes('你好')))
 })
@@ -134,9 +134,9 @@ test('正常群聊引用和真实 @ 保留，模型正文里的 @ 不受影响',
 test('其他平台转发钩子拿到清洗后的段，只有标记的消息不交给钩子', async (t) => {
   const forwarded = []
   const s = setup(t, { hooks: { send(message) { forwarded.push(message); return null } } })
-  await s.hub.sendText('group:9', screenshot[0])
+  await s.hub.sendText('group:9#qq/adapter-qq-onebot-v11', screenshot[0])
   assert.equal(forwarded.length, 0)
-  await s.hub.sendSegments('group:9', [quote, text(`前${block}后`)], '转发')
+  await s.hub.sendSegments('group:9#qq/adapter-qq-onebot-v11', [quote, text(`前${block}后`)], '转发')
   assert.deepEqual(forwarded, [[quote, text('前后')]])
   assert.equal(s.sent.length, 0)
 })
@@ -144,22 +144,22 @@ test('其他平台转发钩子拿到清洗后的段，只有标记的消息不�
 test('reply 转发钩子在拆气泡前也只能拿到清洗后的正文', async (t) => {
   const forwarded = []
   const s = setup(t, { hooks: { reply(value) { forwarded.push(value); return null } } })
-  await s.hub.deliver('group:9', screenshot[0])
+  await s.hub.deliver('group:9#qq/adapter-qq-onebot-v11', screenshot[0])
   assert.deepEqual(forwarded, [])
-  await s.hub.deliver('group:9', `前${block}后`)
+  await s.hub.deliver('group:9#qq/adapter-qq-onebot-v11', `前${block}后`)
   assert.deepEqual(forwarded, ['前后'])
   assert.equal(s.sent.length, 0)
 })
 
 test('工具参数里的 @ 先被删掉，不能变成真正的提醒段', async (t) => {
   const s = setup(t)
-  await s.hub.sendText('group:9', '前<invoke name="x">@苏眠眠</invoke>后')
+  await s.hub.sendText('group:9#qq/adapter-qq-onebot-v11', '前<invoke name="x">@苏眠眠</invoke>后')
   assert.deepEqual(s.sent[0].message, [text('前后')])
 })
 
 test('最终出口拦住 send 钩子新写的标记', async (t) => {
   const s = setup(t, { hooks: { send() { return [quote, at, text(closing)] } } })
-  await s.hub.sendText('group:9', '正常正文')
+  await s.hub.sendText('group:9#qq/adapter-qq-onebot-v11', '正常正文')
   assert.equal(s.sent.length, 0)
   assert.ok(s.warnings.some((line) => line.includes('整段都是工具调用')))
 })
@@ -167,10 +167,10 @@ test('最终出口拦住 send 钩子新写的标记', async (t) => {
 for (const ttsFailure of [false, true]) {
   test(`直接语音在合成前清洗，${ttsFailure ? '失败回落文字' : '表情补发'}也经过出口`, async (t) => {
     const s = setup(t, { voice: true, ttsFailure })
-    await s.hub.sendVoice('private:1', block)
+    await s.hub.sendVoice('private:1#qq/adapter-qq-onebot-v11', block)
     assert.deepEqual(s.spoken, [])
     assert.deepEqual(s.sent, [])
-    await s.hub.sendVoice('private:1', `你好${closing}😀`)
+    await s.hub.sendVoice('private:1#qq/adapter-qq-onebot-v11', `你好${closing}😀`)
     assert.equal(s.spoken.length, 1)
     assert.match(s.spoken[0], /你好/)
     assert.doesNotMatch(JSON.stringify(s.sent) + s.spoken.join(''), /DSML|invoke|内部参数/)
@@ -181,7 +181,7 @@ for (const ttsFailure of [false, true]) {
 
 test('items 钩子加入的工具文字不能进入 TTS 或文字回落', async (t) => {
   const s = setup(t, { voice: true, hooks: { items() { return [{ kind: 'voice', value: block }] } } })
-  await s.hub.deliver('private:1', '你好')
+  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '你好')
   assert.equal(s.spoken.length, 0)
   assert.equal(s.sent.length, 0)
 })

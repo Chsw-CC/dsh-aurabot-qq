@@ -1,14 +1,11 @@
-import { isLegacyScope, scopeOfRoom } from '../../../core/bot/room.ts'
+import { scopeOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
 
 const scopeOf = (where) => {
   if (where?.platform && where?.botId) return { platform: String(where.platform), botId: String(where.botId) }
   return where?.chatId ? scopeOfRoom(where.chatId) : null
 }
-const legacy = (where) => {
-  const scope = scopeOf(where)
-  return !scope || isLegacyScope(scope.platform, scope.botId)
-}
+const open = (where) => scopeOf(where)?.platform === 'sandbox'
 
 export const LEVELS = ['full', 'social', 'chat']
 
@@ -18,10 +15,9 @@ export const LEVELS = ['full', 'social', 'chat']
  * @returns {{allowed: boolean, reason: string}}
  */
 export function checkAllowed(cfg, msg) {
-  if (!legacy(msg)) return { allowed: true, reason: '身份目录已放行' }
-  const owner = String(ownerId(cfg) || '')
+  if (open(msg)) return { allowed: true, reason: '沙盒' }
   if (msg.kind === 'private') {
-    if (msg.userId === owner) return { allowed: true, reason: '主人' }
+    if (isOwner(cfg, msg.userId, msg)) return { allowed: true, reason: '主人' }
     const list = (cfg.allow?.private || []).map(String)
     return list.includes(msg.userId)
       ? { allowed: true, reason: '私聊白名单' }
@@ -34,7 +30,7 @@ export function checkAllowed(cfg, msg) {
 }
 
 export function groupResponseMode(cfg, groupId, where?) {
-  if (where && !legacy(where)) return 'chat'
+  if (open(where)) return 'chat'
   const id = String(groupId)
   if (!(cfg.allow?.groups || []).map(String).includes(id)) return 'off'
   return (cfg.group?.moduleOnlyGroups || []).map(String).includes(id) ? 'modules' : 'chat'
@@ -82,8 +78,8 @@ export function presetFor(level, cfg, _chat?) {
 
 export function isOwner(cfg, userId, where?) {
   if (String(userId || '') === '') return false
-  if (legacy(where)) return String(userId) === String(ownerId(cfg) || '')
   const scope = scopeOf(where)
+  if (!scope) return String(userId) === String(ownerId(cfg) || '')
   return isOwnerOf(cfg, String(userId), scope.platform, scope.botId)
 }
 

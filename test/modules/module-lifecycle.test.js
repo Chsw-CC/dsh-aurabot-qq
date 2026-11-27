@@ -190,7 +190,7 @@ test('运行和同步收尾的 core.setConfig 合并配置，迟到的回调不�
   const core = { hub: { subagentFor: () => {} }, setConfig: (next) => f.setConfig(next) }
   const f = fixture(t, { core })
   const initial = {
-    ...f.config(), botQQ: '10000001', owners: [{ platform: 'qq', userId: '10000002' }], enabled: true,
+    ...f.config(), owners: [{ platform: 'qq', userId: '10000002' }], enabled: true,
     dryRun: false, setupDone: true, voice: { enabled: true, speed: 1.2 },
   }
   f.setConfig(initial)
@@ -428,8 +428,8 @@ test('主动发言只在指定实例确认收件后记入该会话', async t => 
     }
   `)
   await f.modules.sync()
-  assert.deepEqual(spoken.map(([room, segments, options]) => [JSON.parse(room), segments[0].data.text, options.proactiveCause]), [
-    [['fixture', 'a', 'group', '1'], '主动消息', '提醒'],
-    [['fixture', 'a', 'group', '1'], '默认原因', 'module:say-log'],
+  assert.deepEqual(spoken.map(([room, segments, options]) => [room, segments[0].data.text, options.proactiveCause]), [
+    ['group:1#fixture/a', '主动消息', '提醒'],
+    ['group:1#fixture/a', '默认原因', 'module:say-log'],
   ])
 })

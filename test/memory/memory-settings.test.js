@@ -28,7 +28,7 @@ test('常驻记忆按面板上限截断，默认比旧的 600 更宽', () => {
   const mem = store(mk({ residentMaxChars: 250 }))
   mem.setStyle('qq:' + owner, ['第一条很长的说话方式'.repeat(5), '第二条很长的说话方式'.repeat(5), '第三条很长的说话方式'.repeat(5)])
   mem.setInsights('qq:' + owner, ['第一条很长的相处经验'.repeat(5), '第二条很长的相处经验'.repeat(5)])
-  const ctx = mem.contextFor({ kind: 'private', userId: owner, chatId: 'private:' + owner }, 's1')
+  const ctx = mem.contextFor({ kind: 'private', userId: owner, chatId: `private:${owner}#qq/adapter-qq-onebot-v11` }, 's1')
   assert.ok(ctx.length <= 251, '应该按 250 字截断，实际 ' + ctx.length)
   assert.ok(ctx.endsWith('…'))
 })

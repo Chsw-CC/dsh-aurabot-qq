@@ -83,15 +83,15 @@ test('注入的格式要求里带标记', () => {
 // 本来就不带标记；照标记去校验会把决断反复打回，最后判成不发，模块消息永远发不出去。
 test('markerApplies：真人会话要标记，system: 会话不要', () => {
   const on = { chat: { replyMarker: { enabled: true } } }
-  assert.equal(markerApplies(on, 'private:3479382784'), true)
-  assert.equal(markerApplies(on, 'group:941644689'), true)
+  assert.equal(markerApplies(on, 'private:3479382784#qq/adapter-qq-onebot-v11'), true)
+  assert.equal(markerApplies(on, 'group:941644689#qq/adapter-qq-onebot-v11'), true)
   assert.equal(markerApplies(on, 'system:purpose-broker'), false)
   assert.equal(markerApplies(on, 'system:bili'), false)
 })
 
 test('markerApplies：开关关掉谁都不校验', () => {
   const off = { chat: { replyMarker: { enabled: false } } }
-  assert.equal(markerApplies(off, 'private:3479382784'), false)
-  assert.equal(markerApplies({}, 'private:3479382784'), false)
-  assert.equal(markerApplies(null, 'private:3479382784'), false)
+  assert.equal(markerApplies(off, 'private:3479382784#qq/adapter-qq-onebot-v11'), false)
+  assert.equal(markerApplies({}, 'private:3479382784#qq/adapter-qq-onebot-v11'), false)
+  assert.equal(markerApplies(null, 'private:3479382784#qq/adapter-qq-onebot-v11'), false)
 })

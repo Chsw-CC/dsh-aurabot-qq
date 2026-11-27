@@ -36,7 +36,7 @@ test('QQ 消息入口执行已授权重开，拒绝未授权的全局开关和�
   t.after(() => mock.close())
   const config = { enabled: true, owners: [{ platform: 'qq', userId: String(owner) }], botQQ: '20000002',
     allow: { private: [guest], groups: ['30000003'] }, commandAllow: { reset: [guest], model: [guest], 'ext:probe:hello': [guest] },
-    onebot: { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token }, merge: { enabled: false }, modules: { commands: { enabled: true } } }
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } }, merge: { enabled: false }, modules: { commands: { enabled: true } } }
   writeFileSync(join(dir, 'config.json'), JSON.stringify(config))
   mkdirSync(join(dir, 'modules', 'probe'), { recursive: true })
   writeFileSync(join(dir, 'modules', 'probe', 'index.mjs'), `export const name = 'probe'
@@ -47,7 +47,7 @@ export function apply(ctx) {
     }
   })
 }`)
-  writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [`private:${guest}`]: { sessionId: 'old-session' } } }))
+  writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [`private:${guest}#qq/adapter-qq-onebot-v11`]: { sessionId: 'old-session' } } }))
   const fake = createFakeDsh({ brain: async () => '' })
   const { apply } = await import('../../packages/app/index.ts')
   const api = apply(fake.ctx)
@@ -76,7 +76,7 @@ export function apply(ctx) {
   assert.equal((await fake.call('/state')).json().config.commandAllow.status.includes(guest), false)
   assert.equal((await fake.call('/state')).json().config.commandAllow.mood.includes(guest), true)
   await api.hub.onMessage(message('/reset'))
-  assert.equal(JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats[`private:${guest}`], undefined)
+  assert.equal(JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats[`private:${guest}#qq/adapter-qq-onebot-v11`], undefined)
   assert.deepEqual(fake.ctx.workspaceRegistry.archivedSessionIds, ['old-session'])
   await api.hub.onMessage(message('/off'))
   assert.equal((await fake.call('/state')).json().config.enabled, true)
@@ -86,13 +86,13 @@ export function apply(ctx) {
   for (let i = 0; i < 50 && !globalThis.__delegatedProbe; i++) await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(globalThis.__delegatedProbe, 1)
   const sessions = JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8'))
-  sessions.chats['group:30000003'] = { sessionId: 'group-session' }
+  sessions.chats['group:30000003#qq/adapter-qq-onebot-v11'] = { sessionId: 'group-session' }
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify(sessions))
   await api.hub.onMessage(message('/reset', true))
   mock.push({ ...message('/hello', true), message_id: 125 })
   await new Promise(resolve => setTimeout(resolve, 60))
   assert.equal(globalThis.__delegatedProbe, 1)
-  assert.equal(JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats['group:30000003'].sessionId, 'group-session')
+  assert.equal(JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats['group:30000003#qq/adapter-qq-onebot-v11'].sessionId, 'group-session')
 })
 
 test('模型选择按登录身份与房间保存，重启后可单独清除', t => {

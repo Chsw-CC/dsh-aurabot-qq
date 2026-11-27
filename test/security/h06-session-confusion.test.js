@@ -35,9 +35,9 @@ before(async () => {
   const { createFakeDsh } = await import('../helpers/fake-dsh.js')
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, dryRun: false, setupDone: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }],
+    enabled: true, dryRun: false, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER, GUEST], groups: [G555] },
-    onebot: { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token },
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
     memory: { enabled: false },
@@ -73,10 +73,10 @@ test('H06-a：resetChat 归档旧会话后，旧一轮的回复不得投递到 Q
   // 旧一轮：挂着不结束
   mock.push(priv(GUEST, 'H06-HANG 旧一轮'))
   await globalThis.__h06.hangWaitStarted(1) // 等 brain 真正跑起来（senders/turnState 已记录）
-  const oldSid = sidOf(`private:${GUEST}`)
+  const oldSid = sidOf(`private:${GUEST}#qq/adapter-qq-onebot-v11`)
   assert.ok(oldSid, '旧会话应已创建')
   // 归档旧会话：映射删除、turnState 删除
-  assert.equal(api.hub.resetChat(`private:${GUEST}`), true, 'resetChat 应成功')
+  assert.equal(api.hub.resetChat(`private:${GUEST}#qq/adapter-qq-onebot-v11`), true, 'resetChat 应成功')
   // 放开旧一轮：它结束时 chatId 反查不到，必须静默丢弃
   globalThis.__h06.hangRelease()
   await until(() => fake.turns.some((t) => t.sessionId === oldSid), 5000)
@@ -84,11 +84,11 @@ test('H06-a：resetChat 归档旧会话后，旧一轮的回复不得投递到 Q
   const sends = sentTexts().slice(sentBefore)
   assert.ok(!sends.some((s) => s.includes('H06-旧回复')), '旧一轮的回复不能在归档后发到 QQ')
   // 旧会话已被归档，映射里不该再有它
-  assert.notEqual(sidOf(`private:${GUEST}`), oldSid, '旧会话映射已删，新消息要开新会话')
+  assert.notEqual(sidOf(`private:${GUEST}#qq/adapter-qq-onebot-v11`), oldSid, '旧会话映射已删，新消息要开新会话')
   // 新消息开新会话并正常回复（旧一轮残留的 running/busy 不得吞掉新消息）
   mock.push(priv(GUEST, 'H06 新一轮你好'))
   await until(() => fake.turns.some((t) => t.sessionId !== oldSid && String(t.userText).includes('新一轮你好')), 8000)
-  const newSid = sidOf(`private:${GUEST}`)
+  const newSid = sidOf(`private:${GUEST}#qq/adapter-qq-onebot-v11`)
   assert.notEqual(newSid, oldSid, '新消息必须用新会话')
   await until(() => sentTexts().some((s) => s.includes('H06-新回复')), 8000)
 })
@@ -97,7 +97,7 @@ test('H06-b：主人私聊与白名单私聊会话互不串，跨聊天活跃不
   // 白名单私聊挂一轮
   mock.push(priv(GUEST, 'H06-HANG guest hang'))
   await globalThis.__h06.hangWaitStarted(2) // 第二次挂起真正开跑
-  const guestSid = sidOf(`private:${GUEST}`)
+  const guestSid = sidOf(`private:${GUEST}#qq/adapter-qq-onebot-v11`)
   assert.ok(guestSid, '白名单会话应已创建')
   assert.equal(api.hub.turnHasOwner(guestSid), false, '白名单私聊挂起期间不因主人身份升权')
   assert.equal(api.hub.turnSendersAllOwner(guestSid), false, 'turnSendersAllOwner 对白名单私聊必须是 false')
@@ -105,10 +105,10 @@ test('H06-b：主人私聊与白名单私聊会话互不串，跨聊天活跃不
   const sentBeforeOwner = mock.sent('send_private_msg').length
   mock.push(priv(OWNER, 'H06 主人在自己私聊说话'))
   await until(() => mock.sent('send_private_msg').length > sentBeforeOwner, 8000)
-  const ownerSid = sidOf(`private:${OWNER}`)
+  const ownerSid = sidOf(`private:${OWNER}#qq/adapter-qq-onebot-v11`)
   assert.ok(ownerSid && ownerSid !== guestSid, '主人私聊和白名单私聊必须是两个会话')
-  assert.equal(api.hub.chatOfSession(ownerSid), `private:${OWNER}`, '主人会话映射正确')
-  assert.equal(api.hub.chatOfSession(guestSid), `private:${GUEST}`, '白名单会话映射正确')
+  assert.equal(api.hub.chatOfSession(ownerSid), `private:${OWNER}#qq/adapter-qq-onebot-v11`, '主人会话映射正确')
+  assert.equal(api.hub.chatOfSession(guestSid), `private:${GUEST}#qq/adapter-qq-onebot-v11`, '白名单会话映射正确')
   assert.equal(api.hub.turnSendersAllOwner(guestSid), false, '主人在别的聊天活跃，白名单会话仍不得升权')
   // 各回各的：回复发给各自的私聊，不串
   const texts = sentTexts()
@@ -123,7 +123,7 @@ test('H06-c：directOwner（面板直接打字）当轮有效，轮次结束必�
   const sentBeforeC = mock.sent('send_private_msg').length
   mock.push(priv(GUEST, 'H06 第一轮'))
   await until(() => mock.sent('send_private_msg').length > sentBeforeC, 8000)
-  const sid = sidOf(`private:${GUEST}`)
+  const sid = sidOf(`private:${GUEST}#qq/adapter-qq-onebot-v11`)
   // 模拟主人在 DSH 面板往这个会话里直接打字（DSH 会发 user/message + source.kind=user）
   const agent = fake.agents.get(sid)
   assert.ok(agent, '会话 agent 应存在')

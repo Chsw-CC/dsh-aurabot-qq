@@ -1,4 +1,4 @@
-import { ownerId } from '../../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import { createMessageMedia } from './media/context.ts'
 import { createTimeline } from './store/timeline.ts'
 import { createSessionReset } from './session/reset.ts'
@@ -14,10 +14,10 @@ import { ignoredGroupMember } from '../../../../src/chat/inbound/filter/member-f
 
 import { createDeliverySources } from './delivery/sources.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { groupOf, isGroupRoom, isLegacyScope } from '../../../../src/core/bot/room.ts'
+import { groupOf, isGroupRoom } from '../../../../src/core/bot/room.ts'
 import { parseReply, bubbleDelay, itemsToLine, cleanOutboundText, cleanOutboundSegments,
   tidyPunctuation, hasSuspectTagShape } from '../../../../src/chat/reply/index.ts'
-import { checkAllowed, groupResponseMode, isOwner } from '../../../../src/chat/policy/rules/access.ts'
+import { checkAllowed, groupResponseMode, isOwner, privateCapabilityAllowed } from '../../../../src/chat/policy/rules/access.ts'
 import { createFaces } from '../../../adapters/qq/onebot-v11/src/face/index.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
@@ -33,6 +33,7 @@ import { createTurnState } from './turn/turn-state.ts'
 import { createStats } from './store/stats.ts'
 import { stickerHint } from './format/sticker.ts'
 import { createMediaScope, type AccountMedia } from './media/account.ts'
+import { createOutbox } from './delivery/outbox.ts'
 import { createGroupEvents } from './events/group.ts'
 import { createNoticeHandler } from './events/notices.ts'
 import { createSubagent } from './subagent/index.ts'
@@ -45,13 +46,13 @@ import { createCapture } from './turn/capture.ts'
 import { captureStore, sessionKey, simulationStore } from './context/context.ts'
 
 export function createHub({
-  scope = null,
+  scope,
   dsh,
   getConfig,
   log,
   bot: botOf,
-  outbox,
   stickers,
+  outbox: injectedOutbox,
   tts,
   asr,
   buildTools,
@@ -70,7 +71,7 @@ export function createHub({
   toolsGeneration,
   capabilitiesOf,
   askModel,
-}) {
+}: Record<string, any>) {
   const mood = () =>
     (typeof moodEffects === 'function' ? moodEffects() : null) || {
       sticker: 1,
@@ -102,18 +103,17 @@ export function createHub({
   const ENGAGE_MS = 3 * 60_000
   const { refreshFriends, isFriend, membersOf, userName } = createDirectory(botOf, log)
 
-  const legacyScope = !scope || isLegacyScope(scope.platform, scope.botId)
-  const scopeDir = legacyScope ? [] : ['bots', `${scope.platform}-${scope.botId}`.replace(/[^\w.-]/g, '_')]
-  const localMedia = hooks?.media ? undefined : createMediaScope(
+  const scopeDir = ['bots', `${scope.platform}-${scope.botId}`.replace(/[^\w.-]/g, '_')]
+  const localMedia = createMediaScope(
     () => botOf()?.status === 'online' ? String(botOf().selfId || '') || null : null,
-    log, [...scopeDir, 'primary-media'])
+    log, [...scopeDir, 'media'])
   let previousMedia: AccountMedia | undefined
   function clearGroupMedia() {
     for (const cache of Object.values(groups)) cache.clear()
     sentIds.clear()
   }
   function currentMedia(): AccountMedia | undefined {
-    const next = disposed ? undefined : hooks?.media ? hooks.media() : localMedia.current()
+    const next = disposed ? undefined : localMedia.current()
     if (next && next !== previousMedia) {
       next.signal.addEventListener('abort', clearGroupMedia, { once: true })
     }
@@ -147,7 +147,7 @@ export function createHub({
   const saidElsewhere = new Map() // chatId → [{ at, text }]  别处安排她在这里发的话，下次这个聊天交给她时补进去
   const proactiveLogAt = new Map() // chatId → 已从流水补进过一次的最大时间戳（重启后回捞用，避免同一批重复注入）
   const { outputSources, outputScope, sourcesFor, cleaningFor } = createDeliverySources(
-    () => ownerId(getConfig()),
+    (chatId) => isOwnerRoom(getConfig(), chatId),
     (chatId) => hooks?.secrets?.({ chatId }) ?? [],
     (message) => log.warn(message),
   )
@@ -178,6 +178,7 @@ export function createHub({
   }
 
   const sentIds = new Set()
+  const outbox = injectedOutbox ?? createOutbox({ file: dataDir(...scopeDir, 'outbox.json'), log: log.child?.('outbox') ?? log })
   const stats = createStats({ file: dataDir(...scopeDir, 'stats.json'), log })
   const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } = createTimeline({
     getConfig,
@@ -257,6 +258,18 @@ export function createHub({
     flushOutbox,
   } = outbound
 
+  const turnContext = (where) => {
+    const chat = where?.chat
+    const id = chat?.kind === 'private' ? chat.userId : chat?.kind === 'group' ? chat.groupId : ''
+    const account = botOf()
+    const target = id && account ? { platform: account.platform, botId: account.id, type: chat.kind, id: String(id) } : undefined
+    return {
+      ...where, target,
+      actors: () => turnSenders(where.sessionId),
+      delegated: (capability) => privateCapabilityAllowed(getConfig(), chat, capability),
+    }
+  }
+  const turnHooks = hooks?.prompt ? { ...hooks, prompt: (content, info) => hooks.prompt(content, turnContext(info)) } : hooks
   const bindings = createSessionBindings({
     log,
     getConfig,
@@ -264,13 +277,13 @@ export function createHub({
     outbound,
     cleaningFor,
     assertActive,
-    buildTools,
-    hooks,
+    buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
+    hooks: turnHooks,
     toolsGeneration,
     turnState,
     turnGuard,
     isDisposed,
-    contextProviders,
+    contextProviders: (contextProviders || []).map((provider) => (where) => provider(turnContext(where))),
     sourcesFor,
     outputSources,
   })
@@ -315,6 +328,7 @@ export function createHub({
     log,
     hooks,
     stickers,
+  outbox: injectedOutbox,
     groupRefs,
     groupSaid,
     groupEngaged,
@@ -428,6 +442,7 @@ export function createHub({
     systemStarting,
     map,
     personaDataRoots,
+    scope,
   })
 
   const { capture, simulateTurn } = createCapture({ captureStore, simulationStore, turnState, sessionKey })
@@ -453,13 +468,14 @@ export function createHub({
       proactiveLogAt,
       outputSources,
     },
-    hooks,
+    hooks: turnHooks,
     release,
     startTyping,
     applyGroupGate,
     turnSendersAllOwner,
   })
   const { resetChat, resetPersonChat, resetSessions } = createSessionReset({
+    scope,
     dsh,
     getConfig,
     log,
@@ -589,7 +605,7 @@ export function createHub({
     outputSources.clear()
     disposeSessions()
     previousMedia?.signal.removeEventListener('abort', clearGroupMedia)
-    localMedia?.dispose()
+    localMedia.dispose()
     clearGroupMedia()
     previousMedia = undefined
 
@@ -597,6 +613,8 @@ export function createHub({
   }
 
   return {
+    bot: botOf,
+    scope,
     dispose,
 
     cleanOutbound: (chatId, text) => cleanOutboundText(String(text ?? ''), cleaningFor(chatId)),

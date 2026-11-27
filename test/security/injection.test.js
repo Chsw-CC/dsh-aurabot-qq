@@ -71,12 +71,12 @@ test('F4：群聊不把无主 diary/事件带进上下文和回忆', () => {
   const canary = 'OWNER_PRIVATE_DIARY_CANARY_H03'
   store.add({ text: canary + '：主人今天一个人吃了外卖', source: 'diary', importance: 0.6 })
 
-  const groupCtx = store.contextFor({ kind: 'group', groupId: '7', chatId: 'group:7' }, 's-g')
+  const groupCtx = store.contextFor({ kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-qq-onebot-v11' }, 's-g')
   assert.doesNotMatch(groupCtx, /CANARY_H03/, '群聊常驻上下文不能带无主日记')
 
-  const groupHint = store.recallHint({ kind: 'group', groupId: '7', chatId: 'group:7' }, '外卖 CANARY')
+  const groupHint = store.recallHint({ kind: 'group', groupId: '7', chatId: 'group:7#qq/adapter-qq-onebot-v11' }, '外卖 CANARY')
   assert.doesNotMatch(groupHint, /CANARY_H03/, '群聊回忆不能带无主日记')
 
-  const ownerCtx = store.contextFor({ kind: 'private', userId: owner, chatId: `private:${owner}` }, 's-o')
+  const ownerCtx = store.contextFor({ kind: 'private', userId: owner, chatId: `private:${owner}#qq/adapter-qq-onebot-v11` }, 's-o')
   assert.match(ownerCtx, /CANARY_H03/, '主人私聊仍可见自己的日记')
 })

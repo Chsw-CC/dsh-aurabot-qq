@@ -5,7 +5,6 @@ import type { InboundMessage } from '../../src/types/adapter/adapter.ts'
 import type { Pipeline, PipelineResult } from '../../src/core/pipeline/index.ts'
 import { Session } from '../../src/core/pipeline/session.ts'
 import type { createHttp } from './http.ts'
-import { defaultOneBotId } from './onebot.ts'
 
 function debugBot(platform: string) {
   const sent: Array<{ method: string; target: string; content: unknown }> = []
@@ -41,7 +40,7 @@ export function registerDebugRoutes(
     const userId = String(b.userId || 'debug')
     const platform = String(b.platform || 'qq')
     const { stub, sent } = debugBot(platform)
-    const bot = adapterRegistry.get(String(b.botId || defaultOneBotId), platform) ?? stub
+    const bot = adapterRegistry.get(String(b.botId || adapterRegistry.list().find(row => row.platform === platform)?.id || ''), platform) ?? stub
     const session = new Session({
       bot,
       type,

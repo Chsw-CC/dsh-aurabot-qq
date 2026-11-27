@@ -16,7 +16,7 @@ const OWNER = '10000001'
 const BOT = '20000002'
 const MAP = join(dataDir, 'sessions.json')
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, debug: false, setupDone: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, dryRun: true, debug: false, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [] },
   onebot: {},
   voice: { enabled: false }, merge: { enabled: false },
@@ -29,7 +29,7 @@ const api = host.apply(fake.ctx)
 await api.ready
 await new Promise((r) => setTimeout(r, 400))
 
-const CHAT = `private:${OWNER}`
+const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const entry = () => JSON.parse(readFileSync(MAP, 'utf8')).chats[CHAT] || {}
 const say = (text) => api.hub.onMessage({

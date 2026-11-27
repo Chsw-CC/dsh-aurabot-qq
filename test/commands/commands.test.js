@@ -42,21 +42,21 @@ function deps() {
     },
   }
 }
-const grp = { kind: 'group', chatId: 'group:555', groupId: '555', userId: '10000001' }
-const priv = { kind: 'private', chatId: 'private:10000001', userId: '10000001' }
+const grp = { kind: 'group', chatId: 'group:555#qq/adapter-qq-onebot-v11', groupId: '555', userId: '10000001' }
+const priv = { kind: 'private', chatId: 'private:10000001#qq/adapter-qq-onebot-v11', userId: '10000001' }
 
 test('/silent 和 /active：按聊天闭嘴，带分钟数会自己解除', async () => {
   const { d, calls } = deps()
   assert.match(await runCommand(parseCommand('/silent'), grp, d), /不说话/)
-  assert.equal(d.mutes.muted('group:555'), true)
-  assert.equal(d.mutes.muted('private:10000001'), false, '只影响这个群')
+  assert.equal(d.mutes.muted('group:555#qq/adapter-qq-onebot-v11'), true)
+  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11'), false, '只影响这个群')
   await runCommand(parseCommand('/active'), grp, d)
-  assert.equal(d.mutes.muted('group:555'), false)
+  assert.equal(d.mutes.muted('group:555#qq/adapter-qq-onebot-v11'), false)
   assert.deepEqual(calls.map((c) => c[0]), ['leave', 'join'])
 
   await runCommand(parseCommand('/闭嘴 10'), priv, d)
-  assert.equal(d.mutes.muted('private:10000001'), true)
-  assert.equal(d.mutes.muted('private:10000001', Date.now() + 11 * 60_000), false, '10 分钟后自动解除')
+  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11'), true)
+  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11', Date.now() + 11 * 60_000), false, '10 分钟后自动解除')
 })
 
 test('/quiet /chatty /normal 改这个群的插话频率', async () => {
@@ -79,7 +79,7 @@ test('/off /on /status /remember /reset /help', async () => {
   assert.match(await runCommand(parseCommand('/status'), grp, d), /心情：开心[\s\S]*主动加入话题：开；窗口内接话：开/)
   assert.equal(await runCommand(parseCommand('/记住 我不吃香菜'), priv, d), '记住了')
   await runCommand(parseCommand('/reset'), grp, d)
-  assert.deepEqual(calls.filter((c) => c[0] !== 'join' && c[0] !== 'leave'), [['remember', '我不吃香菜'], ['reset', 'group:555']])
+  assert.deepEqual(calls.filter((c) => c[0] !== 'join' && c[0] !== 'leave'), [['remember', '我不吃香菜'], ['reset', 'group:555#qq/adapter-qq-onebot-v11']])
   assert.match(await runCommand(parseCommand('/help'), priv, d), /\/silent/)
 })
 

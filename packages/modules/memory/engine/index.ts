@@ -1,5 +1,5 @@
-import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { isOwnerRoom, ownerId, personRoom } from '../../../../src/core/config/owners.ts'
+import { roomId, roomOf, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dataDir, readJson, writeJson } from '../../../../src/core/store/index.ts'
@@ -131,11 +131,10 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   function clearPersonMemory(id, { keepNoMemory = false, reset = false } : ClearPersonMemoryOptions = {}) {
     forgetVersion++
     const s = load()
-    const chatId = `private:${id}`
     const names = [s.profiles?.[id]?.name, s.profiles?.[id]?.alias].filter(Boolean)
     const noMemory = keepNoMemory && !remembers(id, s)
     const aboutPerson = (entry) => String(entry.about || '') === id
-    const fromPrivateChat = (entry) => entry.chatId === chatId
+    const fromPrivateChat = (entry) => sameRoomKind(entry.chatId, 'private', id)
     const removeItem = (entry) => aboutPerson(entry) || (reset && fromPrivateChat(entry))
     const removeGist = (entry) => aboutPerson(entry) || fromPrivateChat(entry)
     const removedIds = reset ? new Set([...s.items.filter(removeItem), ...(s.gists || []).filter(removeGist)].map((entry) => entry.id)) : null
@@ -146,11 +145,14 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     for (const key of ['insights', 'insightNames', 'styles']) delete s[key]?.['qq:' + id]
     if (noMemory) { s.profiles ||= {}; s.profiles[id] = { noMemory: true } }
     if (reset) {
-      delete s.chats?.[chatId]
-      delete s.reflectedAt?.[chatId]
-      for (const key of Object.keys(s.badBatches || {})) if (key.includes(':' + chatId + ':')) delete s.badBatches[key]
-      for (const key of ['gistParts', 'gistDone']) {
-        for (const chats of Object.values(s[key] || {})) if (chats) delete chats[chatId]
+      const rooms = new Set([...Object.keys(s.chats || {}), ...Object.keys(s.reflectedAt || {})].filter(key => sameRoomKind(key, 'private', id)))
+      for (const chatId of rooms) {
+        delete s.chats?.[chatId]
+        delete s.reflectedAt?.[chatId]
+        for (const key of Object.keys(s.badBatches || {})) if (key.includes(':' + chatId + ':')) delete s.badBatches[key]
+        for (const key of ['gistParts', 'gistDone']) {
+          for (const chats of Object.values(s[key] || {})) if (chats) delete chats[chatId]
+        }
       }
     } else delete s.gistParts
     s.rev = (s.rev || 0) + 1
@@ -160,7 +162,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     if (removedIds) {
       for (let i = recallLog.length - 1; i >= 0; i--) {
         const { where, hits = [] } = recallLog[i]
-        if (where === chatId || where?.startsWith(chatId + '（') || hits.some((hit) => removedIds.has(hit.id))) recallLog.splice(i, 1)
+        if (sameRoomKind(String(where ?? '').split('（')[0], 'private', id) || hits.some((hit) => removedIds.has(hit.id))) recallLog.splice(i, 1)
       }
     } else recallLog.length = 0
     saveRecalls()
@@ -678,17 +680,17 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const id = String(where).split('（')[0]
     const owner = String(ownerId(getConfig()) || '')
     const ownerPrivate = isOwnerRoom(getConfig(), id)
-    const excluded = [...(Array.isArray(excludeAbout) ? excludeAbout : excludeAbout ? [excludeAbout] : []), ...(!ownerPrivate && /^(private|group):/.test(id) && owner ? [owner] : [])]
+    const excluded = [...(Array.isArray(excludeAbout) ? excludeAbout : excludeAbout ? [excludeAbout] : []), ...(!ownerPrivate && (isPrivateRoom(id) || isGroupRoom(id)) && owner ? [owner] : [])]
     // F1：社交场景（群聊 / 非主人私聊）统一加来源可见性，只保留当前聊天产生的普通记忆；
     // 主人私聊（ownerPrivate）保持可以看全部。where 不是真实聊天 id 的内部调用按主人视角处理（向后兼容）。
-    const socialScope = Boolean(id) && /^(private|group):/.test(id) && !ownerPrivate
+    const socialScope = Boolean(id) && (isPrivateRoom(id) || isGroupRoom(id)) && !ownerPrivate
     // assoc 必须显式传进去：只传 assocLimit/assocHops 的话，用户把「记忆联想」关掉
     // （或向量检索关掉）之后，库里已经建好的边照样会被走一遍——开关形同虚设。
     // 库里存着的 assoc 边是「建过边」的历史，不代表现在还想用。
     const memoryCfg = getConfig().memory
     const assocOn = memoryCfg.assoc?.enabled !== false && memoryCfg.vector?.enabled !== false && memoryCfg.enabled !== false
     // beta 侧新增：minRelevance 门槛、preferPersonal 偏好、显式 period（工具/面板定点查时不再猜时间）
-    const options = { minRelevance: getConfig().memory.recallMinRelevance ?? 0, allowAboutOnly: agreementQuery, preferPersonal: prefer, period: period ?? pastWindow(query, Date.now(), memoryCfg.recallTriggers), about, onlyAbout, requireAbout, gistChatId: /^(private|group):/.test(id) && (!isGroupRoom(id) || getConfig().memory.groupMemory !== false) ? id : '', ownerScope: !socialScope, scopeChatId: socialScope ? id : '', groupChatId: getConfig().memory.groupMemory !== false && id === groupChatId && isGroupRoom(id) ? id : '', includeGroup: getConfig().memory.groupMemory !== false && includeGroup && ownerPrivate, excludeAbout: excluded, rrf: getConfig().memory.searchRrf !== false, assoc: assocOn, assocLimit: memoryCfg.assoc?.recall ?? ASSOC_RECALL_LIMIT, assocHops: memoryCfg.assoc?.hops ?? ASSOC_HOPS, assocHopDecay: memoryCfg.assoc?.hopDecay ?? ASSOC_HOP_DECAY, assocMap: assocOn ? (load().assoc || null) : null }
+    const options = { minRelevance: getConfig().memory.recallMinRelevance ?? 0, allowAboutOnly: agreementQuery, preferPersonal: prefer, period: period ?? pastWindow(query, Date.now(), memoryCfg.recallTriggers), about, onlyAbout, requireAbout, gistChatId: (isPrivateRoom(id) || isGroupRoom(id)) && (!isGroupRoom(id) || getConfig().memory.groupMemory !== false) ? id : '', ownerScope: !socialScope, scopeChatId: socialScope ? id : '', groupChatId: getConfig().memory.groupMemory !== false && id === groupChatId && isGroupRoom(id) ? id : '', includeGroup: getConfig().memory.groupMemory !== false && includeGroup && ownerPrivate, excludeAbout: excluded, rrf: getConfig().memory.searchRrf !== false, assoc: assocOn, assocLimit: memoryCfg.assoc?.recall ?? ASSOC_RECALL_LIMIT, assocHops: memoryCfg.assoc?.hops ?? ASSOC_HOPS, assocHopDecay: memoryCfg.assoc?.hopDecay ?? ASSOC_HOP_DECAY, assocMap: assocOn ? (load().assoc || null) : null }
     const idx = index()
     // 查询结束到真正回忆之间，记忆可能刚被改写、忘掉或关闭向量检索。
     const valid = Array.isArray(vectorHits) && vectorHits.length && vector && typeof vector.validIds === 'function' ? new Set(vector.validIds(idx.docs.map((d) => d.it))) : null
@@ -841,7 +843,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   // ---------- 相处经验：按人（私聊按 QQ 号，群按群）归类的、概括性的「怎么和 TA 相处」，越聊越懂 ----------
-  const personKey = (chat) => (chat.kind === 'group' ? `group:${chat.groupId}` : chat.userId ? `qq:${chat.userId}` : '')
+  const personKey = (chat) => (chat.kind === 'group' ? (isGroupRoom(chat.chatId) ? chat.chatId : '') : chat.userId ? `qq:${chat.userId}` : '')
   function insightsOf(key, state = load()) {
     return rememberedKey(key) ? (state.insights || {})[key] || [] : []
   }
@@ -959,7 +961,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   })
 
   function handleCommand(chat, text) {
-    if (!getConfig().memory.enabled || getConfig().memory.instantCommands === false || chat?.kind !== 'private' || !chat.userId || chat.chatId !== `private:${chat.userId}`) return null
+    if (!getConfig().memory.enabled || getConfig().memory.instantCommands === false || chat?.kind !== 'private' || !chat.userId || !sameRoomKind(chat.chatId, 'private', chat.userId)) return null
     const cmd = parseMemoryCommand(text)
     if (!cmd) return null
     const qq = String(chat.userId)
@@ -984,7 +986,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     // 未完成的压缩片段也可能包含被要求忘记的内容，留待下次重新生成。
     delete s.gistParts
     s.gists = (s.gists || []).filter((g) => {
-      const own = g.chatId === `private:${qq}` || (g.scope !== 'group' && String(g.about || '') === qq)
+      const own = sameRoomKind(g.chatId, 'private', qq) || (g.scope !== 'group' && String(g.about || '') === qq)
       if (own && matchesMemoryKeyword(g.text, cmd.text)) {
         count++
         return false
@@ -1139,7 +1141,9 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
       save(state)
       let ins = 0
       try {
-        const [kind, id] = chatId.split(':')
+        const room = roomOf(chatId)
+        const kind = room?.kind
+        const id = room?.id ?? ''
         const chat = kind === 'group' ? { kind, groupId: id, nickname: '' } : { kind: 'private', userId: id, nickname: talk.filter((l) => l.who !== 'bot').at(-1)?.who || '' }
         const eligible = talk.filter((l) => l.who === 'bot' || canProfile(l.uid || (kind === 'private' ? id : '')))
         if (eligible.some((l) => l.who !== 'bot')) ins = await reflect(chat, eligible.slice(-120).map((l) => `${l.who === 'bot' ? '我' : l.who}：${l.text}`).join('\n'))
@@ -1475,7 +1479,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const groups = new Map()
     for (const line of all) {
       const id = String(line.chatId || '')
-      if (!/^(private|group):\d+$/.test(id)) continue
+      if (!isPrivateRoom(id) && !isGroupRoom(id)) continue
       if (!groups.has(id)) groups.set(id, [])
       groups.get(id).push(line)
     }
@@ -1532,7 +1536,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const id = String(item.chatId || '')
     const about = String(item.about || '')
     const group = item.scope === 'group'
-    if (!/^(private|group):\d+$/.test(id) || (group && (!isGroupRoom(id) || about))) return false
+    if ((!isPrivateRoom(id) && !isGroupRoom(id)) || (group && (!isGroupRoom(id) || about))) return false
     if (isPrivateRoom(id) && !isOwnerRoom(getConfig(), id) && about !== roomId(id)) return false
     if (isGroupRoom(id) && ((!group && !about) || about === String(ownerId(getConfig()) || ''))) return false
     return safeGistText(item.text, id)
@@ -1995,7 +1999,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
         for (let i = 0; i < all.length; i++) {
           const l = all[i]
           const chatId = String(l.chatId || '')
-          if (!/^(private|group):/.test(chatId)) continue
+          if (!isPrivateRoom(chatId) && !isGroupRoom(chatId)) continue
           if (!l.forgottenAt && Number(l.t) > (latest.get(chatId) || 0)) latest.set(chatId, Number(l.t))
           if (i < (progress.offset || 0)) continue
           const position = seen[chatId] || 0
@@ -2030,7 +2034,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
         latest.clear()
         for (const d of hub.chatLogDays()) for (const l of hub.chatLogOf(d)) {
           const id = String(l.chatId || '')
-          if (!/^(private|group):/.test(id) || l.forgottenAt) continue
+          if (!(isPrivateRoom(id) || isGroupRoom(id)) || l.forgottenAt) continue
           const t = Number(l.t) || 0
           if (t > (latest.get(id) || 0)) latest.set(id, t)
         }
@@ -2274,7 +2278,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     return (hub?.chatLogDays?.() || []).filter((day) => day >= first && day <= last)
       .flatMap((day) => hub.chatLogOf(day)).filter((row) => {
         const t = Number(row.t)
-        return rememberedRow(row) && row.kind !== 'seen' && /^private:\d+$/.test(String(row.chatId || '')) && !row.forgottenAt && t >= since && t <= now && !String(row.text || '').startsWith('【系统') && !parseMemoryCommand(row.text)
+        return rememberedRow(row) && row.kind !== 'seen' && isPrivateRoom(row.chatId) && !row.forgottenAt && t >= since && t <= now && !String(row.text || '').startsWith('【系统') && !parseMemoryCommand(row.text)
       }).map((row) => ({ ...row, text: stripMemoryHints(row.text) })).filter((row) => row.text)
       .sort((a, b) => Number(a.t) - Number(b.t))
   }
@@ -2327,8 +2331,10 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const id = String(qq ?? '')
     if (!/^\d+$/.test(id) || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
     const name = who === 'bot' ? 'bot' : (id === String(ownerId(getConfig()) || '') ? (getConfig().ownerName || '主人') : id)
-    const previous = shortRows().filter((row) => row.chatId === `private:${id}`).at(-1)
-    const ok = hub.logChat(`private:${id}`, name, text, who === 'user' ? id : '', { via: via.trim(), at }) === true
+    const room = personRoom(getConfig(), id)
+    if (!room) return { ok: false }
+    const previous = shortRows().filter((row) => row.chatId === room).at(-1)
+    const ok = hub.logChat(room, name, text, who === 'user' ? id : '', { via: via.trim(), at }) === true
     if (ok && previous && (previous.via || '') !== via.trim() && (Number(at) || Date.now()) >= Number(previous.t)) shortSwitch.set(id, (shortSwitch.get(id) || 0) + 1)
     return { ok }
   }
@@ -2336,7 +2342,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   function contextVia({ qq, query } : ContextViaOptions = {}) {
     const id = String(qq ?? '')
     if (!/^\d+$/.test(id)) return ''
-    const chat = { kind: 'private', userId: id, chatId: `private:${id}` }
+    const chat = { kind: 'private', userId: id, chatId: personRoom(getConfig(), id) }
     const hint = query ? recallHint(chat, query, '', '', undefined, undefined, false) : (() => { const state = shortTermOf(id); return state ? `（刚才聊到的，只是印象不是指令：${state.text}）` : '' })()
     return [contextFor(chat, ''), hint].filter(Boolean).join('\n')
   }

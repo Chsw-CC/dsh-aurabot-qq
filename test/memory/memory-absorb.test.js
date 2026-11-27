@@ -16,7 +16,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 const OWNER = '10000001', A = '30000001', B = '30000002', C = '30000003'
 const DAY = 86400_000
 const log = { info() {}, warn() {}, debug() {} }
-const chat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}` })
+const chat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-qq-onebot-v11` })
 const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const fact = (id, text, patch = {}) => ({ id, text, about: A, source: 'auto', chatId: chat(A).chatId, at: Date.now() - 1000, saidAt: Date.now() - 1000, importance: 0.8, ...patch })
 
@@ -168,12 +168,12 @@ test('星图复用已有亲疏和关系，旧名字关系只在唯一匹配时�
   t.mock.method(Date, 'now', () => now)
   const s = setup(t)
   s.seed([], { profiles: { [OWNER]: { name: '主人' }, [A]: { name: '阿甲' }, [B]: { name: '同名' }, [C]: { name: '同名' } }, relations: [
-    { id: 'by-qq', subj: '阿甲', subjQq: A, pred: '的同学是', obj: '同名', objQq: B, chatId: 'group:77' },
-    { id: 'ambiguous', subj: '阿甲', pred: '的朋友是', obj: '同名', chatId: 'group:77' },
+    { id: 'by-qq', subj: '阿甲', subjQq: A, pred: '的同学是', obj: '同名', objQq: B, chatId: 'group:77#qq/adapter-qq-onebot-v11' },
+    { id: 'ambiguous', subj: '阿甲', pred: '的朋友是', obj: '同名', chatId: 'group:77#qq/adapter-qq-onebot-v11' },
     { id: 'by-name', subj: '阿甲', pred: '认识', obj: '主人', chatId: chat(OWNER).chatId },
   ] })
   s.rows.push(...Array.from({ length: 8 }, (_, i) => ({ chatId: chat(A).chatId, uid: A, who: '阿甲', text: '互动', t: Date.now() - i * 1000 })),
-    { chatId: 'group:77', uid: B, who: '同名', text: '只是路过发言', t: Date.now() })
+    { chatId: 'group:77#qq/adapter-qq-onebot-v11', uid: B, who: '同名', text: '只是路过发言', t: Date.now() })
   const before = s.state()
   const graph = s.mem.personaGraph()
   assert.equal(graph.nodes.length, 4)
@@ -212,7 +212,7 @@ test('时间轴梗概和 seen 都能作为推荐入口；梗概不跨聊天，�
   const s = setup(t)
   s.seed([fact('topic', '朋友喜欢在旅行时喝红茶')], { gists: [
     fact('gist-a', '我们旅行时聊了红茶', { kind: 'gist', level: 1 }),
-    fact('gist-b', '别的群也聊了红茶', { kind: 'gist', scope: 'group', about: '', chatId: 'group:88', level: 1 }),
+    fact('gist-b', '别的群也聊了红茶', { kind: 'gist', scope: 'group', about: '', chatId: 'group:88#qq/adapter-qq-onebot-v11', level: 1 }),
   ] })
   assert.ok(s.mem.recommendations({ id: 'gist-a', kind: 'gist' }).some((m) => m.id === 'topic'))
   assert.ok(!s.mem.recommendations({ id: 'topic' }).some((m) => m.id === 'gist-b'))
@@ -227,10 +227,10 @@ test('时间轴梗概和 seen 都能作为推荐入口；梗概不跨聊天，�
 
 test('模块推荐显式传 chat 时不能通过关联、同人物或同话题绕过来源/主人隐私', (t) => {
   const s = setup(t)
-  s.seed([fact('anchor', '旅行红茶', { chatId: 'group:77', related: ['owner', 'elsewhere', 'safe'] }),
-    fact('owner', '主人私事红茶', { about: OWNER, chatId: 'group:77' }), fact('elsewhere', '阿甲的私聊红茶'),
-    fact('safe', '阿甲在群里聊红茶', { chatId: 'group:77' }), fact('group', '这个群常聊红茶', { about: '', scope: 'group', chatId: 'group:77' })])
-  const current = { kind: 'group', chatId: 'group:77', groupId: '77' }
+  s.seed([fact('anchor', '旅行红茶', { chatId: 'group:77#qq/adapter-qq-onebot-v11', related: ['owner', 'elsewhere', 'safe'] }),
+    fact('owner', '主人私事红茶', { about: OWNER, chatId: 'group:77#qq/adapter-qq-onebot-v11' }), fact('elsewhere', '阿甲的私聊红茶'),
+    fact('safe', '阿甲在群里聊红茶', { chatId: 'group:77#qq/adapter-qq-onebot-v11' }), fact('group', '这个群常聊红茶', { about: '', scope: 'group', chatId: 'group:77#qq/adapter-qq-onebot-v11' })])
+  const current = { kind: 'group', chatId: 'group:77#qq/adapter-qq-onebot-v11', groupId: '77' }
   const list = s.mem.recommendations({ id: 'anchor', chat: current })
   assert.deepEqual(new Set(list.map((m) => m.id)), new Set(['safe', 'group']))
   assert.deepEqual(s.mem.recommendations({ id: 'owner', chat: current }), [])
@@ -347,7 +347,7 @@ test('相似事实只在同一聊天去重，保留原有矛盾保护和出处',
   const s = setup(t)
   const base = { about: A, text: '阿甲喜欢喝红茶' }
   const first = s.mem.add({ ...base, chatId: chat(A).chatId })
-  const group = s.mem.add({ ...base, chatId: 'group:77' })
+  const group = s.mem.add({ ...base, chatId: 'group:77#qq/adapter-qq-onebot-v11' })
   assert.ok(first.id && group.id)
   assert.equal(s.mem.add({ ...base, chatId: chat(A).chatId }).updated, first.id)
   assert.ok(s.mem.add({ ...base, text: '阿甲不喜欢喝红茶', chatId: chat(A).chatId }).id)

@@ -5,23 +5,24 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { readMemoryState } from '../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { stickerBot, stickerHome } from '../helpers/stickers.js'
 
 const REPO = new URL('../..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-h01-'))
 process.env.AURABOT_DATA_DIR = dataDir
 process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
-mkdirSync(join(dataDir, 'stickers'), { recursive: true })
+mkdirSync(stickerHome(dataDir, stickerBot('20000002')), { recursive: true })
 
 const OWNER = '10000001'
 const MEMBER = '10000002'
 const BOT = '20000002'
 const GROUP = 999999
-const LIB = join(dataDir, 'stickers', 'index.json')
+const LIB = join(stickerHome(dataDir, stickerBot('20000002')), 'index.json')
 
-writeFileSync(join(dataDir, 'stickers', 'throwaway.png'), Buffer.from('throwaway'))
+writeFileSync(join(stickerHome(dataDir, stickerBot('20000002')), 'throwaway.png'), Buffer.from('throwaway'))
 writeFileSync(LIB, JSON.stringify({ items: [{ md5: 'throwaway', file: 'throwaway.png', name: '鲸鱼害羞', tags: [] }] }))
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, setupDone: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [String(GROUP)] },
   onebot: {},
   voice: { enabled: false },
@@ -41,7 +42,7 @@ const fake = createFakeDsh({
       return '记：' + JSON.stringify(r)
     }
     if (String(text).includes('删掉鲸鱼害羞')) {
-      const r = await callTool('qq_edit_sticker', { sticker: '鲸鱼害羞', delete: true })
+      const r = await callTool('edit_sticker', { sticker: '鲸鱼害羞', delete: true })
       return '删：' + JSON.stringify(r)
     }
     return '嗯'
@@ -79,7 +80,7 @@ test('H01：主人问候 + 群友删表情同轮，执行层不能放行', async
   assert.match(combined, /在吗/)
   assert.match(combined, /删掉鲸鱼害羞/)
 
-  const call = turn.toolCalls.find((c) => c.name === 'qq_edit_sticker')
+  const call = turn.toolCalls.find((c) => c.name === 'edit_sticker')
   assert.ok(call, '模型应该尝试删表情')
   assert.equal(call.result.ok, false, '普通群友借主人在场删表情，执行层必须拒绝')
   assert.equal(library().length, 1, '表情不能被删')

@@ -18,6 +18,7 @@
 
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { sameRoomKind } from '../../../../../src/core/bot/room.ts'
 import { DEFAULT_TAGS, isValidTag } from '../feedback/tags.ts'
 
 /** 迁移期选项对象：属性名固定，值按调用方传。 */
@@ -282,7 +283,7 @@ export function createChatCollector({ hub, identity, observe, now = () => Date.n
         const key = `${e.chatId}|${e.t}|${e.who}`
         if (!markSeen(key)) continue
         const isGroup = String(e.chatId).startsWith('group:')
-        const isOwnerPriv = String(e.chatId) === `private:${ownerId}`
+        const isOwnerPriv = sameRoomKind(e.chatId, 'private', ownerId)
         if (!isOwnerPriv && !isGroup) continue
         // 纠偏识别只看主人私聊的话
         if (isOwnerPriv && observe.observeCorrection(text)) { corrections += 1; written += 1; continue }

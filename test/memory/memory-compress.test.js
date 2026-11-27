@@ -68,7 +68,7 @@ function setup (tag, { memory = {}, reply } = {}) {
 const oldAt = (days = 20) => Date.now() - days * DAY
 const addOld = (mem, text, o = {}) => mem.add({
   text, about: o.about ?? GUEST, aboutName: o.aboutName ?? '小明', source: o.source ?? 'auto',
-  chatId: o.chatId ?? `group:${G555}`, importance: o.importance ?? 0.5, saidAt: o.saidAt ?? oldAt(), ...(o.scope ? { scope: o.scope } : {}),
+  chatId: o.chatId ?? `group:${G555}#qq/adapter-qq-onebot-v11`, importance: o.importance ?? 0.5, saidAt: o.saidAt ?? oldAt(), ...(o.scope ? { scope: o.scope } : {}),
 })
 const abstracts = (mem) => mem.list('').filter((m) => m.source === 'abstract')
 const compressCalls = (asked) => asked.filter((x) => x.system.includes('长期印象')).length
@@ -78,7 +78,7 @@ test('候选筛选：只看够旧的 auto/event/diary，且不同 chatId/不同 
   const now = Date.now()
   const item = (id, o = {}) => ({
     id, text: `记忆${id}`, about: o.about ?? GUEST, aboutName: '小明', source: o.source ?? 'auto',
-    importance: o.importance ?? 0.5, chatId: o.chatId ?? `group:${G555}`, at: o.at ?? (now - 20 * DAY), ...(o.scope ? { scope: o.scope } : {}), ...(o.tier ? { tier: o.tier } : {}), ...(o.compressedAt ? { compressedAt: o.compressedAt } : {}),
+    importance: o.importance ?? 0.5, chatId: o.chatId ?? `group:${G555}#qq/adapter-qq-onebot-v11`, at: o.at ?? (now - 20 * DAY), ...(o.scope ? { scope: o.scope } : {}), ...(o.tier ? { tier: o.tier } : {}), ...(o.compressedAt ? { compressedAt: o.compressedAt } : {}),
   })
   const items = [
     ...['a1', 'a2', 'a3', 'a4'].map((id) => item(id)),
@@ -87,16 +87,16 @@ test('候选筛选：只看够旧的 auto/event/diary，且不同 chatId/不同 
     item('imported', { source: 'import' }),
     item('core', { tier: 'core' }), // 核心不压
     item('done', { compressedAt: now }), // 已压缩的不再选
-    ...['b1', 'b2'].map((id) => item(id, { chatId: `group:${G556}` })), // 另一个聊天，只有 2 条不够
-    ...['g1', 'g2', 'g3', 'g4'].map((id) => item(id, { scope: 'group', about: '', chatId: `group:${G555}` })),
-    ...['o1', 'o2', 'o3', 'o4'].map((id) => item(id, { about: '', chatId: `group:${G555}` })), // 空 about 单独一簇
+    ...['b1', 'b2'].map((id) => item(id, { chatId: `group:${G556}#qq/adapter-qq-onebot-v11` })), // 另一个聊天，只有 2 条不够
+    ...['g1', 'g2', 'g3', 'g4'].map((id) => item(id, { scope: 'group', about: '', chatId: `group:${G555}#qq/adapter-qq-onebot-v11` })),
+    ...['o1', 'o2', 'o3', 'o4'].map((id) => item(id, { about: '', chatId: `group:${G555}#qq/adapter-qq-onebot-v11` })), // 空 about 单独一簇
   ]
   const clusters = compressionClusters(items, { now, afterDays: 14 })
   const keys = clusters.map((c) => c.key).sort()
   assert.deepEqual(keys, [
-    `group|group:${G555}|`,
-    `normal|group:${G555}|`,
-    `normal|group:${G555}|${GUEST}`,
+    `group|group:${G555}#qq/adapter-qq-onebot-v11|`,
+    `normal|group:${G555}#qq/adapter-qq-onebot-v11|`,
+    `normal|group:${G555}#qq/adapter-qq-onebot-v11|${GUEST}`,
   ])
   assert.equal(clusters.find((c) => c.key.includes('group|')).scope, 'group')
   assert.ok(clusters.every((c) => c.ids.length === 4), '每簇 4 条')
@@ -130,7 +130,7 @@ test('压缩：同聊天同 about 的 4 条旧细节 → 一条长期印象；�
   assert.equal(a.tier, 'core')
   assert.equal(a.about, GUEST)
   assert.equal(a.aboutName, '小明')
-  assert.equal(a.chatId, `group:${G555}`)
+  assert.equal(a.chatId, `group:${G555}#qq/adapter-qq-onebot-v11`)
   assert.equal(a.abstractOf.length, 4)
   assert.match(a.text, /小明和群里朋友关系很好/)
   const srcs = mem.list('').filter((m) => m.text.includes('GROUP_DETAIL'))
@@ -188,7 +188,7 @@ test('成本上限：一次整理最多调 2 次压缩模型，剩下的下次�
   // 3 个簇：群 555 两簇（about=GUEST / about=''）+ 主人私聊一簇
   for (let i = 0; i < 4; i++) addOld(mem, `GROUP_DETAIL 群友细节${i}`, { saidAt: oldAt(20 + i) })
   for (let i = 0; i < 4; i++) addOld(mem, `GROUP_OTHER 群里公共细节${i}`, { about: '', saidAt: oldAt(20 + i) })
-  for (let i = 0; i < 4; i++) addOld(mem, `OWNER_DETAIL 主人细节${i}`, { about: OWNER, aboutName: '主人', chatId: `private:${OWNER}`, saidAt: oldAt(20 + i) })
+  for (let i = 0; i < 4; i++) addOld(mem, `OWNER_DETAIL 主人细节${i}`, { about: OWNER, aboutName: '主人', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, saidAt: oldAt(20 + i) })
   const r1 = await mem.consolidate({ includeToday: true })
   assert.equal(r1.compressed, 2)
   assert.equal(compressCalls(asked), 2, '一次整理最多 2 次压缩调用')
@@ -204,12 +204,12 @@ test('成本上限：一次整理最多调 2 次压缩模型，剩下的下次�
 test('压缩按可见性分簇：群里的印象回群，主人私聊的印象只回主人私聊', async () => {
   const { mem } = setup('privacy')
   for (let i = 0; i < 4; i++) addOld(mem, `GROUP_DETAIL 小明第${i}次一起打球`, { saidAt: oldAt(20 + i) })
-  for (let i = 0; i < 4; i++) addOld(mem, `OWNER_DETAIL 主人第${i}次给她买白米饭`, { about: OWNER, aboutName: '主人', chatId: `private:${OWNER}`, saidAt: oldAt(20 + i) })
+  for (let i = 0; i < 4; i++) addOld(mem, `OWNER_DETAIL 主人第${i}次给她买白米饭`, { about: OWNER, aboutName: '主人', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, saidAt: oldAt(20 + i) })
   const r = await mem.consolidate({ includeToday: true })
   assert.equal(r.ok, true)
   assert.equal(r.compressed, 2)
-  const groupAb = abstracts(mem).find((m) => m.chatId === `group:${G555}`)
-  const ownerAb = abstracts(mem).find((m) => m.chatId === `private:${OWNER}`)
+  const groupAb = abstracts(mem).find((m) => m.chatId === `group:${G555}#qq/adapter-qq-onebot-v11`)
+  const ownerAb = abstracts(mem).find((m) => m.chatId === `private:${OWNER}#qq/adapter-qq-onebot-v11`)
   assert.ok(groupAb && ownerAb, '两个可见范围各生成一条')
   assert.equal(groupAb.about, GUEST)
   assert.equal(ownerAb.about, OWNER)
@@ -217,12 +217,12 @@ test('压缩按可见性分簇：群里的印象回群，主人私聊的印象�
   const query = '打球 朋友 白米饭 疼 惦记 小明 主人 关系'
   const recalled = mem.recall(query, {
     about: [GUEST], onlyAbout: [GUEST], requireAbout: true, excludeAbout: OWNER,
-    where: `group:${G555}`, groupChatId: `group:${G555}`, includeGroup: false, limit: 20,
+    where: `group:${G555}#qq/adapter-qq-onebot-v11`, groupChatId: `group:${G555}#qq/adapter-qq-onebot-v11`, includeGroup: false, limit: 20,
   }).map((h) => h.it.text).join('\n')
   assert.match(recalled, /小明和群里朋友关系很好/, '群里能想起本群的长期印象')
   assert.doesNotMatch(recalled, /主人很疼她/, '群聊不能看到主人私聊压缩出的印象')
 
-  const ownerSaw = mem.recall(query, { where: `private:${OWNER}`, includeGroup: true, limit: 20 }).map((h) => h.it.text).join('\n')
+  const ownerSaw = mem.recall(query, { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, includeGroup: true, limit: 20 }).map((h) => h.it.text).join('\n')
   assert.match(ownerSaw, /主人很疼她/, '主人私聊仍能回忆全部')
 })
 
@@ -233,11 +233,11 @@ test('群公共记忆压缩后仍是该群可见，别的群看不到', async ()
   assert.equal(r.compressed, 1)
   const ab = abstracts(mem)[0]
   assert.equal(ab.scope, 'group')
-  assert.equal(ab.chatId, `group:${G555}`)
+  assert.equal(ab.chatId, `group:${G555}#qq/adapter-qq-onebot-v11`)
   assert.equal(ab.about, '')
   const query = '公共 细节 大家 相处'
-  const g555 = mem.recall(query, { where: `group:${G555}`, groupChatId: `group:${G555}`, limit: 20 }).map((h) => h.it.text)
-  const g556 = mem.recall(query, { where: `group:${G556}`, groupChatId: `group:${G556}`, limit: 20 }).map((h) => h.it.text)
+  const g555 = mem.recall(query, { where: `group:${G555}#qq/adapter-qq-onebot-v11`, groupChatId: `group:${G555}#qq/adapter-qq-onebot-v11`, limit: 20 }).map((h) => h.it.text)
+  const g556 = mem.recall(query, { where: `group:${G556}#qq/adapter-qq-onebot-v11`, groupChatId: `group:${G556}#qq/adapter-qq-onebot-v11`, limit: 20 }).map((h) => h.it.text)
   assert.ok(g555.some((t) => t.includes('大家相处得不错')), '本群能看到')
   assert.equal(g556.some((t) => t.includes('大家相处得不错')), false, '别的群看不到')
 })

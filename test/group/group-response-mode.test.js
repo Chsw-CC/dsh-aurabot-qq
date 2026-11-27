@@ -23,7 +23,7 @@ const event = (text, group = G, extra = []) => ({ post_type: 'message', message_
 const at = { type: 'at', data: { qq: BOT } }
 function setup(t, { patch = {}, brain = async () => '收到', hooks = {} } = {}) {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(root, 'case-'))
-  const cfg = normalize({ enabled: true, dryRun: false, owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: BOT, allow: { groups: [G, H] },
+  const cfg = normalize({ enabled: true, dryRun: false, owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: [G, H] },
     group: { moduleOnlyGroups: [G] }, merge: { enabled: false }, voice: { enabled: false },
     chat: { bubbleMinMs: 0, bubbleMaxMs: 0 }, stickers: { collect: false, autoChance: 0 }, ...patch })
   const fake = createFakeDsh({ brain }), calls = [], logs = []
@@ -119,7 +119,7 @@ for (const stage of ['prompt', 'brain', 'send']) test(`在 ${stage} 等待期间
   s.cfg.group.moduleOnlyGroups = [G]; gate.resolve(); await work; await settle()
   assert.equal(s.calls.filter(x => x.action === 'send_group_msg').length, 0)
   if (stage === 'prompt') assert.equal(s.fake.turns.length, 0)
-  await s.hub.sendText(`group:${G}`, '模块结果')
+  await s.hub.sendText(`group:${G}#qq/adapter-qq-onebot-v11`, '模块结果')
   assert.equal(s.calls.filter(x => x.action === 'send_group_msg').length, 1)
 })
 

@@ -7,7 +7,7 @@ import { runCommand, parseCommand } from '../../packages/modules/commands/dispat
 import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', G = '30000003', H = '40000004'
-const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}` }
+const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
 const target = { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: OWNER }
 function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {}) {
   let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true,

@@ -42,15 +42,15 @@ test('是她的聊天：只有 system:autotelic 前缀算数', () => {
   assert.equal(isAutotelicChat('system:autotelic'), true)
   assert.equal(isAutotelicChat('system:autotelic:task-1'), true)
   assert.equal(isAutotelicChat('system:purpose'), false)
-  assert.equal(isAutotelicChat('private:10000'), false)
-  assert.equal(isAutotelicChat('group:123'), false)
+  assert.equal(isAutotelicChat('private:10000#qq/adapter-qq-onebot-v11'), false)
+  assert.equal(isAutotelicChat('group:123#qq/adapter-qq-onebot-v11'), false)
   assert.equal(isAutotelicChat(''), false)
   assert.equal(AUTOTELIC_CHAT_PREFIX, 'system:autotelic')
 })
 
 test('审计只记她自己的会话：主人私聊 / 群聊 / GUI 会话都不进账本（场景 23）', async (t) => {
   const { dir, auditor } = mkAuditor(t, 'filter', {
-    chatMap: { her: 'system:autotelic', owner: 'private:10000', group: 'group:123', gui: '' },
+    chatMap: { her: 'system:autotelic', owner: 'private:10000#qq/adapter-qq-onebot-v11', group: 'group:123#qq/adapter-qq-onebot-v11', gui: '' },
     owned: (sid) => sid !== 'gui', // GUI 会话连 aurabot 的会话都不算
   })
   const next = async () => ({ kind: 'allow' })
@@ -68,7 +68,7 @@ test('审计只记她自己的会话：主人私聊 / 群聊 / GUI 会话都不�
 })
 
 test('第二道门（P2.3）：她的会话碰 shell / 进程级工具直接拒并记账；别人的会话不拦', async (t) => {
-  const { dir, auditor } = mkAuditor(t, 'gate', { chatMap: { her: 'system:autotelic', owner: 'private:10000' } })
+  const { dir, auditor } = mkAuditor(t, 'gate', { chatMap: { her: 'system:autotelic', owner: 'private:10000#qq/adapter-qq-onebot-v11' } })
   const next = async () => ({ kind: 'allow' })
   const exec = (sid, tool) => ({ name: tool, arguments: { command: 'Remove-Item /' }, agent: { session: { id: sid } } })
   const denied = await auditor.preExecute(exec('her', 'pwsh'), next)
@@ -175,7 +175,7 @@ test('结果回填按 callId 关联：同一工具并发调用不会串行（按
 })
 
 test('第二道门补拦 MCP / 团队类工具（真机审计：browser_navigate、team_task_list、list_agents 被她调到了）', async (t) => {
-  const { dir, auditor } = mkAuditor(t, 'mcpgate', { chatMap: { her: 'system:autotelic', owner: 'private:10000' } })
+  const { dir, auditor } = mkAuditor(t, 'mcpgate', { chatMap: { her: 'system:autotelic', owner: 'private:10000#qq/adapter-qq-onebot-v11' } })
   const next = async () => ({ kind: 'allow' })
   const exec = (sid, tool) => ({ name: tool, arguments: {}, agent: { session: { id: sid } } })
   for (const tool of ['mcp__browser__browser_navigate', 'mcp__browser__browser_snapshot', 'team_task_list', 'task_board_list', 'list_agents']) {

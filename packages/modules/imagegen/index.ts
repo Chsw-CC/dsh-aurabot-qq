@@ -48,7 +48,7 @@ export function apply(ctx, config) {
   ctx.effect(() => gen.dispose())
   ctx.prompt(({ chat }) => {
     if (!gen.enabled() || !privateCapabilityAllowed(ctx.root.config, chat, 'image')) return ''
-    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 qq_draw_image；之前说过的权限限制已更新，以当前授权为准。'
+    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 draw_image；之前说过的权限限制已更新，以当前授权为准。'
   })
   const accountAction = (fn) => async (req) => {
     if (req?.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(String(req.headers?.['content-type'] || ''))) return { ok: false, message: '账号操作需要 POST JSON 请求' }
@@ -142,9 +142,9 @@ export function apply(ctx, config) {
     })
     return [...labeled, { type: 'text', text: '新画以请求者指定的人物或作品为准，旁人的图片只是聊天背景，不把其中的人物或外形写进新画。对方要照某张图画或修改它时，优先用目标图旁的 msg 编号；没有编号才用明确指向目标的 quote/last。要改的原图不明确或缺失时，请对方引用它，不能省略参考图生成一张新图来代替。' }]
   })
-  ctx.tool(({ chat, sessionId, target, primaryChat }) => ((!target || primaryChat) && chat.kind !== 'system' && canDraw() ? defineTool({
-    name: 'qq_draw_image',
-    description: '画一张或多张图并发到当前 QQ 聊天里。prompt 详细描述画面；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 16 张，MiniMax H3 改画时最有用）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认；count 是本次画几张（1~10，仅 MiniMax H3 支持）。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
+  ctx.tool(({ chat, sessionId, target }) => (target && chat.kind !== 'system' && canDraw() ? defineTool({
+    name: 'draw_image',
+    description: '画一张或多张图并发到当前聊天里。prompt 详细描述画面；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 16 张，MiniMax H3 改画时最有用）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认；count 是本次画几张（1~10，仅 MiniMax H3 支持）。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
     properties: {
       prompt: str('画面描述'),
       format: { type: 'string', enum: ['static', 'gif'], description: '默认 static 静态图。只有对方明确要求 GIF、动图或让画面动起来时才用 gif（需面板开启），并在 prompt 描述动作和循环。普通画画、动态姿势仍用静态。GIF 默认小尺寸、8 帧约 1.6 秒，不要为普通回复擅自改成动图' },
@@ -160,12 +160,12 @@ export function apply(ctx, config) {
     render: drawResultBlocks,
     execute: async ({ prompt, format, shape, image, images, count, size, notice }) => {
       const cfg = ctx.root.config
-      const bot = target && ctx.bots.get(target.botId, target.platform)
+      const bot = ctx.bots.get(target.botId, target.platform)
       const selfId = bot?.selfId
       const permitted = () => !ctx.root.config.imageGen.ownerOnly || ctx.turnFromOwner(sessionId) ||
         (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) || privateCapabilityAllowed(ctx.root.config, chat, 'image')
-      const current = () => active && permitted() && (!target || (ctx.root.config.enabled && bot?.status === 'online' &&
-        bot.selfId === selfId && ctx.bots.get(target.botId, target.platform) === bot))
+      const current = () => active && permitted() && bot?.status === 'online' &&
+        bot.selfId === selfId && ctx.bots.get(target.botId, target.platform) === bot
       const changed = { ok: false, message: '接收账号或权限已变更，已停止投递。' }
       if (!current()) return { ok: false, message: '本轮未获绘图授权（当前开启了“只给主人画”），尚未开始生成。群聊也能画：请主人在群里直接 @ 我提出请求，改图时同时引用目标原图；多人同时提出请求时请分开发送。私聊也需要授权，转私聊不会自动放行。后续新请求会重新检查权限。' }
       try { drawFormat(format) } catch (error) { return { ok: false, message: error.message } }
@@ -189,7 +189,7 @@ export function apply(ctx, config) {
       if (acknowledged) hub.markSlowNotice(sessionId)
       const simulatedNotice = () => acknowledged === null && Boolean(cfg.debug)
       if (!acknowledged && !simulatedNotice()) acknowledged = await hub.sendText(chat.chatId, '好，我来画。', undefined, undefined, undefined, NOTICE_OPTS)
-      if (!acknowledged && !simulatedNotice()) return { ok: false, message: '没能发送画图回复，请检查 QQ 网关' }
+      if (!acknowledged && !simulatedNotice()) return { ok: false, message: '没能发送画图回复，请检查机器人连接' }
       const progress = async (error, retrying) => {
         const issue = reason(error); const facts = retrying ? '刚才失败，正在尝试下一个备用模型，结果尚未确定' : '生图最终失败，没有图片'
         const fallback = retrying ? '刚才没画出来，我换个模型再试试。' : '这次没画出来，我先停下了。'
@@ -257,10 +257,10 @@ export function apply(ctx, config) {
       if (!current()) return changed
       const sent = await hub.sendSegments(chat.chatId, bufs.map((item) => ({ type: 'image', attrs: { url: 'base64://' + item.toString('base64') } })), `[生图] ${String(prompt).slice(0, 30)}`)
       // 调试 / 调试模式下本来就不真发（sendSegments 只记日志、返回 null）：
-      // 这一轮仍算画好了 —— 存盘、给编号、能看图，只是 QQ 里收不到；不能当失败。
+      // 这一轮仍算画好了 —— 存盘、给编号、能看图，只是聊天里收不到；不能当失败。
       // 只有 null 才是“调试拦下”；明确的 false 仍按发送失败处理。
       const simulated = sent === null && Boolean(cfg.debug)
-      if (!sent && !simulated) return { ok: false, message: '画好了，但没有发到 QQ（请检查网关）' }
+      if (!sent && !simulated) return { ok: false, message: '画好了，但没有发出去（请检查机器人连接）' }
       const saved = bufs.map((item) => savePainting(item, String(prompt || ''))).filter(Boolean)
       for (const path of saved) ctx.logger.debug(`生图已存盘：${path}`)
       try { const refNote = references.length ? `参考了${references.length === 1 ? '一张图' : references.length + ' 张图'}画了${bufs.length > 1 ? bufs.length + ' 张' : '一张'}` : (bufs.length > 1 ? `按提示词画了 ${bufs.length} 张` : '按提示词画了一张图'); memory.addEvent?.({ text: `${refNote}：${String(prompt).slice(0, 120)}（提示词不一定等于实际画面）`, about: chat.kind === 'private' ? chat.userId : '', tags: ['画画'], importance: 0.4 }) }
@@ -298,7 +298,7 @@ export function apply(ctx, config) {
       if (img) out.image = img
       if (indexes.length && saved.length) out.message += `\n画作编号 ${indexes.filter(Boolean).map((n) => '#' + n).join('、')}（想换头像、收成表情时用这个编号）`
       if (simulated) out.message += '\n（总开关关着：这些图没真发出去，只在本地存下了）'
-      // 只有**图真的交给模型了**才把本地路径告诉她（#59）：收录表情包 / 存素材 / qq_add_sticker 用；
+      // 只有**图真的交给模型了**才把本地路径告诉她（#59）：收录表情包 / 存素材 / add_sticker 用；
       // 看不了图或开关关着时不给路径，免得她知道路径就去读图，绕开「不给看」的判断。
       if (shown && saved.length) out.message += `\n已保存到本机：${saved.join('、')}（要收录表情包、存素材时可以用这个路径）`
       return out

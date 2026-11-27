@@ -13,7 +13,7 @@ function saveEffort(cfg, chatId, model, effort, setConfig) {
 
 export async function runEffortCommand(arg, msg, { getConfig, setConfig, hub, reasoningFor, canChange = (_cfg?: unknown) => true }) {
   const chatId = msg.chatId
-  if (!chatKey.test(chatId || '')) return '请在 QQ 私聊或群聊中使用 /effort。'
+  if (!chatKey.test(chatId || '')) return '请在私聊或群聊中使用 /effort。'
   const input = arg.trim()
   const target = hub.modelFor(msg)
   if (!target) return '当前聊天没有可用模型，请先在 DSH 选择模型。'

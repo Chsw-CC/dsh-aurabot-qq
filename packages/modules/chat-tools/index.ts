@@ -46,11 +46,11 @@ export const version = '1.0.0'
 export const description = '翻聊天记录、跨天搜流水、读收到的文件；主人开口时给白名单里的人和群发消息或文件，管理白名单和群接话设置'
 
 export function apply(ctx, config) {
-  ctx.tool(({ chat, level, sessionId, target, primaryChat }) => {
+  ctx.tool(({ chat, level, sessionId, target }) => {
     if (!target) return []
     const bot = ctx.bots.get(target.botId, target.platform)
     if (!bot || bot.status !== 'online') return []
-    const hub = primaryChat && ctx.chat.available ? ctx.chat : undefined
+    const hub = ctx.chat.available ? ctx.chat : undefined
     const crossRead = hub ? ctx.root.config.group?.crossRead || 'private' : 'off'
     const roomOf = (kind, id) => roomKey({ platform: target.platform, botId: target.botId, type: kind, id })
     const allowed = (cfg, kind) => (kind === 'group' ? cfg.allow.groups : kind === 'private' ? [...ownersOn(cfg, target.platform, target.botId), ...cfg.allow.private] : []).map(String)

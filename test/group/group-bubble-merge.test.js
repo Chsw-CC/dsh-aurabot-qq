@@ -55,7 +55,7 @@ async function deliver (t, chatId) {
 }
 
 test('群聊里超过 3 条时并成一条发，②③ 不再消失', { timeout: 20000 }, async (t) => {
-  const { texts } = await deliver(t, `group:${GROUP}`)
+  const { texts } = await deliver(t, `group:${GROUP}#qq/adapter-qq-onebot-v11`)
   assert.equal(texts.length, 1, '群聊里这一段应当只发 1 条')
   const joined = texts.join('\n')
   for (const needle of ['②', '③', '就是赫尔塔在逗人']) {
@@ -64,6 +64,6 @@ test('群聊里超过 3 条时并成一条发，②③ 不再消失', { timeout:
 })
 
 test('私聊节奏不变：还是逐条发', { timeout: 20000 }, async (t) => {
-  const { texts } = await deliver(t, `private:${OTHER}`)
+  const { texts } = await deliver(t, `private:${OTHER}#qq/adapter-qq-onebot-v11`)
   assert.ok(texts.length > 3, `私聊仍按原样分条（实际 ${texts.length} 条）`)
 })

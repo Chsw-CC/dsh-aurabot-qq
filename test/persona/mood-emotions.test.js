@@ -236,7 +236,7 @@ test('目的引擎：清单里不再有心情向量，旧向量在第一次 load
 
 test('心情历史路由的数据源仍在 state 里（面板改从 /mood/history 拉，不再依赖 /state）', (t) => {
   const { mood } = setup(t)
-  mood.nudge(10, '被夸了', 'private:10001')
+  mood.nudge(10, '被夸了', 'private:10001#qq/adapter-qq-onebot-v11')
   const s = mood.state()
   assert.equal(Array.isArray(s.history), true)
   assert.equal(s.history[0].reason, '被夸了')

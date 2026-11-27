@@ -18,6 +18,7 @@ import { reconcileDay, problemsText } from './impl/feedback/reconcile.ts'
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../purpose/impl/engine/index.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
+import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
 /** 迁移期选项对象：属性名固定，值按调用方传。 */
@@ -357,7 +358,7 @@ export function apply(ctx, config) {
       for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf(day))
     } catch { return }
     for (const w of windows) {
-      const replies = entries.filter((e) => e?.chatId === `private:${ownerId}` && e.who !== 'bot' && (Number(e.t) || 0) >= w.at)
+      const replies = entries.filter((e) => isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot' && (Number(e.t) || 0) >= w.at)
       if (!replies.length) continue
       // 中危 8（集成审查）：判档收紧——只有「话头对得上这次行动」的私聊才算回应，
       // 主人在窗口里聊别的事不记 replied（否则 ignored 信号被稀释）。
@@ -387,7 +388,7 @@ export function apply(ctx, config) {
       const days = hub.chatLogDays()
       for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf(day))
     } catch { return }
-    const ownerMsgs = entries.filter((e) => e?.chatId === `private:${ownerId}` && e.who !== 'bot')
+    const ownerMsgs = entries.filter((e) => isOwnerRoom(ctx.root.config, e?.chatId) && e.who !== 'bot')
     for (const tag of tags) {
       const sinceAt = park[tag]?.at || 0
       const hit = ownerMsgs.find((e) => (Number(e.t) || 0) >= sinceAt && String(e.text || '').includes(tag))

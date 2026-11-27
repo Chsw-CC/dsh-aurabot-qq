@@ -1,4 +1,5 @@
 import { ownerId } from '../../../src/core/config/owners.ts'
+import { roomKey } from '../../../src/core/bot/room.ts'
 // 确定性主人私聊入口；配置和自然语言工具共用规划器，不通过 LLM 执行。
 import { randomInt } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -179,7 +180,7 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
   if (request.action === 'help') return HELP
   if (request.action === 'cancel') { session.pending = null; return '已取消待确认的群设置修改。' }
   const stillCurrent = () => serial === session.serial && allowed() && enabled()
-  const report = (cfg, id) => readSettings(cfg, id, mutes?.until?.('group:' + id))
+  const report = (cfg, id) => readSettings(cfg, id, mutes?.until?.(bot?.() ? roomKey({ platform: bot().platform, botId: bot().id, type: 'group', id }) : ''))
   try {
     if (request.action === 'confirm') {
       const pending = session.pending

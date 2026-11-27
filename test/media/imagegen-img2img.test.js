@@ -1,4 +1,4 @@
-// 参考图沿用 qq_draw_image：请求形状、短期媒体来源、安全边界及原有发送 / 经历流程。
+// 参考图沿用 draw_image：请求形状、短期媒体来源、安全边界及原有发送 / 经历流程。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
@@ -19,8 +19,8 @@ OTHER[40] = 1
 const b64 = PNG.toString('base64')
 const log = { info() {}, warn() {}, debug() {}, error() {} }
 const OWNER = '10000001', BOT = '20000002'
-const privateChat = { kind: 'private', chatId: `private:${OWNER}`, userId: OWNER }
-const groupChat = { kind: 'group', chatId: 'group:123', groupId: '123' }
+const privateChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, userId: OWNER }
+const groupChat = { kind: 'group', chatId: 'group:123#qq/adapter-qq-onebot-v11', groupId: '123' }
 const unsupported = { message: '这个生图服务不支持参考图' }
 const config = (extra = {}) => normalize({ imageGen: { enabled: true, baseUrl: 'https://image.example/v1', apiKey: 'key', model: 'image-test', stylePrompt: '水彩', ...extra } })
 const result = () => new Response(JSON.stringify({ data: [{ b64_json: b64 }] }))
@@ -178,7 +178,7 @@ test('图库只接受文件名；任意路径、URL、base64 输入、伪图片�
 
 function mediaHub(t) {
   sandbox(t)
-  const cfg = normalize({ botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, dryRun: true, titleFilter: { enabled: false }, stickers: { collect: false }, allow: { private: ['10000002'], groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, dryRun: true, titleFilter: { enabled: false }, stickers: { collect: false }, allow: { private: ['10000002'], groups: ['123'] } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => hub.dispose())
   return hub
@@ -196,7 +196,7 @@ test('last 复用 hub 最近图片：群 / 私聊隔离，取当前聊天最新�
   await send(hub, OTHER, '10000002', '123')
   assert.deepEqual(await resolveDrawImage('last', { hub, chat: privateChat }), PNG)
   assert.deepEqual(await resolveDrawImage('对方最近发的图', { hub, chat: groupChat }), OTHER)
-  await assert.rejects(resolveDrawImage('last', { hub, chat: { chatId: 'group:999' } }), /没有收到图片/)
+  await assert.rejects(resolveDrawImage('last', { hub, chat: { chatId: 'group:999#qq/adapter-qq-onebot-v11' } }), /没有收到图片/)
 })
 
 test('last 保留同一条消息中照片 / 表情的先后顺序，不把更早的照片当最后一张', async (t) => {
@@ -223,7 +223,7 @@ test('quote 复用 hub 引用解析缓存，按聊天隔离，支持私聊并保
   sandbox(t)
   let now = 1_800_000_000_000, gets = 0
   t.mock.method(Date, 'now', () => now)
-  const cfg = normalize({ enabled: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }], dryRun: true,
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], dryRun: true,
     merge: { enabled: true, waitSec: 3600, maxSec: 3600 },
     titleFilter: { enabled: false }, stickers: { collect: false }, allow: { groups: ['123', '456'] },
   })
@@ -246,7 +246,7 @@ test('quote 复用 hub 引用解析缓存，按聊天隔离，支持私聊并保
   await quote('456') // 相同 message_id 在另一个聊天必须重新按该聊天解析。
   assert.equal(gets, 2)
   assert.deepEqual(await hub.referenceImage(groupChat, 'quote'), PNG)
-  assert.deepEqual(await hub.referenceImage({ chatId: 'group:456' }, 'quote'), OTHER)
+  assert.deepEqual(await hub.referenceImage({ chatId: 'group:456#qq/adapter-qq-onebot-v11' }, 'quote'), OTHER)
   await assert.rejects(hub.referenceImage(privateChat, 'quote'), /没有可用的引用图片/)
   await quote()
   assert.deepEqual(await hub.referenceImage(privateChat, 'quote'), PNG)
@@ -271,10 +271,10 @@ function drawTool(cfg, overrides = {}) {
     server: { get() {}, post() {} }, on: (event, fn) => { if (event === 'prompt') prompts.push(fn) }, tool: (fn) => { build = fn },
     ...hostCtx({ hub, local: { active: () => true, call: async (slot, args) => { generated.push({ slot, args }); return OTHER } } }),
   })
-  return { tool: build({ chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, sessionId: 'img-test' }), content) }
+  return { tool: build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: privateChat.userId }, chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, sessionId: 'img-test' }), content) }
 }
 
-test('qq_draw_image 的 image 可选；quote 来源传递；沿用发送、存盘、经历和 seeOwn', async (t) => {
+test('draw_image 的 image 可选；quote 来源传递；沿用发送、存盘、经历和 seeOwn', async (t) => {
   const dir = sandbox(t), cfg = config({ seeOwn: false })
   const s = drawTool(cfg)
   assert.ok(!s.tool.parameters.required.includes('image'))
@@ -330,7 +330,7 @@ test('发送失败沿用原流程：不保存画作、不记成功经历', async
   const dir = sandbox(t), s = drawTool(config(), { sendSegments: async () => false })
   const out = await s.tool.execute({ prompt: '猫', image: 'last' })
   assert.equal(out.ok, false)
-  assert.match(out.message, /没有发到 QQ/)
+  assert.match(out.message, /没有发出去/)
   assert.equal(s.events.length, 0)
   assert.ok(!readdirSync(dir).includes('imagegen'))
 })
@@ -423,13 +423,13 @@ test('msg 随原缓存恢复；旧格式缓存仍支持 last，不凭空补编�
   const hub = mediaHub(t)
   await sendReference(hub, '401', [PNG, OTHER])
   hub.dispose()
-  const cfg = normalize({ botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, allow: { groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, allow: { groups: ['123'] } })
   const restored = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => restored.dispose())
   assert.deepEqual(await resolveDrawImage('msg:401:1', { hub: restored, chat: groupChat }), PNG)
   assert.deepEqual(await resolveDrawImage('msg:401:2', { hub: restored, chat: groupChat }), OTHER)
   restored.dispose()
-  const file = join(process.env.AURABOT_DATA_DIR, 'primary-media', BOT, 'recent-media.json')
+  const file = join(process.env.AURABOT_DATA_DIR, 'bots', 'qq-adapter-qq-onebot-v11', 'media', BOT, 'recent-media.json')
   const legacy = JSON.parse(readFileSync(file, 'utf8'))
   for (const item of legacy[groupChat.chatId]) { delete item.messageId; delete item.imageIndex }
   writeFileSync(file, JSON.stringify(legacy))

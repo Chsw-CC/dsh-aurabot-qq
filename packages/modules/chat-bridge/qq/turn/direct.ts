@@ -1,3 +1,4 @@
+import { roomOf } from '../../../../../src/core/bot/room.ts'
 import { isOwnerRoom, ownerId } from '../../../../../src/core/config/owners.ts'
 import { type RunTurnInChatOptions, type ReceiveOwnerMessageOptions } from './options.ts'
 import { checkAllowed } from '../../../../../src/chat/policy/rules/access.ts'
@@ -158,14 +159,14 @@ export function createDirectTurns({
       const cfg = getConfig()
       if (!cfg.enabled || !owner || String(ownerId(cfg) || '') !== owner)
         throw Object.assign(new Error('请先启用 Aurabot 并配置主人身份'), { status: 503, code: 'not_ready' })
-      const match = /^(private|group):(\d+)$/.exec(String(chatId))
-      if (!map().chats[chatId]?.sessionId || !match)
+      const match = roomOf(chatId)
+      if (!map().chats[chatId]?.sessionId || !match || match.kind === 'channel')
         throw Object.assign(new Error('会话不存在'), { status: 404, code: 'chat_not_found' })
       const chat = {
         chatId,
-        kind: match[1],
-        userId: match[1] === 'private' ? match[2] : owner,
-        groupId: match[1] === 'group' ? match[2] : '',
+        kind: match.kind,
+        userId: match.kind === 'private' ? match.id : owner,
+        groupId: match.kind === 'group' ? match.id : '',
         nickname: cfg.ownerName || '主人',
       }
       if (!checkAllowed(cfg, chat).allowed || isMuted?.(chatId))

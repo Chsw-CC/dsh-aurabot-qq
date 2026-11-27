@@ -8,6 +8,7 @@ import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { normalize, ownerAuthorizationRevision, saveConfig } from '../../src/core/config/index.ts'
 import { OneBotError } from '../../packages/adapters/qq/onebot-v11/src/client.ts'
+import { stickerBot, stickerHome } from '../helpers/stickers.js'
 
 const root = mkdtempSync(join(tmpdir(), 'aurabot-lifecycle-'))
 process.env.AURABOT_WORKSPACE = join(root, 'workspace')
@@ -16,7 +17,7 @@ const { apply } = await import('../../packages/app/index.ts')
 const OWNER = '10000001'
 const OTHER = '10000002'
 const BOT = '20000002'
-const CHAT = `private:${OWNER}`
+const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
 const ownerChat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
 const deferred = () => {
@@ -130,7 +131,7 @@ test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', as
   assert.equal(s.calls.some((x) => x.action === 'send_private_msg'), false)
 })
 
-// 生图 notice 已经自己发过「正在做」提示（qq_draw_image 里 markSlowNotice）：hub 的 1.5s 兜底
+// 生图 notice 已经自己发过「正在做」提示（draw_image 里 markSlowNotice）：hub 的 1.5s 兜底
 // 要跳过，不能把她的当轮正文再发一遍——同样的话会重复两条（2026-11-18 主人私聊实测）。
 test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -190,7 +191,7 @@ test('同一会话连续重载两轮：工具、上下文、限制全部清理�
   const onebot = { wsUrl: gateway.wsUrl, httpUrl: gateway.httpUrl, wsToken: gateway.token, httpToken: gateway.token }
   writeFileSync(join(data, 'config.json'), JSON.stringify(config({ bridge: { dshTools: true }, onebot })))
   const fake = createFakeDsh({ brain: async ({ text, callTool }) => {
-    if (text.includes('collect')) await callTool('qq_collect_sticker', { index: 1, name: '新表情' })
+    if (text.includes('collect')) await callTool('collect_sticker', { index: 1, name: '新表情' })
     else {
       await callTool('qq_set_nickname', { name: '大肥鱼' })
       await callTool('qq_set_signature', { text: '新签名' })
@@ -225,9 +226,9 @@ test('同一会话连续重载两轮：工具、上下文、限制全部清理�
     gateway.push(event('collect', [image(round + 1)]))
     for (let i = 0; fake.turns.length === turnCount && i < 100; i++) await new Promise((r) => setTimeout(r, 10))
     assert.ok(fake.turns.length > turnCount)
-    const collected = fake.turns.at(-1).toolCalls.find((c) => c.name === 'qq_collect_sticker')
+    const collected = fake.turns.at(-1).toolCalls.find((c) => c.name === 'collect_sticker')
     assert.equal(collected?.result.ok, true, collected?.result.message)
-    const library = JSON.parse(readFileSync(join(data, 'stickers', 'index.json'), 'utf8'))
+    const library = JSON.parse(readFileSync(join(stickerHome(data, stickerBot('20000002')), 'index.json'), 'utf8'))
     assert.equal(library.items.length, round + 1, '应收下本轮的新图片，而非旧缓存图片')
     const now = Date.now
     try {
@@ -522,7 +523,7 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
     },
   }
   const { hub } = setup(t, { cfg: config({ dryRun: false }), onebot, outbox })
-  const r = await hub.sendText('private:' + OTHER, '测试补发')
+  const r = await hub.sendText(`private:${OTHER}#qq/adapter-qq-onebot-v11`, '测试补发')
   assert.equal(r && r.queued, true, '确定没发出去的发送应返回 queued')
   assert.equal(calls, 0, '离线时不该再打网关')
   assert.equal(outbox.status().count, 1, '消息应进补发队列')

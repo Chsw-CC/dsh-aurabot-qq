@@ -1,0 +1,51 @@
+import { createHash } from 'node:crypto'
+import type { BotLike } from '../../../src/types/adapter/bot.ts'
+import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
+import { stickerService, type StickerSource } from '../../../src/core/message/media/sticker.ts'
+import { createStickerStore } from './store.ts'
+
+export type StickerStore = ReturnType<typeof createStickerStore>
+type Entry = { store: StickerStore; bot: BotLike; self: string }
+
+export const libraryDir = (platform: string, botId: string, selfId: string) =>
+  createHash('sha256').update(JSON.stringify([platform, botId, selfId])).digest('hex')
+
+export function stickerLibraries(ctx: PluginContext) {
+  const entries = new Map<string, Entry>()
+  let active = true
+  const source = (bot: BotLike) => ctx.get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))?.capture()
+  const live = (bot: BotLike, self: string) => active && bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot
+
+  function drop(key: string) {
+    entries.get(key)?.store.dispose()
+    entries.delete(key)
+  }
+
+  function of(bot: BotLike): StickerStore {
+    if (!active) throw Error('表情库已卸载')
+    const self = String(bot.selfId || '')
+    const key = JSON.stringify([bot.platform, bot.id])
+    const known = entries.get(key)
+    if (known && known.bot === bot && known.self === self) return known.store
+    drop(key)
+    const store = createStickerStore({
+      dsh: ctx.harness, generate: ctx.ask, getConfig: ctx.root.read, log: ctx.logger,
+      directory: ctx.dataDir('accounts', libraryDir(bot.platform, bot.id, self)),
+      source: () => live(bot, self) ? source(bot) : undefined,
+    })
+    entries.set(key, { store, bot, self })
+    return store
+  }
+
+  function pick(botId?: unknown, platform?: unknown): StickerStore | undefined {
+    const bots = ctx.bots.list().filter(bot => bot.selfId)
+    const online = bots.filter(row => row.status === 'online')
+    const bot = botId ? ctx.bots.get(String(botId), platform ? String(platform) : undefined)
+      : online.find(row => source(row)) ?? online[0] ?? bots[0]
+    return bot ? of(bot) : undefined
+  }
+
+  ctx.on('bot/offline', (bot: BotLike) => { for (const [key, entry] of entries) if (entry.bot === bot) drop(key) })
+  ctx.effect(() => { active = false; for (const key of [...entries.keys()]) drop(key) })
+  return { of, pick, source, live, stores: () => [...entries.values()].map(entry => entry.store) }
+}

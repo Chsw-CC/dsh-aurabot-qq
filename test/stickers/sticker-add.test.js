@@ -55,7 +55,7 @@ test('重复收但这次给了名字/标签：把缺的补上，不算白跑', a
   const { store } = makeStore()
   const buf = fakePng(3)
   // 模拟「她刚收到图时后台自动收了一张」——没有名字和标签
-  await store.addFromBuffer(buf, { from: 'private:1' })
+  await store.addFromBuffer(buf, { from: 'private:1#qq/adapter-qq-onebot-v11' })
   assert.equal(store.library().items[0].name, '')
 
   const r = await store.addFromBuffer(buf, { name: '委屈巴巴', tags: ['委屈', '卖萌'], from: 'tool' })

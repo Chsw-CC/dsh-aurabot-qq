@@ -1,5 +1,5 @@
 import { isObj } from './state/shared.ts'
-import { isLegacyScope, roomKey, roomOf } from '../bot/room.ts'
+import { roomKey, roomOf } from '../bot/room.ts'
 
 export interface Owner {
   platform: string
@@ -9,15 +9,9 @@ export interface Owner {
 }
 
 type OwnerSession = { platform: string; userId: string; bot: { id: string } }
-type OwnerInput = { owners?: unknown; ownerQQ?: unknown; ownerIds?: unknown }
+type OwnerInput = { owners?: unknown }
 
 const identifier = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
-const digits = (value: unknown) => identifier(value).replace(/\D/g, '')
-
-function legacyOwners(input: OwnerInput): Owner[] {
-  const extra = Array.isArray(input.ownerIds) ? input.ownerIds : String(input.ownerIds || '').split(/[\s,，;；]+/)
-  return [...new Set([input.ownerQQ, ...extra].map(digits).filter(Boolean))].map(userId => ({ platform: 'qq', userId }))
-}
 
 function readOwners(value: unknown): Owner[] {
   const seen = new Set<string>()
@@ -38,7 +32,7 @@ function readOwners(value: unknown): Owner[] {
 }
 
 export function ownersOf(input: OwnerInput): Owner[] {
-  return Object.hasOwn(input, 'owners') ? readOwners(input.owners) : legacyOwners(input)
+  return readOwners(input.owners)
 }
 
 export function isOwnerOf(cfg: { owners?: Owner[] }, source: OwnerSession | string | number, platform?: string, botId?: string): boolean {
@@ -49,8 +43,23 @@ export function isOwnerOf(cfg: { owners?: Owner[] }, source: OwnerSession | stri
   return Boolean(origin && user && cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
 }
 
+type OwnerBot = { platform: string; id: string; status?: string }
+let ownerBots: () => OwnerBot[] = () => []
+
+export function setOwnerBots(list: () => OwnerBot[]) {
+  ownerBots = list
+  return () => { if (ownerBots === list) ownerBots = () => [] }
+}
+
+function botFor(owner: Owner): string {
+  if (owner.botId) return owner.botId
+  const bots = ownerBots().filter(bot => bot.platform === owner.platform)
+  return (bots.find(bot => bot.status === 'online') ?? bots[0])?.id ?? ''
+}
+
 export function primaryOwner(cfg: { owners?: Owner[] }): Owner | undefined {
-  return cfg.owners?.find(row => isLegacyScope(row.platform, row.botId ?? (row.platform === 'qq' ? 'adapter-qq-onebot-v11' : undefined))) ?? cfg.owners?.[0]
+  const live = ownerBots()
+  return cfg.owners?.find(row => live.some(bot => bot.platform === row.platform && (!row.botId || bot.id === row.botId))) ?? cfg.owners?.[0]
 }
 
 export function ownerId(cfg: { owners?: Owner[] }): string {
@@ -59,16 +68,21 @@ export function ownerId(cfg: { owners?: Owner[] }): string {
 
 export function ownerRoom(cfg: { owners?: Owner[] }): string {
   const owner = primaryOwner(cfg)
-  if (!owner) return ''
-  const botId = owner.botId ?? (owner.platform === 'qq' ? 'adapter-qq-onebot-v11' : '')
+  const botId = owner && botFor(owner)
   return botId ? roomKey({ platform: owner.platform, botId, type: 'private', id: owner.userId }) : ''
 }
 
+export function mainRoom(cfg: { owners?: Owner[] }, type: 'private' | 'group', id: string): string {
+  const owner = primaryOwner(cfg)
+  const botId = owner && botFor(owner)
+  return botId && id ? roomKey({ platform: owner.platform, botId, type, id: String(id) }) : ''
+}
+
+export const personRoom = (cfg: { owners?: Owner[] }, userId: string) => mainRoom(cfg, 'private', userId)
+
 export function isOwnerRoom(cfg: { owners?: Owner[] }, key: unknown): boolean {
   const room = roomOf(key)
-  if (room?.kind !== 'private') return false
-  if (!room.platform) return isOwnerOf(cfg, room.id, 'qq', 'adapter-qq-onebot-v11')
-  return isOwnerOf(cfg, room.id, room.platform, room.botId)
+  return room?.kind === 'private' && isOwnerOf(cfg, room.id, room.platform, room.botId)
 }
 
 export function ownersOn(cfg: { owners?: Owner[] }, platform: string, botId: string): string[] {

@@ -1,4 +1,3 @@
-import { ownerId } from '../../../src/core/config/owners.ts'
 import { readFileSync } from 'node:fs'
 import { defineTool, int, str } from '../../../src/tools/index.ts'
 import { fetchImage } from '../../../src/core/net/index.ts'
@@ -6,20 +5,23 @@ import { mediaLimits } from '../../../src/core/message/media/limits.ts'
 import { readSticker } from '../../../src/core/message/media/sticker.ts'
 import { imageSize } from '../../../src/core/message/media/inspect.ts'
 import { resolvePainting } from '../../../src/features/media/generate/paintings.ts'
-import type { primaryLibrary } from './primary.ts'
+import type { stickerLibraries } from './library.ts'
 
-export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryLibrary>) {
+export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>) {
   const hub = ctx.chat
-  ctx.tool(({ chat, level, sessionId, target, primaryChat }) => {
-    if ((target && !primaryChat) || chat.kind === 'system') return []
-    const store = select()
-    const connection = source()
-    const currentAccount = () => !target || Boolean(connection?.active() && select() === store)
+  ctx.tool(({ chat, level, sessionId, target }) => {
+    if (!target || chat.kind === 'system') return []
+    const bot = ctx.bots.get(target.botId, target.platform)
+    if (!bot?.selfId || !libraries.live(bot, bot.selfId) || !bot.supports('image')) return []
+    const self = bot.selfId
+    const store = libraries.of(bot)
+    const connection = libraries.source(bot)
+    const currentAccount = () => libraries.live(bot, self) && libraries.of(bot) === store
     const current = chat.chatId
     const tools = [
       ...(ctx.root.config.stickers.enabled ? [defineTool({
-        name: 'qq_send_sticker',
-        description: '在当前 QQ 聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker:名字> 就行，这个工具用于回复之外单独补发。',
+        name: 'send_sticker',
+        description: '在当前聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker:名字> 就行，这个工具用于回复之外单独补发。',
         properties: { name: str('表情名字或情绪关键词') },
         required: ['name'],
         execute: async ({ name }) => {
@@ -28,7 +30,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         },
       })] : []),
       defineTool({
-        name: 'qq_list_stickers',
+        name: 'list_stickers',
         description: '看看表情库里有哪些表情（名字和标签），挑表情前可以先看。非主人只能看到数量，名字和标签只给主人看。',
         properties: { query: str('可选，按名字/标签筛选') },
         execute: async ({ query }) => {
@@ -40,7 +42,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         },
       }),
       defineTool({
-        name: 'qq_edit_sticker',
+        name: 'edit_sticker',
         description: '整理表情库：给一张表情改名字、改标签，或者删掉。名字不贴切、别人建议改名、标签不对的时候用；不喜欢、重复、发不出去的表情可以删。sticker 写现在的名字或标签（模糊匹配）。',
         properties: {
           sticker: str('要改的那张表情现在的名字或标签'),
@@ -68,7 +70,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
 
 
     tools.push(defineTool({
-      name: 'qq_collect_sticker',
+      name: 'collect_sticker',
       description: '悄悄把聊天里刚出现的表情收进自己的表情库（喜欢才收，不喜欢就别调）。index 从 1 开始；name 是你给它起的名字。收表情是你自己的小习惯，通常不用跟对方说你收没收到。主人让你收哪张，你收哪张（「只听主人的」模式下：主人私聊里可以自己挑着收；群里这一轮只有主人说话时也能自己收，有别人在场就要等主人发话）。传 painting（画作编号，如 #1）时，收的是你自己刚画的那张图，不是聊天里的表情。',
       properties: {
         index: int('第几张表情（从 1 开始，默认 1）'),
@@ -103,7 +105,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         if (mode === 'owner' && !ctx.turnFromOwner(sessionId)) {
           return { ok: false, message: '现在是「只听主人的」模式：这一轮有别人在，得主人让我收才行' }
         }
-        if (latest_image && !(current.startsWith('group:') ? ctx.root.config.stickers.fromGroups : ctx.root.config.stickers.fromPrivate)) {
+        if (latest_image && !(chat.kind === 'group' ? ctx.root.config.stickers.fromGroups : ctx.root.config.stickers.fromPrivate)) {
           return { ok: false, message: '没有开启从这个会话收表情' }
         }
         const photo = latest_image ? hub.recentImages(current).at(-1) : null
@@ -138,8 +140,8 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
 
 
     tools.push(defineTool({
-      name: 'qq_save_sticker',
-      description: '把这个聊天里刚发来的那张表情包 / 图片收进你的表情库（同时收藏到 QQ）。主人说「存一下这个表情」「导入这个表情」「收藏这张」时用。传 painting（画作编号，如 #1）时，存的是你自己刚画的那张图。name 是不超过 12 个字的备注，可以不填（会自动看图起名）。',
+      name: 'save_sticker',
+      description: '把这个聊天里刚发来的那张表情包 / 图片收进你的表情库（平台支持时同步到账号收藏）。主人说「存一下这个表情」「导入这个表情」「收藏这张」时用。传 painting（画作编号，如 #1）时，存的是你自己刚画的那张图。name 是不超过 12 个字的备注，可以不填（会自动看图起名）。',
       properties: {
         name: str('备注（≤12 字，可不填）'),
         tags: { type: 'array', items: { type: 'string' }, description: '标签，如 开心/委屈（可不填）' },
@@ -159,7 +161,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         } else {
           const media = hub.recentImages(current)
 
-          const pick = media.filter((x) => x.userId === String(ownerId(ctx.root.config))).at(-1) || media.at(-1)
+          const pick = media.filter((x) => ctx.isOwner(x.userId, bot.platform, bot.id)).at(-1) || media.at(-1)
           if (!pick) return { ok: false, message: '最近半小时这个聊天里没有人发表情或图片，先把那张发过来' }
 
 
@@ -176,9 +178,9 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         return { ok: true, message: `存好了${r.item.name ? '「' + r.item.name + '」' : ''}` }
       },
     }))
-    tools.push(defineTool({
-      name: 'qq_import_qq_stickers',
-      description: '把你 QQ「我喜欢的」收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker:名字> 发它们。主人让你「导入收藏的表情」「同步一下 QQ 表情」时用。',
+    if (connection) tools.push(defineTool({
+      name: 'import_stickers',
+      description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker:名字> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
       execute: async () => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
         return store.importFromQQ()
@@ -186,8 +188,8 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
     }))
 
     if (level === 'full') tools.push(defineTool({
-      name: 'qq_add_sticker',
-      description: '把一张图片收进表情库并收藏到 QQ。source 是本地图片路径或图片网址；name 是不超过 12 个字的备注。',
+      name: 'add_sticker',
+      description: '把一张图片收进表情库（平台支持时同步到账号收藏）。source 是本地图片路径或图片网址；name 是不超过 12 个字的备注。',
       properties: { source: str('本地路径或 http(s) 地址'), name: str('备注（≤12 字）'), tags: { type: 'array', items: { type: 'string' }, description: '标签，如 开心/委屈' } },
       required: ['source'],
       execute: async ({ source, name, tags }) => {

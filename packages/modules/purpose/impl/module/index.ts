@@ -1,4 +1,5 @@
-import { ownerRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
+import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
+import { roomId, roomOf } from '../../../../../src/core/bot/room.ts'
 import type { OwnerChannel } from '../../owners.ts'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { randomUUID } from 'node:crypto'
@@ -107,7 +108,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   const memoryOf = () => { try { return memory?.() || null } catch { return null } }
   // 下面的 friend 是主动搭话白名单里的 QQ 号，不传就是主人。朋友各有各的状态，素材只看和这个人的私聊、关于这个人的记忆。
   const ownerId = cfg => channel?.target.id || configOwner(cfg)
-  const chatIdOf = (cfg, friend?) => channel?.namespace || (friend ? `private:${friend}` : ownerRoom(cfg))
+  const chatIdOf = (cfg, friend?) => channel?.namespace || (friend ? personRoom(cfg, friend) : ownerRoom(cfg))
   const lastPrivateAt = (cfg, friend) => channel ? (channel.recent().at(-1)?.at || 0) : friend ? hub.lastPrivateAt(friend) : Math.max(hub.lastOwnerChatAt, hub.lastBotToOwner.at)
   // 内驱力、目标、惦记的事是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）。
   // 人格卡片段做的目标依据也就只留在原人格的状态里，不会被换上的人格读到。出站额度在 outbound-policy，仍共用。
@@ -203,7 +204,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const per = new Map()
     const pick = (chatId) => {
       let c = per.get(chatId)
-      if (!c) { c = { key: chatId, type: chatId === ownerKey ? 'private' : 'group', platform: 'qq', recentMessages: [], activeTopics: [], pendingThoughts: [] }; per.set(chatId, c) }
+      if (!c) { c = { key: chatId, type: chatId === ownerKey ? 'private' : 'group', platform: roomOf(chatId)?.platform ?? '', recentMessages: [], activeTopics: [], pendingThoughts: [] }; per.set(chatId, c) }
       return c
     }
     try {
@@ -677,7 +678,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const profileLine = (() => {
       try {
         const mem = memoryOf()
-        const p = mem?.personaPerson?.(ownerKey.slice('private:'.length))
+        const p = mem?.personaPerson?.(roomId(ownerKey))
         if (!p) return ''
         const parts = []
         if (p.alias) parts.push(`你平时叫 TA「${p.alias}」`)

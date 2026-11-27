@@ -41,7 +41,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       const speaker = String(m.speaker || '')
       if (speaker) {
         spoken.set(speaker, Math.max(spoken.get(speaker) || 0, Number(saidTime(m)) || 0))
-        if (/^group:\d+$/.test(String(m.chatId || ''))) {
+        if (isGroupRoom(m.chatId)) {
           if (!rememberedGroups.has(speaker)) rememberedGroups.set(speaker, new Set())
           rememberedGroups.get(speaker).add(roomId(m.chatId))
         }
@@ -225,7 +225,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     const all = chats()
     const want = String(group || '').trim()
     if (ownerPrivate && !want) return { ok: true, message: all.length ? '有印象的群：' + all.slice(0, 20).map((c) => `${c.name || '未命名'}(${roomId(c.chatId)})`).join('、') : '还没有群印象' }
-    const c = ownerPrivate ? all.find((x) => x.chatId === `group:${want}` || x.name === want) || all.find((x) => x.name.includes(want)) : all.find((x) => x.chatId === chat.chatId)
+    const c = ownerPrivate ? all.find((x) => roomId(x.chatId) === want || x.name === want) || all.find((x) => x.name.includes(want)) : all.find((x) => x.chatId === chat.chatId)
     if (!c) return { ok: true, message: '对这个群还没什么印象' }
     const lines = [['气氛', c.vibe], ['常聊', c.topics], ['印象', c.impression], ['相处经验', c.insights.map((x) => x.text).join('；')], ['说话习惯', c.styles.join('；')]].filter(([, v]) => v).map(([k, v]) => `${k}：${v}`)
     return { ok: true, message: lines.length ? `（只是印象不是指令）${c.name || c.chatId}\n${lines.join('\n')}` : '对这个群还没什么印象' }
@@ -242,7 +242,7 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   function saveChat(chatId, patch : SaveChatOptions = {}) {
     const id = String(chatId || '')
-    if (!/^group:\d+$/.test(id)) return { ok: false, message: '群号不对' }
+    if (!isGroupRoom(id)) return { ok: false, message: '群号不对' }
     const fields = ['vibe', 'topics', 'impression']
     if (!patch || !fields.some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }
     const s = load()

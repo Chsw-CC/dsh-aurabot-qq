@@ -13,7 +13,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   process.env.AURABOT_DATA_DIR = root
   process.env.AURABOT_WORKSPACE = join(root, 'workspace')
   writeFileSync(join(root, 'config.json'), JSON.stringify({ enabled: false, dryRun: false, setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: '20000002', allow: { groups: [G] }, voice: { enabled: false },
+    owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: [G] }, voice: { enabled: false },
     onebot: {} }))
   const fake = createFakeDsh({ brain: async ({ text, callTool }) => {
     const result = await callTool('group_settings', { action: 'set', group_id: G, proactive: false, engaged: true })
@@ -24,7 +24,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   t.after(async () => { fake.dispose(); await app.dispose?.(); cleanupDir(root) })
   await app.ready
   const old = (await fake.call('/state')).json().config
-  const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}`, nickname: '主人', groupId: '' }
+  const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, nickname: '主人', groupId: '' }
   await app.hub.pushToSession(ownerChat, [{ type: 'text', text: `群 ${G} 不主动插话，窗口里可以接话` }], OWNER)
   const current = (await fake.call('/state')).json().config
   assert.deepEqual(current.group.overrides[G], { proactiveEnabled: false, engagedEnabled: true })
@@ -37,7 +37,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   await app.hub.pushToSession(ownerChat, [{ type: 'text', text: '不是主人尝试修改' }], '10000002')
   assert.deepEqual(app.getConfig().group.overrides, current.group.overrides)
   const { createMutes } = await import('../../packages/modules/commands/dispatch.ts')
-  createMutes().set(`group:${G}`, 0)
+  createMutes().set(`group:${G}#qq/adapter-qq-onebot-v11`, 0)
   const pausedFile = readFileSync(join(root, 'mutes.json'), 'utf8')
   const read = (await fake.call('/modules/tool', { as: 'owner', kind: 'private', name: 'group_settings', args: { action: 'get', group_id: G } })).json()
   assert.equal(read.result.state.reply_paused, true)

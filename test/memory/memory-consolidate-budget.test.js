@@ -30,7 +30,7 @@ function setup () {
   const logs = []
   const log = { info: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push('WARN ' + a.join(' ')), debug: () => {} }
   const dsh = { get: () => null, llm: { async *stream () { yield { type: 'text-delta', text: '[]' }; yield { type: 'finish', reason: { kind: 'completed' } } }, listProviders: () => ['p'] } }
-  const line = { chatId: 'group:9', who: '小明', text: '今天吃了白米饭', t: Date.now(), uid: '10000111' }
+  const line = { chatId: 'group:9#qq/adapter-qq-onebot-v11', who: '小明', text: '今天吃了白米饭', t: Date.now(), uid: '10000111' }
   const hub = { chatLogDays: () => [today], chatLogOf: () => [line], deleteChatLog: () => {}, speakersOf: () => [], lastTextOf: () => '', prevTextOf: () => '' }
   const mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
   return { dir, cfg, mem, logs }

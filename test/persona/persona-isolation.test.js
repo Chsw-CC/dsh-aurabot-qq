@@ -45,7 +45,7 @@ before(async () => {
     botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER, FRIEND], groups: [] },
-    onebot: { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token },
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     merge: { waitSec: 0.2, maxSec: 1 },
@@ -87,7 +87,7 @@ test('全新安装：启动时把当前人格认领为根目录人格', () => {
 let rootSession
 test('根目录人格的会话和流水仍在老路径，标题不变', async () => {
   await say(OWNER, '你好呀')
-  const entry = sessionsOf(dataDir)[`private:${OWNER}`]
+  const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`]
   assert.ok(entry?.sessionId)
   assert.equal(entry.title, 'QQ · 主人私聊')
   rootSession = entry.sessionId
@@ -99,7 +99,7 @@ let xiaoxingSession
 test('切到小星：新开会话，会话表和流水在 persona-data/xiaoxing，标题带人格名', async () => {
   await use('xiaoxing')
   await say(OWNER, '小星在吗')
-  const entry = sessionsOf(xiaoxingDir())[`private:${OWNER}`]
+  const entry = sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-qq-onebot-v11`]
   assert.ok(entry?.sessionId)
   assert.notEqual(entry.sessionId, rootSession)
   assert.match(entry.title, /小星/)
@@ -122,8 +122,8 @@ test('记忆互不可见，切回后仍在', async () => {
 test('切回大肥鱼继续原来的会话', async () => {
   await use('dafeiyu')
   await say(OWNER, '回来啦')
-  assert.equal(sessionsOf(dataDir)[`private:${OWNER}`].sessionId, rootSession)
-  assert.equal(sessionsOf(xiaoxingDir())[`private:${OWNER}`].sessionId, xiaoxingSession)
+  assert.equal(sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`].sessionId, rootSession)
+  assert.equal(sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-qq-onebot-v11`].sessionId, xiaoxingSession)
 })
 
 test('她正在回复时拒绝切换人格', async () => {

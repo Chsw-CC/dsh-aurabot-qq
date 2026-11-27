@@ -38,7 +38,7 @@ function setup(t, patch = {}, { failure = false, supported = true } = {}) {
   return { hub, cfg, logs, reacts: () => calls }
 }
 
-const msg = { chatId: 'private:1', messageId: '1001' }
+const msg = { chatId: 'private:1#qq/adapter-qq-onebot-v11', messageId: '1001' }
 
 test('默认配置不主动贴表情（升级不改变现有用户的行为）', async (t) => {
   const s = setup(t)
@@ -96,8 +96,8 @@ test('上限是 0 就一次都不贴', async (t) => {
 
 test('没有消息编号（自己发的、系统消息）不贴', async (t) => {
   const s = setup(t, ON)
-  await s.hub.maybeReact({ chatId: 'private:1', messageId: '0' })
-  await s.hub.maybeReact({ chatId: 'private:1' })
+  await s.hub.maybeReact({ chatId: 'private:1#qq/adapter-qq-onebot-v11', messageId: '0' })
+  await s.hub.maybeReact({ chatId: 'private:1#qq/adapter-qq-onebot-v11' })
   assert.equal(s.reacts().length, 0)
 })
 

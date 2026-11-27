@@ -1,37 +1,39 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createChatEngines } from '../../packages/app/runtime/chat-engine.ts'
-import { roomKey, useLegacyRooms } from '../../src/core/bot/room.ts'
+import { roomKey } from '../../src/core/bot/room.ts'
 
 test('每个机器人一个对话引擎，按房间键和会话路由', () => {
-  const off = useLegacyRooms('qq', 'adapter-qq-onebot-v11')
   const qq = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '1', status: 'online' }
   const tg = { platform: 'telegram', id: 'work', selfId: 'tg-bot', status: 'online' }
   const bots = [qq, tg]
   const made = []
-  const create = (bot, primary) => {
+  const create = (bot, scope) => {
     const calls = []
     const hub = {
-      bot, primary, calls,
+      bot, scope, calls,
       sendText: (chatId, text) => { calls.push(['send', chatId, text]); return true },
       onMessage: (session) => calls.push(['in', session.userId]),
       chatOfSession: (id) => id === `${bot().platform}-s` ? 'x' : '',
-      turnSendersAllOwner: (id) => { calls.push(['owner', id]); return primary },
+      turnSendersAllOwner: (id) => { calls.push(['owner', id]); return scope.platform === 'qq' },
       onSessionEvent: () => calls.push(['event']),
       busy: () => false, dispose: () => calls.push(['dispose']),
     }
     made.push(hub)
     return hub
   }
-  const engines = createChatEngines({ registry: { get: (id, platform) => bots.find(b => b.id === id && b.platform === platform) }, primaryId: qq.id, create, log: { info () {} } })
+  const engines = createChatEngines({ registry: { get: (id, platform) => bots.find(b => b.id === id && b.platform === platform), list: () => bots }, create, log: { info () {} } })
   const hub = engines.router
-  hub.sendText('private:42', 'hi')
+  const qqRoom = roomKey({ platform: 'qq', botId: qq.id, type: 'private', id: '42' })
+  hub.sendText(qqRoom, 'hi')
+  assert.equal(hub.sendText('private:42', 'legacy'), undefined)
   const tgRoom = roomKey({ platform: 'telegram', botId: 'work', type: 'private', id: '7' })
   assert.equal(tgRoom, 'private:7#telegram/work')
   hub.sendText(tgRoom, 'yo')
   hub.onMessage({ bot: tg, userId: '7' })
   assert.equal(made.length, 2)
-  assert.deepEqual(made[0].calls, [['send', 'private:42', 'hi']])
+  assert.deepEqual(made[0].scope, { platform: 'qq', botId: qq.id })
+  assert.deepEqual(made[0].calls, [['send', qqRoom, 'hi']])
   assert.deepEqual(made[1].calls, [['send', tgRoom, 'yo'], ['in', '7']])
   assert.equal(hub.turnSendersAllOwner('telegram-s'), false)
   assert.equal(hub.turnSendersAllOwner('qq-s'), true)
@@ -39,5 +41,4 @@ test('每个机器人一个对话引擎，按房间键和会话路由', () => {
   assert.equal(made.every(h => h.calls.some(c => c[0] === 'event')), true)
   hub.dispose()
   assert.equal(made.every(h => h.calls.some(c => c[0] === 'dispose')), true)
-  off()
 })

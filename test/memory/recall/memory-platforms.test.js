@@ -11,7 +11,7 @@ import { createMemoryStore } from '../../../packages/modules/memory/engine/index
 const OWNER = '10000001'
 const OTHER = '10000002'
 const log = { info() {}, warn() {}, debug() {} }
-const chat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}` })
+const chat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-qq-onebot-v11` })
 
 function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-platform-memory-'))
@@ -45,10 +45,10 @@ test('平台对话进入同一份私聊流水，提炼时标明平台', async (t
   const rows = hub.chatLogDays().flatMap((day) => hub.chatLogOf(day))
   assert.equal(rows.length, 4)
   assert.deepEqual(rows.map((r) => [r.chatId, r.who, r.uid, r.via, r.t]), [
-    [`private:${OWNER}`, '主人', OWNER, 'douyin', at],
-    [`private:${OWNER}`, 'bot', undefined, 'douyin', at],
-    [`private:${OWNER}`, '主人', OWNER, 'heybox', at],
-    [`private:${OWNER}`, '主人', OWNER, 'other', at],
+    [`private:${OWNER}#qq/adapter-qq-onebot-v11`, '主人', OWNER, 'douyin', at],
+    [`private:${OWNER}#qq/adapter-qq-onebot-v11`, 'bot', undefined, 'douyin', at],
+    [`private:${OWNER}#qq/adapter-qq-onebot-v11`, '主人', OWNER, 'heybox', at],
+    [`private:${OWNER}#qq/adapter-qq-onebot-v11`, '主人', OWNER, 'other', at],
   ])
   assert.equal((await memory.consolidate({ includeToday: true })).ok, true)
   const extraction = calls.find((c) => c.system.includes('整理长期记忆')).text
@@ -61,8 +61,8 @@ test('平台上下文和对应 QQ 私聊一致，非主人只看到自己的记�
   const { memory } = setup(t)
   memory.setProfile(OWNER, '主人喜欢芒果')
   memory.setProfile(OTHER, '朋友喜欢芒果')
-  memory.add({ text: '主人喜欢芒果蛋糕', about: OWNER, chatId: `private:${OWNER}` })
-  memory.add({ text: '朋友喜欢芒果冰淇淋', about: OTHER, chatId: `private:${OTHER}` })
+  memory.add({ text: '主人喜欢芒果蛋糕', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` })
+  memory.add({ text: '朋友喜欢芒果冰淇淋', about: OTHER, chatId: `private:${OTHER}#qq/adapter-qq-onebot-v11` })
   const query = '芒果'
   for (const qq of [OWNER, OTHER]) {
     const expected = [memory.contextFor(chat(qq), ''), memory.recallHint(chat(qq), query, '', '')].filter(Boolean).join('\n')
@@ -85,7 +85,7 @@ test('非法参数拒绝写入，不调用接口时普通流水不变', (t) => {
   ]) assert.deepEqual(memory.noteVia(args), { ok: false })
   assert.equal(memory.contextVia({ qq: '12x', query: '你好' }), '')
   assert.deepEqual(hub.chatLogDays(), [])
-  hub.logChat(`private:${OWNER}`, '主人', '普通 QQ 消息', OWNER)
+  hub.logChat(`private:${OWNER}#qq/adapter-qq-onebot-v11`, '主人', '普通 QQ 消息', OWNER)
   const rows = hub.chatLogDays().flatMap((day) => hub.chatLogOf(day))
   assert.equal(rows.length, 1)
   assert.equal(rows[0].text, '普通 QQ 消息')

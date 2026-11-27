@@ -30,7 +30,7 @@ function fixture(events = [user(0, [text, image(true), image()]), rejection()], 
     appended.push(data)
   } }
   const api = { log: Object.fromEntries(['info', 'warn'].map(k => [k, msg => logs.push(msg)])),
-    core: { hub: { chatOfSession: () => owned ? 'group:12345' : '', sessions: () => owned ? { 'group:12345': { sessionId: session.id } } : {} } },
+    core: { hub: { chatOfSession: () => owned ? 'group:12345#qq/adapter-qq-onebot-v11' : '', sessions: () => owned ? { 'group:12345#qq/adapter-qq-onebot-v11': { sessionId: session.id } } : {} } },
     onDispose: fn => disposers.push(fn),
     dsh: { sessions: { get: id => id === session.id ? session : undefined, flush: async () => { flushed++ } },
       get: () => ({ observeSession: async () => {

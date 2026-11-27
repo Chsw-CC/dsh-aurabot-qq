@@ -1,6 +1,6 @@
-import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
+import type { Target } from '../../../src/core/pipeline/target.ts'
+import { roomKey } from '../../../src/core/bot/room.ts'
 import type { ChatLogFacade } from '../../../src/types/plugin/ctx.ts'
-import { defaultOneBotId } from '../onebot.ts'
 
 interface JournalRow {
   t: number
@@ -16,11 +16,7 @@ interface DailyLog {
   logChat(room: string, who: string, text: string, uid?: string): boolean | void
 }
 
-export function journalRoom(target: Target) {
-  if (target.platform === 'qq' && target.botId === defaultOneBotId && target.type !== 'channel')
-    return target.type + ':' + target.id
-  return targetKey(target)
-}
+export const journalRoom = (target: Target) => roomKey(target)
 
 export function createPluginJournal(log: DailyLog): ChatLogFacade {
   return {

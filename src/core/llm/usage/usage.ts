@@ -77,19 +77,16 @@ export function moduleOfTool (name: unknown): string {
 
 // 工具名 → 模块 id：只收「前缀猜不出来」和「前缀会猜错」的，其余走前缀
 const TOOL_MODULES = {
-  // bili 模块注册的，但名字是 qq_ 开头（B 站截图）
-  qq_send_shot: 'bili',
-  qq_list_shots: 'bili',
-  qq_draw_image: 'imagegen',
-  qq_generate_video: 'video',
+  draw_image: 'imagegen',
   generate_video: 'video',
-  generate_image: 'imagegen',
-  qq_send_sticker: 'stickers',
-  qq_collect_sticker: 'stickers',
-  qq_add_sticker: 'stickers',
-  qq_edit_sticker: 'stickers',
-  qq_save_sticker: 'stickers',
-  qq_import_qq_stickers: 'stickers',
+  song_cover: 'song',
+  send_sticker: 'stickers',
+  list_stickers: 'stickers',
+  collect_sticker: 'stickers',
+  add_sticker: 'stickers',
+  edit_sticker: 'stickers',
+  save_sticker: 'stickers',
+  import_stickers: 'stickers',
 }
 
 /**

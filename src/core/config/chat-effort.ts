@@ -1,6 +1,6 @@
 export const effortId = (value) => typeof value === 'string' && /^[^\s\p{C}]{1,80}$/u.test(value)
 
-export const chatKey = /^(private|group):\d+$/
+export const chatKey = /^(private|group):[^#]+#[^/]+\/.+$/
 export const modelKey = ({ provider, model }) => JSON.stringify([provider, model])
 
 export function chatEffortFor(cfg, chatId, model) {

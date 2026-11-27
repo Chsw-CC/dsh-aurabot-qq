@@ -1,4 +1,5 @@
-import { ownerId } from '../../../../src/core/config/owners.ts'
+import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
+import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -127,6 +128,7 @@ export function registerModuleRoutes({
   })
   // 模拟测试：不用上 QQ 就能试模块。发出去的消息只截下来给面板看，不真发
   // （模块直接调 api.onebot(...) 的操作不在此列，是真的会执行的）
+  const simScope = () => roomOf(ownerRoom(getConfig())) ?? { platform: 'sandbox', botId: 'sim' }
   const simChat = (b) => {
     const owner = b.as !== 'other'
     const userId = owner ? ownerId(getConfig()) : '10001'
@@ -136,8 +138,8 @@ export function registerModuleRoutes({
       owner,
       userId,
       chat: group
-        ? { chatId: `group:${groupId}`, kind: 'group', groupId, userId }
-        : { chatId: `private:${userId}`, kind: 'private', userId },
+        ? { chatId: roomKey({ ...simScope(), type: 'group', id: groupId }), kind: 'group', groupId, userId }
+        : { chatId: roomKey({ ...simScope(), type: 'private', id: userId }), kind: 'private', userId },
     }
   }
   // 没有文字的（语音条、表情、图片）显示发送备注，比如「[语音·edge] 早呀」

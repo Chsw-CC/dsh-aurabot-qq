@@ -36,7 +36,7 @@ test('面板输入严格检查，错误号码、重复用户和不明确范围�
 
 function setup(t, listed = true) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-member-filter-')); process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ enabled: true, dryRun: true, owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: BOT, workspaceDir: join(dir, 'ws'),
+  const cfg = normalize({ enabled: true, dryRun: true, owners: [{ platform: 'qq', userId: String(OWNER) }], workspaceDir: join(dir, 'ws'),
     memberFilter: rule(), allow: { groups: listed ? [G, H] : [], private: [U, OWNER] },
     memory: { enabled: true, passiveGroups: [G] }, titleFilter: { enabled: false },
     stickers: { collect: false }, voice: { asr: true }, merge: { enabled: false } })

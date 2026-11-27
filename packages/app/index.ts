@@ -1,6 +1,5 @@
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
-import { useLegacyRooms } from '../../src/core/bot/room.ts'
 import { createPluginJournal } from './runtime/journal.ts'
 import { createOutboundRuntime } from './runtime/outbound.ts'
 import { createTransport } from './runtime/transport.ts'
@@ -25,10 +24,6 @@ import { registerFaceRoutes } from './panel/platform/faces.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
-import { migrateBilibili } from './migrations/bilibili.ts'
-import { migrateQzone } from './migrations/qzone.ts'
-import { migrateConfig } from './migrations/config.ts'
-import { migrateQqToolkit } from './migrations/qq-toolkit.ts'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT as packageRoot } from '../../src/core/support/util/root.ts'
@@ -38,7 +33,7 @@ import { loadConfig, commitConfig, publicConfig, ownerAuthorizationRevision } fr
 import { quietWindowOf } from '../../src/core/support/time/time-window.ts'
 import { createLogger } from '../../src/core/support/log/logger.ts'
 import { registerSecret } from '../../src/core/support/log/redact.ts'
-import { defaultOneBot, defaultOneBotId, oneBotStatus } from './onebot.ts'
+import { defaultOneBotId, oneBotStatus } from './panel/platform/onebot-status.ts'
 import { workspaceDirOf } from '../modules/chat-bridge/qq/index.ts'
 import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
@@ -46,9 +41,10 @@ import { checkAllowed } from '../../src/chat/policy/rules/access.ts'
 import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
+import { roomOf } from '../../src/core/bot/room.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
-import { isOwnerOf, ownerId } from '../../src/core/config/owners.ts'
+import { isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
 import { createDialogue } from '../../src/core/llm/session-turn.ts'
 import { createMediaAccess } from '../../src/core/message/media/media.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
@@ -107,10 +103,6 @@ export function apply(ctx) {
     const restored = applyPendingRestore()
     if (restored) log.info(`已恢复备份：${restored} 个文件，原来的文件在 backups/ 里留了底`)
   } catch (error) { log.error('恢复备份失败：', error.message) }
-  migrateBilibili()
-  migrateQzone()
-  migrateConfig()
-  migrateQqToolkit()
   let cfg = loadConfig()
   debugSwitch.on = Boolean(cfg.debug)
   if (ownerId(cfg) && !ownerAuthorizationRevision(cfg)) {
@@ -129,7 +121,7 @@ export function apply(ctx) {
   // 主动发言出站策略服务，装配在模块之前
   // 已注册的策略源实例（name → policy），给 deliver 的 enginePolicy 解析用
   const getConfig = () => cfg
-  const personaMemoryRuntime = createPersonaMemoryRuntime({ getConfig, selfId: () => primaryBot()?.selfId ?? '' })
+  const personaMemoryRuntime = createPersonaMemoryRuntime({ getConfig, selfIdOf: chatId => { const room = roomOf(chatId); return room ? botRegistry.get(room.botId, room.platform)?.selfId ?? '' : '' } })
   setSsrpMode(() => (getConfig().security && getConfig().security.ssrfMode === 'loose' ? 'loose' : 'strict'))
   const secrets = () => {
     registerSecret(cfg.voice?.fishApiKey)
@@ -188,17 +180,16 @@ export function apply(ctx) {
     (name, data) => mods?.emit(name, data),
   )
   const onebot = oneBotStatus({ get: name => mods?.services.get(name) })
-  const primaryBot = () => botRegistry.get(defaultOneBotId, 'qq')
   let hub = null
   let dangerGuard = null // 危险命令确认（security.dangerConfirm 开着才生效）
   let approvalRelay = null
   const directory = createIdentityDirectory(() => { ensureDir(dataDir()); return dataDir('identity.sqlite') }, getConfig)
   const gateway = createChatGateway({
-    directory, ctx, logger, getConfig, personaMemoryRuntime, primaryBot,
-    getHub: () => hub,
+    directory, ctx, logger, getConfig, personaMemoryRuntime,
+    engines: () => engines,
     claimReply: (chat, userId, text) => dangerGuard?.handleReply(chat, userId, text) || approvalRelay?.handleReply(chat, userId, text),
   })
-  const { outbox, flushOutbox } = gateway
+  const { flushOutbox } = gateway
   const warmSince = () => onebot.warmup().since
   const warmPhase = () => onebot.warmup()
   const { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory } = createTransport({
@@ -237,13 +228,16 @@ export function apply(ctx) {
 
   // 聊天中枢找表情库、语音时，找的是当时在跑的那个模块；模块关着就当没有
   const use = (id) => mods?.use(id) || null
-  const stickers = {
-    match: (q) => use('stickers')?.match?.(q) ?? null,
-    elementFor: (it) => use('stickers')?.elementFor?.(it) ?? null,
-    markUsed: (md5) => use('stickers')?.markUsed?.(md5),
-    pickForReply: (t) => use('stickers')?.pickForReply?.(t) ?? null,
-    collect: async (el, chatId, current) => (use('stickers')?.collect ? use('stickers').collect(el, chatId, current) : { ok: false, reason: '表情包模块关着' }),
-    library: () => use('stickers')?.library?.() ?? { items: [] },
+  const stickersFor = (bot) => {
+    const library = () => { const account = bot(); return account?.selfId ? use('stickers')?.of?.(account) : undefined }
+    return {
+      match: (q) => library()?.match(q) ?? null,
+      elementFor: (it) => library()?.elementFor(it) ?? null,
+      markUsed: (md5) => library()?.markUsed(md5),
+      pickForReply: (t) => library()?.pickForReply(t) ?? null,
+      collect: async (el, chatId, current) => library()?.collect(el, chatId, current) ?? { ok: false, reason: '表情包模块关着' },
+      library: () => library()?.library() ?? { items: [] },
+    }
   }
   const tts = {
     speak: async (text) => {
@@ -254,12 +248,16 @@ export function apply(ctx) {
   }
 
   const generate = (options: AskModelOptions): Promise<string> => mods.services.require('llm').generate(options)
-  ctx.effect(() => useLegacyRooms('qq', defaultOneBotId))
+  ctx.effect(() => setOwnerBots(() => botRegistry.list()))
+  const anyBot = (platform?: string) => {
+    const list = botRegistry.list().filter(b => !platform || b.platform === platform)
+    return list.find(b => b.status === 'online') ?? list[0]
+  }
   const engines = createChatEngines({
-    registry: botRegistry, primaryId: defaultOneBotId, log: logger.child('chat'),
-    create: (bot, primary) => createChatHub({
-      bot, primary, outbox: primary ? outbox : undefined,
-      local, ctx, getConfig, setConfig, logger, stickers, tts, use, mutes, listModels, personaMemoryRuntime, generate,
+    registry: botRegistry, log: logger.child('chat'),
+    create: (bot, scope) => createChatHub({
+      bot, scope,
+      local, ctx, getConfig, setConfig, logger, stickers: stickersFor(bot), tts, use, mutes, listModels, personaMemoryRuntime, generate,
       modules: () => mods, models: () => modelCache, deniedTools: () => bridge?.deniedTools() || [],
     }),
   })
@@ -270,11 +268,11 @@ export function apply(ctx) {
 
   // ---------- 模块 ----------
   const core = {
-    hub, primaryBot, local, mutes, logger, bridge: null as unknown,
+    hub, local, mutes, logger, bridge: null as unknown,
     // S0：v2 发送面。ctx.bots[0] / ctx.bots('号') / ctx.bots.list()
     bots: createBotsAccessor(botRegistry),
-    canReadMedia: (bot, message) => bot !== primaryBot() || checkAllowed(getConfig(), {
-      kind: message.type, groupId: message.channelId, userId: message.userId,
+    canReadMedia: (bot, message) => checkAllowed(getConfig(), {
+      kind: message.type, groupId: message.channelId, userId: message.userId, platform: bot.platform, botId: bot.id,
     }).allowed,
     // S5：入站管线（ctx.middleware / ctx.command 挂在这上面）
     pipeline,
@@ -316,7 +314,7 @@ export function apply(ctx) {
     generate: (prompt, turn) => generate({ ...prompt, module: 'chat-bridge', turn }),
   })
   mods = createModules({ ctx, core, deliverModule, chatLog: createPluginJournal(hub), getConfig, setConfig, logger, version: VERSION,
-    builtins: [defaultOneBot(getConfig), ...BUILTINS], personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'log-stream': logger, 'local-scripts': local } })
+    builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'log-stream': logger, 'local-scripts': local } })
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
@@ -414,7 +412,7 @@ export function apply(ctx) {
 
   let unloaded = false
   const community = createCommunity({ mods, getConfig, setConfig, log, version: VERSION })
-  mods.listen('bot/online', bot => { if (bot === primaryBot()) return flushOutbox() })
+  mods.listen('bot/online', () => flushOutbox())
   const booted = mods.boot()
   booted.then(() => { modsReady = true /* 模块目录就绪：bootstrap 的 modulesReady 转 true */ }).catch(() => {})
   booted.then(() => injectPetPort()).catch(() => {})
@@ -488,11 +486,10 @@ export function apply(ctx) {
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),
       onebot: { state: onebot.state, login, endpoint: { httpUrl: endpoint().httpUrl, wsUrl: endpoint().wsUrl }, problem: onebot.state === 'connected' && onebot.verified ? '' : await connectionProblem(), warmup: warmSince() ? { since: warmSince(), seconds: Math.max(0, Math.round((Date.now() - warmSince()) / 1000)), phase: warmPhase().phase || '', label: warmPhase().label || '' } : null },
-      outbox: outbox.status(),
       stats: hub.stats(),
       // 模块关着时给个空壳，面板照常显示
       mood: moodSummary,
-      stickers: { count: stickers.library().items.length },
+      stickers: { count: use('stickers')?.count?.() ?? 0 },
       // P3：今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
       speakUp: use('purpose')?.state?.() ?? { count: 0 },
       purpose: purposeOverview(),
@@ -588,9 +585,9 @@ export function apply(ctx) {
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
   registerPetControls({ http, setConfig, getConfig, log, petStatus, use, redactTokens, publicBaseUrlOf, ctx, PREFIX })
   registerPetBehavior({ http, use, redactTokens, getConfig, setConfig, log })
-  registerPermissionRoutes({ http, logger, mods, directory, getConfig, setConfig, bots: botRegistry, defaultBot: primaryBot })
+  registerPermissionRoutes({ http, logger, mods, directory, getConfig, setConfig, bots: botRegistry, defaultBot: () => anyBot() })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
-  const { connectionProblem } = registerDiagnostics({ http, getConfig, endpoint, onebot, primaryBot, warmSince, warmPhase, mods, hub })
+  const { connectionProblem } = registerDiagnostics({ http, getConfig, endpoint, onebot, bot: () => anyBot('qq'), warmSince, warmPhase, mods, hub })
   registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log })
 
   route('/permissions/groups', async () => {
@@ -613,16 +610,16 @@ export function apply(ctx) {
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, use })
-  registerFaceRoutes({ http, bot: primaryBot, logger })
+  registerFaceRoutes({ http, bot: () => anyBot('qq'), logger })
   registerBridgeRoutes({ http, getConfig, bridge })
   registerModelRoutes({ http, listModels, generate })
-  const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log, bot: primaryBot })
+  const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log, bot: () => anyBot('qq') })
 
   backup?.scheduleRemoteBackup() // 云备份：到点自动打包推送（配置里关着就是空操作）
   log.info(`Aurabot v${VERSION} 已加载｜总开关 ${cfg.enabled ? '开' : '关'}｜工作区 ${workspaceDirOf(cfg)}`)
 
   return {
-    hub, onebot, primaryBot, getConfig, setConfig, logger, modules: mods, bridge, ready: booted,
+    hub, onebot, bots: botRegistry, getConfig, setConfig, logger, modules: mods, bridge, ready: booted,
     get stickers() { return use('stickers') },
     get mood() { return use('mood') },
     get memory() { return use('memory') },

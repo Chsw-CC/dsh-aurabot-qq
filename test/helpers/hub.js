@@ -3,9 +3,12 @@ import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { inboundOf } from '../../packages/adapters/qq/onebot-v11/src/inbound.ts'
 import { chatNotice } from '../../packages/adapters/qq/onebot-v11/src/notices.ts'
 import { inboundSession } from '../../src/core/pipeline/session.ts'
-import { useLegacyRooms } from '../../src/core/bot/room.ts'
+import { roomKey } from '../../src/core/bot/room.ts'
+import { setOwnerBots } from '../../src/core/config/owners.ts'
 
 export const BOT_ID = 'adapter-qq-onebot-v11'
+export const SCOPE = { platform: 'qq', botId: BOT_ID }
+export const room = (type, id) => roomKey({ ...SCOPE, type, id: String(id) })
 
 export function qqBot(onebot = {}, selfId = '') {
   const bot = new OneBotBot({
@@ -33,12 +36,14 @@ export function sessionOf(bot, event) {
 const noticeOf = (event, notice_type, sub_type) => chatNotice({ post_type: 'notice', notice_type, sub_type, ...event })
 
 export function createHub({ onebot, bot, selfId = '20000002', ...options } = {}) {
-  useLegacyRooms('qq', BOT_ID)
   let instance
   const botOf = bot ?? (() => instance ??= qqBot(onebot, selfId))
-  const hub = createEngine({ ...options, bot: botOf })
+  const hub = createEngine({ scope: SCOPE, ...options, bot: botOf })
   const onMessage = hub.onMessage
+  const dispose = hub.dispose
+  const release = setOwnerBots(() => [botOf()].filter(Boolean))
   return Object.assign(hub, {
+    dispose: (...args) => { release(); return dispose(...args) },
     onMessage: (event, deleted) => onMessage(sessionOf(botOf(), event), deleted),
     onPoke: event => hub.onNotice(event?.action ? event : noticeOf(event, 'notify', 'poke')),
     onGroupFile: event => hub.onNotice(event?.action ? event : noticeOf(event, 'group_upload')),

@@ -11,7 +11,7 @@ function setup(patch = {}) {
   const deps = { getConfig: () => cfg, setConfig: next => { cfg = normalize(next); saves++ },
     onebot: { call: async action => { assert.equal(action, 'get_group_list'); calls++; return [{ group_id: G, group_name: '甲' }, { group_id: H, group_name: '乙' }] } },
     mutes: { until: () => undefined }, log: { warn() {} } }
-  deps.bot = () => ({ getGuildList: async () => (await deps.onebot.call('get_group_list')).map(row => ({ id: row?.group_id === undefined ? undefined : String(row.group_id), name: row?.group_name })) })
+  deps.bot = () => ({ platform: 'qq', id: 'adapter-qq-onebot-v11', getGuildList: async () => (await deps.onebot.call('get_group_list')).map(row => ({ id: row?.group_id === undefined ? undefined : String(row.group_id), name: row?.group_name })) })
   return { deps, cfg: () => cfg, saves: () => saves, calls: () => calls,
     patch: p => { cfg = normalize({ ...cfg, ...p }) }, run: (arg, msg = owner) => runGroupSettingsCommand(arg, msg, deps) }
 }
@@ -98,7 +98,7 @@ test('全部固定预览名单，不把新加入群或配置中残留群算进�
 test('所有群查询分页明确、包含非白名单群，查询不改暂停或配置', async () => {
   const x = setup({ memory: { passiveGroups: [H] } }), before = structuredClone(x.cfg())
   x.deps.onebot.call = async () => Array.from({ length: 12 }, (_, n) => ({ group_id: String(30000000 + n), group_name: '测试\n群' })).reverse()
-  x.deps.mutes.until = id => id === 'group:' + G ? 0 : undefined
+  x.deps.mutes.until = id => id === `group:${G}#qq/adapter-qq-onebot-v11` ? 0 : undefined
   const first = await x.run('查看 全部')
   assert.match(first, /共 12 个群，第 1\/2 页/); assert.match(first, /下一页：\/群设置 查看 全部 2/)
   assert.match(first, /已暂停/); assert.match(first, /白名单：不在/)

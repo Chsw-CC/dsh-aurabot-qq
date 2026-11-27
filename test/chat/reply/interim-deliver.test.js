@@ -50,7 +50,7 @@ const segmentsOf = (calls) => calls.flatMap((c) => (c.params && c.params.message
 
 test('中间段不转语音：就算对方要语音、概率也是 1', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('private:1', '这段是一句普通闲聊，长度完全在语音阈值内', { interim: true, wantVoice: true })
+  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '这段是一句普通闲聊，长度完全在语音阈值内', { interim: true, wantVoice: true })
   const types = segmentsOf(s.calls).map((x) => x.type)
   assert.ok(!types.includes('record'), '中间段不该被改成语音条：' + JSON.stringify(types))
   assert.ok(types.includes('text'), '原话要以文字发出去')
@@ -58,7 +58,7 @@ test('中间段不转语音：就算对方要语音、概率也是 1', async (t)
 
 test('中间段不补表情：表情概率 1 也不加', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('private:1', '一句短话', { interim: true })
+  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '一句短话', { interim: true })
   const segs = segmentsOf(s.calls)
   assert.equal(segs.length, 1, '只该有这一段文字：' + JSON.stringify(segs.map((x) => x.type)))
   assert.equal(segs[0].type, 'text')
@@ -66,14 +66,14 @@ test('中间段不补表情：表情概率 1 也不加', async (t) => {
 
 test('普通回复照旧加戏：同样配置下会转语音', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('private:1', '一句短话', {})
+  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '一句短话', {})
   const types = segmentsOf(s.calls).map((x) => x.type)
   assert.ok(types.includes('record'), '对照组：不标 interim 时该转成语音：' + JSON.stringify(types))
 })
 
 test('中间段里的标签还是解析的：markdown 图片不会当文字发', async (t) => {
   const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
-  await s.hub.deliver('private:1', '看这个 ![图](' + s.png + ')', { interim: true })
+  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '看这个 ![图](' + s.png + ')', { interim: true })
   const segs = segmentsOf(s.calls)
   assert.ok(segs.some((x) => x.type === 'image'), '图片段要发出来：' + JSON.stringify(segs.map((x) => x.type)))
   const text = segs.filter((x) => x.type === 'text').map((x) => x.data && x.data.text).join('')

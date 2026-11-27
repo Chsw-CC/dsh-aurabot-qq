@@ -23,6 +23,7 @@ import * as video from './modules/video/index.ts'
 import * as imageRecovery from './modules/image-recovery/index.ts'
 import * as commands from './modules/commands/index.ts'
 import * as sandbox from './modules/sandbox/index.ts'
+import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
@@ -47,11 +48,19 @@ const entries: Array<[string, Record<string, any>]> = [
   ['sandbox', sandbox],
 ]
 
-export const BUILTINS: ModuleDef[] = entries.map(([id, mod]) => {
+const ONEBOT: ModuleDef = {
+  ...namedModuleDef(oneBot)!,
+  id: 'adapter-qq-onebot-v11',
+  packageDir: fileURLToPath(new URL('./adapters/qq/onebot-v11/', import.meta.url)),
+  version: '0.1.0',
+  platforms: ['qq'],
+}
+
+export const BUILTINS: ModuleDef[] = [ONEBOT, ...entries.map(([id, mod]) => {
   const def = namedModuleDef(mod)
   if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
   const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))
   const { manifest, error } = readManifest(packageDir)
   if (!manifest || error || manifest.id !== id) throw new Error('内置包清单无效 ' + id + ' ' + error)
   return { ...def, id, packageDir, inject: def.inject ?? manifest.inject, version: manifest.version, platforms: manifest.platforms, capabilities: manifest.capabilities }
-})
+})]

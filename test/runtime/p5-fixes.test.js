@@ -33,6 +33,8 @@ before(async () => {
   ctl.rename = async (arg) => { renamed.push(arg.title); return origRename(arg) }
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
+  await api.ready
+  for (let i = 0; i < 100 && !api.bots.list().some(bot => bot.status === 'online'); i++) await new Promise(resolve => setTimeout(resolve, 20))
 })
 
 after(() => { fake?.dispose() })

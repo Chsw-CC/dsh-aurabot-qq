@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
+import { setOwnerBots } from '../../src/core/config/owners.ts'
 import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
 import { createHub } from '../helpers/hub.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -19,7 +20,7 @@ function fixture(t, output = { facts: [] }) {
   const dir = mkdtempSync(join(tmpdir(), 'persona-tags-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => { if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(owner) }], botQQ: bot, model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 7 } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(owner) }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 7 } })
   const rows = []
   const hub = { chatLogDays: () => [day()], chatLogOf: () => rows, speakersOf: () => [a], groupNames: new Map([['777', '测试群']]) }
   const dsh = { get: () => null, llm: { async *stream({ system }) { yield { type: 'text-delta', text: system.includes('整理长期记忆') ? JSON.stringify(output) : '{"insights":[],"style":[]}' }; yield { type: 'finish', reason: { kind: 'completed' } } } } }
@@ -37,14 +38,14 @@ test('标签校验、主人保护、旧画像和筛选数据', (t) => {
   assert.equal(memory.savePersonaPerson(a, { tags: Array.from({ length: 9 }, (_, i) => String(i)) }).ok, false)
   assert.equal(memory.savePersonaPerson(owner, { tags: ['讨厌'] }).ok, false)
   assert.equal(memory.savePersonaPerson(a, { tags: ['喜欢', '朋友'] }).ok, true)
-  rows.push({ chatId: 'group:777', uid: a, who: '甲', text: '你好', t: Date.now() })
+  rows.push({ chatId: 'group:777#qq/adapter-qq-onebot-v11', uid: a, who: '甲', text: '你好', t: Date.now() })
   const p = memory.personaOverview().find((x) => x.qq === a)
   assert.deepEqual(p.tags, ['喜欢', '朋友'])
   assert.deepEqual(p.groups, [{ id: '777', name: '测试群' }])
   assert.equal(p.hasRelations, true)
   assert.equal(p.hasInsights, true)
-  assert.match(memory.contextFor({ kind: 'private', userId: a, chatId: `private:${a}` }, ''), /你挺喜欢TA.*朋友/)
-  assert.match(memory.lookupPerson({ kind: 'private', userId: a, chatId: `private:${a}` }, a).message, /标签：喜欢、朋友/)
+  assert.match(memory.contextFor({ kind: 'private', userId: a, chatId: `private:${a}#qq/adapter-qq-onebot-v11` }, ''), /你挺喜欢TA.*朋友/)
+  assert.match(memory.lookupPerson({ kind: 'private', userId: a, chatId: `private:${a}#qq/adapter-qq-onebot-v11` }, a).message, /标签：喜欢、朋友/)
   assert.equal(memory.dislikes(owner), false)
 })
 
@@ -52,7 +53,7 @@ test('提炼只接受本人或主人来源，手动标签优先', async (t) => {
   const output = { facts: [], people: [{ qq: a, like: { text: '讨厌', speaker: a } }, { qq: b, like: { text: '喜欢', speaker: a } }, { qq: owner, like: { text: '讨厌', speaker: owner } }] }
   const { memory, rows } = fixture(t, output)
   memory.savePersonaPerson(a, { tags: ['朋友'] })
-  for (const uid of [a, b, owner]) rows.push({ chatId: 'group:777', uid, who: uid, text: '聊天', t: Date.now(), interaction: [uid] })
+  for (const uid of [a, b, owner]) rows.push({ chatId: 'group:777#qq/adapter-qq-onebot-v11', uid, who: uid, text: '聊天', t: Date.now(), interaction: [uid] })
   await memory.consolidate({ includeToday: true })
   assert.deepEqual(memory.personTags(a), ['朋友'])
   assert.deepEqual(memory.personTags(b), [])
@@ -62,11 +63,11 @@ test('提炼只接受本人或主人来源，手动标签优先', async (t) => {
 test('模型形成喜恶并替换原来的喜恶，其他标签保留', async (t) => {
   const { memory, rows, dir } = fixture(t, { facts: [], people: [{ qq: a, like: { text: '讨厌', speaker: a } }] })
   writeFileSync(join(dir, 'memories.json'), JSON.stringify({ items: [], profiles: { [a]: { tags: ['喜欢', '朋友'] } } }))
-  rows.push({ chatId: 'group:777', uid: a, who: '甲', text: '你好', t: Date.now(), interaction: [a] })
+  rows.push({ chatId: 'group:777#qq/adapter-qq-onebot-v11', uid: a, who: '甲', text: '你好', t: Date.now(), interaction: [a] })
   await memory.consolidate({ includeToday: true })
   assert.deepEqual(memory.personTags(a), ['朋友', '讨厌'])
   assert.equal(memory.dislikes(a), true)
-  assert.match(memory.contextFor({ kind: 'private', userId: a, chatId: `private:${a}` }, ''), /你讨厌TA，不想搭理，要说也很短很冷/)
+  assert.match(memory.contextFor({ kind: 'private', userId: a, chatId: `private:${a}#qq/adapter-qq-onebot-v11` }, ''), /你讨厌TA，不想搭理，要说也很短很冷/)
 })
 
 test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
@@ -118,7 +119,8 @@ test('目的引擎跳过讨厌的人', async (t) => {
   cfg.enabled = true
   cfg.speakUp.allow = [a]
   cfg.ext.purpose = { enabled: true, initialDelayMinutes: 1 }
-  const p = createPurpose({ getConfig: () => cfg, hub: {}, log, isMuted: (id) => id === `private:${owner}`, memory: () => ({ dislikes: (qq) => qq === a }) })
+  t.after(setOwnerBots(() => [{ platform: 'qq', id: 'adapter-qq-onebot-v11', status: 'online' }]))
+  const p = createPurpose({ getConfig: () => cfg, hub: {}, log, isMuted: (id) => id === `private:${owner}#qq/adapter-qq-onebot-v11`, memory: () => ({ dislikes: (qq) => qq === a }) })
   await p.tick()
   assert.equal(existsSync(join(dir, 'purpose', 'friends', `${a}.json`)), false)
 })

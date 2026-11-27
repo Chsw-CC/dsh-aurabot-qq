@@ -124,7 +124,7 @@ test('tier 映射：rc1 数字档 ↔ 星图 short/long/core', () => {
 test('metaAll：给出 tau/tier/lastHit，和 retention 的 tau 公式一致', (t) => {
   const s = setup(t)
   const now = Date.now()
-  s.mem.add({ text: '主人最近睡不好', about: OWNER, aboutName: '主人', importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 2 })
+  s.mem.add({ text: '主人最近睡不好', about: OWNER, aboutName: '主人', importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 2 })
   const meta = s.mem.metaAll()
   assert.equal(meta.length, 1)
   const m = meta[0]
@@ -139,8 +139,8 @@ test('archived：返回过时记忆，live 的不在里面', (t) => {
   const now = Date.now()
   // 直接写状态最稳：update() 不认 invalidAt 这种内部字段，而 remove() 是物理删除
   writeMemoryState(s.dir, { items: [
-    { id: 'gone', text: '这条会过时', about: OWNER, chatId: `private:${OWNER}`, at: now - DAY, saidAt: now, importance: 0.5, source: 'auto', invalidAt: now, validUntil: now },
-    { id: 'live', text: '这条还在', about: OWNER, chatId: `private:${OWNER}`, at: now, saidAt: now, importance: 0.5, source: 'auto' },
+    { id: 'gone', text: '这条会过时', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now - DAY, saidAt: now, importance: 0.5, source: 'auto', invalidAt: now, validUntil: now },
+    { id: 'live', text: '这条还在', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.5, source: 'auto' },
   ] })
   const arch = s.mem.archived()
   assert.ok(arch.length >= 1, '过时的要出现在归档里')
@@ -150,7 +150,7 @@ test('archived：返回过时记忆，live 的不在里面', (t) => {
 
 test('setTier 必须能降档：面板点「临时」就该是临时，不能被「只升不降」吃掉', (t) => {
   const s = setup(t)
-  const r = s.mem.add({ text: '先当永久', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 3 })
+  const r = s.mem.add({ text: '先当永久', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 3 })
   assert.equal(s.mem.list('').find((m) => m.id === r.id).tier, 3)
   // 星图上从「永久」改回「临时」——用户明确点了，就必须生效
   const down = s.mem.setTier(r.id, 1)
@@ -169,7 +169,7 @@ test('setTier 必须能降档：面板点「临时」就该是临时，不能被
 test('setTier：能改数字档，但 core 长期印象和非法值都拒绝', (t) => {
   const s = setup(t)
   const now = Date.now()
-  const r1 = s.mem.add({ text: '普通记忆', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}`, tier: 1 })
+  const r1 = s.mem.add({ text: '普通记忆', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1 })
   const ok = s.mem.setTier(r1.id, 2)
   assert.equal(ok.ok, true)
   assert.equal(s.mem.list('').find((m) => m.id === r1.id).tier, 2)
@@ -180,7 +180,7 @@ test('setTier：能改数字档，但 core 长期印象和非法值都拒绝', (
   assert.equal(s.mem.setTier('nope', 2).ok, false)
   // 长期印象不许被改
   const s2 = setup(t)
-  s2.mem.add({ text: '长期印象', about: OWNER, importance: 0.9, source: 'abstract', chatId: `private:${OWNER}` })
+  s2.mem.add({ text: '长期印象', about: OWNER, importance: 0.9, source: 'abstract', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` })
   const coreId = s2.mem.list('').find((m) => m.tier === 'core')?.id
   if (coreId) assert.equal(s2.mem.setTier(coreId, 3).ok, false, '长期印象不能被手动改层级')
 })
@@ -207,7 +207,7 @@ test('setAutoRecall：映射到 recallMode，没有第二个开关', (t) => {
 
 test('点复习会真的加深：hitDays 涨、lastHit 刷新', (t) => {
   const s = setup(t)
-  const r = s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 2 })
+  const r = s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 2 })
   const before = s.mem.metaAll()[0]
   s.mem.touch([{ it: s.mem.list('').find((m) => m.id === r.id) }])
   const after = s.mem.metaAll()[0]
@@ -220,8 +220,8 @@ test('点复习会真的加深：hitDays 涨、lastHit 刷新', (t) => {
 test('星图的 API 不碰 state.assoc：建边和联想完全独立', (t) => {
   const s = setup(t, { assoc: { hops: 1, recall: 3 } })
   const now = Date.now()
-  s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 2 })
-  s.mem.add({ text: '主人熬夜到两点', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 2 })
+  s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 2 })
+  s.mem.add({ text: '主人熬夜到两点', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 2 })
   const before = JSON.stringify(s.mem.stats().assoc)
   // 走一遍星图会调用的所有只读接口
   s.mem.metaAll()
@@ -233,8 +233,8 @@ test('星图的 API 不碰 state.assoc：建边和联想完全独立', (t) => {
 
 test('星图不接管自动回忆：recallHint 行为不变', (t) => {
   const s = setup(t, { assoc: { hops: 2, recall: 3 } })
-  s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}`, tier: 1 })
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}` }
+  s.mem.add({ text: '主人最近睡不好', about: OWNER, importance: 0.6, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1 })
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
   const hint = s.mem.recallHint(chat, '最近老是睡不好')
   assert.ok(hint.includes('（你记得这些事'), '仍是 rc1 自己的 hint 格式')
   assert.ok(!hint.includes('记忆中枢'), '不能被中枢的接管逻辑替换')
@@ -271,7 +271,7 @@ test('星图右键批量改档：一次改多条，且单条接口照旧能用',
   const s = setup(t)
   const ids = []
   for (const text of ['甲的碎事', '乙的碎事', '丙的碎事']) {
-    const r = s.mem.add({ text, about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}`, tier: 1 })
+    const r = s.mem.add({ text, about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1 })
     assert.equal(r.ok, true)
     ids.push(r.id)
   }
@@ -289,7 +289,7 @@ test('批量复习：touch 一批后每条都被想起过、lastHit 都刷新', 
   const s = setup(t)
   const ids = []
   for (const text of ['复习甲', '复习乙']) {
-    const r = s.mem.add({ text, about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}`, tier: 2 })
+    const r = s.mem.add({ text, about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 2 })
     assert.equal(r.ok, true)
     ids.push(r.id)
   }
@@ -322,9 +322,9 @@ test('toHostTier：字符串档位和数字都要能认（曾经数字返回 nul
 test('加记忆时带的 tier 要真的落到存储里（不能被路由吞掉）', (t) => {
   const s = setup(t)
   // 直接走 store，验证字符串档位能存进去
-  const a = s.mem.add({ text: '临时档', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}`, tier: toHostTier('short') })
+  const a = s.mem.add({ text: '临时档', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: toHostTier('short') })
   assert.equal(a.ok, true)
-  const b = s.mem.add({ text: '永久档', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}`, tier: toHostTier('core') })
+  const b = s.mem.add({ text: '永久档', about: OWNER, importance: 0.5, source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: toHostTier('core') })
   assert.equal(b.ok, true)
   const list = s.mem.list('')
   const ta = list.find((m) => m.id === a.id)

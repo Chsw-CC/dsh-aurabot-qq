@@ -1,4 +1,5 @@
-import { ownerId } from '../../../src/core/config/owners.ts'
+import { ownerId, ownerRoom } from '../../../src/core/config/owners.ts'
+import { targetOfRoom } from '../../../src/core/bot/room.ts'
 import { createHash } from 'node:crypto'
 import { acknowledged } from '../../../src/core/bot/send-events.ts'
 import { h } from '../../../src/core/message/element/element.ts'
@@ -21,6 +22,11 @@ export interface OwnerChannel {
   send(text: string): Promise<boolean>
 }
 
+export function mainBot(ctx: PluginContext): BotLike | undefined {
+  const target = targetOfRoom(ownerRoom(ctx.root.config))
+  return target ? ctx.bots.get(target.botId, target.platform) : undefined
+}
+
 export function ownerTargets(ctx: PluginContext): Target[] {
   const bots = ctx.bots.list()
   const config = ctx.root.config
@@ -29,7 +35,7 @@ export function ownerTargets(ctx: PluginContext): Target[] {
     const candidates = bots.filter(bot => bot.platform === owner.platform && (!owner.botId || owner.botId === bot.id))
     if (candidates.length !== 1) continue
     if (!owner.botId) {
-      if (ownerId(config) === owner.userId && owner.platform === 'qq' && candidates[0] !== ctx.chat.primaryBot()) continue
+      if (ownerId(config) === owner.userId && candidates[0] !== mainBot(ctx)) continue
       const connections = ctx.chat.connections()
       if (connections.filter(row => row.platform === owner.platform).length > 1) continue
     }

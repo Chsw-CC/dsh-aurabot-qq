@@ -4,10 +4,9 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import * as nodeModule from 'node:module'
 import { spawnSync } from 'node:child_process'
-import { normalize, DEFAULTS } from '../../src/core/config/index.ts'
+import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore, COMPRESS } from '../../packages/modules/memory/engine/index.ts'
 import { createMemoryStorage, MEMORY_SCHEMA } from '../../packages/modules/memory/engine/store/store.ts'
 import { createBackup, stageRestore, applyPendingRestore } from '../../packages/app/backup/backup.ts'
@@ -16,8 +15,7 @@ import * as memoryModule from '../../packages/modules/memory/index.ts'
 
 let Database
 try { ({ DatabaseSync: Database } = await import('node:sqlite')) } catch {}
-const versions = ['v1.1.24', 'v1.2.0-beta.2']
-const fixture = (name) => JSON.parse(readFileSync(new URL(`../fixtures/memory-upgrade/${name}.json`, import.meta.url), 'utf8'))
+const fixture = (name) => JSON.parse(readFileSync(new URL(`../fixtures/memory-store/${name}.json`, import.meta.url), 'utf8'))
 const log = { info() {}, warn() {}, debug() {} }
 const DAY = 86400_000
 const BASE = 1780272000000
@@ -81,116 +79,9 @@ function business(cfg, rows = [], answer = () => '[]') {
 }
 const compressionCalls = (calls) => calls.filter((c) => c.system.includes('下面是你记得的一些具体的事'))
 
-for (const version of versions) {
-  test(`${version}：SQLite 原样迁移、条数/内容/顺序/可选字段一致，旧文件原字节留底`, { skip: !Database }, (t) => {
-    const original = fixture(version)
-    const dir = setup(t, original)
-    const bytes = readFileSync(join(dir, 'memories.json'))
-    const store = storage(t, dir)
-    assert.deepEqual(store.load(), original)
-    assert.equal(store.status().backend, 'sqlite')
-    assert.equal(existsSync(join(dir, 'memories.json')), false)
-    assert.equal(migratedFiles(dir).length, 1)
-    assert.deepEqual(readFileSync(join(dir, migratedFiles(dir)[0])), bytes)
-    store.close()
-    assert.deepEqual(storage(t, dir).load(), original, '重新打开仍然完全相同')
-    const db = new Database(join(dir, 'memory.sqlite'))
-    try {
-      assert.equal(db.prepare('SELECT count(*) AS n FROM items').get().n, original.items.length)
-      assert.equal(db.prepare('PRAGMA user_version').get().user_version, MEMORY_SCHEMA)
-      assert.equal(db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal')
-    } finally { db.close() }
-  })
-
-  test(`${version}：node:sqlite 不可用时保持 JSON 内容，保存与重启一致，只警告一次`, (t) => {
-    const original = fixture(version)
-    const dir = setup(t, original)
-    const warnings = []
-    const store = storage(t, dir, { Database: null, log: { warn: (...args) => warnings.push(args.join(' ')) } })
-    assert.deepEqual(store.load(), original)
-    const changed = store.load()
-    changed.items[0].hits = 99
-    store.save(changed)
-    assert.deepEqual(store.load(), changed)
-    assert.equal(store.status().backend, 'json')
-    assert.equal(warnings.length, 1)
-    assert.deepEqual(storage(t, dir, { Database: null }).load(), changed)
-    assert.equal(existsSync(join(dir, 'memory.sqlite')), false)
-    assert.equal(migratedFiles(dir).length, 0)
-  })
-
-  for (const backend of ['json', 'sqlite']) {
-    test(`${version} → ${backend}：新业务打开旧数据，空提炼后整理一次、tick 三次不丢记忆或旧画像`, { skip: backend === 'sqlite' && !Database }, async (t) => {
-      const original = recentFixture(version)
-      original.processed = { [dayKey()]: Object.values(original.processed)[0] }
-      const dir = setup(t, original, backend === 'json')
-      const cfg = normalize({ owners: [{ platform: 'qq', userId: '10000001' }], model: { provider: 'p', model: 'm' }, memory: {
-        ...fixture(`${version}.config`).normalizedMemory,
-        enabled: true, dailyConsolidate: true, consolidateTimes: ['00:00'], keepChatlogDays: -1,
-      } })
-      const rows = Array.from({ length: 100 }, (_, i) => ({
-        chatId: 'private:30000001', uid: '30000001', who: '小明', text: `旧流水第${i}句，最近在练习手作`, t: Date.now() - 3600_000 + i,
-      }))
-      const { mem, calls } = business(cfg, rows)
-      const store = storage(t, dir)
-      assert.deepEqual(store.load(), original)
-      assert.equal(mem.list('').length, original.items.length)
-      assert.deepEqual(mem.styles(), original.styles)
-      assert.equal(mem.profiles().find((p) => p.qq === '30000001').text, original.profiles['30000001'].text)
-      assert.equal(store.status().backend, backend)
-      const check = () => {
-        const state = store.load()
-        assert.deepEqual(state.items, original.items, '旧条目、文字、时间、tier、过时历史均不变')
-        for (const key of ['profiles', 'insights', 'styles', 'insightNames']) assert.deepEqual(state[key], original[key], key)
-        for (const item of state.items.filter((m) => ['tool', 'panel', 'import'].includes(m.source))) assert.equal(item.invalidAt, undefined)
-      }
-      let before = calls.length
-      const result = await mem.consolidate({ includeToday: true })
-      assert.equal(result.ok, true, result.message)
-      assert.equal(result.forgot, 0)
-      assert.equal(result.compressed, 0)
-      assert.equal(calls.filter((c) => c.system.includes('整理长期记忆')).length, version === 'v1.1.24' ? 2 : 1, '数字进度保守重扫，beta 的已完成 80 行继续从第 81 行提炼')
-      assert.equal(store.load().processed[dayKey()].offset, 100)
-      assert.ok(compressionCalls(calls.slice(before)).length <= COMPRESS.maxCallsPerRun)
-      check()
-      for (let i = 0; i < 3; i++) {
-        before = calls.length
-        await mem.tick()
-        assert.ok(compressionCalls(calls.slice(before)).length <= COMPRESS.maxCallsPerRun)
-        check()
-      }
-      assert.ok(calls.some((c) => c.system.includes('整理长期记忆')), '确实执行了空提炼')
-      assert.equal(mem.lastConsolidate().forgot, 0)
-    })
-  }
-
-  test(`${version} 配置：旧 normalize 的记忆输出交给新版，旧值保留、新键取默认`, () => {
-    const { raw, normalizedMemory } = fixture(`${version}.config`)
-    const cfg = normalize({ owners: [{ platform: 'qq', userId: String(raw.ownerQQ) }], memory: normalizedMemory })
-    for (const [key, value] of Object.entries(normalizedMemory)) assert.deepEqual(cfg.memory[key], value, key)
-    for (const [key, value] of Object.entries(DEFAULTS.memory)) {
-      if (Object.hasOwn(normalizedMemory, key) || key === 'keepChatlogSet') continue
-      assert.deepEqual(cfg.memory[key], value, `新增键 ${key}`)
-    }
-    assert.equal(cfg.memory.keepChatlogSet, true)
-  })
-
-  test(`${version} 配置 fixture 与只读旧源码的真实 normalize 一致`, async (t) => {
-    const reference = process.env.AURABOT_UPGRADE_REFERENCE || 'C:/Users/17018/AppData/Local/Temp/claude/D--Aurabot/372d710e-bb39-4c9d-a1ec-c3ba2d5d9634/scratchpad/upg'
-    const path = join(reference, version, 'src', 'core', 'config.js')
-    if (!existsSync(path)) { t.skip('只读旧源码未安装；固定配置升级用例仍执行'); return }
-    const old = await import(pathToFileURL(path).href)
-    const { raw, normalizedMemory } = fixture(`${version}.config`)
-    const actual = old.normalize(raw)
-    assert.deepEqual(actual.memory, normalizedMemory)
-    const upgraded = normalize(actual)
-    for (const [key, value] of Object.entries(normalizedMemory)) assert.deepEqual(upgraded.memory[key], value, key)
-  })
-}
-
 for (const broken of [false, true]) {
   test(`模块启动即处理旧数据，${broken ? 'SQLite 打不开仍能启动' : '无需第一条聊天就完成迁移'}`, { skip: !Database }, async (t) => {
-    const original = fixture(versions[0])
+    const original = fixture('legacy-store')
     const dir = setup(t, original)
     if (broken) writeFileSync(join(dir, 'memory.sqlite'), 'broken sqlite')
     const warnings = []
@@ -215,14 +106,8 @@ for (const broken of [false, true]) {
   })
 }
 
-test('beta.2 默认保留天数 0 有意升级为 7；显式保留 0 与 -1 仍保留', () => {
-  assert.equal(normalize({ memory: { keepChatlogDays: 0 } }).memory.keepChatlogDays, 7)
-  assert.equal(normalize({ memory: { keepChatlogDays: 0, keepChatlogSet: true } }).memory.keepChatlogDays, 0)
-  assert.equal(normalize({ memory: { keepChatlogDays: -1 } }).memory.keepChatlogDays, -1)
-})
-
 test('实际拦截动态 import node:sqlite：模块仍可加载并使用 JSON', { skip: typeof nodeModule.registerHooks !== 'function' }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const moduleUrl = new URL('../../packages/modules/memory/engine/store/store.ts', import.meta.url).href
   const script = `
@@ -272,7 +157,7 @@ function faultDatabase(control) {
 }
 
 test('迁移写到一半失败仍读原 JSON，下次重启可从原文件重新迁移', { skip: !Database }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const control = { armed: true, writes: 0, failAt: 3 }
   const store = storage(t, dir, { Database: faultDatabase(control) })
@@ -285,7 +170,7 @@ test('迁移写到一半失败仍读原 JSON，下次重启可从原文件重新
 })
 
 test('上次导入中断留下临时库，下次仍从原 JSON 重新导入', { skip: !Database }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   writeFileSync(join(dir, 'memory.sqlite.migrating'), 'interrupted database')
   writeFileSync(join(dir, 'memory.sqlite.migrating-wal'), 'interrupted wal')
@@ -295,7 +180,7 @@ test('上次导入中断留下临时库，下次仍从原 JSON 重新导入', { 
 })
 
 test('未来 schema 不被降级覆盖，旧库保留并 warn 后读取 JSON 备份', { skip: !Database }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   storage(t, dir).load()
   const db = new Database(join(dir, 'memory.sqlite'))
@@ -311,7 +196,7 @@ test('未来 schema 不被降级覆盖，旧库保留并 warn 后读取 JSON 备
 })
 
 test('打开 SQLite 失败仍可启动，原 JSON 保留且只 warn 一次', (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const warnings = []
   const store = storage(t, dir, { Database: class { constructor() { throw new Error('打不开数据库') } }, log: { warn: (s) => warnings.push(s) } })
@@ -323,7 +208,7 @@ test('打开 SQLite 失败仍可启动，原 JSON 保留且只 warn 一次', (t)
 })
 
 test('迁移核对条数失败时不切换，不改名 JSON，也不遗留可被误用的主库', { skip: !Database }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const warnings = []
   const store = storage(t, dir, { Database: faultDatabase({ badCount: true }), log: { warn: (s) => warnings.push(s) } })
@@ -337,7 +222,7 @@ test('迁移核对条数失败时不切换，不改名 JSON，也不遗留可被
 })
 
 test('重复或缺失 id 的旧条目不得合并丢失，留在 JSON', { skip: !Database }, (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   original.items.push({ ...original.items[0], text: '同 id 的另一段原文' }, { text: '没有 id 的原文' })
   const dir = setup(t, original)
   const store = storage(t, dir)
@@ -347,7 +232,7 @@ test('重复或缺失 id 的旧条目不得合并丢失，留在 JSON', { skip: 
 })
 
 test('SQLite 中途写失败：已写的行也回滚；新状态完整写 JSON，重启继续 JSON', { skip: !Database }, (t) => {
-  const original = { ...fixture(versions[1]), gists: [{ id: 'g1', text: '原梗概' }] }
+  const original = { ...fixture('legacy-store'), gists: [{ id: 'g1', text: '原梗概' }] }
   const dir = setup(t, original)
   const warnings = []
   const control = { armed: false, writes: 0, failAt: 3 }
@@ -369,7 +254,7 @@ test('SQLite 中途写失败：已写的行也回滚；新状态完整写 JSON�
 })
 
 test('SQLite 只写变化行；items/gists/kv 的删除、顺序、未知顶层字段也能往返', { skip: !Database }, (t) => {
-  const initial = { ...fixture(versions[0]), gists: [{ id: 'g1', text: '梗概甲' }, { id: 'g2', text: '梗概乙' }], legacyTop: { keep: true } }
+  const initial = { ...fixture('legacy-store'), gists: [{ id: 'g1', text: '梗概甲' }, { id: 'g2', text: '梗概乙' }], legacyTop: { keep: true } }
   const dir = setup(t, initial)
   const store = storage(t, dir)
   store.load()
@@ -411,17 +296,17 @@ test('SQLite 只写变化行；items/gists/kv 的删除、顺序、未知顶层�
 
 for (const backend of ['json', 'sqlite']) {
   test(`${backend}：升级后的有效压缩每次最多两簇、每簇八条，手动/导入/core 不标过时`, { skip: backend === 'sqlite' && !Database }, async (t) => {
-    const state = recentFixture(versions[0])
+    const state = recentFixture('legacy-store')
     const template = state.items[0]
     state.items = []
     // 三簇，每簇超过 maxItems，才能发现「把全簇一起标过时」的回归。
     for (let group = 0; group < 3; group++) for (let i = 0; i < COMPRESS.maxItems + 3; i++) state.items.push({
       ...template, id: `cluster-${group}-${i}`, text: `小明和朋友一起练习手作，留下了作品${i}`,
-      source: ['auto', 'event', 'diary'][i % 3], chatId: `group:${700 + group}`, at: Date.now() - (20 + i) * DAY,
+      source: ['auto', 'event', 'diary'][i % 3], chatId: `group:${700 + group}#qq/adapter-qq-onebot-v11`, at: Date.now() - (20 + i) * DAY,
     })
-    for (const source of ['tool', 'panel', 'import']) state.items.push({ ...template, id: source, source, text: `手动保留的${source}原文`, chatId: 'group:700' })
-    state.items.push({ ...template, id: 'core', source: 'auto', tier: 'core', text: '一直保留的重要印象', chatId: 'group:700' })
-    state.items.push({ ...template, id: 'numeric-core', source: 'auto', tier: 0, text: '数字永久档也一直保留', chatId: 'group:700' })
+    for (const source of ['tool', 'panel', 'import']) state.items.push({ ...template, id: source, source, text: `手动保留的${source}原文`, chatId: 'group:700#qq/adapter-qq-onebot-v11' })
+    state.items.push({ ...template, id: 'core', source: 'auto', tier: 'core', text: '一直保留的重要印象', chatId: 'group:700#qq/adapter-qq-onebot-v11' })
+    state.items.push({ ...template, id: 'numeric-core', source: 'auto', tier: 0, text: '数字永久档也一直保留', chatId: 'group:700#qq/adapter-qq-onebot-v11' })
     const dir = setup(t, state, backend === 'json')
     const cfg = normalize({ owners: [{ platform: 'qq', userId: '10000001' }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: -1 } })
     const { mem, calls } = business(cfg, [], ({ system }) => system.includes('下面是你记得的一些具体的事') ? '{"text":"朋友们相处融洽，常常一起练习手作"}' : '[]')
@@ -444,7 +329,7 @@ for (const backend of ['json', 'sqlite']) {
 }
 
 test('备份主库和 WAL 使用同一份快照；备份期间产生的新写入不混入，恢复后内容完整', { skip: !Database }, async (t) => {
-  const original = fixture(versions[1])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const store = storage(t, dir)
   store.load()
@@ -476,7 +361,7 @@ test('备份主库和 WAL 使用同一份快照；备份期间产生的新写入
 })
 
 test('回退后的 JSON 和权威后端标记也一起备份，恢复时不误读旧 SQLite', { skip: !Database }, async (t) => {
-  const original = fixture(versions[1])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const control = { armed: false, writes: 0, failAt: 2 }
   const store = storage(t, dir, { Database: faultDatabase(control) })
@@ -501,7 +386,7 @@ test('回退后的 JSON 和权威后端标记也一起备份，恢复时不误�
 })
 
 test('恢复只有 JSON 的旧备份：现有库/WAL/SHM/回退标记留底，再按正常流程迁移', { skip: !Database }, async (t) => {
-  const original = fixture(versions[0])
+  const original = fixture('legacy-store')
   const dir = setup(t, original)
   const oldBackup = await createBackup()
   const store = storage(t, dir)

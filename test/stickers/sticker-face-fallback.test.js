@@ -54,7 +54,7 @@ test('#502 手动收藏先传本地文件，并写入 QQ 备注', async (t) => {
 
 test('#502 自动收藏先传本地文件', async (t) => {
   const { store, calls } = makeStore(t, pathOnly)
-  const r = await store.collect({ type: 'image', attrs: { url: base64, sticker: true } }, 'private:1')
+  const r = await store.collect({ type: 'image', attrs: { url: base64, sticker: true } }, 'private:1#qq/adapter-qq-onebot-v11')
   assert.equal(r.ok, true, r.reason)
   assert.equal(r.item.emojiId, 'e1')
   assert.deepEqual(calls.map(([action]) => action), ['add_custom_face'])

@@ -298,7 +298,7 @@ test('@ 了别人时不算叫她，但只在开关打开时生效（#143）', as
   assert.match(String(off.reason), /叫到了/)
 })
 
-function historyTool({ mode, level = 'chat', chat = { kind: 'group', groupId: '100', chatId: 'group:100' }, owner = false, allOwner = owner, senders = ['7'], members = ['7'] }) {
+function historyTool({ mode, level = 'chat', chat = { kind: 'group', groupId: '100', chatId: 'group:100#qq/adapter-qq-onebot-v11' }, owner = false, allOwner = owner, senders = ['7'], members = ['7'] }) {
   const calls = []
   const onebot = {
     call: async (action, params) => {
@@ -313,7 +313,7 @@ function historyTool({ mode, level = 'chat', chat = { kind: 'group', groupId: '1
   const tool = chatToolsFor({ config, hub, realBot: qqBot(onebot, '1'), where: { chat, level } }).find((x) => x.name === 'chat_history')
   return { tool, calls }
 }
-const privateChat = { kind: 'private', userId: '7', chatId: 'private:7' }
+const privateChat = { kind: 'private', userId: '7', chatId: 'private:7#qq/adapter-qq-onebot-v11' }
 const read = (calls) => calls.some(([x]) => x === 'get_group_msg_history')
 
 test('跨群只读（#120）：关掉后没有这个参数，直接传也不能看', async () => {

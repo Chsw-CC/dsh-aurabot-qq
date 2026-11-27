@@ -11,8 +11,8 @@ import { readClientSource } from '../helpers/client-source.js'
 
 import { hubSource } from '../helpers/hub-source.js'
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8')
-const GROUP = { kind: 'group', chatId: 'group:100200300', groupId: '100200300', userId: '100200300' }
-const OTHER_GROUP = { kind: 'group', chatId: 'group:200300400', groupId: '200300400' }
+const GROUP = { kind: 'group', chatId: 'group:100200300#qq/adapter-qq-onebot-v11', groupId: '100200300', userId: '100200300' }
+const OTHER_GROUP = { kind: 'group', chatId: 'group:200300400#qq/adapter-qq-onebot-v11', groupId: '200300400' }
 const cfgWith = (group) => normalize({ owners: [{ platform: 'qq', userId: '10001' }], allow: { groups: ['100200300', '200300400'] }, group })
 
 test('groupOwnerTools：默认关，群聊才有效，私聊一律 off', () => {
@@ -124,7 +124,7 @@ test('闸门：群里非主人说话时本机工具被收走', async () => {
   const fake = createFakeDsh({ brain: () => '好' })
   const log = { info () {}, warn () {}, debug () {}, error () {} }
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, onebot: { call: async () => ({}) }, buildTools: () => [] })
-  const chat = { kind: 'group', chatId: `group:${G}`, groupId: G, userId: OTHER, nickname: '别人' }
+  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: OTHER, nickname: '别人' }
 
   // 真实消息管线：别人的消息进来，装上去的本机工具必须被 restrict 收走
   await hub.pushToSession(chat, [{ type: 'text', text: '跑个 pwd' }], OTHER, { queryText: '跑个 pwd' })
@@ -154,7 +154,7 @@ test('工具闸：新会话第一条消息就按说话人判定（首轮不再�
   const OTHER = '30003'
   const G = '100200300'
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: [G] }, longTasks: false, group: { ownerTools: 'owner' } })
-  const chat = { kind: 'group', chatId: `group:${G}`, groupId: G, userId: OWNER, nickname: '主人' }
+  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: OWNER, nickname: '主人' }
   const build = () => {
     const fake = createFakeDsh({ brain: () => '好' })
     const log = { info () {}, warn () {}, debug () {}, error () {} }

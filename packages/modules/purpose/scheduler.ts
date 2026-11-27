@@ -4,7 +4,7 @@ import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { personaNow, personaScope } from '../../../src/persona/personas.ts'
 import { createPurpose } from './impl/module/index.ts'
-import { openOwnerChannel, ownerTargets } from './owners.ts'
+import { mainBot, openOwnerChannel, ownerTargets } from './owners.ts'
 
 type Engine = ReturnType<typeof createPurpose>
 type Dependencies = Parameters<typeof createPurpose>[0]
@@ -12,7 +12,7 @@ type Dependencies = Parameters<typeof createPurpose>[0]
 export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   let login: { bot: BotLike; self: string } | undefined
   const primaryIdentity = () => {
-    const bot = ctx.chat.primaryBot()
+    const bot = mainBot(ctx)
     if (!active || bot?.status !== 'online') return undefined
     if (login?.bot !== bot || login.self !== bot.selfId) login = { bot, self: bot.selfId }
     return login
@@ -23,18 +23,10 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   ctx.effect(() => { active = false; engines.clear() })
 
   function entries() {
-    const primaryBot = ctx.chat.primaryBot()
     const owners = ownerTargets(ctx)
-    const legacy = ownerId(ctx.root.config)
-    if (legacy && primaryBot?.status === 'online' && ctx.isOwner(legacy, primaryBot.platform, primaryBot.id) &&
-        !owners.some(t => t.platform === primaryBot.platform && t.botId === primaryBot.id && t.id === legacy)) {
-      owners.unshift({ platform: primaryBot.platform, botId: primaryBot.id, type: 'private', id: legacy })
-    }
     const keys = new Set(owners.map(targetKey))
     for (const key of engines.keys()) if (!keys.has(key)) engines.delete(key)
     return owners.map(target => {
-      if (primaryBot && target.botId === primaryBot.id && target.platform === primaryBot.platform && target.id === legacy)
-        return { target, engine: primary }
       const bot = ctx.bots.get(target.botId, target.platform)
       const key = targetKey(target)
       let entry = engines.get(key)

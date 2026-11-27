@@ -33,7 +33,6 @@ before(async () => {
     enabled: true,
     dryRun: true,
     setupDone: true,
-    botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerName: '主人',
     allow: { private: [OWNER], groups: [] },

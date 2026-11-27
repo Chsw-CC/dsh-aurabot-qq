@@ -10,7 +10,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 
 let fake, app, dir
 const G = '30000003'
-const groupMsg = { kind: 'group', chatId: `group:${G}`, groupId: G, userId: '10000001' }
+const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: '10000001' }
 const save = async body => (await fake.call('/save', body)).json()
 const snapshot = () => structuredClone(app.getConfig())
 const command = name => runCommand(parseCommand(name), groupMsg, { getConfig: app.getConfig, setConfig: app.setConfig })
@@ -19,7 +19,7 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = dir
   process.env.AURABOT_WORKSPACE = join(dir, 'workspace')
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: false, dryRun: true, setupDone: true,
-    owners: [{ platform: 'qq', userId: '10000001' }], botQQ: '20000002', voice: { enabled: false },
+    owners: [{ platform: 'qq', userId: '10000001' }], voice: { enabled: false },
     onebot: {} }))
   fake = createFakeDsh({ brain: async () => { throw new Error('设置保存不应开启对话') } })
   app = (await import('../../packages/app/index.ts')).apply(fake.ctx)

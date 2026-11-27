@@ -153,7 +153,7 @@ test('来源由宿主判断：调用方伪造 source/moduleId 无效，后台开
   const s = setup(t, { config: { subagentBackground: false } })
   // 模块把 moduleId/source 塞进 opts 也没用：subagentFor 固定真实 id、source 由 lastOwnerChatAt 判断
   await assert.rejects(
-    s.run('任务书', { moduleId: 'phone', source: { kind: 'owner', chatId: `private:${OWNER}` } }),
+    s.run('任务书', { moduleId: 'phone', source: { kind: 'owner', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` } }),
     (error) => error.code === 'OWNER_REQUIRED',
   )
   assert.equal(s.calls.length, 0)

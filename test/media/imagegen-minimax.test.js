@@ -184,7 +184,7 @@ test('createImageGen MiniMax：没 Key 时 enabled=false 且提示复用语音 K
   await assert.rejects(createImageGen({ getConfig: () => config({ provider: 'openai', baseUrl: 'https://x.test/v1', model: 'm' }), log, local: null, fetchImpl: async () => json({}) }).generate('猫', { count: 2 }), /只支持 MiniMax/)
 })
 
-test('qq_draw_image：count 多张时逐张发送、存盘、给编号', async (t) => {
+test('draw_image：count 多张时逐张发送、存盘、给编号', async (t) => {
   const old = process.env.AURABOT_DATA_DIR
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-minimax-'))
   process.env.AURABOT_DATA_DIR = dir
@@ -209,7 +209,7 @@ test('qq_draw_image：count 多张时逐张发送、存盘、给编号', async (
     tool: (fn) => { build = fn },
     core: { hub, local: { active: () => false } },
   })
-  const tool = build({ chat: { kind: 'private', chatId: 'private:10001', userId: '10001' }, sessionId: 'minimax-test' })
+  const tool = build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'minimax-test' })
   assert.ok(tool.parameters.properties.count, '工具要暴露 count')
   assert.ok(tool.parameters.properties.images, '工具要暴露 images')
   const out = await tool.execute({ prompt: '画两张鲸鱼', notice: '好，画两张。', count: 2 })

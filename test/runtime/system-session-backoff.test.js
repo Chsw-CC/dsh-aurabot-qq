@@ -14,7 +14,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 const MINUTE = 60_000
 const OWNER = '10000001'
 const BOT = '20000002'
-const ownerChat = { kind: 'private', chatId: `private:${OWNER}`, userId: OWNER, nickname: '主人' }
+const ownerChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, userId: OWNER, nickname: '主人' }
 const content = [{ type: 'text', text: '你好' }]
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
 
@@ -186,7 +186,7 @@ test('宿主工作区里已有的会话也不当成孤儿删除', async (t) => {
 
 test('主人私聊和群聊被 @ 的建会话退避最多五分钟', async (t) => {
   const s = setup(t)
-  const group = { kind: 'group', chatId: 'group:777', groupId: '777', mentioned: true }
+  const group = { kind: 'group', chatId: 'group:777#qq/adapter-qq-onebot-v11', groupId: '777', mentioned: true }
   for (const minutes of [1, 5, 5, 5, 5]) {
     await failed(s.hub.pushToSession(ownerChat, content, OWNER), minutes)
     await failed(s.hub.pushToSession(group, content, OWNER), minutes)

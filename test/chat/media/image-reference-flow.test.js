@@ -18,7 +18,7 @@ const log = { info() {}, warn() {}, debug() {}, error() {} }
 test('真实收图→合批→提示：混合照片/表情与下载失败不会错配编号', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-image-ref-flow-')), previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ enabled: true, dryRun: true, setupDone: true, botQQ: BOT, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  const cfg = normalize({ enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     workspaceDir: join(dir, 'workspace'), allow: { groups: [GROUP] }, voice: { enabled: false },
     merge: { enabled: true, groupWaitSec: 0.01, groupMaxSec: 0.02 }, imageGen: { enabled: true },
     titleFilter: { enabled: false }, stickers: { collect: false },
@@ -58,7 +58,7 @@ test('真实收图→合批→提示：混合照片/表情与下载失败不会�
     const number = block.name.endsWith('-3') ? 3 : 2
     assert.equal(block.name, `qqref--701-${number}`)
     assert.equal(captured[index - 1].text, `【聊天图片 msg:-701:${number}，发送者 QQ ${OWNER}】`)
-    assert.deepEqual(await hub.referenceImage({ chatId: `group:${GROUP}` }, `msg:-701:${number}`), Buffer.from(block.data, 'base64'))
+    assert.deepEqual(await hub.referenceImage({ chatId: `group:${GROUP}#qq/adapter-qq-onebot-v11` }, `msg:-701:${number}`), Buffer.from(block.data, 'base64'))
   }
   assert.ok(!captured.some(c => c.type === 'text' && c.text.includes('【聊天图片 msg:-701:1，')), '失败的图不借用成功图的位置')
 })

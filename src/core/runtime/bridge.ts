@@ -1,5 +1,5 @@
-import { ownerId } from '../config/owners.ts'
-import { ownerRoom } from '../config/owners.ts'
+import { isOwnerRoom, mainRoom, ownerRoom } from '../config/owners.ts'
+import { roomOf } from '../bot/room.ts'
 // 联动：让 DSH 里别的插件、别的会话，还有电脑上别的程序也能用她。
 //
 // 1. 别的 DSH 插件：ctx.get('aurabot') 拿到服务对象（同一个进程里直接调，不用密钥）
@@ -103,13 +103,20 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
   }
 
   // ---------- 能发给谁 ----------
-  function canSend (target: unknown): string {
+  function resolveTarget (target: unknown): string {
+    const text = String(target || '').trim()
+    if (roomOf(text)) return text
+    const [kind, id] = text.split(':')
+    return kind === 'private' || kind === 'group' ? mainRoom(getConfig(), kind, id) : ''
+  }
+  function canSend (room: string): string {
     const cfg = getConfig()
-    const [kind, id] = String(target || '').split(':')
-    if (!id || !['private', 'group'].includes(kind)) return '目标要写成 private:QQ号 或 group:群号'
-    if (cfg.bridge.allowTargets === 'owner') return kind === 'private' && id === ownerId(cfg) ? '' : '设置成了只能发给主人'
-    const ok = kind === 'group' ? cfg.allow.groups : [ownerId(cfg), ...cfg.allow.private]
-    return ok.includes(id) ? '' : '不在白名单里，不能发'
+    const parsed = roomOf(room)
+    if (!parsed || !['private', 'group'].includes(parsed.kind)) return '目标要写成 private:用户ID 或 group:群ID'
+    const owner = isOwnerRoom(cfg, room)
+    if (cfg.bridge.allowTargets === 'owner') return owner ? '' : '设置成了只能发给主人'
+    const ok = parsed.kind === 'group' ? cfg.allow.groups : cfg.allow.private
+    return owner || ok.map(String).includes(parsed.id) ? '' : '不在白名单里，不能发'
   }
   const ownerTarget = (): string => ownerRoom(getConfig())
 
@@ -126,7 +133,7 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
     },
     /** 让她把一段话发出去（会拆条、可以带 <voice> <sticker:名字>）。target 不填 = 发给主人。 */
     send: async ({ target, text: body }: SendArgs = {}) => {
-      const t = String(target || ownerTarget())
+      const t = target ? resolveTarget(target) : ownerTarget()
       const why = canSend(t)
       if (why) return { ok: false, message: why }
       if (!String(body || '').trim()) return { ok: false, message: '要说点什么' }
@@ -137,10 +144,11 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
     /** 让她自己想一想再说（走她的人格和记忆）。to 填了就把她的回答发过去。 */
     think: async ({ prompt, to }: ThinkArgs = {}) => {
       if (!String(prompt || '').trim()) return { ok: false, message: 'prompt 不能空' }
-      if (to) { const why = canSend(to); if (why) return { ok: false, message: why } }
+      const dest = to ? resolveTarget(to) : ''
+      if (to) { const why = canSend(dest); if (why) return { ok: false, message: why } }
       const reply = await hub.runSystemTurn('bridge', '联动', `【系统提醒·来自联动接口】${prompt}\n（只写你要说的话。不想说就输出 [沉默]）`)
       const text = String(reply || '').trim()
-      if (to && text && text !== '[沉默]') await hub.deliver(String(to), text)
+      if (dest && text && text !== '[沉默]') await hub.deliver(dest, text)
       return { ok: true, reply: text }
     },
     /** 调某个模块导出的函数：call('memory', 'recall', '香菜')。模块导出了什么看面板「扩展」和 API.md。 */

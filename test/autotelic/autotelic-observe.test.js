@@ -246,11 +246,11 @@ test('聊天采集：只积累不决策；主人私聊+群聊进，她自己的�
   const { observe } = makeObserve(t, tmpDir(t))
   const hub = fakeHub({
     '2026-11-17': [
-      { chatId: 'private:123', t: 1700000000000, who: 'u123', text: '今天好累啊，帮我想想周末去哪' },
-      { chatId: 'private:123', t: 1700000001000, who: 'bot', text: '我自己说的话不是观察' },
-      { chatId: 'group:88', t: 1700000002000, who: 'u9', text: '群里有人聊起了新游戏，好奇是什么原理', forgottenAt: 1 },
-      { chatId: 'group:88', t: 1700000003000, who: 'u9', text: '这条正常，应该进观察' },
-      { chatId: 'private:456', t: 1700000004000, who: 'u456', text: '陌生人私聊不进' },
+      { chatId: 'private:123#qq/adapter-qq-onebot-v11', t: 1700000000000, who: 'u123', text: '今天好累啊，帮我想想周末去哪' },
+      { chatId: 'private:123#qq/adapter-qq-onebot-v11', t: 1700000001000, who: 'bot', text: '我自己说的话不是观察' },
+      { chatId: 'group:88#qq/adapter-qq-onebot-v11', t: 1700000002000, who: 'u9', text: '群里有人聊起了新游戏，好奇是什么原理', forgottenAt: 1 },
+      { chatId: 'group:88#qq/adapter-qq-onebot-v11', t: 1700000003000, who: 'u9', text: '这条正常，应该进观察' },
+      { chatId: 'private:456#qq/adapter-qq-onebot-v11', t: 1700000004000, who: 'u456', text: '陌生人私聊不进' },
     ],
   })
   const collector = createChatCollector({ hub, identity: { owner: () => '123' }, observe })
@@ -270,7 +270,7 @@ test('聊天采集：只积累不决策；主人私聊+群聊进，她自己的�
 test('聊天采集：同条目去重（两天窗口重叠不重复入库）；纠偏命中 emit', (t) => {
   const corrections = []
   const { observe } = makeObserve(t, tmpDir(t), { hooks: { onCorrection: (c) => corrections.push(c) } })
-  const e = { chatId: 'private:123', t: 1700000000000, who: 'u123', text: '别再熬夜了' }
+  const e = { chatId: 'private:123#qq/adapter-qq-onebot-v11', t: 1700000000000, who: 'u123', text: '别再熬夜了' }
   const hub = fakeHub({ '2026-11-16': [e], '2026-11-17': [e] })
   const collector = createChatCollector({ hub, identity: { owner: () => '123' }, observe })
   collector.collect()

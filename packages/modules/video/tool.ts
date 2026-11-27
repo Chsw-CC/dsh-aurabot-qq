@@ -64,7 +64,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
     return last && Date.now() - last.at < 1800000 ? '刚刚生成的视频画面：' + last.text : ''
   })
 
-  ctx.tool(({ target, chat, sessionId, primaryChat, images }) => {
+  ctx.tool(({ target, chat, sessionId, images, actors: turnActors, delegated }) => {
     if (!target || chat.kind === 'system' || !service.ready()) return []
     const bot = ctx.bots.get(target.botId, target.platform)
     if (!bot || (!bot.supports('video') && !bot.supports('file'))) return []
@@ -77,12 +77,13 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
       async execute({ prompt, seconds, image }) {
         const text = String(prompt || '').trim()
         if (!text) return { ok: false, message: '缺少画面描述' }
-        const actors: string[] = primaryChat && chat.kind === 'group' ? ctx.chat.turnSenders(sessionId).map(String) : [String(chat.userId || '')]
+        const senders = turnActors?.() || []
+        const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
         const allowed = () => actors.length && actors.every(id => ctx.isOwner(id, target.platform, target.botId)) ||
-          primaryChat && privateCapabilityAllowed(ctx.root.config, chat, 'video')
+          Boolean(delegated?.('video'))
         const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || target.platform === 'sandbox') &&
           bot.status === 'online' && bot.selfId === self && ctx.bots.get(target.botId, target.platform) === bot && allowed())
-        if (!current() || primaryChat && !ctx.turnFromOwner(sessionId) && !privateCapabilityAllowed(ctx.root.config, chat, 'video'))
+        if (!current())
           return { ok: false, message: '当前会话没有生成视频的权限' }
         if (service.busy() || preparing.has(key) || pending.has(key)) return { ok: false, message: '上一段视频仍在处理' }
         preparing.add(key)
@@ -91,7 +92,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
           if (image != null) {
             if (typeof image !== 'number' || !Number.isInteger(image) || image < 1) return { ok: false, message: '首帧图片序号无效' }
             frame = images?.[image - 1] ? Buffer.from(images[image - 1].data, 'base64') :
-              primaryChat && image === 1 ? await ctx.chat.referenceImage(chat, 'last') : undefined
+              image === 1 && ctx.chat.available ? await ctx.chat.referenceImage(chat, 'last') : undefined
             if (!frame) return { ok: false, message: '找不到这张首帧图片' }
           }
           const request: Request = { target, current, actors, frame, supportsVideo: bot.supports('video'), supportsFile: bot.supports('file'),

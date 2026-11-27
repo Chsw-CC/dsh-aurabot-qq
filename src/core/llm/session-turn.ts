@@ -1,4 +1,4 @@
-import { targetKey } from '../pipeline/target.ts'
+import { roomKey } from '../bot/room.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { SessionLike } from '../../types/core/session.ts'
 import type { Target } from '../../types/core/target.ts'
@@ -66,7 +66,7 @@ export function createDialogue(options: Options): Dialogue {
                 level: owner() && session.isPrivate ? 'full' : 'social',
                 chat: {
                   kind: session.type,
-                  chatId: targetKey(target),
+                  chatId: roomKey(target),
                   userId: session.userId,
                   channelId: session.channelId,
                 },

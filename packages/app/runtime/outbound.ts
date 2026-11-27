@@ -6,7 +6,6 @@ import { journalRoom } from './journal.ts'
 import type { Target } from '../../../src/types/core/target.ts'
 import { normalize, toText } from '../../../src/core/message/element/element.ts'
 import { governedSend } from '../../../src/core/module/governance.ts'
-import { defaultOneBotId } from '../onebot.ts'
 import { join } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { createOutboundPolicy } from '../../../src/chat/policy/outbound/index.ts'
@@ -107,8 +106,8 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
     }
   }
   async function deliverModule(id: string, target: Target, content: ElementSource, transmit: () => Promise<unknown>, options?: ModuleSendOptions) {
-    const primaryPrivate = target.platform === 'qq' && target.botId === defaultOneBotId && target.type === 'private'
-    if (!primaryPrivate && !options?.proactive) return transmit()
+    const privateChat = target.type === 'private'
+    if (!privateChat && !options?.proactive) return transmit()
     const elements = normalize(content)
     const room = journalRoom(target)
     const text = elements.every(el => el.type === 'text') ? toText(elements) : ''
@@ -120,7 +119,7 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
       }
       return receipt
     }
-    return primaryPrivate
+    return privateChat
       ? governedSend({ outbound, hub }, id, { chatId: room, text }, send, logger.child('出站策略'))
       : send()
   }

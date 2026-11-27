@@ -1,4 +1,4 @@
-import { ownerRoom } from '../../../core/config/owners.ts'
+import { isOwnerRoom, ownersOf } from '../../../core/config/owners.ts'
 // 出站治理的纯函数与类型：不碰状态，只做收敛与判定。
 
 import { CAUSES, DEFAULT_TIER, TIERS } from './constants.ts'
@@ -54,15 +54,14 @@ export function readTier(cfg: Record<string, any>): string {
 }
 
 export function readOwner(cfg: Record<string, any>): string {
-  return ownerRoom(cfg || {})
+  return ownersOf(cfg || {}).map(row => `${row.platform}/${row.botId ?? ''}/${row.userId}`).sort().join(',')
 }
 
 export function normalizeTarget(to: unknown): string {
   if (to === null || to === undefined) return ''
   const s = String(to).trim()
-  const m = /^private\s*:\s*(.*)$/i.exec(s)
-  if (m) return `private:${String(m[1]).trim()}`
-  return s
+  const m = /^(private|group|channel)\s*:\s*([^#]*?)\s*(#.*)?$/i.exec(s)
+  return m ? `${m[1].toLowerCase()}:${m[2]}${m[3] ?? ''}` : s
 }
 
 /** 幂等键：moduleId|itemId|to|channel（契约 L97）。 */
@@ -97,6 +96,6 @@ export function normalizeCause(cause: unknown): Cause {
  * 判定一次发送是否「在治理范围内」。
  * 治理范围：发给主人私聊；delegation 与 reply 另有专门规则。
  */
-export function isGovernedTarget(to: unknown, owner: string): boolean {
-  return Boolean(owner) && normalizeTarget(to) === owner
+export function isGovernedTarget(to: unknown, cfg: Record<string, any>): boolean {
+  return isOwnerRoom(cfg || {}, normalizeTarget(to))
 }

@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), 'aurabot-time-poke-'))
 process.env.AURABOT_WORKSPACE = join(root, 'workspace')
 const { createHub } = await import('../helpers/hub.js')
 const OWNER = '10000001', BOT = '20000002', GROUP = '30000003'
-const CHAT = `private:${OWNER}`
+const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
 const deferred = () => {
   let resolve
   const promise = new Promise(r => { resolve = r })

@@ -1,4 +1,4 @@
-import { ownerRoom } from '../core/config/owners.ts'
+import { isOwnerRoom } from '../core/config/owners.ts'
 import { roomId } from '../core/bot/room.ts'
 
 
@@ -22,13 +22,12 @@ export function createApprovalRelay({ getConfig, deliver, chatOfSession, timeout
   let disposed = false
   let lastAsked = 0
 
-  const ownerChat = () => ownerRoom(getConfig())
-  const send = (text) => Promise.resolve().then(() => deliver(ownerChat(), text)).catch((error) => log?.warn?.('审批消息没发出去：', error.message))
+  const send = (room, text) => Promise.resolve().then(() => deliver(room, text)).catch((error) => log?.warn?.('审批消息没发出去：', error.message))
 
   /** 这个会话的授权请求归 QQ 问：通知那边就不用再发一条。 */
   function handles(sessionId) {
     const cfg = getConfig()
-    return !disposed && cfg.enabled && cfg.approvalViaChat === true && Boolean(ownerChat()) && chatOfSession(sessionId) === ownerChat()
+    return !disposed && cfg.enabled && cfg.approvalViaChat === true && isOwnerRoom(cfg, chatOfSession(sessionId))
   }
 
   function ask(item) {
@@ -40,9 +39,9 @@ export function createApprovalRelay({ getConfig, deliver, chatOfSession, timeout
     lines.push(`回复「确认」批准这一次，回复「取消」拒绝；${waitText}没回就不批。` + (left ? `后面还有 ${left} 条。` : ''))
     item.timer = setTimeout(() => {
       settle(item, 'unavailable')
-      send(`「${item.toolName}」的授权超时了，没有批准。`)
+      send(item.room, `「${item.toolName}」的授权超时了，没有批准。`)
     }, timeoutMs)
-    send(lines.join('\n'))
+    send(item.room, lines.join('\n'))
   }
 
   function settle(item, outcome) {
@@ -72,7 +71,7 @@ export function createApprovalRelay({ getConfig, deliver, chatOfSession, timeout
     if (!handles(sessionId)) return !disposed && chatOfSession(sessionId) ? withDeadline(request, next) : next()
     lastAsked = Date.now()
     return new Promise((resolve) => {
-      const item: any = { toolName: request.toolName, reason: request.reason, signal: request.signal, resolve, timer: null }
+      const item: any = { toolName: request.toolName, reason: request.reason, signal: request.signal, room: chatOfSession(sessionId), resolve, timer: null }
       item.onAbort = () => settle(item, 'cancelled')
       request.signal?.addEventListener?.('abort', item.onAbort, { once: true })
       queue.push(item)
@@ -80,20 +79,20 @@ export function createApprovalRelay({ getConfig, deliver, chatOfSession, timeout
       // 网页那边也能答：有结果就收掉 QQ 这边的问题；没人答（unavailable）就继续等主人回 QQ
       Promise.resolve().then(next as any).then((rawOutcome) => {
         const outcome: any = rawOutcome
-        if (outcome !== 'unavailable' && settle(item, outcome)) send(`「${item.toolName}」已经在 DSH 里处理了。`)
+        if (outcome !== 'unavailable' && settle(item, outcome)) send(item.room, `「${item.toolName}」已经在 DSH 里处理了。`)
       }, () => {})
     })
   }
 
   /** 主人的私聊回复。是对审批的回答就返回 true，不再交给她。 */
   function handleReply(chatId, userId, text) {
-    if (!queue.length || chatId !== ownerChat() || roomId(chatId) !== String(userId)) return false
+    if (!queue.length || chatId !== queue[0].room || roomId(chatId) !== String(userId)) return false
     const word = String(text || '').trim()
     const outcome = APPROVE_RE.test(word) ? 'allowed-once' : REJECT_RE.test(word) ? 'rejected' : ''
     if (!outcome) return false
     const item = queue[0]
     settle(item, outcome)
-    send(outcome === 'allowed-once' ? `批准了这一次：${item.toolName}` : `拒绝了：${item.toolName}`)
+    send(item.room, outcome === 'allowed-once' ? `批准了这一次：${item.toolName}` : `拒绝了：${item.toolName}`)
     return true
   }
 

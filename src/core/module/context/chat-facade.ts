@@ -24,7 +24,6 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     chatCooldown: (room: string) => hub().chatCooldown?.(room) ?? null,
     systemSessionCooldown: (key: string, options?: Record<string, unknown>) => hub().systemSessionCooldown?.(key, options) ?? null,
     transcribe: (element: unknown) => call('localTranscribe')(element),
-    primaryBot: (): BotLike | undefined => core.primaryBot?.(),
     owner: () => String(core.identity?.owner?.() || ''),
     modules: {
       dir: () => { try { return String(core.modules?.dir?.() ?? core.modules?.dir ?? '') } catch { return '' } },

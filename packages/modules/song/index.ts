@@ -1,4 +1,3 @@
-import { ownerId } from '../../../src/core/config/owners.ts'
 import { createHash } from 'node:crypto'
 import { songSlot } from './local.ts'
 import { createSongStudio } from './studio/studio.ts'
@@ -44,32 +43,28 @@ export function apply(ctx) {
       const text = '应邀唱了《' + title + '》'
       const room = delivery.scope || chatId
       nudgeMoodAfterSong(ctx.get('mood'), title, room)
-      if (delivery.primary) ctx.get('memory')?.addEvent?.({ text, tags: ['唱歌'], about: target.type === 'private' ? target.id : '', chatId: room, importance: 0.5 })
-      else if (delivery.scope && delivery.actor && ctx.root.config.memory?.enabled !== false) {
-        ctx.get('room-memory')?.remember({ room, persona: delivery.persona, user: delivery.actor }, text)
-      }
+      ctx.get('memory')?.addEvent?.({ text, tags: ['唱歌'], about: target.type === 'private' ? target.id : '', chatId: room, importance: 0.5 })
       ctx.emit('song/sung', { target, title, chatId })
     },
   })
   ctx.effect(() => { active = false; studio.dispose() })
-  const request = (options, target, permitted, actor = target?.type === 'private' ? target.id : '', primaryRoom = '') => {
+  const request = (options, target, permitted, actor = target?.type === 'private' ? target.id : '') => {
     if (!target) return { ok: false, message: '缺少接收会话' }
     const delivery = destination(ctx, target, () => active && settings().enabled && permitted())
     if (delivery) {
       const timeline = ctx.get('room-timeline')
       delivery.actor = actor
-      delivery.primary = Boolean(primaryRoom)
       delivery.persona = ctx.get('persona')?.current()?.id || ''
-      delivery.scope = primaryRoom || (timeline?.enabled() ? timeline.read(target, ctx.bots.get(target.botId, target.platform).selfId, delivery.persona).room : '')
+      delivery.scope = (timeline?.enabled() ? timeline.read(target, ctx.bots.get(target.botId, target.platform).selfId, delivery.persona).room : '')
     }
     return delivery ? studio.request({ ...options, destination: delivery, chatId: delivery.room })
       : { ok: false, message: '当前会话未开放点歌、尚未上线或不支持语音' }
   }
 
-  ctx.tool(({ target, chat, primaryChat, sessionId, actors, delegated }) => {
+  ctx.tool(({ target, chat, actors, delegated }) => {
     if (!target || !settings().enabled || !ctx.bots.get(target.botId, target.platform)?.supports('voice')) return []
     return ctx.defineTool({
-      name: primaryChat ? 'qq_song_cover' : 'song_cover',
+      name: 'song_cover',
       description: '仅在对方点歌或邀唱时制作翻唱，做好后发到当前会话。歌名可带指定的歌手，清唱可选 acapella。指定片段时填写起点和时长。成功排队后才能答应已开始制作。',
       properties: {
         song: { type: 'string', description: '歌名和指定歌手' },
@@ -79,12 +74,11 @@ export function apply(ctx) {
       },
       required: ['song'],
       execute({ song, pitch, acapella, start_sec, duration_sec }) {
-        const allowedTurn = !primaryChat || ctx.turnFromOwner(sessionId)
-        const senders = actors?.() || []
-        const users = senders.length ? senders : [chat?.userId || (primaryChat && allowedTurn && ownerId(ctx.root.config))]
+                const senders = actors?.() || []
+        const users = senders.length ? senders : [chat?.userId]
         const permitted = () => !settings().ownerOnly || Boolean(delegated?.('song')) ||
-          (allowedTurn && users.every(user => ctx.isOwner(user, target.platform, target.botId)))
-        return request({ song, pitch, acapella, startSec: start_sec, durationSec: duration_sec }, target, permitted, chat?.userId, primaryChat ? chat?.chatId : '')
+          users.every(user => user && ctx.isOwner(user, target.platform, target.botId))
+        return request({ song, pitch, acapella, startSec: start_sec, durationSec: duration_sec }, target, permitted, chat?.userId)
       },
     })
   })

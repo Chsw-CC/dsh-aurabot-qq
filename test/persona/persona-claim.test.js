@@ -36,7 +36,7 @@ before(async () => {
   writeFileSync(join(dataDir, 'personas', 'xiaoxing.md'), '---\nname: 小星\ntags: []\n---\n\n你是小星。\n')
   writeFileSync(join(dataDir, 'memories.json'), JSON.stringify({ items: [{ id: 'old1', text: '主人喜欢吃辣', about: '', aboutName: '', importance: 0.6, source: 'panel', at: Date.now() }] }))
   writeFileSync(join(dataDir, 'sessions.json'), JSON.stringify({ chats: {} }))
-  storeOf(dataDir).append('2026-01-01', { t: 1, chatId: `private:${OWNER}`, who: '主人', text: '老聊天' })
+  storeOf(dataDir).append('2026-01-01', { t: 1, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, who: '主人', text: '老聊天' })
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
@@ -46,7 +46,7 @@ before(async () => {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
     persona: { current: 'xiaoxing' },
-    onebot: { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token },
+    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     merge: { waitSec: 0.2, maxSec: 1 },
@@ -86,7 +86,7 @@ test('没认领时不自动认领，面板能看到待认领', async () => {
 let pendingSession
 test('待认领期间和老版本一样：当前人格也用根目录', async () => {
   await say('还是老样子吗')
-  const entry = sessionsOf(dataDir)[`private:${OWNER}`]
+  const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`]
   assert.ok(entry?.sessionId)
   assert.equal(entry.title, 'QQ · 主人私聊', '标题不变')
   pendingSession = entry.sessionId
@@ -106,8 +106,8 @@ test('认领给大肥鱼后：小星换用自己的目录，根目录数据归�
   assert.equal((await fake.call('/personas')).json().claimPending, false)
   assert.ok(!(await memories()).some((m) => m.text === '主人喜欢吃辣'), '小星不再看到根目录的记忆')
   await say('小星来了')
-  assert.notEqual(sessionsOf(xiaoxingDir())[`private:${OWNER}`].sessionId, pendingSession)
-  assert.equal(sessionsOf(dataDir)[`private:${OWNER}`].sessionId, pendingSession, '根目录会话留给大肥鱼')
+  assert.notEqual(sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-qq-onebot-v11`].sessionId, pendingSession)
+  assert.equal(sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`].sessionId, pendingSession, '根目录会话留给大肥鱼')
   assert.equal((await fake.call('/persona/data-owner', { id: 'xiaoxing' })).json().ok, false, '认领只能做一次')
 })
 

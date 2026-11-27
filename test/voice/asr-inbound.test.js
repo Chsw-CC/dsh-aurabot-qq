@@ -27,7 +27,7 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
     return '明天是周五'
   } }
   const ctx = { root: { config: { voice: { asr: true }, local: {}, enabled: true } }, config: { enabled: true },
-    bots: { get: () => bot }, ...hostCtx(), harness: { get: () => stt }, logger: { debug() {} },
+    ...hostCtx(), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
     effect: fn => { cleanup = fn }, provide() {}, get() {}, on: (name, fn) => { assert.equal(name, 'before-parse'); hook = fn } }
   apply(ctx)
   const draft = url => ({ platform: bot.platform, botId: bot.id, type: 'private', userId: 'listener', elements: [h.voice(url)] })
