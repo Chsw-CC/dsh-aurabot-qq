@@ -89,7 +89,7 @@ function Simulate({ toast }) {
     setTout(r)
   }
   const sentList = (sent) => (sent && sent.length ? h('div', { className: 'ab-code' }, sent.map((s) => '→ ' + s.chatId + '：' + s.text).join('\n')) : h('div', { className: 'ab-small ab-muted', style: { marginTop: 6 } }, '没有发出任何消息'))
-  return h(Card, { title: '模拟测试', desc: '不用上 QQ 就能试模块：这里发出去的消息只截下来显示，不会真发到 QQ。（模块直接调 api.onebot 的操作，比如禁言、发空间，是真的会执行的；会改设置的内置命令不执行。）' },
+  return h(Card, { title: '模拟测试', desc: '不用上平台就能试模块：这里发出去的消息只截下来显示，不会真发出去。（模块直接调 bot.internal 的操作会真的执行；会改设置的内置命令不执行。）' },
     h(Row, { label: '假装是', hint: '谁在说话、在哪儿说' },
       h('div', { className: 'ab-flex' },
         h(Seg, { value: as, options: [{ value: 'owner', label: '主人' }, { value: 'other', label: '别人' }], onChange: setAs }),

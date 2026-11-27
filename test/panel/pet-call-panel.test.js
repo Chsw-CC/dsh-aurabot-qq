@@ -46,7 +46,7 @@ before(async () => {
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
   await api.ready.catch(() => {})
-  await fake.call('/onebot/reconnect')
+  await fake.call('/bots/reconnect', {})
 })
 
 after(async () => {

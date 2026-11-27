@@ -44,7 +44,7 @@ interface BridgeModules {
 
 /** 面板首屏那点状态。 */
 interface BridgeOverview {
-  onebot: { state: string; login?: string }
+  connections: Array<{ platform: string; id: string; selfId: string; status: string; stage: string }>
   config: { enabled: boolean }
   mood?: { label?: string } | null
 }
@@ -126,7 +126,7 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
       const o = await overview()
       return {
         ok: true, version, apiVersion,
-        online: o.onebot.state === 'connected', login: o.onebot.login,
+        online: o.connections.some((row) => row.stage === 'connected'), bots: o.connections,
         enabled: o.config.enabled, mood: o.mood?.label || '',
         modules: mods.status().map((m) => ({ id: m.id, name: m.name, running: m.running })),
       }

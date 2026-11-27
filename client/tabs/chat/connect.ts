@@ -2,33 +2,37 @@ import { useState, Fragment } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, cx, h, useField } from '../../core/ui/ui.ts'
 
-/** 已有 OneBot v11 机器人的地址和令牌。 */
-
-function OneBotFields({ draft, f }) {
-  return h(Fragment, null,
-    h(Row, { label: 'WebSocket 地址', hint: '正向 WebSocket（OneBot v11），收消息靠它，必填。DSH 在 Docker 里的话，要填 DSH 容器能访问到的地址' }, f.text('ext.adapter-qq-onebot-v11.wsUrl', { size: 'wide', placeholder: 'ws://127.0.0.1:3001' })),
-    h(Row, { label: 'WebSocket 令牌', hint: '对方设了 access_token 就填，没设留空' }, f.text('ext.adapter-qq-onebot-v11.wsToken', { type: 'password', placeholder: '没有就留空' })),
-    h(Row, { label: 'HTTP 地址', hint: '可选。填了就用 HTTP 调接口，不填就都走 WebSocket' }, f.text('ext.adapter-qq-onebot-v11.httpUrl', { size: 'wide', placeholder: 'http://127.0.0.1:3000' })),
-    h(Row, { label: 'HTTP 令牌' }, f.text('ext.adapter-qq-onebot-v11.httpToken', { type: 'password', placeholder: '没有就留空' })))
-}
+const STAGE_TEXT = { connected: '在线', connecting: '连接中', disconnected: '断开了', disabled: '总开关关着' }
+const STAGE_DOT = { connected: 'ok', connecting: 'warn', disconnected: 'err' }
 
 function Connect({ st, draft, setDraft, toast, reload }) {
   const f = useField(draft, setDraft)
   const [moveTo, setMoveTo] = useState('')
-  // 远端桌宠直连：对外地址的本地编辑态（null = 跟着服务端当前值显示）
   const [pubBase, setPubBase] = useState(null)
-  const conn = st.onebot.state === 'connected'
-  const login = st.onebot.login
-  const testBtns = h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-    h(Btn, { small: true, onClick: async () => { const r = await get('/onebot/test'); toast(r.message) } }, '测试连接'),
-    h(Btn, { small: true, onClick: async () => { const r = await post('/onebot/reconnect'); toast(r.message, r.ok ? 'ok' : 'err'); reload() } }, '重新连接'))
+  const [report, setReport] = useState(null)
+  const rows = st.connections || []
+  const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '接上 QQ（OneBot v11）', desc: '让你的 OneBot 服务（NapCat / LLOneBot / Lagrange / Docker 里的实现等）登录机器人号 ' + (draft.ext?.['adapter-qq-onebot-v11']?.selfId || '') + '，把它的正向 WebSocket 地址填在这里，保存后插件就会去连。插件只连接，不会启动或注入任何东西；连上后会先核对登录的是不是机器人号，不是就断开。',
-      right: h('a', { className: 'ab-small', href: 'https://github.com/aureth-labs/dsh-aurabot-qq-v2', target: '_blank', rel: 'noreferrer' }, '接入文档 ↗') },
-      h(OneBotFields, { draft, f }),
-      h(Row, { label: '机器人 QQ 号' }, f.text('ext.adapter-qq-onebot-v11.selfId')),
-      testBtns),
-    h(Card, { title: 'QQ 会话放在哪', desc: '每个 QQ 私聊 / 群都是 DSH 里「Aurabot · QQ」工作区下的一个会话，ta在会话里读写文件也在这个文件夹。改了以后新开的会话放到新位置；已有的会话还在原来的地方，想全部挪过去就在「概览」点「重新开始所有 QQ 会话」。' },
+    h(Card, { title: '连接状态', desc: '每个已接入的机器人一行。接入新平台、改适配器配置在「机器人」页。' },
+      rows.length
+        ? h('div', { className: 'ab-kv' }, ...rows.flatMap((row) => [
+          h('span', { key: row.instance + ':k' }, (row.platform || '未知平台') + (row.selfId ? ' · ' + row.selfId : '')),
+          h('span', { key: row.instance + ':v', className: 'ab-flex' },
+            h('i', { className: cx('ab-dot', STAGE_DOT[row.stage] || '') }),
+            STAGE_TEXT[row.stage] || row.status,
+            row.reason ? h('span', { className: 'ab-muted ab-small' }, ' ' + row.reason) : null,
+            row.stage !== 'connected' && row.instanceId ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instanceId) }, '重连') : null),
+        ]))
+        : h('div', { className: 'ab-muted ab-small' }, '还没接入任何机器人。'),
+      st.problem ? h('div', { className: 'ab-note warn', style: { marginTop: 10 } }, st.problem) : null,
+      h('div', { className: 'ab-flex', style: { marginTop: 10 } },
+        h(Btn, { small: true, onClick: () => reconnect() }, '全部重新连接'),
+        h(Btn, { small: true, kind: 'ghost', onClick: async () => setReport(await get('/diagnose')) }, '一键诊断')),
+      report ? h('div', { className: 'ab-kv', style: { marginTop: 10 } }, ...(report.items || []).flatMap((item) => [
+        h('span', { key: item.id + ':k' }, item.label),
+        h('span', { key: item.id + ':v' }, (item.ok ? '✓ ' : '✗ ') + item.detail + (item.ok || !item.hint ? '' : '（' + item.hint + '）')),
+      ])) : null),
+    h(Card, { title: '聊天会话放在哪', desc: '每个私聊 / 群都是 DSH 工作区下的一个会话，她在会话里读写文件也在这个文件夹。改了以后新开的会话放到新位置；已有的会话还在原来的地方，想全部挪过去就在「概览」点「重新开始所有会话」。' },
       h(Row, { label: '工作区文件夹', hint: '填完整路径（比如 D:\\Aurabot\\qq-chats）；留空 = 默认位置' }, f.text('workspaceDir', { size: 'wide', placeholder: st.workspaceDir || '' })),
       h('div', { className: 'ab-muted ab-small' }, '现在用的：' + (st.workspaceDir || '—') + (st.workspaceReal && st.workspaceReal !== st.workspaceDir ? '（文件实际在 ' + st.workspaceReal + '）' : '')),
       h(Row, { label: '把现有文件搬过去', hint: '填一个空文件夹的完整路径。已有会话照常接着聊，原路径留一个联接指过去；聊天记录和记忆在用户目录的 .dsh 里，不跟着搬。她正在跑命令时搬不了' },
@@ -39,16 +43,6 @@ function Connect({ st, draft, setDraft, toast, reload }) {
             toast(r.message, r.ok ? 'ok' : 'err')
             if (r.ok) { setMoveTo(''); reload() }
           } }, '搬过去')))),
-    h(Card, { title: '连接状态' },
-      h('div', { className: 'ab-kv' },
-        h('span', null, 'QQ 网关'), h('span', null, h('span', { className: 'ab-flex' }, h('i', { className: cx('ab-dot', conn ? 'ok' : st.onebot.state === 'connecting' ? 'warn' : 'err') }), { connected: '已连上', connecting: '连接中', disconnected: '断开了，正在重连', stopped: '没启动（总开关关着）', unconfigured: '还没配置' }[st.onebot.state] || st.onebot.state)),
-        h('span', null, '登录的号'), h('span', null, login ? login.nickname + '（' + login.uin + '）' + (login.uin !== draft.ext?.['adapter-qq-onebot-v11']?.selfId ? ' ⚠ 不是机器人号！' : '') : '—'),
-        h('span', null, 'HTTP'), h('span', null, st.onebot.endpoint.httpUrl || '—'),
-        h('span', null, 'WebSocket'), h('span', null, st.onebot.endpoint.wsUrl || '—'),
-      ),
-      !conn && st.onebot.problem ? h('div', { className: 'ab-note warn', style: { marginTop: 10 } }, st.onebot.problem) : null,
-      h('div', { className: 'ab-flex', style: { marginTop: 10 } }, h(Btn, { small: true, onClick: async () => { const r = await post('/onebot/reconnect'); toast(r.message, r.ok ? 'ok' : 'err'); reload() } }, '重新连接')),
-    ),
     // 远端桌宠直连（2026-11-02）：插件跑在服务器（无桌面）时，桌宠在你自己电脑上运行、直连这里。
     (() => {
       const savedPubBase = ((st.config && st.config.ext && st.config.ext.pet) || {}).publicBaseUrl || ''
@@ -97,6 +91,14 @@ const avatarSrc = (st) => API + '/avatar?v=' + ((st.avatar && st.avatar.at) || 0
 
 function AvatarCard({ st, toast, reload }) {
   const custom = st.avatar && st.avatar.custom
+  const sync = (st.modules || []).flatMap((m) => m.routes || []).find((path) => /\/avatar$/.test(path) && path.startsWith('/ext/'))
+  const push = async () => {
+    if (!confirm('把这张图设成机器人号在平台上的头像？')) return
+    const blob = await (await fetch(avatarSrc(st))).blob()
+    const data = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob) })
+    const r = await post(sync, { data })
+    toast(r.message, r.ok ? 'ok' : 'err')
+  }
   return h('div', { className: 'ab-card', style: { marginTop: 12, padding: 14 } },
     h('div', { className: 'ab-flex', style: { alignItems: 'center', gap: 12 } },
       h('img', { src: avatarSrc(st), alt: '头像', style: { width: 56, height: 56, borderRadius: '50%', objectFit: 'cover', objectPosition: '50% 18%', border: '2px solid var(--ab-line)' } }),
@@ -104,8 +106,8 @@ function AvatarCard({ st, toast, reload }) {
     h('div', { className: 'ab-flex', style: { marginTop: 10, flexWrap: 'wrap' } },
       h(Btn, { small: true, kind: 'primary', onClick: () => pickAvatar(toast, reload) }, '换一张'),
       custom ? h(Btn, { small: true, kind: 'ghost', onClick: async () => { const r = await post('/avatar/reset'); toast(r.message, 'ok'); reload() } }, '恢复默认') : null,
-      h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('把这张图设成机器人号的 QQ 头像？')) return; const r = await post('/avatar/sync-qq'); toast(r.message, r.ok ? 'ok' : 'err') } }, '同步成 QQ 头像')),
-    h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } }, '这是面板里显示的头像；点「同步成 QQ 头像」才会改机器人号在 QQ 上的头像。'))
+      sync ? h(Btn, { small: true, kind: 'ghost', onClick: push }, '同步成机器人头像') : null),
+    h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } }, '这是面板里显示的头像。'))
 }
 
-export { OneBotFields, Connect, pickAvatar, avatarSrc, AvatarCard }
+export { Connect, pickAvatar, avatarSrc, AvatarCard }

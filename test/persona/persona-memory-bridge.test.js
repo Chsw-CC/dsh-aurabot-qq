@@ -52,7 +52,7 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
   const app = apply(fake.ctx)
   await app.ready
   const reconnect = async () => {
-    const response = (await fake.call('/onebot/reconnect')).json()
+    const response = (await fake.call('/bots/reconnect', {})).json()
     assert.equal(response.ok, true, response.message)
   }
   if (connect) await reconnect()

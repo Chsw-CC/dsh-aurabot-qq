@@ -4,7 +4,7 @@ import { pct, setPath } from '../../core/ui/format.ts'
 import { Btn, Card, Empty, FaceMapCard, Range, Row, Select, cx, h, useField } from '../../core/ui/ui.ts'
 import { REACT_MOOD_BANDS } from '../chat/model.ts'
 
-function Stickers({ draft, setDraft, toast }) {
+function Stickers({ st, draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   const [items, setItems] = useState(null)
   const [hasMore, setHasMore] = useState(false)
@@ -225,7 +225,7 @@ function Stickers({ draft, setDraft, toast }) {
         })()),
       h(Row, { label: '每小时上限', hint: '每个会话单独算，免得在热闹的群里刷屏' }, f.range('stickers.reactMaxPerHour', 0, 60, 1, (v) => v + ' 次')),
     ),
-    h(FaceMapCard, null),
+    h(FaceMapCard, { modules: st?.modules || [] }),
   )
 }
 

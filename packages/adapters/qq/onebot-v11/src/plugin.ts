@@ -8,6 +8,7 @@ import { chatNotice, oneBotNotice } from './notices.ts'
 import { inboundOf, isMessageEvent } from './inbound.ts'
 import type { OneBotBot } from './bot.ts'
 import { createWarmup } from './warmup.ts'
+import { registerOneBotPanel } from './panel.ts'
 
 import { Schema } from '../../../../../src/core/config/shape/schema.ts'
 
@@ -34,10 +35,10 @@ export const config = Schema.object({
 })
 
 export function apply(ctx: PluginContext, config: Config) {
-  if (!config.wsUrl) return
-  let connection: ReturnType<typeof createOneBotConnection>
+  let connection: ReturnType<typeof createOneBotConnection> | undefined
   const warmup = createWarmup(() => config.wsUrl, ctx.logger)
-  ctx.provide('onebot-warmup/' + ctx.instanceId, warmup)
+  registerOneBotPanel(ctx, () => config, () => connection, warmup)
+  if (!config.wsUrl) return
   ctx.setInterval(2000, () => warmup.probe().catch(() => {}))
   const spec: AdapterSpec = {
     platform: 'qq',
@@ -45,7 +46,7 @@ export function apply(ctx: PluginContext, config: Config) {
     async connect(_, runtime) {
       let sn = 0
       const ready = Promise.withResolvers<OneBotBot>()
-      connection = createOneBotConnection({
+      const conn = createOneBotConnection({
         id: ctx.instanceId,
         expandForwards: config.expandForwards,
         endpoint: () => config,
@@ -61,7 +62,7 @@ export function apply(ctx: PluginContext, config: Config) {
         onState(state, detail) {
           warmup.state(state, detail)
           ctx.emit('onebot/connection', ctx.instanceId, state, detail)
-          if (state === 'stopped') ready.reject(new Error(connection.wrongAccount ? '网关登录账号不匹配' : 'OneBot 连接已停止'))
+          if (state === 'stopped') ready.reject(new Error(conn.wrongAccount ? '网关登录账号不匹配' : 'OneBot 连接已停止'))
         },
         onEvent(event) {
           if (isMessageEvent(event)) runtime.emitMessage({ ...inboundOf(event), sn: ++sn })
@@ -77,23 +78,23 @@ export function apply(ctx: PluginContext, config: Config) {
           }
         },
       })
-      const expand = connection.bot.expandForwards
-      ctx.provide('onebot/' + ctx.instanceId, connection)
+      connection = conn
+      const expand = conn.bot.expandForwards
       if (config.expandForwards !== false) ctx.on('before-parse', async draft => {
         if (draft.platform !== 'qq' || draft.botId !== ctx.instanceId || !ctx.root.config.enabled ||
             ctx.root.config.debug || !ctx.chat.canReadMedia(ctx.bots.get(ctx.instanceId, 'qq'), draft)) return
         draft.elements = await expand(draft.elements, draft.messageId)
       })
-      ctx.provide(stickerService('qq', ctx.instanceId), stickerSource(connection))
-      ctx.provide('voice-source/' + JSON.stringify(['qq', ctx.instanceId]), { open: voiceSource(connection.bot) })
+      ctx.provide(stickerService('qq', ctx.instanceId), stickerSource(conn))
+      ctx.provide('voice-source/' + JSON.stringify(['qq', ctx.instanceId]), { open: voiceSource(conn.bot) })
       const cancel = () => {
-        connection.client.stop()
+        conn.client.stop()
         ready.reject(new Error('OneBot 连接已停止'))
       }
       runtime.signal?.throwIfAborted()
       runtime.signal?.addEventListener('abort', cancel, { once: true })
       try {
-        connection.client.start()
+        conn.client.start()
         return await ready.promise
       } catch (error) {
         cancel()
@@ -102,7 +103,7 @@ export function apply(ctx: PluginContext, config: Config) {
         runtime.signal?.removeEventListener('abort', cancel)
       }
     },
-    async disconnect() { connection.client.stop() },
+    async disconnect() { connection?.client.stop() },
   }
   const ready = ctx.adapter(spec, config).catch(error => {
     if (error?.name !== 'AbortError') ctx.logger.warn('OneBot 连接结束', error.message)

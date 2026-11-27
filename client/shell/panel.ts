@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
-import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, connectionsToOnebot, navGroupById } from '../core/nav.ts'
+import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById } from '../core/nav.ts'
 import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
@@ -219,8 +219,7 @@ function AurabotPage() {
       if (r.connections) {
         setSt((prev) => {
           if (!prev) return prev
-          const onebot = connectionsToOnebot(r.connections, prev.onebot)
-          return { ...prev, connections: r.connections, ...(onebot ? { onebot } : {}) }
+          return { ...prev, connections: r.connections }
         })
       }
       // 配置版本变化：草稿没在编辑时按草稿规则刷新（来源仍是 /panel/config）；在编辑的延后到保存/离开时对账
@@ -417,8 +416,10 @@ function AurabotPage() {
     )
   }
   const cfg = st.config
-  const conn = st.onebot.state === 'connected'
-  const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: 'QQ 没连上' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
+  const rows = st.connections || []
+  const online = rows.filter((row) => row.stage === 'connected')
+  const conn = online.length > 0
+  const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: '没有机器人在线' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
   const persona = st.personas.find((p) => p.id === cfg.persona.current)
   const props = { st, boot, draft, setDraft: setD, toast, reload, go, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
@@ -486,11 +487,11 @@ function AurabotPage() {
       h('div', { className: 'ab-hero' },
         h('button', { type: 'button', className: 'ab-avatar-btn', title: '点击换头像', onClick: () => pickAvatar(toast, reload) }, h('img', { className: 'ab-avatar', src: avatarSrc(st), alt: '头像' }), h('span', { className: 'ab-avatar-tip' }, '换头像')),
         h('div', { className: 'ab-hero-main' },
-          h('h1', null, (st.onebot.login && st.onebot.login.nickname) || '大肥鱼'),
-          h('div', { className: 'ab-sub' }, [st.onebot.login?.uin && 'QQ ' + st.onebot.login.uin, persona?.name || '默认人格', st.mood.label].filter(Boolean).join(' · ')),
+          h('h1', null, '大肥鱼'),
+          h('div', { className: 'ab-sub' }, [persona?.name || '默认人格', st.mood.label].filter(Boolean).join(' · ')),
           h('div', { className: 'ab-pills' },
             h('span', { className: 'ab-pill' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
-            h('span', { className: 'ab-pill' }, 'OneBot ' + ({ connected: '已连上', connecting: '连接中' }[st.onebot.state] || '未连接')),
+            h('span', { className: 'ab-pill' }, `机器人 ${online.length}/${rows.length} 在线`),
             h('span', { className: 'ab-pill' }, 'Aurabot v' + st.version),
             lastSyncAt ? h('span', { className: 'ab-pill', title: '面板状态上次成功刷新的时间' }, '状态 ' + timeAgo(lastSyncAt)) : null)),
         h('div', { className: 'ab-hero-side' },

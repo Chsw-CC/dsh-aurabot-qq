@@ -54,7 +54,7 @@ before(async () => {
   } })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/onebot/reconnect')
+  await fake.call('/bots/reconnect', {})
   await until(() => mock.connected() > 0)
   globalThis.__h06 = { hangRelease: () => hang.resolve && hang.resolve(), hangWaitStarted: (n) => until(() => hang.started >= n, 5000) }
 })

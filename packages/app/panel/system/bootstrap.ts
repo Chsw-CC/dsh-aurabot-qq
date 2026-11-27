@@ -1,10 +1,24 @@
 import { configRevision, publicConfig } from '../../../../src/core/config/index.ts'
 import { browserStatus } from '../../../../src/core/runtime/browser.ts'
 
+const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
+
+export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; reason?: string }>) {
+  return rows.map((row) => ({
+    platform: row.platform,
+    instanceId: row.instance,
+    id: row.id,
+    selfId: row.selfId,
+    enabled,
+    stage: enabled ? STAGE[row.status] || 'connecting' : 'disabled',
+    status: row.status,
+    reason: row.reason || '',
+  }))
+}
+
 export function registerBootstrap({
   getConfig,
-  onebot,
-  warmSince,
+  connections,
   mods,
   coreIsReady,
   http,
@@ -16,7 +30,7 @@ export function registerBootstrap({
   const { send, route } = http
 
   // ---------- 面板首屏：三条轻量只读接口（GET /panel/bootstrap|pulse|config，方案 §二/§2.1） ----------
-  // 铁规矩：只读宿主内存——绝不触发 OneBot 网络探测、不启动网关、不重扫模块目录。
+  // 只读宿主内存：不探测网络、不启动连接、不重扫模块目录。
   // 鉴权/Host/CSRF 与其它管理面一致（route() 内统一过闸）；no-store 由 send() 统一带上。
   // 常用开关的界面显示值（调试模式口径与 publicConfig 相同：调试开着时调试模式显示为关）。
   const controlsView = () => ({
@@ -24,44 +38,7 @@ export function registerBootstrap({
     debug: Boolean(getConfig().debug),
     safeMode: Boolean(getConfig().safeMode),
   })
-  // 连接快照：QQ 直连只用事件状态（onebot.state）+ 已核验登录快照（checkLogin 顺带缓存），
-  // 原因码只给可公开的机器值（reason），不给内部细节。
-  const connectionsView = () => {
-    const connected = onebot.state === 'connected'
-    const verified = connected && onebot.verified
-    let stage = 'connecting'
-    let reason = 'gateway_connecting'
-    if (!getConfig().enabled) {
-      stage = 'disabled'
-      reason = 'disabled_in_config'
-    } else if (connected && verified) {
-      stage = 'connected'
-      reason = 'ok'
-    } else if (connected) {
-      stage = 'verifying'
-      reason = onebot.wrongAccount ? 'wrong_account' : 'verifying_login'
-    } else if (onebot.state === 'unconfigured') {
-      stage = 'unconfigured'
-      reason = 'gateway_unconfigured'
-    } else if (onebot.state === 'stopped') {
-      stage = 'disconnected'
-      reason = 'gateway_disconnected'
-    } else if (warmSince()) {
-      reason = 'gateway_warming'
-    }
-    return [
-      {
-        platform: 'qq',
-        instanceId: 'onebot',
-        enabled: Boolean(getConfig().enabled),
-        stage, // connected | verifying | connecting | disconnected | unconfigured | disabled
-        verified,
-        reason, // ok | wrong_account | verifying_login | gateway_warming | gateway_connecting | gateway_disconnected | gateway_unconfigured | disabled_in_config
-        login: verified ? { uin: onebot.login.uin, nickname: onebot.login.nickname } : null,
-        warmupSeconds: warmSince() ? Math.max(0, Math.round((Date.now() - warmSince()) / 1000)) : 0,
-      },
-    ]
-  }
+  const connectionsView = () => connectionRows(Boolean(getConfig().enabled), connections())
   // 导航摘要：mods 尚未装配时给空表（bootstrap 用 modulesReady=false 提示面板先占位）。
   const navSummary = () => (mods ? mods.summarizeModules() : { navigationRevision: 0, modules: [] })
   const navRevision = () => (mods ? mods.navigationRevision() : 0)
@@ -98,7 +75,6 @@ export function registerBootstrap({
       connections: connectionsView(),
     }
   })
-  // 机器人列表：内置 QQ + 插件通过 ctx.adapter() 挂上来的平台，面板「机器人」页用它
   route('/panel/bots', async () => {
     return { ok: true, bots: adapterRegistry.list() }
   })

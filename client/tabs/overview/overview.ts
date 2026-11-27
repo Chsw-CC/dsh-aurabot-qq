@@ -52,7 +52,7 @@ function ClaimBanner({ st, toast }) {
 function Overview({ st, toast, go }) {
   const cfg = st.config
   const s = st.stats || {}
-  const conn = st.onebot.state === 'connected'
+  const conn = (st.connections || []).some((row) => row.stage === 'connected')
   const quick = (p, body = {}) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
   return h('div', { className: 'ab-grid' },
     h(UpdateNotes, { st, toast }),
@@ -65,7 +65,7 @@ function Overview({ st, toast, go }) {
         h('span', { className: 'ab-muted ab-small' }, '去左侧栏「Aurabot · QQ」工作区打开它，直接在输入框里跟她说话'))) : null,
     cfg.enabled && cfg.debug ? h(Card, { title: '调试对话', desc: '在这里直接跟她说话：走她的人格和工具，但不经过 QQ、不写记忆。和左侧栏那个调试会话是同一个会话。' }, h(DebugChat, { toast })) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
-    cfg.enabled && !conn ? h('div', { className: 'ab-note err' }, '还没连上 OneBot' + (st.onebot.problem ? '：' + st.onebot.problem + '。' : '。去「连接」标签检查地址和令牌。') + ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('connect') } }, '去连接 →')) : null,
+    cfg.enabled && !conn ? h('div', { className: 'ab-note err' }, '没有机器人在线' + (st.problem ? '：' + st.problem + '。' : '。') + ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('connect') } }, '去连接 →')) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
     h('div', { className: 'ab-grid ab-g4' },
       [

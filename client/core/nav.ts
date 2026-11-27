@@ -60,20 +60,10 @@ const navGroupOf = (t) => NAV_GROUPS.find((g) => g.tabs.includes(t.id)) || navGr
 const navOrder = (g, t) => { const i = g.tabs.indexOf(t.id); return i >= 0 ? i : g.tabs.length - (g.tabs.includes('logs') ? 1.5 : 0) }
 
 const NAV_ALIAS = {
-  overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台', connect: 'qq 网关 onebot 登录 工作区', character: '人设 性格 设定 头像', access: '主人 白名单 权限 群管 改资料',
+  overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台', connect: '连接 在线 重连 诊断 工作区', character: '人设 性格 设定 头像', access: '主人 白名单 权限 群管 改资料',
   group: '群聊 发言 白名单 仅模块 主动 窗口 插话 旁听 静默 合并 不回应 不理 屏蔽 黑名单 通用设置 继续回应 回复方式 权限与限制', model: 'ai 大模型 视觉 思考强度', voice: '语音 tts 说话 音色 edge 语音识别 听语音 转文字 asr 语音转文本', stickers: '表情 小黄脸 gif 商城表情',
   imagegen: '画图 图片', video: '视频 生视频 拍视频', speakup: '搭话 主动 目的引擎 目的 素材 立目标 小闹钟 追问', autotelic: '自驱 自主 后台 账本 审计 做梦 立项', mood: '心情', memory: '记忆 星图 联想 翻一翻 向量 重排 人物 画像 小档案 群印象 梗概 时间轴 相处经验 说话方式', song: '唱歌 翻唱 rvc 点歌',
   pet: '桌宠 宠物 悬浮窗 气泡 electron', local: '本地 接口 sd sovits', browser: '浏览器 侧边 侧边栏 ego 共享 独立窗口', security: '安全 防护 ssrf 内网 图片 下载', modules: '扩展 自己写 模板 安全模式', market: '模块 市场 插件 社区 下载 安装 桌宠 群管', logs: '日志 报错', about: '关于 关于我们 版本 许可 鸣谢 开源', backup: '备份 恢复 换电脑 迁移 导入 导出',
-}
-
-// connections 是平台连接快照数组（平台/实例/连接阶段）；推不出 QQ 网关状态时返回 null、保留旧值不动。
-// 字段按契约语义取 platform/stage；契约未细化的字段形状不猜，推不出来就不改界面状态。
-const connectionsToOnebot = (connections, fallback) => {
-  if (!Array.isArray(connections)) return null
-  const qq = connections.find((c) => c && (c.platform === 'qq' || c.platform === 'onebot' || c.id === 'onebot' || c.instanceId === 'onebot'))
-  if (!qq || qq.stage == null) return null
-  const state = { connected: 'connected', connecting: 'connecting', disconnected: 'disconnected', stopped: 'stopped', unconfigured: 'unconfigured' }[qq.stage]
-  return state ? { ...fallback, state } : null
 }
 
 function NavBar({ tabs, cur, go, mark }) {
@@ -153,4 +143,4 @@ class PanelBoundary extends React.Component {
   render() { return this.state.error ? h('div', { className: 'ab-note err' }, '这个模块的面板出错了：' + String((this.state.error && this.state.error.message) || this.state.error)) : this.props.children }
 }
 
-export { TABS, TAB_MODS, modOn, NAV_GROUPS, PLATFORM_EXT, navGroupById, navGroupOf, navOrder, NAV_ALIAS, connectionsToOnebot, NavBar, ModOff, TabBoundary, PanelBoundary }
+export { TABS, TAB_MODS, modOn, NAV_GROUPS, PLATFORM_EXT, navGroupById, navGroupOf, navOrder, NAV_ALIAS, NavBar, ModOff, TabBoundary, PanelBoundary }

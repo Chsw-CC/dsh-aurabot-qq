@@ -636,23 +636,24 @@ function Choices({ value, options, onChange }) {
     h('b', null, o.icon || null, o.label), o.desc ? h('small', null, o.desc) : null)))
 }
 
-/** 贴表情的映射表：QQ 系统表情（自己的编号）＋ emoji（Unicode 码点），两种都能直接填给 set_msg_emoji_like。 */
-/** QQ 系统表情的预览图：社区维护的 QFace 图库按 id 取 png；取不到就把图藏起来，只留名字。 */
 
 const QFACE_IMG = (id) => 'https://koishi.js.org/QFace/assets/qq_emoji/' + id + '/png/' + id + '.png'
 
-function FaceMapCard() {
+function FaceMapCard({ modules = [] }) {
+  const source = modules.flatMap((m) => m.routes || []).find((path) => /\/faces$/.test(path))
   const [data, setData] = useState(null)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('all')
   const [copied, setCopied] = useState('')
   useEffect(() => {
     let alive = true
-    get('/panel/faces')
+    if (!source) return
+    get(source)
       .then((r) => { if (alive && r && r.ok !== false) setData(r) })
       .catch(() => {})
     return () => { alive = false }
-  }, [])
+  }, [source])
+  if (!source) return null
   const faces = data ? data.faces || [] : []
   const emojis = data ? data.emojis || [] : []
   const all = [

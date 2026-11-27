@@ -121,8 +121,7 @@ export function registerModuleRoutes({
     const id = String(query(req).id || '')
     return openFolder(id ? join(mods.dir(), id) : mods.dir())
   })
-  // 模拟测试：不用上 QQ 就能试模块。发出去的消息只截下来给面板看，不真发
-  // （模块直接调 api.onebot(...) 的操作不在此列，是真的会执行的）
+  // 模拟测试：发出去的消息只截下来给面板看，不真发；模块直接调 bot.internal 的操作会真的执行。
   const simScope = () => roomOf(ownerRoom(getConfig())) ?? { platform: 'sandbox', botId: 'sim' }
   const simChat = (b) => {
     const owner = b.as !== 'other'

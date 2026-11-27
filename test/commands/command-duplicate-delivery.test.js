@@ -46,7 +46,7 @@ before(async () => {
   const host = await import('../../packages/app/index.ts')
   host.apply(fake.ctx)
   await until(() => fake.logs.some((line) => String(line).includes('Aurabot v')), 5000)
-  const reconnect = await fake.call('/onebot/reconnect')
+  const reconnect = await fake.call('/bots/reconnect', {})
   assert.equal(reconnect.json().ok, true, '应该连上假网关')
 })
 

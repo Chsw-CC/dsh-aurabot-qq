@@ -54,7 +54,7 @@ before(async () => {
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/onebot/reconnect')
+  await fake.call('/bots/reconnect', {})
   await until(() => mock.connected() > 0)
 })
 

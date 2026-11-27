@@ -9,7 +9,7 @@ import { registerDiagnostics } from './panel/platform/diagnostics.ts'
 import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
-import { registerBootstrap } from './panel/system/bootstrap.ts'
+import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
 import { registerPetControls } from './panel/pet/controls.ts'
 import { registerPetBehavior } from './panel/pet/behavior.ts'
@@ -20,7 +20,6 @@ import { registerPermissionRoutes } from './panel/system/permissions.ts'
 import { registerPersonaRoutes } from './panel/agent/personas.ts'
 import { registerModuleRoutes } from './panel/system/modules.ts'
 import { registerContributors } from './panel/system/contributors.ts'
-import { registerFaceRoutes } from './panel/platform/faces.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
@@ -33,7 +32,6 @@ import { loadConfig, commitConfig, publicConfig, ownerAuthorizationRevision } fr
 import { quietWindowOf } from '../../src/core/support/time/time-window.ts'
 import { createLogger } from '../../src/core/support/log/logger.ts'
 import { registerSecret } from '../../src/core/support/log/redact.ts'
-import { defaultOneBotId, oneBotStatus } from './panel/platform/onebot-status.ts'
 import { workspaceDirOf } from '../modules/chat-bridge/qq/index.ts'
 import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
@@ -128,20 +126,20 @@ export function apply(ctx) {
     for (const pool of Object.values(cfg.voice?.keyPools || {})) {
       for (const account of pool.accounts || []) registerSecret(account.apiKey)
     }
-    for (const k of ['httpToken', 'wsToken']) registerSecret(cfg.ext?.[defaultOneBotId]?.[k]); registerSecret(cfg.imageGen.apiKey); for (const e of cfg.imageGen.fallbacks || []) registerSecret(e.apiKey); registerSecret(cfg.bridge.token); registerSecret(cfg.backup?.remote?.token); registerSecret(cfg.backup?.remote?.webdav?.password) } // backup 令牌/WebDAV 密码也按密钥脱敏（云备份）
+    registerSecret(cfg.imageGen.apiKey); for (const e of cfg.imageGen.fallbacks || []) registerSecret(e.apiKey); registerSecret(cfg.bridge.token); registerSecret(cfg.backup?.remote?.token); registerSecret(cfg.backup?.remote?.webdav?.password) } // backup 令牌/WebDAV 密码也按密钥脱敏（云备份）
   const setConfig = (next) => {
     const before = cfg
     // 统一提交函数（方案 §2.2）：落盘 + 发布 + configRevision 递增都收敛在 commitConfig 里；
     // 值与已发布配置完全一致时不落盘不递增（面板「只提交没变化字段」回执取接纳时版本）。
     cfg = commitConfig(next, before)
     debugSwitch.on = Boolean(cfg.debug)
-    const reconnectQQ = before.enabled !== cfg.enabled
+    const reconnect = before.enabled !== cfg.enabled ? mods?.adapterCatalog.list().map(row => row.id) ?? [] : []
     secrets()
     if (bridge && (before.bridge.dshTools !== cfg.bridge.dshTools || before.persona.current !== cfg.persona.current)) bridge.refresh()
     if (mods && (JSON.stringify(before.modules) !== JSON.stringify(cfg.modules) || before.safeMode !== cfg.safeMode)) mods.sync().catch(() => {})
     mods?.emit('config', cfg, before)
     // 声明了 reloadOnConfig 的模块：设置一改就重载，apply 里的 config 才是新的。
-    mods?.reloadOnConfigChange(before.ext, cfg.ext, reconnectQQ ? [defaultOneBotId] : []).catch(error => log.warn('刷新插件配置失败', error.message))
+    mods?.reloadOnConfigChange(before.ext, cfg.ext, reconnect).catch(error => log.warn('刷新插件配置失败', error.message))
     if (JSON.stringify(before.backup?.remote) !== JSON.stringify(cfg.backup?.remote)) backup?.scheduleRemoteBackup()
     return cfg
   }
@@ -173,13 +171,10 @@ export function apply(ctx) {
       : '')
   })
 
-  // ---------- QQ 网关 ----------
-  const endpoint = () => ({ wsUrl: '', httpUrl: '', selfId: '', ...cfg.ext?.[defaultOneBotId] })
   const sendEvents = createSendEvents(
     (name, data) => mods?.claim(name, data) ?? Promise.resolve(false),
     (name, data) => mods?.emit(name, data),
   )
-  const onebot = oneBotStatus({ get: name => mods?.services.get(name) })
   let hub = null
   let dangerGuard = null // 危险命令确认（security.dangerConfirm 开着才生效）
   let approvalRelay = null
@@ -190,8 +185,6 @@ export function apply(ctx) {
     claimReply: (chat, userId, text) => dangerGuard?.handleReply(chat, userId, text) || approvalRelay?.handleReply(chat, userId, text),
   })
   const { flushOutbox } = gateway
-  const warmSince = () => onebot.warmup().since
-  const warmPhase = () => onebot.warmup()
   const { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory } = createTransport({
     directory, getConfig, log: logger.child('adapter'),
     speak: async text => { const voice = await tts.speak(text); return typeof voice === 'string' ? voice : String(voice?.file ?? '') },
@@ -320,7 +313,7 @@ export function apply(ctx) {
   core.bridge = bridge
   core.modules = mods
   registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
-  registerBootstrap({ getConfig, onebot, warmSince, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
+  registerBootstrap({ getConfig, connections: () => adapterRegistry.connections(), mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
 
@@ -475,8 +468,6 @@ export function apply(ctx) {
 
   // ---------- 面板接口 ----------
   async function overview() {
-    let login = null
-    if (onebot.verified) login = { uin: onebot.login.uin, nickname: onebot.login.nickname }
     const memory = use('memory')
     const moodState = use('mood')?.state?.() ?? { value: 0, label: '心情模块关着', reason: '', history: [] }
     const { history: _moodHistory, ...moodSummary } = moodState
@@ -486,7 +477,8 @@ export function apply(ctx) {
       startedAt: STARTED_AT,
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),
-      onebot: { state: onebot.state, login, endpoint: { httpUrl: endpoint().httpUrl, wsUrl: endpoint().wsUrl }, problem: onebot.state === 'connected' && onebot.verified ? '' : await connectionProblem(), warmup: warmSince() ? { since: warmSince(), seconds: Math.max(0, Math.round((Date.now() - warmSince()) / 1000)), phase: warmPhase().phase || '', label: warmPhase().label || '' } : null },
+      connections: connectionRows(Boolean(cfg.enabled), adapterRegistry.connections()),
+      problem: connectionProblem(),
       stats: hub.stats(),
       // 模块关着时给个空壳，面板照常显示
       mood: moodSummary,
@@ -588,7 +580,7 @@ export function apply(ctx) {
   registerPetBehavior({ http, use, redactTokens, getConfig, setConfig, log })
   registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry, defaultBot: () => anyBot() })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
-  const { connectionProblem } = registerDiagnostics({ http, getConfig, endpoint, onebot, bot: () => anyBot('qq'), warmSince, warmPhase, mods, hub })
+  const { connectionProblem } = registerDiagnostics({ http, getConfig, connections: () => adapterRegistry.connections(), mods, hub })
   registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log })
 
   route('/permissions/groups', async () => {
@@ -611,16 +603,15 @@ export function apply(ctx) {
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
-  registerFaceRoutes({ http, bot: () => anyBot('qq'), logger })
   registerBridgeRoutes({ http, getConfig, bridge })
   registerModelRoutes({ http, listModels, generate })
-  const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log, bot: () => anyBot('qq') })
+  const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log })
 
   backup?.scheduleRemoteBackup() // 云备份：到点自动打包推送（配置里关着就是空操作）
   log.info(`Aurabot v${VERSION} 已加载｜总开关 ${cfg.enabled ? '开' : '关'}｜工作区 ${workspaceDirOf(cfg)}`)
 
   return {
-    hub, onebot, bots: botRegistry, getConfig, setConfig, logger, modules: mods, bridge, ready: booted,
+    hub, bots: botRegistry, getConfig, setConfig, logger, modules: mods, bridge, ready: booted,
     get stickers() { return use('stickers') },
     get mood() { return use('mood') },
     get memory() { return use('memory') },

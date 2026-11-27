@@ -71,7 +71,7 @@ before(async () => {
   fake = createFakeDsh({ brain })
   const host = await import('../../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/onebot/reconnect')
+  await fake.call('/bots/reconnect', {})
   await until(() => mock.connected() > 0)
 
   // 种子记忆：模拟提炼/面板写入的真实产物（主人私聊来源、群来源、群公共、别的群、本人私聊）

@@ -3,7 +3,7 @@ import { statSync, existsSync, readFileSync, writeFileSync, unlinkSync } from 'n
 import { mimeOf } from '../../../../src/core/message/media/inspect.ts'
 import { join } from 'node:path'
 
-export function registerAvatarRoutes({ http, ROOT, log, bot }) {
+export function registerAvatarRoutes({ http, ROOT, log }) {
   const { route, send, readBody } = http
 
   // 形象图
@@ -41,17 +41,6 @@ export function registerAvatarRoutes({ http, ROOT, log, bot }) {
       unlinkSync(AVATAR())
     } catch (error) {}
     return { ok: true, message: '恢复成默认头像了', avatar: avatarInfo() }
-  })
-  route('/avatar/sync-qq', async () => {
-    const buf = existsSync(AVATAR())
-      ? readFileSync(AVATAR())
-      : readFileSync(join(ROOT, 'assets', 'dafeiyu.jpg'))
-    try {
-      await bot().internal('set_qq_avatar', { file: 'base64://' + buf.toString('base64') })
-      return { ok: true, message: '已经设成机器人号的 QQ 头像' }
-    } catch (error) {
-      return { ok: false, message: 'QQ 头像没换成：' + error.message }
-    }
   })
   return { avatarInfo }
 }

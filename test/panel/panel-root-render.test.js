@@ -107,7 +107,7 @@ const minimalSt = {
     voice: { enabled: true, engine: 'windows' }, stickers: { enabled: true }, imageGen: { enabled: false },
     memory: {}, onebot: {  }, security: {}, modules: {}, song: {}, diary: {}, speakUp: {}, group: {},
   },
-  onebot: { state: 'unconfigured', login: { uin: '20000002', nickname: '大肥鱼' } },
+  connections: [{ platform: 'qq', instanceId: 'adapter-qq-onebot-v11', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
   personas: PERSONAS,
   persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
   modules: [
@@ -119,7 +119,6 @@ const minimalSt = {
   ],
   voice: { edgeInstalled: false },
   mood: { label: '开心' },
-  onebot: { installed: false, running: false },
   bridge: { http: false }, backup: {}, browser: {}, usage: {}, approvals: { list: [] }, tasks: [],
   chats: [], channels: [],
   stats: {},
@@ -134,7 +133,7 @@ const minimalBoot = {
   ok: true, bootId: '00000000-0000-4000-8000-000000000000', version: 'test',
   configRevision: 1, navigationRevision: 1, setupDone: true, modulesReady: true,
   controls: { enabled: true, dryRun: true, debug: false, safeMode: false },
-  connections: [{ platform: 'qq', instanceId: 'onebot', enabled: true, stage: 'unconfigured', verified: false, reason: 'gateway_unconfigured', login: null, warmupSeconds: 0 }],
+  connections: [{ platform: 'qq', instanceId: 'adapter-qq-onebot-v11', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
   modules: minimalSt.modules,
 }
 

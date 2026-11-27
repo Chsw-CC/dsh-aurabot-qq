@@ -36,7 +36,7 @@ before(async () => {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerName: '主人',
     allow: { private: [OWNER], groups: [] },
-    onebot: { httpToken: 'tok-secret-6789', wsToken: 'tok-secret-1234' },
+    ext: { 'adapter-qq-onebot-v11': { wsUrl: '', httpToken: 'tok-secret-6789', wsToken: 'tok-secret-1234' } },
     imageGen: { enabled: false, apiKey: 'img-key-98765' },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
@@ -117,26 +117,18 @@ test('bootstrap：controls 只有总开关 / 调试 / 安全模式', async () =>
   assert.deepEqual(controls, { enabled: true, debug: false, safeMode: false })
 })
 
-test('connections：只读快照，网关没配时 stage=unconfigured，不连接', async () => {
+test('connections：只读快照，没接入机器人时是空表，不连接', async () => {
   const { connections } = await jsonOf('/panel/pulse')
-  assert.ok(Array.isArray(connections) && connections.length >= 1, 'connections 要是数组')
-  const qq = connections.find((c) => c.platform === 'qq')
-  assert.ok(qq, '要有 qq 连接项')
-  for (const k of ['platform', 'instanceId', 'enabled', 'stage', 'verified', 'reason', 'login', 'warmupSeconds']) {
-    assert.ok(Object.hasOwn(qq, k), `connections.qq 缺字段 ${k}`)
-  }
-  // 没配网关时：没填地址是 unconfigured（算「没连上」）
-  assert.ok(['unconfigured', 'disconnected'].includes(qq.stage), `没配网关时应是 unconfigured/disconnected，实际 ${qq.stage}`)
-  assert.equal(qq.verified, false)
-  assert.equal(qq.login, null, '未核验时 login 必须是 null（不回登录信息）')
+  assert.deepEqual(connections, [])
 })
 
 test('/panel/config 走 publicConfig 脱敏：密钥不回原文，只回 *Set 标记', async () => {
   const { config } = await jsonOf('/panel/config')
-  assert.equal(config.onebot.httpToken, '', 'httpToken 不能回原文')
-  assert.equal(config.onebot.httpTokenSet, true, '要回 httpTokenSet=true 告诉面板已设置')
-  assert.equal(config.onebot.wsToken, '')
-  assert.equal(config.onebot.wsTokenSet, true)
+  const onebot = config.ext['adapter-qq-onebot-v11']
+  assert.equal(onebot.httpToken, '', 'httpToken 不能回原文')
+  assert.equal(onebot.httpTokenSet, true, '要回 httpTokenSet=true 告诉面板已设置')
+  assert.equal(onebot.wsToken, '')
+  assert.equal(onebot.wsTokenSet, true)
   assert.equal(config.imageGen.apiKey, '')
   assert.equal(config.imageGen.apiKeySet, true)
   assert.equal(Object.hasOwn(config, 'ownerAuthorization'), false, '主人授权内部记录不能回面板')
@@ -191,8 +183,7 @@ test('无探测隔离：三条 GET 期间全局 fetch 0 次调用（不打 OneBo
   assert.equal(calls, 0, `三条轻量 GET 打了 ${calls} 次网络探测（首屏铁规矩：只读内存）`)
   // 顺手确认没把网关带起来：连接快照仍是非连接态
   const { connections } = await jsonOf('/panel/pulse')
-  const qq = connections.find((c) => c.platform === 'qq')
-  assert.ok(['unconfigured', 'disconnected', 'connecting'].includes(qq.stage), '轻量 GET 不允许触发网关连接')
+  assert.ok(connections.every((c) => c.stage !== 'connected'), '轻量 GET 不允许触发连接')
 })
 
 // ================= 4. 保存回执 =================
