@@ -107,7 +107,7 @@ export function planGroupSettings(cfg, args) {
 export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
   const scope = { platform: target.platform, botId: target.botId }
   if (!visible(env.root.read(), chat, scope)) return null
-  const report = (cfg, id) => readSettings(cfg, id, env.host.mutes?.until?.(roomKey({ ...scope, type: 'group', id })))
+  const report = (cfg, id) => readSettings(cfg, id, env.chat.mutedUntil(roomKey({ ...scope, type: 'group', id })))
   const permitted = cfg => visible(cfg, chat, scope) && env.turnFromOwner(sessionId)
   return defineTool({
     name: 'group_settings',

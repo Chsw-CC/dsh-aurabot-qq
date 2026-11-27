@@ -8,6 +8,7 @@ import { normalize } from '../../../src/core/config/index.ts'
 import { createHub } from '../../helpers/hub.js'
 import { apply as applyImagegen } from '../../../packages/modules/imagegen/index.ts'
 import { createFakeDsh } from '../../helpers/fake-dsh.js'
+import { hostCtx } from '../../helpers/chat-facade.js'
 
 const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)])
 const other = Buffer.from(png); other[40] = 1
@@ -35,7 +36,7 @@ test('真实收图→合批→提示：混合照片/表情与下载失败不会�
     hooks: { groupDecide: () => ({ reply: true, mode: 'must' }), prompt: (content, info) => prompt(content, info) },
   })
   applyImagegen({ root: {read: () => cfg, config:cfg}, logger:log, harness:fake.ctx, lazy: () => ({}), server:{get() {}, post() {}}, effect:fn=>t.after(fn), prompt() {}, tool() {}, provide() {}, bots: { get: () => undefined }, isOwner: () => true,
-    on: (event, fn) => { if (event === 'prompt') prompt = fn }, host: { hub, local: { active: () => true } },
+    on: (event, fn) => { if (event === 'prompt') prompt = fn }, ...hostCtx({ hub, local: { active: () => true } }),
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   t.after(() => { hub.dispose(); fake.dispose(); if (previous === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = previous; cleanupDir(dir) })

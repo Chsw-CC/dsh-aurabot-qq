@@ -11,6 +11,7 @@ import { createLocal } from '../../src/local/index.ts'
 import { savePainting } from '../../src/features/media/generate/paintings.ts'
 import { apply as installImageGen } from '../../packages/modules/imagegen/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64)])
 const OTHER = Buffer.from(PNG)
@@ -268,7 +269,7 @@ function drawTool(cfg, overrides = {}) {
   }
   installImageGen({ root: { config: cfg, read: () => cfg }, logger: log, harness: {}, effect() {}, provide() {}, prompt() {}, lazy: () => ({ addEvent: (event) => events.push(event) }),
     server: { get() {}, post() {} }, on: (event, fn) => { if (event === 'prompt') prompts.push(fn) }, tool: (fn) => { build = fn },
-    host: { hub, local: { active: () => true, call: async (slot, args) => { generated.push({ slot, args }); return OTHER } } },
+    ...hostCtx({ hub, local: { active: () => true, call: async (slot, args) => { generated.push({ slot, args }); return OTHER } } }),
   })
   return { tool: build({ chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, sessionId: 'img-test' }), content) }
 }

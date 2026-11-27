@@ -14,6 +14,7 @@ import { createConversationArchive } from '../../packages/modules/chat-bridge/re
 import { apply as applyMemory } from '../../packages/modules/memory/index.ts'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001'
 const ALICE = '30000001'
@@ -176,7 +177,7 @@ test('人物和记忆面板路由接到同一份 store', async (t) => {
   const effects = []
   applyMemory({
     root: { config: s.cfg, read: () => s.cfg },
-    host: { hub: s.hub, http: { query: req => req.query || {}, body: async req => req.body || {} } },
+    ...hostCtx({ hub: s.hub, http: { query: req => req.query || {}, body: async req => req.body || {} } }),
     dataDir: file => join(process.env.AURABOT_DATA_DIR, file),
     server: { get: route, post: route }, logger: log, provide() {}, prompt() {}, on() {}, setInterval() {}, tool() {},
     effect: fn => effects.push(fn),

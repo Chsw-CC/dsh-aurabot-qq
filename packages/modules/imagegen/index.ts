@@ -26,7 +26,8 @@ export const tab = 'imagegen'
 export function apply(ctx, config) {
   let active = true
   ctx.effect(() => { active = false })
-  const { hub, local } = ctx.host
+  const hub = ctx.chat
+  const local = ctx.get('local-scripts')
   const memory = ctx.lazy('memory')
   // 外部生图模块（例如社区库的「生图 · DSH 已接入模型」）：装了且自己选了模型就由它先接管。
   // 用 lazy 拿，模块后装 / 重载都能跟上；没装时这里恒为 null，行为与改动前一致。
@@ -54,7 +55,7 @@ export function apply(ctx, config) {
     return fn(req)
   }
   ctx.server.post('/image/models', accountAction(async (req) => {
-    const body = await ctx.host.http.body(req)
+    const body = await ctx.http.body(req)
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
     const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
     if (c.provider === 'custom') return { ok: false, message: '自定义接口没有统一的模型列表接口，请手动填写模型名' }
@@ -69,7 +70,7 @@ export function apply(ctx, config) {
     }
   }))
   ctx.server.post('/image/test', accountAction(async (req) => {
-    const body = await ctx.host.http.body(req)
+    const body = await ctx.http.body(req)
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
     const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
     if (body.id) {
@@ -88,33 +89,33 @@ export function apply(ctx, config) {
   ctx.server.post('/image/codex/login', accountAction(async () => ({ ok: true, ...(await auth.startLogin()), ...auth.loginStatus() })))
   ctx.server.get('/image/codex/login/status', async () => ({ ok: true, ...auth.loginStatus(), ...auth.status() }))
   ctx.server.post('/image/codex/complete', accountAction(async (req) => {
-    const body = await ctx.host.http.body(req)
+    const body = await ctx.http.body(req)
     const credential = await auth.completeLogin(String(body?.input || ''))
     // 登录状态变了：已经挂好的会话要重挂一次，工具里才能立刻用（面板直输不经过 mount）
-    try { hub.remountAll?.('ChatGPT 订阅已登录') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
+    try { hub.remountAll('ChatGPT 订阅已登录') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
     return { ok: true, email: credential.email || '', accountId: credential.accountId || '' }
   }))
   ctx.server.post('/image/codex/cancel', accountAction(async () => ({ ok: true, ...auth.cancelLogin('已取消') })))
   ctx.server.post('/image/codex/logout', accountAction(async () => {
     const r = auth.logout()
-    try { hub.remountAll?.('ChatGPT 订阅已登出') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
+    try { hub.remountAll('ChatGPT 订阅已登出') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
     return { ok: true, ...r }
   }))
 
   // 她的画作：面板底下的图库（直接读存图目录，可以单张删、开文件夹）
   ctx.server.get('/image/gallery', async (req) => {
-    const q = ctx.host.http.query(req)
+    const q = ctx.http.query(req)
     const limit = q && q.limit ? Number(q.limit) : ctx.root.config.imageGen.galleryShown
     return { ok: true, ...listPaintings({ limit }), dir: dataDir('imagegen') }
   })
   ctx.server.get('/image/gallery/image', async (req, res) => {
-    const p = paintingPath(ctx.host.http.query(req).file)
-    if (!p) return ctx.host.http.send(res, 404, '')
+    const p = paintingPath(ctx.http.query(req).file)
+    if (!p) return ctx.http.send(res, 404, '')
     const buf = readFileSync(p)
-    ctx.host.http.send(res, 200, buf, String(mimeOf(buf) || 'image/png'))
+    ctx.http.send(res, 200, buf, String(mimeOf(buf) || 'image/png'))
   })
   ctx.server.post('/image/gallery/delete', async (req) => {
-    const b = await ctx.host.http.body(req).catch(() => ({}))
+    const b = await ctx.http.body(req).catch(() => ({}))
     return removePainting(String((b && b.file) || ''))
   })
   ctx.server.post('/image/open-folder', async () => openPaintFolder())
@@ -133,7 +134,7 @@ export function apply(ctx, config) {
   // 编号只指向已收到的短期缓存，不另建图库、不抓取模型提供的消息 ID。
   ctx.on?.('prompt', (content, { chat }) => {
     if (chat.kind === 'system' || !canDraw()) return content
-    const recent = hub.recentMedia?.(chat.chatId) || []
+    const recent = (hub.available ? hub.recentMedia(chat.chatId) : []) || []
     const labeled = content.flatMap((block) => {
       if (block.type !== 'image') return [block]
       const item = recent.find((x) => /^-?[1-9]\d*$/.test(x.messageId || '') && block.name === `qqref-${x.messageId}-${x.imageIndex}`)
@@ -161,8 +162,8 @@ export function apply(ctx, config) {
       const cfg = ctx.root.config
       const bot = target && ctx.bots.get(target.botId, target.platform)
       const selfId = bot?.selfId
-      const permitted = () => !ctx.root.config.imageGen.ownerOnly || hub.turnSendersAllOwner(sessionId) ||
-        (chat.kind === 'group' && hub.turnDirectFromOwner?.(sessionId)) || privateCapabilityAllowed(ctx.root.config, chat, 'image')
+      const permitted = () => !ctx.root.config.imageGen.ownerOnly || ctx.turnFromOwner(sessionId) ||
+        (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) || privateCapabilityAllowed(ctx.root.config, chat, 'image')
       const current = () => active && permitted() && (!target || (ctx.root.config.enabled && bot?.status === 'online' &&
         bot.selfId === selfId && ctx.bots.get(target.botId, target.platform) === bot))
       const changed = { ok: false, message: '接收账号或权限已变更，已停止投递。' }
@@ -185,7 +186,7 @@ export function apply(ctx, config) {
       const NOTICE_OPTS = { turnNotice: true }
       let acknowledged = text ? await hub.sendText(chat.chatId, text, undefined, undefined, undefined, NOTICE_OPTS) : null
       if (!current()) return changed
-      if (acknowledged && typeof hub.markSlowNotice === 'function') hub.markSlowNotice(sessionId)
+      if (acknowledged) hub.markSlowNotice(sessionId)
       const simulatedNotice = () => acknowledged === null && Boolean(cfg.debug)
       if (!acknowledged && !simulatedNotice()) acknowledged = await hub.sendText(chat.chatId, '好，我来画。', undefined, undefined, undefined, NOTICE_OPTS)
       if (!acknowledged && !simulatedNotice()) return { ok: false, message: '没能发送画图回复，请检查 QQ 网关' }
@@ -193,7 +194,7 @@ export function apply(ctx, config) {
         const issue = reason(error); const facts = retrying ? '刚才失败，正在尝试下一个备用模型，结果尚未确定' : '生图最终失败，没有图片'
         const fallback = retrying ? '刚才没画出来，我换个模型再试试。' : '这次没画出来，我先停下了。'
         let message = ''; let timer
-        try { message = String(await Promise.race([ctx.host.ask({ model: hub.modelFor(chat), system: `${ctx.host.personas?.current?.() || ''}\n根据事实写一句自然简短的聊天回复，不编造原因，不说已经画好。只输出回复。`, text: `对方说：${String(hub.lastTextOf(sessionId) || '').slice(0, 500)}\n之前回复：${text}\n事实：${facts}；问题：${issue}。`, maxTokens: 100 }), new Promise(resolve => { timer = setTimeout(() => resolve(''), 6000) })]) || '').trim().slice(0, 200) } catch (e) { ctx.logger.debug('生成生图进度回复失败：', e.message) } finally { clearTimeout(timer) }
+        try { message = String(await Promise.race([ctx.ask({ model: hub.modelFor(chat), system: `${hub.persona.current()}\n根据事实写一句自然简短的聊天回复，不编造原因，不说已经画好。只输出回复。`, text: `对方说：${String(hub.lastTextOf(sessionId) || '').slice(0, 500)}\n之前回复：${text}\n事实：${facts}；问题：${issue}。`, maxTokens: 100 }), new Promise(resolve => { timer = setTimeout(() => resolve(''), 6000) })]) || '').trim().slice(0, 200) } catch (e) { ctx.logger.debug('生成生图进度回复失败：', e.message) } finally { clearTimeout(timer) }
         if (!current()) return
         try { const sent = await hub.sendText(chat.chatId, `${message || fallback}（${issue}）`); if (!sent && message && current()) await hub.sendText(chat.chatId, `${fallback}（${issue}）`) } catch (e) { ctx.logger.debug('生图进度回复没发出去：', e.message) }
       }
@@ -202,7 +203,7 @@ export function apply(ctx, config) {
       let fallback = ''
       let selectedCount = 0
       if (self) {
-        const look = ctx.host.personas?.look?.(sessionId) || {}
+        const look = hub.persona.look(sessionId)
         const appearance = typeof look.appearance === 'string' ? look.appearance.trim() : ''
         if (appearance) fullPrompt = `角色外貌：${appearance}\n画面要求：${fullPrompt}`
         const selected = Array.isArray(look.references) ? look.references : look.image ? [{ image: look.image, note: '' }] : []

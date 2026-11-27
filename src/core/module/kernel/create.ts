@@ -676,6 +676,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       get: (name: string) => services.get(name),
       has: (name: string) => services.has(name),
       require: (name: string) => services.require(name),
+      provide: (name: string, service: unknown) => services.provide(name, service, '@core'),
       names: () => services.names(),
     },
     pages: () => [...pages.values()].sort((a, b) => a.order - b.order || a.path.localeCompare(b.path)),

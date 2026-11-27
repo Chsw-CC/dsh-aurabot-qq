@@ -4,6 +4,7 @@ import { groupSettingsTool, planGroupSettings } from '../../packages/modules/cha
 import { normalize } from '../../src/core/config/index.ts'
 import { decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
 import { runCommand, parseCommand } from '../../packages/modules/commands/dispatch.ts'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', G = '30000003', H = '40000004'
 const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}` }
@@ -13,6 +14,7 @@ function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {
     allow: { groups: [G] }, ...patch })
   let saves = 0
   const warnings = []
+  const mutes = { until: () => undefined }
   const bot = { getGuildList: async () => [] }
   const api = {
     root: {
@@ -23,10 +25,10 @@ function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {
         cfg = normalize(fn(cfg)); saves++
       },
     },
-    host: {}, turnFromOwner: () => allOwner, logger: { warn: (...args) => warnings.push(args) },
+    ...hostCtx({ mutes: { until: (room) => mutes.until(room) } }), turnFromOwner: () => allOwner, logger: { warn: (...args) => warnings.push(args) },
   }
   const build = c => groupSettingsTool(api, { chat: c, sessionId: 's', bot, target })
-  return { api, bot, build, tool: build(chat), cfg: () => cfg, saves: () => saves,
+  return { api, bot, mutes, build, tool: build(chat), cfg: () => cfg, saves: () => saves,
     set: patch => { cfg = normalize({ ...cfg, ...patch }) }, warnings }
 }
 const call = (s, args = {}) => s.tool.execute({ action: 'set', group_id: G, ...args })
@@ -157,7 +159,7 @@ test('规划器不修改输入对象', () => {
 
 test('查询把保存的设置和暂停、试运行、零上限区分开，恢复默认不解除暂停', async () => {
   const s = setup({ group: { overrides: { [G]: { engagedEnabled: true } }, maxPerHour: 0, engagedMax: 0 } })
-  s.api.host.mutes = { until: () => 0 }
+  s.mutes.until = () => 0
   let r = await read(s)
   assert.equal(r.state.reply_paused, true)
   assert.equal(r.state.follows_defaults, false)
@@ -168,7 +170,7 @@ test('查询把保存的设置和暂停、试运行、零上限区分开，恢�
   assert.equal(r.state.follows_defaults, true)
   assert.equal(r.state.reply_paused, true)
   assert.match(r.message, /已恢复跟随全局，旁听名单没改/)
-  s.api.host.mutes = { until: () => Date.now() - 1000 }
+  s.mutes.until = () => Date.now() - 1000
   assert.equal((await read(s)).state.reply_paused, false, '过期暂停不误报，也不调用会写文件的 muted')
   s.set({ enabled: false })
   assert.match((await read(s)).message, /总开关已关闭：不会回复/)

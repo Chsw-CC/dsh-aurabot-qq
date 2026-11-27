@@ -28,7 +28,7 @@ export function createRecognizer(ctx: PluginContext, media: string, signal: Abor
     } catch (error) { ctx.logger.debug('未取得语音文件', error.message) }
     let converted: Promise<Buffer> | undefined
     const wav = () => converted ??= bytes && url ? pcmAudio(bytes, ctx.root.config.local.ffmpegPath, signal) : Promise.reject(Error('没有音频'))
-    const local = ctx.host.local
+    const local = ctx.get<any>('local-scripts')
     const cloud = asrSettings(voice) && (() => wav().then(audio => transcribeAudio(audio, voice, ctx.logger, { signal })))
     const platform = input.platformText
     const providers = [

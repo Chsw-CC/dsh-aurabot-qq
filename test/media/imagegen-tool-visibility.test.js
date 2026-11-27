@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../../packages/modules/imagegen/index.ts'
 import { normalize } from '../../src/core/config/index.ts'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const log = { info() {}, warn() {}, debug() {} }
 
@@ -15,7 +16,7 @@ function buildTool ({ config, localActive = false, external = null } = {}) {
     lazy: (id) => id === 'dsh-image' ? external : { addEvent () {} },
     server: { get() {}, post() {} }, effect() {}, prompt() {}, provide() {},
     tool: (fn) => { build = fn },
-    host: { hub: {}, local: { active: (slot) => slot === 'image' && localActive } },
+    ...hostCtx({ hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
   })
   return (kind = 'private') => build({ chat: { kind, chatId: 'private:10001', userId: '10001' }, sessionId: 'visibility-test' })
 }

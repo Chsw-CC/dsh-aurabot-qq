@@ -9,6 +9,7 @@ import { memoryLine } from '../../packages/modules/memory/engine/index.ts'
 import { apply, videoFile, videoReady, minimaxBody, customRequestParts, clampResolution, fillJson, fillUrl } from '../../packages/modules/video/index.ts'
 import { SLOTS } from '../../src/local/index.ts'
 import { readClientSource } from '../helpers/client-source.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const root = mkdtempSync(join(tmpdir(), 'aurabot-video-'))
 const mp4 = join(root, 'preview.mp4')
@@ -36,7 +37,7 @@ function setup({ owner = true, result = mp4, active = true, sendFails = false, c
     return { ok: true }
   }
   const services = new Map()
-  const ctx = { host: { local }, root: { config }, provide: (name, fn) => services.set(name, fn),
+  const ctx = { ...hostCtx({ local }), root: { config }, provide: (name, fn) => services.set(name, fn),
     logger: { warn() {}, debug() {}, info() {} }, bots: { get: () => bot }, text: { sent: v => v?.ok === true },
     ask: async opts => { asked.push(opts); return '【扩写】镜头缓缓推进，暖光，胶片质感，大肥鱼在池塘里打滚，水面反光' },
     isOwner: (who) => owner && String(typeof who === 'object' ? who.userId : who) === '7',

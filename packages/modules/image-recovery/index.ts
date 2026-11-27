@@ -52,7 +52,7 @@ export function apply(ctx, config) {
   }
   let stopped = false, recovered = 0, omitted = 0
   const pending = new Map()
-  const owned = session => /^(?:private|group):/.test(ctx.host.hub.chatOfSession(session.id) || '')
+  const owned = session => /^(?:private|group):/.test(ctx.chat.chatOfSession(session.id) || '')
   async function recover(session, job) {
     const lease = await query.observeSession(session.id, { projectionMode: 'none' })
     try {
@@ -92,7 +92,7 @@ export function apply(ctx, config) {
   // only the last finished image-rejected turn qualifies for recovery.
   const offCreated = ctx.harness.on('session/created', session => schedule(session))
   ctx.effect(() => { stopped = true; off(); offCreated() })
-  for (const [chatId, entry] of Object.entries(ctx.host.hub.sessions()) as Array<[string, any]>) {
+  for (const [chatId, entry] of Object.entries(ctx.chat.sessions()) as Array<[string, any]>) {
     if (!/^(?:private|group):/.test(chatId)) continue
     const session = ctx.harness.sessions.get(entry.sessionId)
     if (session) schedule(session)

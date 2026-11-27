@@ -269,10 +269,10 @@ export function createChatCollector({ hub, identity, observe, now = () => Date.n
     let written = 0
     let corrections = 0
     let dayList = []
-    try { dayList = hub.chatLogDays?.() || [] } catch { return { scanned, written, corrections } }
+    try { dayList = hub.chatLogDays() } catch { return { scanned, written, corrections } }
     for (const day of dayList.slice(-days)) {
       let entries = []
-      try { entries = hub.chatLogOf?.(day) || [] } catch { continue }
+      try { entries = hub.chatLogOf(day) } catch { continue }
       for (const e of entries) {
         if (!e?.chatId || e.forgottenAt) continue
         if (e.who === 'bot') continue // 她自己的话不是「观察到的世界」

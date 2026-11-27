@@ -723,7 +723,7 @@ async function startProbeModule(t, coreExtra = {}, id = 'probe-mod') {
     logger: { child: () => ({ info() {}, warn() {}, debug() {}, error() {} }) },
     version: 'test',
     builtins: [{ id, name: id, apply(ctx) {
-      const hub = ctx.host.hub
+      const hub = ctx.chat
       captured = { proactive: ctx.proactive, sendText: (...a) => hub.sendText(...a), sendImage: (...a) => hub.sendImage(...a), sendFile: (...a) => hub.sendFile(...a) }
       return {}
     } }],

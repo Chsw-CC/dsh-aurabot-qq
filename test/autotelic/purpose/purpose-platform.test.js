@@ -7,6 +7,7 @@ import { apply } from '../../../packages/modules/purpose/index.ts'
 import { openOwnerChannel } from '../../../packages/modules/purpose/owners.ts'
 import { normalize } from '../../../src/core/config/index.ts'
 import { isOwnerOf } from '../../../src/core/config/owners.ts'
+import { hostCtx } from '../../helpers/chat-facade.js'
 
 test('主人私聊按平台、机器人登录身份及人格投递，失效的生成与工具不能沿用', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-purpose-platform-'))
@@ -30,7 +31,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
     config: { enabled: true, history: 15 }, root: { config: cfg, read: () => cfg, update() {} },
-    host: { personas: { current: () => card.body }, hub: {} }, bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
+    ...hostCtx({ personas: { current: () => card.body }, hub: {} }), bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
     isOwner: (...args) => isOwnerOf(cfg, ...args), dataDir: file => join(dir, file),
     get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
     effect: fn => disposers.push(fn), logger: { info() {}, warn() {}, debug() {} },

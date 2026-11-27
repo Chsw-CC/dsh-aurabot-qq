@@ -37,15 +37,16 @@ export { config } from './config.ts'
 
 export function apply(ctx, config) {
   const auditDir = () => ctx.dataDir('audit')
-  const auditWired = () => Boolean(ctx.host?.autotelicAuditOn)
-  const note = (entry) => ctx.host?.autotelicAudit?.note?.(entry)
+  const audit = () => ctx.get('autotelic-audit')
+  const auditWired = () => Boolean(audit())
+  const note = (entry) => audit()?.note?.(entry)
   const log = ctx.logger
 
   const own = (...parts) => {
     const dir = personaDataDir(ctx.root.config, personaNow(ctx.root.config))
     return dir === dataDir() ? ctx.dataDir(...parts) : join(dir, 'autotelic', ...parts)
   }
-  const hub = ctx.host?.hub || {}
+  const hub = ctx.chat
   const settings = () => ctx.config
 
   // ---------- 感知层（无 IO 副作用，可安全在 setup 构造） ----------
@@ -57,7 +58,7 @@ export function apply(ctx, config) {
       onCorrection: (c) => { try { ctxOf()?.feedback.ingestCorrection(c.text, { tags: [c.tag] }) } catch (e) { log.debug?.('自驱v5：纠偏入表失败：', e?.message) } },
     },
   })
-  const chatCollector = createChatCollector({ hub, identity: ctx.host?.identity, observe })
+  const chatCollector = createChatCollector({ hub, identity: { owner: () => ctx.chat.owner() }, observe })
 
   let lastEmoAt = 0
   let lastEmoKey = ''
@@ -348,12 +349,12 @@ export function apply(ctx, config) {
     const c = ctxOf()
     const windows = c.feedback.snapshot().windows
     if (!windows.length) return
-    const ownerId = String(ctx.host?.identity?.owner?.() || '')
+    const ownerId = ctx.chat.owner()
     if (!ownerId) return
     let entries = []
     try {
-      const days = hub.chatLogDays?.() || []
-      for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf?.(day) || [])
+      const days = hub.chatLogDays()
+      for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf(day))
     } catch { return }
     for (const w of windows) {
       const replies = entries.filter((e) => e?.chatId === `private:${ownerId}` && e.who !== 'bot' && (Number(e.t) || 0) >= w.at)
@@ -379,12 +380,12 @@ export function apply(ctx, config) {
     const park = c.feedback.snapshot().park || {}
     const tags = Object.keys(park)
     if (!tags.length) return
-    const ownerId = String(ctx.host?.identity?.owner?.() || '')
+    const ownerId = ctx.chat.owner()
     if (!ownerId) return
     let entries = []
     try {
-      const days = hub.chatLogDays?.() || []
-      for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf?.(day) || [])
+      const days = hub.chatLogDays()
+      for (const day of days.slice(-2)) entries = entries.concat(hub.chatLogOf(day))
     } catch { return }
     const ownerMsgs = entries.filter((e) => e?.chatId === `private:${ownerId}` && e.who !== 'bot')
     for (const tag of tags) {
@@ -429,7 +430,7 @@ export function apply(ctx, config) {
 
   // ---------- 她的手（P3/P4 保留，只在 system:autotelic* 的会话里出现） ----------
   const oldSkills = createSkills(ctx.dataDir())
-  const userModulesDir = () => { try { return (typeof ctx.host?.modules?.dir === 'function') ? ctx.host.modules.dir() : '' } catch { return '' } }
+  const userModulesDir = () => { try { return ctx.chat.modules.dir() } catch { return '' } }
   let envCache = null
   const probeFn = ctx.__autotelicTestHooks?.probePython || probePython
   const readEnv = () => { if (envCache == null) envCache = loadEnvCache(ctx.dataDir('env.json')); return envCache }
@@ -463,7 +464,7 @@ export function apply(ctx, config) {
   // 接管浏览模块（保留 v3 交付，主人手动点）
   const liveModuleIds = () => {
     try {
-      const list = ctx.host?.modules?.status?.() || []
+      const list = ctx.chat.modules.status()
       return list.filter((m) => m && m.running !== false).map((m) => m.id).filter(Boolean)
     } catch { return [] }
   }

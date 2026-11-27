@@ -173,6 +173,60 @@ export interface ChatLogFacade {
   append(target: Target, who: string, text: string, userId?: string): boolean
 }
 
+/** `ctx.chat`：她所在聊天的运行态。房间键用 roomKey(target)；没有聊天中枢时 available 为 false。 */
+export interface ChatFacade {
+  readonly available: boolean
+  readonly lastOwnerChatAt: number
+  readonly lastBotToOwner: { at: number; text: string }
+  lastPrivateAt(userId: string): number
+  memoryResetAt(userId: string): number
+  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
+  deleteChatLog(day: string): void
+  chatLogDays(): string[]
+  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string; forgottenAt?: number }>
+  resetPersonChat(userId: string): any
+  chatCooldown(room: string): { retryAt: number; message?: string } | null
+  systemSessionCooldown(key: string, options?: Record<string, unknown>): { retryAt: number; message?: string } | null
+  runTurnInChat(room: string, prompt: string, options?: Record<string, unknown>): Promise<any>
+  noteSaid(room: string, text: string): void
+  sessions(): Record<string, { sessionId?: string; [key: string]: unknown }>
+  chatOfSession(sessionId: string): string
+  turnSenders(sessionId: string): string[]
+  turnDirectFromOwner(sessionId: string): boolean
+  speakersOf(sessionId: string): Array<{ userId: string; name?: string }>
+  personaOf(sessionId: string): string
+  lastTextOf(sessionId: string): string
+  modelFor(chat: unknown): string
+  markSlowNotice(sessionId: string): void
+  recentFiles(room: string): Array<{ id?: string; name: string; [key: string]: unknown }>
+  recentMedia(room: string): any
+  recentImages(room: string): any
+  referenceImage(chat: unknown, ref: string): Promise<Buffer | null>
+  stickerElement(room: string, index: number): Element | null
+  filterHistory(room: string, rows: any[]): any[]
+  deliver(room: string, text: string, options?: Record<string, unknown>): Promise<any>
+  sendText(room: string, text: string, ...rest: any[]): Promise<any>
+  sendSegments(room: string, elements: Element[], ...rest: any[]): Promise<any>
+  sendImage(room: string, file: string, ...rest: any[]): Promise<any>
+  sendFile(room: string, file: string, name?: string): Promise<any>
+  sendSticker(room: string, name: string): Promise<boolean>
+  checkSendableFile(config: Record<string, any>, file: string): { src: string; external: boolean; size: number; maxBytes: number }
+  runSystemTurn(key: string, title: string, prompt: string, options?: Record<string, unknown>): Promise<string>
+  remountAll(): void
+  transcribe(element: Element): Promise<string>
+  primaryBot(): BotLike | undefined
+  owner(): string
+  readonly modules: { dir(): string; status(): Array<{ id: string; running?: boolean; [key: string]: unknown }> }
+  connections(): Array<{ platform: string; [key: string]: unknown }>
+  canReadMedia(bot: BotLike, draft: unknown): boolean
+  muted(room: string): boolean
+  mutedUntil(room: string): number | undefined
+  readonly persona: {
+    current(): string
+    look(sessionId?: string): { image: Buffer | null; references: unknown[]; appearance: string }
+  }
+}
+
 /** `ctx.http`：面板路由里读请求、回响应的小工具。 */
 export interface HttpHelpers {
   body(req: any): Promise<Record<string, any>>
@@ -286,8 +340,6 @@ export interface PluginContext extends ScopeFactory {
   page: (page: PluginPage) => () => void
   /** 日志：info / warn / debug / error；debug 只在调试模式输出。 */
   logger: { info: (...args: any[]) => void; warn: (...args: any[]) => void; error: (...args: any[]) => void; debug: (...args: any[]) => void }
-  /** 宿主核心（hub / onebot / local / http 等）；不要直接改它。 */
-  host: Record<string, any>
   /** DeepSeek Harness 的 ctx。 */
   harness: Record<string, any>
   /** 取另一个模块的导出对象；没在跑返回 null。 */
@@ -319,6 +371,7 @@ export interface PluginContext extends ScopeFactory {
   /** 后台会话还在退避期就返回重试时间，否则 null。 */
   thinkCooldown: (key?: string) => { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
+  chat: ChatFacade
   http: HttpHelpers
   media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   /** 工具执行时：这一轮说话的人是不是全是主人。 */

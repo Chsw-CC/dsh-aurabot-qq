@@ -375,6 +375,7 @@ export function apply(ctx) {
     log: logger.child('自驱审计'),
   })
   core.autotelicAuditOn = true
+  mods.services.provide('autotelic-audit', autotelicAudit)
   ctx.effect(() => {
     let off = null
     try { off = ctx.on('tools/pre-execute', (exec, next) => autotelicAudit.preExecute(exec, next)) } catch (error) { log.debug('挂自驱审计失败：', error.message) }

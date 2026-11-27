@@ -8,6 +8,7 @@ import { normalize } from '../../src/core/config/index.ts'
 import { createHub } from '../helpers/hub.js'
 import { apply } from '../../packages/modules/imagegen/index.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', BOT = '20000002', GROUP = '30000003'
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -59,7 +60,7 @@ function setup(t, { beforeDraw } = {}) {
   apply({ root: { read: () => cfg, config: cfg }, logger: log, harness: fake.ctx, lazy: () => ({}),
     effect() {}, prompt() {}, provide() {}, server: { get() {}, post() {} },
     tool: fn => { buildImage = fn },
-    host: { hub, local: { active: name => name === 'image', call: async () => { draws++; throw new Error('TEST_AUTHORIZED_NO_IMAGE_API') } } },
+    ...hostCtx({ hub, local: { active: name => name === 'image', call: async () => { draws++; throw new Error('TEST_AUTHORIZED_NO_IMAGE_API') } } }),
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   t.after(() => { if (!fake.turns.length) t.diagnostic(fake.logs.join('\n')); hub.dispose(); fake.dispose(); cleanupDir(dir) })

@@ -81,7 +81,7 @@ export function apply(ctx: PluginContext, config: Config) {
       ctx.provide('onebot/' + ctx.instanceId, connection)
       if (config.expandForwards !== false) ctx.on('before-parse', async draft => {
         if (draft.platform !== 'qq' || draft.botId !== ctx.instanceId || !ctx.root.config.enabled ||
-            ctx.root.config.debug || ctx.host.canReadMedia?.(ctx.bots.get(ctx.instanceId, 'qq'), draft) === false) return
+            ctx.root.config.debug || !ctx.chat.canReadMedia(ctx.bots.get(ctx.instanceId, 'qq'), draft)) return
         draft.elements = await expand(draft.elements, draft.messageId)
       })
       ctx.provide(stickerService('qq', ctx.instanceId), stickerSource(connection))

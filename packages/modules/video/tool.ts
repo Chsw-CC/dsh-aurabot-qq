@@ -77,7 +77,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
       async execute({ prompt, seconds, image }) {
         const text = String(prompt || '').trim()
         if (!text) return { ok: false, message: '缺少画面描述' }
-        const actors: string[] = primaryChat && chat.kind === 'group' ? ctx.host.hub.turnSenders(sessionId).map(String) : [String(chat.userId || '')]
+        const actors: string[] = primaryChat && chat.kind === 'group' ? ctx.chat.turnSenders(sessionId).map(String) : [String(chat.userId || '')]
         const allowed = () => actors.length && actors.every(id => ctx.isOwner(id, target.platform, target.botId)) ||
           primaryChat && privateCapabilityAllowed(ctx.root.config, chat, 'video')
         const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || target.platform === 'sandbox') &&
@@ -91,7 +91,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
           if (image != null) {
             if (typeof image !== 'number' || !Number.isInteger(image) || image < 1) return { ok: false, message: '首帧图片序号无效' }
             frame = images?.[image - 1] ? Buffer.from(images[image - 1].data, 'base64') :
-              primaryChat && image === 1 ? await ctx.host.hub.referenceImage(chat, 'last') : undefined
+              primaryChat && image === 1 ? await ctx.chat.referenceImage(chat, 'last') : undefined
             if (!frame) return { ok: false, message: '找不到这张首帧图片' }
           }
           const request: Request = { target, current, actors, frame, supportsVideo: bot.supports('video'), supportsFile: bot.supports('file'),

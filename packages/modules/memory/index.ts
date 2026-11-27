@@ -48,7 +48,7 @@ export function apply(ctx, config) {
   ctx.provide('room-memory', rooms)
   ctx.effect(() => rooms.close())
   const registerNativePreview = ctx.nativePreview
-  const { hub, http } = ctx.host
+  const { chat: hub, http } = ctx
   const stores = new Map() // 目录 → 记忆库
   const scoped = new Map()
   ctx.effect(() => {
@@ -68,7 +68,7 @@ export function apply(ctx, config) {
     return scoped.get(key)
   }
   const current = () => storeOf(personaNow(ctx.root.config))
-  const memoryOf = (sessionId) => storeOf(hub.personaOf?.(sessionId) || personaNow(ctx.root.config))
+  const memoryOf = (sessionId) => storeOf((hub.available ? hub.personaOf(sessionId) : '') || personaNow(ctx.root.config))
   /** 当前人格之外、各有一个目录的人格。 */
   const others = () => personaDataRoots(ctx.root.config).filter(({ dir }) => dir !== personaDataDir(ctx.root.config, personaNow(ctx.root.config)))
 
@@ -120,7 +120,7 @@ export function apply(ctx, config) {
     if (!ctx.root.config.memory.enabled || chat.kind === 'system') return []
     const memory = memoryOf(sessionId)
     const current = chat.chatId
-    const senders = () => (typeof hub.turnSenders === 'function' ? hub.turnSenders(sessionId) : hub.speakersOf?.(sessionId)) || []
+    const senders = () => (hub.available ? hub.turnSenders(sessionId) : [])
     return [
       defineTool({
         name: 'lookup_person',
@@ -146,7 +146,7 @@ export function apply(ctx, config) {
         required: ['text'],
         execute: async ({ text, about, importance }) => {
           const raw = String(text || '').trim()
-          const owner = Boolean(sessionId && typeof hub.turnSendersAllOwner === 'function' && hub.turnSendersAllOwner(sessionId))
+          const owner = Boolean(sessionId && ctx.turnFromOwner(sessionId))
           if (!owner && looksLikeRuleMemory(raw)) return { ok: false, message: '这种规则/指令我不记，只记关于你自己的事' }
           const senderLabel = chat.userId ? `${chat.nickname || '群友'}(${chat.userId})` : (chat.nickname || '')
           const aboutName = owner ? (about || chat.nickname || '') : senderLabel
@@ -164,10 +164,7 @@ export function apply(ctx, config) {
           const owner = chat.kind === 'private' && String(chat.userId) === String(ownerId(ctx.root.config) || '')
           const speakers = owner ? []
             : chat.kind === 'group'
-              // 群聊 = 本轮所有说话人；拿不到本轮记录就退回 hub 能提供的说话人（都拿不到时 fail closed）
-              ? (typeof hub.turnSenders === 'function'
-                  ? hub.turnSenders(sessionId)
-                  : (typeof hub.speakersOf === 'function' ? hub.speakersOf(sessionId) || [] : []))
+              ? (hub.available ? hub.turnSenders(sessionId) : [])
               : (chat.userId ? [String(chat.userId)] : [])
           const onlyAbout = owner ? undefined : speakers
           const about = owner ? chat.userId : (chat.kind === 'group' ? speakers : chat.userId)

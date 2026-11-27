@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-sticker-size-'))
 
@@ -43,7 +44,7 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
   const routes = new Map()
   const builders = []
   const api = {
-    host: {
+    ...hostCtx({
       hub: {
         turnSendersAllOwner: () => true,
         recentMedia: () => recent,
@@ -56,7 +57,7 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
         query: () => ({}),
         send: () => {},
       },
-    },
+    }),
     root: { config: cfg, read: () => cfg },
     logger: { info() {}, warn() {}, debug() {} },
     harness: {},

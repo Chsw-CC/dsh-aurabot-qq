@@ -1390,7 +1390,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   function deleteLogAndProgress(day) {
     if (closed) return false
     hub.deleteChatLog(day)
-    if ((hub.chatLogDays?.() || []).includes(day)) return false
+    if ((hub.chatLogDays() || []).includes(day)) return false
     const state = load()
     if (state.processed) delete state.processed[day]
     if (state.gistDone) delete state.gistDone[day]
@@ -2095,7 +2095,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     busy = true
     try {
       const cutoff = days < 0 ? '' : dayKey(new Date(Date.now() - days * 86400_000))
-      for (const day of hub.chatLogDays?.() || []) {
+      for (const day of hub.chatLogDays() || []) {
         if (!cutoff || day >= cutoff) continue
         const rows = structuredClone(hub.chatLogOf(day))
         if (!await compressChatlog(day, rows)) break
@@ -2142,7 +2142,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
         const days = keepDays > 0 ? keepDays : 14
         if (cfg.gistEnabled === false) {
           const cutoff = dayKey(new Date(Date.now() - days * 86400_000))
-          for (const day of hub.chatLogDays?.() || []) if (day < cutoff) deleteLogAndProgress(day)
+          for (const day of hub.chatLogDays() || []) if (day < cutoff) deleteLogAndProgress(day)
         } else if (cfg.enabled) await cleanupWithoutExtraction(days)
       } else if (cfg.enabled && cfg.gistEnabled !== false) await cleanupWithoutExtraction(-1)
       return

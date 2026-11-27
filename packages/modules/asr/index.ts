@@ -35,11 +35,11 @@ export function apply(ctx: PluginContext) {
   ctx.on('before-parse', async (draft: Draft) => {
     if (!service.active() || (!ctx.root.config.enabled && draft.platform !== 'sandbox') || ctx.root.config.debug) return
     const bot = ctx.bots.get(draft.botId, draft.platform)
-    if (!bot || bot.selfId === draft.userId || ctx.host.canReadMedia?.(bot, draft) === false) return
+    if (!bot || bot.selfId === draft.userId || !ctx.chat.canReadMedia(bot, draft)) return
     const self = bot.selfId
     const current = () => service.active() && ctx.bots.get(draft.botId, draft.platform) === bot &&
       bot.selfId === self && (ctx.root.config.enabled || draft.platform === 'sandbox') && !ctx.root.config.debug &&
-      ctx.host.canReadMedia?.(bot, draft) !== false
+      ctx.chat.canReadMedia(bot, draft)
     for (const el of draft.elements) {
       if (el.type !== 'voice' || !current()) continue
       const input = resolve(draft.platform, draft.botId, el, draft.messageId)

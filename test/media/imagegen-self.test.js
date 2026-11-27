@@ -9,6 +9,7 @@ import { createImageGen, customRequest, isUnsupportedReference } from '../../pac
 import { createLocal } from '../../src/local/index.ts'
 import { apply } from '../../packages/modules/imagegen/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(64)])
 const log = { info() {}, debug() {}, warn() {} }
@@ -32,13 +33,13 @@ function setup(cfg, { look = { image: PNG, appearance: '蓝色短发' }, owner =
     root: { read: () => cfg, config: cfg }, logger: log, harness: {}, server: { get() {}, post() {} },
     effect() {}, provide() {}, prompt() {}, tool: (fn) => { build = fn },
     lazy: (id) => id === 'dsh-image' ? external : { addEvent: (e) => events.push(e) },
-    host: { local, ask: async () => '', personas: { look: (sessionId) => { reads++; lookSessions.push(sessionId); return look } }, hub: {
+    ...hostCtx({ local, ask: async () => '', personas: { look: (sessionId) => { reads++; lookSessions.push(sessionId); return look } }, hub: {
       turnSendersAllOwner: () => owner, canSeeImages: async () => false,
       modelFor: () => null, lastTextOf: () => '',
       sendText: async (...args) => { notices.push(args); return send },
       referenceImage: () => { throw new Error('self 不应读取聊天图片') },
       sendSegments: async (...args) => { sent.push(args); return send },
-    } },
+    } }),
   })
   const tool = build({ chat: { kind: 'private', chatId: 'private:10001', userId: '10001' }, sessionId: 'self-test' })
   return { tool, gen, sent, events, notices, lookSessions, reads: () => reads }

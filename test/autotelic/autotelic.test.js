@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { createAuditor, verifyAuditChain, isAutotelicChat, AUTOTELIC_CHAT_PREFIX } from '../../packages/modules/autotelic/impl/observe/audit.ts'
 import { apply, config } from '../../packages/modules/autotelic/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 function tmpDir(t, name) {
   const root = mkdtempSync(join(tmpdir(), `aurabot-autotelic-${name}-`))
@@ -266,7 +267,7 @@ function contextFor(root, routes, enabled = false) {
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
     config: { ...config.defaults(), enabled, allowPython: false },
     server: { get: route, post: route }, root: { config: rootConfig, read: () => rootConfig },
-    host: { autotelicAuditOn: enabled }, setInterval() {}, tool() {}, get() {},
+    ...hostCtx({ autotelicAuditOn: enabled }), setInterval() {}, tool() {},
     logger: { debug() {}, info() {}, warn() {} },
   }
 }

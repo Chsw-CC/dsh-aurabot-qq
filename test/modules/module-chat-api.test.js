@@ -10,6 +10,7 @@ import { createHub } from '../helpers/hub.js'
 import { confirmedChatDelivery } from '../../packages/modules/chat-bridge/qq/turn/receipts.ts'
 import { createRecognizer } from '../../packages/modules/asr/recognize.ts'
 import { buildWav } from '../../src/core/message/media/wav.ts'
+import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10001', CHAT = `private:${OWNER}`, GROUP = 'group:555'
 const ownerChat = { chatId: CHAT, kind: 'private', userId: OWNER, groupId: '', nickname: '主人' }
@@ -24,7 +25,7 @@ function setup(t, options = {}) {
     stickers: { enabled: false }, conversationContext: { enabled: true }, model: { vision: 'on' }, merge: { enabled: false } })
   const fake = createFakeDsh({ brain: async () => '' }), rows = [], calls = [], memory = [], activity = [], deliveries = []
   let muted = false
-  const recognizer = createRecognizer({ harness: fake.ctx, root: { config: cfg }, host: {}, config: {}, logger: { debug() {} } },
+  const recognizer = createRecognizer({ harness: fake.ctx, root: { config: cfg }, ...hostCtx(), config: {}, logger: { debug() {} } },
     join(dir, 'media'), new AbortController().signal)
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, selfId: '20002', asr: () => recognizer,
     log: { info() {}, warn() {}, debug() {}, error() {} },

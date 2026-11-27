@@ -26,14 +26,14 @@ export function apply(ctx, config) {
   const purpose = createPurposeScheduler(ctx, {
     getConfig: ctx.root.read,
     setConfig: ctx.root.update,
-    hub: ctx.host.hub,
+    hub: ctx.chat,
     log: ctx.logger,
-    isMuted: (chatId) => { try { return ctx.host.mutes.muted(chatId) } catch { return false } },
+    isMuted: (chatId) => ctx.chat.muted(chatId),
     mood: () => ctx.get('mood'),
     memory: () => ctx.get('memory'),
     pet: () => ctx.get('pet'),
     use: (id) => ctx.get(id),
-    personaText: () => { try { return ctx.host.personas?.current?.() || '' } catch { return '' } },
+    personaText: () => ctx.chat.persona.current(),
   })
   ctx.setInterval(60_000, () => purpose.tick(), '目的引擎')
   const ownerEngine = ({ chat, target }) => {

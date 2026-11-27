@@ -18,6 +18,7 @@ import type {
   TtsFacade,
   ThinkOptions,
   ChatLogFacade,
+  ChatFacade,
   HttpHelpers,
   ModuleSendOptions,
   TextHelpers,
@@ -25,6 +26,7 @@ import type {
 import type { Middleware, MiddlewareOptions, SessionFilter } from '../../../types/plugin/pipeline.ts'
 import type { Target } from '../../../types/core/target.ts'
 import { findBot } from '../../bot/instance/registry.ts'
+import { createChatFacade } from './chat-facade.ts'
 
 export type {
   LlmFacade,
@@ -100,7 +102,6 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
 
   value('updateConfig', (patch: any) => api.saveSettings(typeof patch === 'function' ? patch(api.settings()) : patch))
   value('logger', api.log)
-  value('host', api.core)
   value('harness', api.dsh)
 
   const services = extras.services
@@ -161,6 +162,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('ask', (options: any) => api.ask(options))
   value('think', (prompt: string, options?: ThinkOptions) => api.think(prompt, options).then((out: unknown) => String(out ?? '')))
   value('thinkCooldown', (key?: string) => api.thinkCooldown(key))
+  value('chat', createChatFacade(api.core))
   value('http', api.http)
   value('media', api.media)
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))

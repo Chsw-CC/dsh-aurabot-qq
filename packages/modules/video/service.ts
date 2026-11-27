@@ -5,7 +5,7 @@ import type { GenerateVideoOptions, PluginContext } from '../../../src/types/plu
 import { customGenerate, minimaxGenerate, videoFile, videoReady } from './providers.ts'
 
 export function videoService(ctx: PluginContext) {
-  const local = ctx.host.local
+  const local = ctx.get<any>('local-scripts')
   const lifetime = new AbortController()
   ctx.effect(() => lifetime.abort())
   let busy = false

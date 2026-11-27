@@ -9,7 +9,7 @@ import { resolvePainting } from '../../../src/features/media/generate/paintings.
 import type { primaryLibrary } from './primary.ts'
 
 export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryLibrary>) {
-  const hub = ctx.host.hub
+  const hub = ctx.chat
   ctx.tool(({ chat, level, sessionId, target, primaryChat }) => {
     if ((target && !primaryChat) || chat.kind === 'system') return []
     const store = select()
@@ -33,7 +33,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         properties: { query: str('可选，按名字/标签筛选') },
         execute: async ({ query }) => {
           const items = store.library().items
-          if (!hub.turnSendersAllOwner(sessionId)) return { ok: true, count: items.length, message: `表情库里有 ${items.length} 张表情；名字和标签只给主人看` }
+          if (!ctx.turnFromOwner(sessionId)) return { ok: true, count: items.length, message: `表情库里有 ${items.length} 张表情；名字和标签只给主人看` }
           const q = String(query || '').trim()
           const hit = (q ? items.filter((i) => (i.name || '').includes(q) || (i.tags || []).some((t) => t.includes(q))) : items).slice(-60)
           return { ok: true, count: items.length, message: hit.length ? hit.map((i) => `${i.name || '未命名'}${i.tags?.length ? '（' + i.tags.join('/') + '）' : ''}`).join('、') : '没有符合的表情', items: hit.map((i) => ({ name: i.name, tags: i.tags })) }
@@ -55,7 +55,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
           const label = item.name || item.md5.slice(0, 8)
           if (del) {
 
-            if (!hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '删表情要主人发话' }
+            if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '删表情要主人发话' }
             const r = await store.remove(item.md5)
             return r.ok ? { ok: true, message: `删掉了「${label}」` } : { ok: false, message: r.reason || '没删成' }
           }
@@ -100,7 +100,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         }
         if (!ctx.root.config.stickers.collect) return { ok: false, message: '偷表情关着' }
         const mode = (ctx.root.config.stickers.collectMode || 'auto')
-        if (mode === 'owner' && !hub.turnSendersAllOwner(sessionId)) {
+        if (mode === 'owner' && !ctx.turnFromOwner(sessionId)) {
           return { ok: false, message: '现在是「只听主人的」模式：这一轮有别人在，得主人让我收才行' }
         }
         if (latest_image && !(current.startsWith('group:') ? ctx.root.config.stickers.fromGroups : ctx.root.config.stickers.fromPrivate)) {
@@ -117,7 +117,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         } catch (error) {
           return { ok: false, message: '这张表情下载失败了：' + error.message }
         }
-        if (!currentAccount() || !ctx.root.config.stickers.collect || (ctx.root.config.stickers.collectMode === 'owner' && !hub.turnSendersAllOwner(sessionId))) return { ok: false, message: '接收账号或权限已改变' }
+        if (!currentAccount() || !ctx.root.config.stickers.collect || (ctx.root.config.stickers.collectMode === 'owner' && !ctx.turnFromOwner(sessionId))) return { ok: false, message: '接收账号或权限已改变' }
         if (latest_image) {
           const { width, height } = imageSize(buf)
           const ratio = width / height
@@ -146,7 +146,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
         painting: str('画作编号（如 #1）：存你自己刚画的图时填'),
       },
       execute: async ({ name, tags, painting }) => {
-        if (!hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '只有主人能让我存表情' }
+        if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我存表情' }
         let buf
         if (painting) {
           const p = resolvePainting(current, painting)
@@ -169,7 +169,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
             return { ok: false, message: '这张表情下载失败了：' + error.message }
           }
         }
-        if (!currentAccount() || !hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '接收账号或权限已改变' }
+        if (!currentAccount() || !ctx.turnFromOwner(sessionId)) return { ok: false, message: '接收账号或权限已改变' }
         const r = await store.addFromBuffer(buf, { name: String(name || '').slice(0, 12), tags: Array.isArray(tags) ? tags.slice(0, 3) : [], from: 'tool' })
         if (!r.ok) return { ok: false, message: r.reason || '没存成' }
         if (r.existed) return { ok: true, message: `库里已经有这张了（叫「${r.item.name || '未命名'}」）` }
@@ -180,7 +180,7 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
       name: 'qq_import_qq_stickers',
       description: '把你 QQ「我喜欢的」收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker:名字> 发它们。主人让你「导入收藏的表情」「同步一下 QQ 表情」时用。',
       execute: async () => {
-        if (!hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
+        if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
         return store.importFromQQ()
       },
     }))
@@ -191,14 +191,14 @@ export function primaryTools(ctx, { select, source }: ReturnType<typeof primaryL
       properties: { source: str('本地路径或 http(s) 地址'), name: str('备注（≤12 字）'), tags: { type: 'array', items: { type: 'string' }, description: '标签，如 开心/委屈' } },
       required: ['source'],
       execute: async ({ source, name, tags }) => {
-        if (!hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '只有主人可以导入图片' }
+        if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人可以导入图片' }
         let buf
         try {
           buf = await fetchImage(String(source), { maxBytes: mediaLimits(ctx.root.config.media).maxImageMB * 1048576 })
         } catch (error) {
           return { ok: false, message: '这张图取不下来：' + error.message }
         }
-        if (!currentAccount() || !hub.turnSendersAllOwner(sessionId)) return { ok: false, message: '接收账号或权限已改变' }
+        if (!currentAccount() || !ctx.turnFromOwner(sessionId)) return { ok: false, message: '接收账号或权限已改变' }
         const r = await store.addFromBuffer(buf, { name: String(name || ''), tags: Array.isArray(tags) ? tags.slice(0, 3) : [], from: 'tool' })
         return r.ok ? { ok: true, message: r.existed ? '库里已经有这张了' : `收好了「${r.item.name || '未命名'}」` } : { ok: false, message: r.reason }
       },

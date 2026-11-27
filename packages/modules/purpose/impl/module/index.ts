@@ -108,7 +108,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   // 下面的 friend 是主动搭话白名单里的 QQ 号，不传就是主人。朋友各有各的状态，素材只看和这个人的私聊、关于这个人的记忆。
   const ownerId = cfg => channel?.target.id || configOwner(cfg)
   const chatIdOf = (cfg, friend?) => channel?.namespace || (friend ? `private:${friend}` : ownerRoom(cfg))
-  const lastPrivateAt = (cfg, friend) => channel ? (channel.recent().at(-1)?.at || 0) : friend ? (hub?.lastPrivateAt?.(friend) || 0) : Math.max(hub?.lastOwnerChatAt || 0, hub?.lastBotToOwner?.at || 0)
+  const lastPrivateAt = (cfg, friend) => channel ? (channel.recent().at(-1)?.at || 0) : friend ? hub.lastPrivateAt(friend) : Math.max(hub.lastOwnerChatAt, hub.lastBotToOwner.at)
   // 内驱力、目标、惦记的事是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）。
   // 人格卡片段做的目标依据也就只留在原人格的状态里，不会被换上的人格读到。出站额度在 outbound-policy，仍共用。
   const purposeDir = (...parts) => personaDataDir(getConfig(), personaNow(getConfig()), 'purpose', ...(channel ? ['rooms', channel.namespace] : []), ...parts)
@@ -192,7 +192,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     }
   }
 
-  // 聊天流水（hub.chatLogOf）→ 引擎的 conversations 结构：只看主人私聊 + 最近群；朋友只看 TA 自己的私聊
+  // 聊天流水（hub.logOf）→ 引擎的 conversations 结构：只看主人私聊 + 最近群；朋友只看 TA 自己的私聊
   function conversations(cfg, now = Date.now(), friend = '') {
     const ownerKey = chatIdOf(cfg, friend)
     if (channel) return [{
@@ -831,9 +831,9 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     // 追问键（P1 翻键）：config.nudge 由 purposeConfig 按 ext.purpose.nudge ?? speakUp.nudge ?? true 算好；
     // speakUp.enabled 总闸 P1 保留（方案 §4.3 兼容期口径，speakup 模块退场批次再收）。
     if (!cfg.enabled || !su.enabled || !config.nudge) return false
-    const lb = hub.lastBotToOwner || { at: 0, text: '' }
+    const lb = hub.lastBotToOwner
     const quietMs = now - (lb.at || 0)
-    if (!lb.at || lb.at <= (hub.lastOwnerChatAt || 0)) return false
+    if (!lb.at || lb.at <= hub.lastOwnerChatAt) return false
     const flag = readJson(nudgeFile(), {})
     if (flag.nudgedFor === lb.at) return false
     // 问号在哪儿都算提问；吗/呢/嘛/没 必须落在句尾（「这算什么嘛 反正我也不着急 你先忙」不是提问）。
@@ -874,7 +874,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       // 把 nudgedFor 推进到它上面：一句追问不会再成为下一条追问的由头（否则「人呢？」几十分钟后
       // 又满足条件，一路连环催）。真正的新消息（主人的回复、她之后别的话）时间戳不同，照常能追。
       if (outcome === 'sent') {
-        const after = Number(hub.lastBotToOwner?.at) || 0
+        const after = hub.lastBotToOwner.at
         if (after && after !== lb.at) writeJson(nudgeFile(), { ...flag, nudgedFor: after })
       }
       return true // sent / silent / unknown 都算追过（unknown 保守不回滚，避免双发）
