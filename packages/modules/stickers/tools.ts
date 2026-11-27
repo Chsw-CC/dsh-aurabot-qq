@@ -4,11 +4,11 @@ import { fetchImage } from '../../../src/core/net/index.ts'
 import { mediaLimits } from '../../../src/core/message/media/limits.ts'
 import { readSticker } from '../../../src/core/message/media/sticker.ts'
 import { imageSize } from '../../../src/core/message/media/inspect.ts'
-import { resolvePainting } from '../../../src/features/media/generate/paintings.ts'
 import type { stickerLibraries } from './library.ts'
 
 export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>) {
   const hub = ctx.chat
+  const resolvePainting = (chatId, ref): { path: string; prompt?: string } | null => ctx.get('paintings')?.resolve(chatId, ref) ?? null
   ctx.tool(({ chat, level, sessionId, target }) => {
     if (!target || chat.kind === 'system') return []
     const bot = ctx.bots.get(target.botId, target.platform)

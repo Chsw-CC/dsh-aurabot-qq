@@ -8,7 +8,7 @@ import { createImageGen, customRequest, resolveDrawImage } from '../../packages/
 import { createHub } from '../helpers/hub.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createLocal } from '../../src/local/index.ts'
-import { savePainting } from '../../src/features/media/generate/paintings.ts'
+import { savePainting } from '../../packages/modules/imagegen/paintings.ts'
 import { apply as installImageGen } from '../../packages/modules/imagegen/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { hostCtx } from '../helpers/chat-facade.js'

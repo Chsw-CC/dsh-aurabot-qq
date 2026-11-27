@@ -2,6 +2,7 @@ import type { GenerateImage, PluginContext } from '../../../src/types/plugin/ctx
 import { h } from '../../../src/core/message/element/element.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
 import type { createImageGen } from './engine.ts'
+import { resolvePainting } from './paintings.ts'
 
 export function installImageService(ctx: PluginContext, engine: ReturnType<typeof createImageGen>) {
   let active = true
@@ -19,4 +20,5 @@ export function installImageService(ctx: PluginContext, engine: ReturnType<typeo
     })
   }
   ctx.provide('generateImage', { generate })
+  ctx.provide('paintings', { resolve: resolvePainting })
 }

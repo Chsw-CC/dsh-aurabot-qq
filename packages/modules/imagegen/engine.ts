@@ -5,7 +5,7 @@
 
 import { lstatSync, readFileSync } from 'node:fs'
 import { fetchImage } from '../../../src/core/net/index.ts'
-import { paintingPath } from '../../../src/features/media/generate/paintings.ts'
+import { paintingPath } from './paintings.ts'
 import { createCodexAuth } from './providers/subscription/auth.ts'
 import { createCodexImage } from './providers/subscription/image.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'

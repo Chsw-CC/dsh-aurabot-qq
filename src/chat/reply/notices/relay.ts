@@ -1,4 +1,4 @@
-import { ownerId } from '../../core/config/owners.ts'
+import { ownerId } from '../../../core/config/owners.ts'
 
 
 /** 迁移期选项对象：属性名固定，值按调用方传。 */

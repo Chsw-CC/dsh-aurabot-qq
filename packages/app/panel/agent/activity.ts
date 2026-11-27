@@ -1,6 +1,6 @@
 import { assertTarget, type Target } from '../../../../src/core/pipeline/target.ts'
 import { loadConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
-import { normalizeWorkspace } from '../../../../src/features/notices/index.ts'
+import { normalizeWorkspace } from '../../../../src/chat/reply/notices/relay.ts'
 import { normalizeSelection } from '../../../../src/core/config/chat-model.ts'
 
 export function registerActivityRoutes({

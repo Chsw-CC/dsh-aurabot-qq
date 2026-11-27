@@ -1,5 +1,5 @@
 import { ownerRoom, primaryOwner } from '../../../../src/core/config/owners.ts'
-import { createNoticeRelay } from '../../../../src/features/notices/index.ts'
+import { createNoticeRelay } from '../../../../src/chat/reply/notices/relay.ts'
 
 export function registerNoticeHandling({ ctx, getConfig, log, hub, approvalRelay }) {
   // ---------- 审批 / 提问：DSH 要人处理时把请求说到 QQ ----------

@@ -9,7 +9,7 @@ import { governedSend } from '../../../src/core/module/governance.ts'
 import { join } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { createOutboundPolicy } from '../../../src/chat/policy/outbound/index.ts'
-import { createPurposePolicy, createSharedBudget } from '../../../src/features/proactive/policy/index.ts'
+import { createPurposePolicy, createSharedBudget } from '../../../src/chat/policy/proactive/index.ts'
 
 export function createOutboundRuntime({ getConfig, logger, hub, use }) {
   const enginePolicies = new Map()
