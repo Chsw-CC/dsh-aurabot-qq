@@ -1,7 +1,7 @@
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { randomUUID } from 'node:crypto'
 import { dataOwner, safeId } from '../../../src/persona/personas.ts'
-import { confirmedChatDelivery } from '../../modules/chat-bridge/qq/turn/receipts.ts'
+import { confirmedChatDelivery } from '../../../src/chat/receipts.ts'
 
 import { PERSONA_MEMORY_MODULE } from '../../../src/core/module/privileged.ts'
 

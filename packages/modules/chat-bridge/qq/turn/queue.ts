@@ -1,6 +1,6 @@
 import { mediaLimits } from '../../../../../src/core/message/media/limits.ts'
 import { type ContentBlock } from '../context/context.ts'
-import { isSessionBackoff } from './session-backoff.ts'
+import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
 import { isOwner } from '../../../../../src/chat/policy/rules/access.ts'
 
 export function createTurnQueue({

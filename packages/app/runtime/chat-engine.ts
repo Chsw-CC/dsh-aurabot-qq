@@ -1,4 +1,4 @@
-import { createHub } from '../../modules/chat-bridge/qq/index.ts'
+import { createHub } from '../../modules/chat-bridge/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
 
@@ -29,6 +29,7 @@ export function createChatHub({
     stickers,
     tts,
     asr: () => modules()?.services?.get?.('asr') ?? null,
+    services: (name) => modules()?.services?.get?.(name) ?? null,
     askModel: generate,
     buildTools: where => modules().buildTools(where),
     capabilitiesOf: (id) =>

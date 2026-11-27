@@ -1,21 +1,12 @@
 // 聊天中枢的公共上下文：工作区常量、出站消息类型、模拟测试用的 AsyncLocalStorage、
 // 以及几个不依赖 hub 实例的纯辅助。index.ts 负责装配，这里只放「谁都能用」的东西。
 
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { homedir } from 'node:os'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { extractMarkedReply } from '../../../../../src/chat/reply/context/reply-marker.ts'
 
-// QQ 会话的工作区目录，第一次收到消息时自动创建。面板「连接」页能改（config.workspaceDir，#32）；
-// 没填就用环境变量 AURABOT_WORKSPACE，再没有：老安装沿用 C:\Aurabot\qq-chats，新安装放在用户目录下（不用往 C 盘根目录写）
-export const LEGACY_WORKSPACE = 'C:\\Aurabot\\qq-chats'
+export { WORKSPACE_DIR, WORKSPACE_TITLE, workspaceDirOf } from '../../../../../src/core/config/workspace.ts'
 export const MODEL_IMAGE_BYTES = 8 * 1024 * 1024 // 超过这个大小先缩小再给模型
 export const QUOTE_FORWARD_MAX_CHARS = 1200 // 引用里套的合并转发：正文本身就是那条消息，比普通引用的 300 字放宽；普通引用仍走 300
-export const WORKSPACE_DIR = process.env.AURABOT_WORKSPACE || (existsSync(LEGACY_WORKSPACE) ? LEGACY_WORKSPACE : join(homedir(), 'Aurabot', 'qq-chats'))
-/** 现在用的工作区目录：面板里填了就用填的，否则默认。 */
-export const workspaceDirOf = (cfg) => String(cfg?.workspaceDir || '').trim() || WORKSPACE_DIR
-export const WORKSPACE_TITLE = 'Aurabot · QQ'
 export const SOURCE_KIND = 'aurabot'
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))

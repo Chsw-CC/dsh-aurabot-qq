@@ -3,7 +3,7 @@ import { isGroupRoom, isPrivateRoom, sameRoomKind, userOf } from '../../../../..
 import { join } from 'node:path'
 import { dataDir, writeJson } from '../../../../../src/core/store/index.ts'
 import { existsSync, readFileSync } from 'node:fs'
-import { matchesMemoryKeyword } from '../../../memory/engine/index.ts'
+import { matchesMemoryKeyword } from '../../../../../src/chat/memory-text.ts'
 import { createConversationArchive } from '../../recall.ts'
 import { createChatLog } from './chatlog.ts'
 import { openEvidenceStore } from '../../../../../src/core/store/evidence.ts'

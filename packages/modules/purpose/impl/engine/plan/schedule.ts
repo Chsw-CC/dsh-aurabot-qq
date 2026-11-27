@@ -1,5 +1,8 @@
 // 排程与状态迁移：几点该开口、本次轮到谁、发完之后状态怎么走。
 
+import { clockText, parseClock, inQuietHours, quietEndAfter, nextDayStartAfter, normalizeCounts, normalizeReplyHours, bestReplyHourShift } from '../../../../../../src/core/support/time/clock.ts'
+export { clockText, parseClock, inQuietHours, quietEndAfter, nextDayStartAfter, bestReplyHourShift }
+
 import { DEFAULT_EMOTIONS, emotionLabels, emotionProfiles, profileOf, resolveEmotion } from '../../../../../../src/persona/emotions.ts'
 import { PURPOSE_STATE_VERSION, FOLLOW_UP_WEIGHT, DEFAULT_PURPOSE_CONFIG, MINUTE, HOUR, DAY, isPlainObject, clampInt, clip, redactNumbers } from '../state/types.ts'
 import type { PurposeConfigShape, NormalizePurposeConfigOptions, EnsurePurposeScheduleOptions, BestReplyHourShiftOptions, BestReplyWeekdayShiftOptions, PlanNextFireOptions, EvaluatePurposeTickOptions, MarkPurposeDeliveredOptions, MarkPurposeSkipOptions, ApplyPurposeOutcomeOptions, PrunePurposeStateOptions, CollectMaterialsOptions, DeriveDrivesOptions, AppraiseMaterialOptions, SatisfyDrivesOptions, NormalizeMoodsOptions, DeriveMoodsOptions, AnalyzeEventOptions, MakeGoalOptions, HypothesesForEventOptions, MergeGoalOptions, PersonaGoalSpecOptions, FormGoalHypothesesOptions, ActionForNeedOptions, IntentForNeedOptions, MinePurposeSeedsOptions, AddOptions, SelectPurposeOptions, BuildPurposePromptOptions, ParseFeelingsOptions, AddPendingPurposeOptions, SummarizePurposeStateOptions } from '../state/types.ts'
@@ -20,60 +23,6 @@ import { resolvePendingPurpose } from '../reply/prompt.ts'
 export function localDateKey(at = Date.now()) {
   const d = new Date(at);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-export function clockText(hh, mm) {
-  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-}
-
-/** `"8:00"` / `"08:00"` → `{ hh, mm, text }`；非法值回退 fallback。 */
-export function parseClock(value, fallback = '08:00') {
-  const pick = (raw) => {
-    const m = /^(\d{1,2}):(\d{2})$/.exec(String(raw ?? '').trim());
-    if (!m) return null;
-    const hh = Number(m[1]);
-    const mm = Number(m[2]);
-    if (hh > 23 || mm > 59) return null;
-    return { hh, mm };
-  };
-  const parsed = pick(value) ?? pick(fallback) ?? { hh: 8, mm: 0 };
-  return { ...parsed, text: clockText(parsed.hh, parsed.mm) };
-}
-
-function minutesOfDay(at) {
-  const d = new Date(at);
-  return d.getHours() * 60 + d.getMinutes();
-}
-
-/** 安静时段是否包含 now；quietStart === quietEnd 视为不启用。 */
-export function inQuietHours(now, config: Partial<PurposeConfigShape> = DEFAULT_PURPOSE_CONFIG) {
-  const start = parseClock(config.quietStart, '23:30');
-  const end = parseClock(config.quietEnd, '08:30');
-  if (start.text === end.text) return false;
-  const s = start.hh * 60 + start.mm;
-  const e = end.hh * 60 + end.mm;
-  const m = minutesOfDay(now);
-  return s < e ? (m >= s && m < e) : (m >= s || m < e);
-}
-
-/** 下一个「安静结束」时刻（严格晚于 now）。 */
-export function quietEndAfter(now, config: Partial<PurposeConfigShape> = DEFAULT_PURPOSE_CONFIG) {
-  const end = parseClock(config.quietEnd, '08:30');
-  const d = new Date(now);
-  d.setHours(end.hh, end.mm, 0, 0);
-  while (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  return d.getTime();
-}
-
-/** 下一天的起点（安静结束优先；没设安静时段就取次日 00:05）。 */
-export function nextDayStartAfter(now, config: Partial<PurposeConfigShape> = DEFAULT_PURPOSE_CONFIG) {
-  const start = parseClock(config.quietStart, '23:30');
-  const end = parseClock(config.quietEnd, '08:30');
-  if (start.text !== end.text) return quietEndAfter(now, config);
-  const d = new Date(now);
-  d.setHours(0, 5, 0, 0);
-  while (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  return d.getTime();
 }
 
 export function normalizePurposeConfig(input: Record<string, any> = {}, { ownerQQ = '' } : NormalizePurposeConfigOptions = {}) {
@@ -257,18 +206,7 @@ export function ensurePurposeSchedule(state, { now = Date.now(), config = DEFAUL
 }
 
 // ── 主人回复时段直方图（轻量学习：她慢慢知道主人几点最容易回）────────────────
-function normalizeCounts(raw, len) {
-  const out = new Array(len).fill(0);
-  if (Array.isArray(raw)) {
-    for (let h = 0; h < len; h += 1) {
-      const n = Number(raw[h]);
-      if (Number.isFinite(n) && n > 0) out[h] = Math.min(9999, Math.round(n));
-    }
-  }
-  return out;
-}
 
-const normalizeReplyHours = (raw) => normalizeCounts(raw, 24);
 
 /** 需要维度的反馈账本：坏值丢弃，计数钳到 0~9999。 */
 function normalizeNeedFeedback(raw) {
@@ -311,24 +249,6 @@ export function recordOwnerReplyHours(state, materials, now = Date.now()) {
     state.replyHoursSeen = [...seen].slice(-200);
   }
   return state;
-}
-
-/**
- * 基于直方图给候选时刻找更好的落点：只在 +0~maxShift 内向后找，
- * 且只有某小时的回复密度明显更高（>1.1×）才移过去；样本 <5 条时不偏置。
- */
-export function bestReplyHourShift(at, replyHours = [], { maxShiftMs = 3 * HOUR } : BestReplyHourShiftOptions = {}) {
-  const hist = normalizeReplyHours(replyHours);
-  const total = hist.reduce((s, v) => s + v, 0);
-  if (total < 5) return 0;
-  const score = (t) => hist[new Date(t).getHours()] / total;
-  let best = 0;
-  let bestScore = score(at);
-  for (let off = 15 * MINUTE; off <= maxShiftMs; off += 15 * MINUTE) {
-    const s = score(at + off);
-    if (s > bestScore * 1.1) { bestScore = s; best = off; }
-  }
-  return best;
 }
 
 /**

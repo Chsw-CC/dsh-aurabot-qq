@@ -1,3 +1,4 @@
+import { faceService } from '../../../../src/core/message/media/sticker.ts'
 import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import { createMessageMedia } from './media/context.ts'
 import { createTimeline } from './store/timeline.ts'
@@ -18,7 +19,6 @@ import { groupOf, isGroupRoom } from '../../../../src/core/bot/room.ts'
 import { parseReply, bubbleDelay, itemsToLine, cleanOutboundText, cleanOutboundSegments,
   tidyPunctuation, hasSuspectTagShape } from '../../../../src/chat/reply/index.ts'
 import { checkAllowed, groupResponseMode, isOwner, privateCapabilityAllowed } from '../../../../src/chat/policy/rules/access.ts'
-import { createFaces } from '../../../adapters/qq/onebot-v11/src/face/index.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
 import { noticeText } from '../../../../src/chat/reply/notices/index.ts'
@@ -69,6 +69,7 @@ export function createHub({
   toolsGeneration,
   capabilitiesOf,
   askModel,
+  services,
 }: Record<string, any>) {
   const mood = () =>
     (typeof moodEffects === 'function' ? moodEffects() : null) || {
@@ -139,7 +140,8 @@ export function createHub({
     next.then(done, done)
     return next
   }
-  const faces = createFaces({ bot: botOf, log })
+  const faceTable = () => { const account = botOf(); return account ? services?.(faceService(account.platform, account.id)) : null }
+  const faces = { idOf: (name) => faceTable()?.idOf(name), nameOf: (id) => faceTable()?.nameOf(id) }
   const { maybeReact } = createReact({ getConfig, log, botOf, faces, mood })
   const noticesFor = new Map() // chatId → [一句话]  下次交给她时带上的群事件（撤回、禁言、进群……）
   const saidElsewhere = new Map() // chatId → [{ at, text }]  别处安排她在这里发的话，下次这个聊天交给她时补进去

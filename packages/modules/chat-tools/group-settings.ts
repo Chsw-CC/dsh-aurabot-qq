@@ -1,108 +1,11 @@
-import { isDeepStrictEqual } from 'node:util'
 import { defineTool, str, bool, int } from '../../../src/tools/index.ts'
-import { isOwner, whitelistVisible, groupResponseMode, GROUP_RESPONSE_LABELS } from '../../../src/chat/policy/rules/access.ts'
+import { isOwner, whitelistVisible, GROUP_RESPONSE_LABELS } from '../../../src/chat/policy/rules/access.ts'
+import { planGroupSettings, readSettings } from '../../../src/chat/policy/rules/group-settings.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
-import { DEFAULT_GROUP_POLICY, policyFor, inQuietHours } from '../../../src/chat/policy/rules/group.ts'
 
-const switches = ['proactive', 'engaged', 'passive_memory']
-const keys = new Set(['action', 'group_id', ...switches, 'mode'])
+export { planGroupSettings, readSettings }
+
 const visible = (cfg, chat, scope) => chat.kind === 'private' && isOwner(cfg, chat.userId, scope) && whitelistVisible(cfg, chat, scope)
-
-export function readSettings(cfg, id, pausedUntil?) {
-  const override = cfg.group?.overrides?.[id] || {}
-  const policy = policyFor(cfg.group, cfg.group?.overrides, id)
-  const listed = (cfg.memory?.passiveGroups || []).includes(id)
-  const whitelisted = (cfg.allow?.groups || []).includes(id)
-  const state: Record<string, any> = {
-    group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id),
-    follows_defaults: Object.keys(override).length === 0,
-    reply_paused: pausedUntil === 0 || pausedUntil > Date.now(),
-    overrides: { proactive: override.proactiveEnabled ?? null, engaged: override.engagedEnabled ?? null },
-    proactive: policy.proactiveEnabled !== false && policy.interjectChance > 0,
-    engaged: typeof policy.engagedEnabled === 'boolean' ? policy.engagedEnabled : policy.interjectChance > 0,
-    interject_chance: policy.interjectChance, passive_memory: listed,
-    memory_enabled: cfg.memory?.enabled === true,
-    memory_scope: whitelisted ? 'whitelist' : listed ? 'passive' : 'none',
-    proactive_max_per_hour: policy.maxPerHour, proactive_cooldown_seconds: policy.cooldownSec,
-    engaged_max: policy.engagedMax, quiet_hours: policy.quietHours,
-    in_quiet_hours: inQuietHours(new Date().getHours(), policy.quietHours),
-  }
-  state.can_reply_by_settings = state.response_mode === 'chat' && cfg.enabled === true && !cfg.debug && !state.reply_paused
-  const on = value => value ? '开' : '关'
-  const lines = [
-    `群 ${id}（接话设置：${state.follows_defaults ? '跟随全局' : '此群单独设置'}）`,
-    `群响应模式：${GROUP_RESPONSE_LABELS[state.response_mode]}；聊天白名单：${whitelisted ? '在' : '不在'}` ,
-    `被叫到时：${state.can_reply_by_settings ? '按原规则回复' : 'AI 不回复'}`,
-    `主动加入话题：${on(state.proactive)}；基础概率 ${Math.round(state.interject_chance * 100)}%，每小时最多 ${policy.maxPerHour} 次，间隔至少 ${policy.cooldownSec} 秒`,
-    `窗口内接话：${on(state.engaged)}（最近 3 分钟说过话时，最多连续 ${policy.engagedMax} 次）`,
-    `旁听名单：${listed ? '已加入' : '未加入'}；记忆开关：${on(state.memory_enabled)}`,
-    `静默时段：${policy.quietHours[0] === policy.quietHours[1] ? '未设置' : policy.quietHours.map(h => String(h).padStart(2, '0') + ':00').join('–')}`,
-  ]
-  const notices = []
-  if (state.response_mode === 'modules') notices.push('仅模块：@、叫名字、窗口接话和主动插话都不触发 AI；模块仍按各自开关和权限工作。记忆与定时推送另按原设置。')
-  if (!whitelisted) notices.push('不在聊天白名单，不会接话；未自动加入白名单。')
-  else notices.push('白名单群的记忆另按原有设置处理，移出旁听名单不等于停止记录。')
-  if (!cfg.enabled) notices.push('总开关已关闭：不会回复，也不新增旁听记录。')
-  else if (cfg.debug) notices.push('调试模式：不发消息，也不新增旁听记录。')
-  if (state.reply_paused) notices.push('这个群已暂停聊天；在该群发 /active 恢复。修改接话开关不会解除暂停。')
-  if (state.proactive && policy.maxPerHour === 0) notices.push('每小时插话上限为 0，主动加入仍不会发生。')
-  if (state.engaged && policy.engagedMax === 0) notices.push('连续接话次数为 0，窗口内仍不会接话。')
-  if (state.response_mode === 'chat' && (state.proactive || state.engaged) && state.in_quiet_hours) notices.push('当前处于静默时段，不主动加入或窗口接话；被叫到另按原规则处理。')
-  if (listed && !whitelisted) {
-    if (!cfg.memory?.enabled) notices.push('记忆开关已关闭，不会新增旁听记录。')
-    else notices.push('旁听只记录之后收到的文字，整理记忆可能产生模型费用。')
-  }
-  if (!listed && !whitelisted) notices.push('没有额外旁听；已有记忆不删除。')
-  state.notices = notices
-  return { state, message: [...lines, ...notices].join('\n') }
-}
-
-/** 输入先完整验证，再规划一次局部修改；只有显式 mode 才联动本群白名单。 */
-export function planGroupSettings(cfg, args) {
-  if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !keys.has(k))) return { ok: false, message: '只能查看或修改指定群的接话和旁听设置；未修改设置。' }
-  const id = typeof args.group_id === 'string' ? args.group_id.trim() : ''
-  if (!/^[1-9]\d{4,11}$/.test(id)) return { ok: false, message: '请明确提供一个 5～12 位纯数字群号，不要填群名或多个群号；未修改设置。' }
-  if (!['get', 'set', 'reset'].includes(args.action)) return { ok: false, message: '请说明要查看、修改还是恢复默认；未修改设置。' }
-  const hasMode = Object.hasOwn(args, 'mode')
-  if (hasMode && (args.action !== 'set' || typeof args.mode !== 'string' || !Object.hasOwn(GROUP_RESPONSE_LABELS, args.mode))) return { ok: false, message: '群响应模式请选择：不响应群消息、仅模块、允许 AI 聊天。未修改设置。' }
-  const supplied = switches.filter(k => Object.hasOwn(args, k))
-  if (supplied.some(k => typeof args[k] !== 'boolean') || (args.action !== 'set' && supplied.length) || (args.action === 'set' && !supplied.length && !hasMode)) return { ok: false, message: '请明确要打开或关闭哪一项；查看和恢复默认不能同时修改开关。未修改设置。' }
-  if (args.action === 'get') return { ok: true, id, next: cfg, changed: false }
-  const next = { ...cfg }
-  if (args.action === 'reset' || supplied.some(k => k !== 'passive_memory')) {
-    const overrides = { ...cfg.group?.overrides }
-    if (args.action === 'reset') delete overrides[id]
-    else {
-      const entry = { ...overrides[id] }
-      if (Object.hasOwn(args, 'proactive')) {
-        entry.proactiveEnabled = args.proactive
-        // /quiet 留下的零概率不能让「开启」名存实亡；只为这一个群恢复基础概率。
-        if (args.proactive && !(policyFor(cfg.group, overrides, id).interjectChance > 0)) {
-          entry.interjectChance = cfg.group?.interjectChance > 0 ? cfg.group.interjectChance : DEFAULT_GROUP_POLICY.interjectChance
-          // 旧配置把窗口开关绑在概率上；恢复概率时，未指定的窗口行为仍须保持原样。
-          if (!Object.hasOwn(args, 'engaged') && typeof policyFor(cfg.group, overrides, id).engagedEnabled !== 'boolean') entry.engagedEnabled = false
-        }
-      }
-      if (Object.hasOwn(args, 'engaged')) entry.engagedEnabled = args.engaged
-      overrides[id] = entry
-    }
-    next.group = { ...cfg.group, overrides }
-  }
-  if (Object.hasOwn(args, 'passive_memory')) {
-    const list = cfg.memory?.passiveGroups || []
-    const passiveGroups = args.passive_memory ? [...new Set([...list, id])] : list.filter(x => x !== id)
-    next.memory = { ...cfg.memory, passiveGroups }
-  }
-  if (hasMode) {
-    const groups = cfg.allow?.groups || []
-    const restricted = cfg.group?.moduleOnlyGroups || []
-    next.allow = { ...cfg.allow, groups: args.mode === 'off' ? groups.filter(x => x !== id) : [...new Set([...groups, id])] }
-    // 移出白名单不抹掉限制：旧的“加白”入口不能悄悄把仅模块群恢复成 AI 聊天。
-    next.group = { ...(next.group || cfg.group), moduleOnlyGroups: args.mode === 'chat' ? restricted.filter(x => x !== id)
-      : args.mode === 'modules' ? [...new Set([...restricted, id])] : restricted }
-  }
-  return { ok: true, id, next, changed: !isDeepStrictEqual(next, cfg) }
-}
 
 export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
   const scope = { platform: target.platform, botId: target.botId }

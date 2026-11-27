@@ -12,6 +12,15 @@ export interface StickerSource {
   attributes?(item: Record<string, unknown>): Record<string, unknown>
 }
 
+export interface FaceTable {
+  idOf(name: string): string | number | undefined
+  nameOf(id: string | number): string | undefined
+}
+
+export function faceService(platform: string, botId: string) {
+  return 'face-table/' + JSON.stringify([platform, botId])
+}
+
 export function stickerService(platform: string, botId: string) {
   return 'sticker-source/' + JSON.stringify([platform, botId])
 }

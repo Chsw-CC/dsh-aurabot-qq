@@ -2,6 +2,8 @@ import { createHub as createEngine } from '../../packages/modules/chat-bridge/qq
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { inboundOf } from '../../packages/adapters/qq/onebot-v11/src/inbound.ts'
 import { chatNotice } from '../../packages/adapters/qq/onebot-v11/src/notices.ts'
+import { createFaces } from '../../packages/adapters/qq/onebot-v11/src/face/index.ts'
+import { faceService } from '../../src/core/message/media/sticker.ts'
 import { inboundSession } from '../../src/core/pipeline/session.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
 import { setOwnerBots } from '../../src/core/config/owners.ts'
@@ -38,7 +40,9 @@ const noticeOf = (event, notice_type, sub_type) => chatNotice({ post_type: 'noti
 export function createHub({ onebot, bot, selfId = '20000002', ...options } = {}) {
   let instance
   const botOf = bot ?? (() => instance ??= qqBot(onebot, selfId))
-  const hub = createEngine({ scope: SCOPE, ...options, bot: botOf })
+  const faces = createFaces({ bot: botOf })
+  const services = options.services ?? ((name) => name === faceService('qq', botOf()?.id) ? faces : null)
+  const hub = createEngine({ scope: SCOPE, ...options, services, bot: botOf })
   const onMessage = hub.onMessage
   const dispose = hub.dispose
   const release = setOwnerBots(() => [botOf()].filter(Boolean))

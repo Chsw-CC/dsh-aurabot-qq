@@ -1,6 +1,6 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { AdapterHandle } from '../../../src/types/adapter/adapter.ts'
-import { satoriAdapter } from '../../adapters/satori/src/index.ts'
+import { satoriAdapter } from '../../adapters/index.ts'
 import { createSandboxServer, type SandboxServerOptions } from './server.ts'
 
 export { Config, Config as config } from './config.ts'

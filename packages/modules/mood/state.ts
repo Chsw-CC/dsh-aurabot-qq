@@ -6,7 +6,6 @@ import { askModel } from '../../../src/core/llm/index.ts'
 import { cleanText, clipText } from '../../../src/core/support/util/text.ts'
 import { shouldDeferBackground } from '../../../src/core/llm/usage/offpeak.ts'
 import { inHourWindow } from '../../../src/core/support/time/time-window.ts'
-import { followUpHint } from '../memory/engine/index.ts'
 import { moodReason } from './context.ts'
 import {
   DEFAULT_EMOTIONS, FALLBACK_EMOTION_ICON, deriveEmotionVector, emotionKeys,

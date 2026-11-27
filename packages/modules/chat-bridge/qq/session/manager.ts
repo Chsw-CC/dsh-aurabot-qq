@@ -5,7 +5,7 @@ import { grantOwner } from '../../../../../src/core/runtime/workspace-move.ts'
 import { personaDataDir, selfName, personaScope } from '../../../../../src/persona/personas.ts'
 import { dataDir } from '../../../../../src/core/store/index.ts'
 import { presetFor, levelFor } from '../../../../../src/chat/policy/rules/access.ts'
-import { SESSION_BACKOFF } from '../turn/session-backoff.ts'
+import { SESSION_BACKOFF } from '../../../../../src/chat/session-backoff.ts'
 import { createSessionModels } from './models.ts'
 
 import type { createSessionStore } from '../store/sessions.ts'

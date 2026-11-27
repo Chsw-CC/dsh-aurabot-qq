@@ -343,7 +343,7 @@ test('#28 核心配置不携带平台连接段和旧主人字段', async () => {
 
 test('#32 工作区位置：面板填的绝对路径优先，相对路径 / 乱填的当没填', async () => {
   const { normalize } = await import('../../src/core/config/index.ts')
-  const { workspaceDirOf, WORKSPACE_DIR } = await import('../../packages/modules/chat-bridge/qq/index.ts')
+  const { workspaceDirOf, WORKSPACE_DIR } = await import('../../src/core/config/workspace.ts')
   assert.equal(normalize({}).workspaceDir, '')
   assert.equal(workspaceDirOf(normalize({})), WORKSPACE_DIR)
   assert.equal(workspaceDirOf(normalize({ workspaceDir: ' D:\\Aurabot\\qq-chats ' })), 'D:\\Aurabot\\qq-chats')

@@ -1,7 +1,8 @@
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
 import type { AdapterSpec } from '../../../../../src/types/adapter/adapter.ts'
 import { createOneBotConnection } from './connection.ts'
-import { stickerService } from '../../../../../src/core/message/media/sticker.ts'
+import { faceService, stickerService } from '../../../../../src/core/message/media/sticker.ts'
+import { createFaces } from './face/index.ts'
 import { stickerSource } from './stickers.ts'
 import { voiceSource } from './voice.ts'
 import { chatNotice, oneBotNotice } from './notices.ts'
@@ -86,6 +87,7 @@ export function apply(ctx: PluginContext, config: Config) {
         draft.elements = await expand(draft.elements, draft.messageId)
       })
       ctx.provide(stickerService('qq', ctx.instanceId), stickerSource(conn))
+      ctx.provide(faceService('qq', ctx.instanceId), createFaces({ bot: () => conn.bot, log: ctx.logger }))
       ctx.provide('voice-source/' + JSON.stringify(['qq', ctx.instanceId]), { open: voiceSource(conn.bot) })
       const cancel = () => {
         conn.client.stop()

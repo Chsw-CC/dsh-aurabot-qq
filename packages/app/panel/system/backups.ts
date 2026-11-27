@@ -8,7 +8,7 @@ import {
   cancelRestore,
 } from '../../backup/backup.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { workspaceDirOf } from '../../../modules/chat-bridge/qq/index.ts'
+import { workspaceDirOf } from '../../../../src/core/config/workspace.ts'
 import { mergeFromPanel } from '../../../../src/core/config/index.ts'
 import {
   pushBackup,

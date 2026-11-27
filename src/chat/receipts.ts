@@ -1,4 +1,4 @@
-import { roomOf } from '../../../../../src/core/bot/room.ts'
+import { roomOf } from '../core/bot/room.ts'
 
 export function chatMessageOrigin(chatId, messageId, direction, selfId) {
   if (typeof messageId !== 'string' && !Number.isSafeInteger(messageId)) return null

@@ -7,9 +7,7 @@ import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { ConversationLine } from '../../../src/core/store/conversations.ts'
-import type { RoomTimeline } from '../chat-bridge/index.ts'
-import type { RoomMemory } from '../memory/rooms.ts'
-import type { PersonaService } from '../persona/index.ts'
+import type { RoomTimeline, RoomMemory, PersonaService } from '../../../src/types/plugin/services.ts'
 
 export interface OwnerChannel {
   target: Target

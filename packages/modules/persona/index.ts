@@ -1,9 +1,8 @@
 import { currentPersona, personaNow } from '../../../src/persona/personas.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
-export interface PersonaService {
-  current(): { id: string; name: string; body: string }
-}
+import type { PersonaService } from '../../../src/types/plugin/services.ts'
+export type { PersonaService }
 
 export const name = '人格'
 export function apply(ctx: PluginContext) {

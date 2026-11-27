@@ -2,22 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { tokenize } from './engine/query/query.ts'
 import type { TurnTool } from '../../../src/core/llm/tool-turn.ts'
+import type { MemoryWhere, RoomMemory } from '../../../src/types/plugin/services.ts'
 
-interface Where {
-  room: string
-  persona: string
-  user: string
-}
-interface Fact {
-  id: string
-  text: string
-  changed: number
-}
-export interface RoomMemory {
-  recall(where: Where, query: string, limit: number): Fact[]
-  remember(where: Where, text: string): { ok: boolean; id: string }
-  tools(where: Where): TurnTool[]
-}
+type Where = MemoryWhere
+type Fact = { id: string; text: string; changed: number }
+export type { RoomMemory }
 export function roomMemory(file: () => string, enabled: () => boolean) {
   let db: DatabaseSync | undefined,
     closed = false

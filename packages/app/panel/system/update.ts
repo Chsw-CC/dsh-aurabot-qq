@@ -2,7 +2,7 @@ import { createUpdateChecker, changelogSection } from '../../../../src/core/runt
 import { join } from 'node:path'
 import { readFileSync } from 'node:fs'
 import { moveWorkspace, grantOwner } from '../../../../src/core/runtime/workspace-move.ts'
-import { workspaceDirOf } from '../../../modules/chat-bridge/qq/index.ts'
+import { workspaceDirOf } from '../../../../src/core/config/workspace.ts'
 
 export function registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION }) {
   const { route, query, readBody } = http
