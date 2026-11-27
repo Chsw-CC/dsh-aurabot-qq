@@ -2,11 +2,11 @@
 //
 // 走本机 git（HTTPS + 私人令牌）：Gitee 的 Contents API 单文件只能放 ~1MB，
 // 备份 zip 动辄几 MB，所以不用 API 传文件，只在本机留一个裸工作目录当「推送中转」。
-// 安全约定（首审 5 项 P1，2026-11-03）：
+// 安全约定：
 //   ① 推送前用 Gitee API 校验目标仓库确实私有（private===true），公开仓库一律拒绝——
 //      这是「备份不上公网」的唯一硬闸，面板红字提醒只算引导不算兜底；
 //   ② 令牌不写进 .git/config：remote 只记不带凭证的 gitee.com URL，令牌经环境变量
-//      AURABOT_GITEE_TOKEN 喂给内联凭据助手（#556：Gitee 的 git 服务只认 401 challenge
+//      AURABOT_GITEE_TOKEN 喂给内联凭据助手（Gitee 的 git 服务只认 401 challenge
 //      后补发的 Basic 凭据，预发 http.extraheader 头会被直接拒掉，改走 credential.helper），
 //      助手脚本文本里不含令牌、进程参数里也不出现；
 //   ③ 所有报错（git 子进程与 Gitee API）统一过 redact 再给人看，backup 令牌同时在
@@ -57,7 +57,7 @@ export function redact(text, token) {
 const cleanUrl = (r) => `https://gitee.com/${r.owner}/${r.repo}.git`
 
 /**
- * 给 git 子进程的环境变量（#556）：令牌经环境变量 AURABOT_GITEE_TOKEN 喂给内联凭据助手
+ * 给 git 子进程的环境变量：令牌经环境变量 AURABOT_GITEE_TOKEN 喂给内联凭据助手
  * （credential.helper，`!` 前缀表示 shell 一行式，由 git 自带的 sh 执行），git 收到远端
  * 401 challenge 后才调用助手补发凭据——Gitee 拒收预发的 http.extraheader，这是它唯一认
  * 的方式。令牌只进环境变量，不进助手脚本文本、命令行参数或 .git/config；顺带关掉凭据
@@ -173,7 +173,7 @@ async function giteeApi(r, path, init) {
 }
 
 /**
- * 推送前校验目标仓库真的私有（P1 硬闸）。
+ * 推送前校验目标仓库真的私有。
  * 返回 { exists }；仓库不存在返回 { exists: false } 让调用方决定要不要自动建。
  */
 async function assertPrivate(r) {
@@ -400,7 +400,7 @@ async function pushBackupGitee(r: PushTarget, { version = '', onLog = () => {} }
   const token = String(r.token || '')
   if (!r.owner || !r.repo) throw new Error('先在面板填 Gitee 用户名和仓库名')
   if (!token) throw new Error('先在面板填 Gitee 私人令牌（要 projects + repo 权限）')
-  // 输入白名单（P1-4）：owner/repo 只允许仓库合法字符，branch 拒 .. 和 - 开头，
+  // 输入白名单：owner/repo 只允许仓库合法字符，branch 拒 .. 和 - 开头，
   // 防 token/owner/repo/branch 把 URL 或 git 参数改语义（如 token=x@evil.example/ 把备份发去别处）
   if (!NAME_RE.test(String(r.owner))) throw new Error('Gitee 用户名格式不对：只能用字母、数字、点、下划线和连字符（去 Gitee 主页确认一下那串 ID）')
   if (!NAME_RE.test(String(r.repo))) throw new Error('仓库名格式不对：只能用字母、数字、点、下划线和连字符，不能带路径或特殊字符（如 ../other、a/b、a?b）')
@@ -432,7 +432,7 @@ async function pushBackupGitee(r: PushTarget, { version = '', onLog = () => {} }
     await ensureRemote(wd, r, token, onLog)
   }
 
-  // P1-1 硬闸：推送前先问 Gitee API「这个仓库是私有的吗」，公开仓/非仓直接拒绝，不碰 git
+  // 推送前先问 Gitee API「这个仓库是私有的吗」，公开仓/非仓直接拒绝，不碰 git
   onLog({ out: '推送前校验目标仓库私有性…' })
   let exists = await assertPrivate(r)
   if (!exists.exists) {
@@ -449,7 +449,7 @@ async function pushBackupGitee(r: PushTarget, { version = '', onLog = () => {} }
   let check = await runGit(['ls-remote', '--heads', 'origin'], { cwd: wd, token, username: r.owner, onLog })
   if (check.code !== 0) throw new Error(human(check, '连接仓库'))
 
-  // P1-5：备份仓标记。写进中转目录根（随 add -A 推到远端仓库根），
+  // 备份仓标记。写进中转目录根（随 add -A 推到远端仓库根），
   // 远端已有内容时只有在「autoCreate 可用 +（空仓库或面板勾了允许覆盖）」才自动 --force
   if (!existsSync(join(wd, MARKER))) writeFileSync(join(wd, MARKER), `aurabot 云备份推送中转目录\n目标：gitee.com/${r.owner}/${r.repo}\n远端仓库根的同名文件用来识别「这是备份专用仓」。\n`)
   const remoteHasContent = /refs\/heads\//.test(check.out || '')

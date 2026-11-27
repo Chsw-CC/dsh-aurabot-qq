@@ -1,9 +1,7 @@
 // 出口清洗使用的提示词指纹与原文区间；这里只做识别，不负责投递。
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ContextInjectionRangesOptions = Partial<Record<'toEndOfText', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type MemoryPromptRangesOptions = Partial<Record<'toEndOfText', any>>
 
 export const PROMPT_MATCH_LENGTH = 20 // 归一化后连续 20 个字符相同才算复读
@@ -267,7 +265,7 @@ export function memoryPromptRanges(text, { toEndOfText = false } : MemoryPromptR
   return ranges
 }
 
-/** DSH 给模型的图片句柄（#518）：Image "名字" (sha256:...) ; request preview WxHpx.
+/** DSH 给模型的图片句柄：Image "名字" (sha256:...) ; request preview WxHpx.
  * 以及紧随其后的 Normalized copy 路径。模型复读时会把真实附件路径/哈希带出来。
  * 不要求行首（正文中间、前导空格都可能），但遇到 ||| 气泡分隔就停，别吞正常回复。 */
 export function imageHandleRanges(text) {

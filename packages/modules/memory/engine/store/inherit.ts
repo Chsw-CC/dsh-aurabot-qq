@@ -4,7 +4,6 @@
 
 import { randomUUID } from 'node:crypto'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type InheritBlocksOptions = Partial<Record<'keepItem' | 'keepPerson', any>>
 
 export const BLOCKS = [

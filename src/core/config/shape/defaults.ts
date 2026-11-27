@@ -49,12 +49,12 @@ export const DEFAULTS = {
   commandAllow: Object.fromEntries(DELEGATED_COMMANDS.map((name) => [name, [] as string[]])) as Record<string, string[]>,
   longTasks: true, // 长任务模式：主人私聊（完整权限）额外挂 dsh-tool-jobs + dsh-tool-schedule，会多一点工具定义、稍慢
   // 后台子智能体委派（默认关）：模块用 hub.runSubagentTurn 派子智能体时，正常要求「主人开口」的来源；
-  // 定时任务这类没人应答的场合，只有打开这个开关才允许派活。关着 = 一律拒绝（一审 #177 的审批策略）。
+  // 定时任务这类没人应答的场合，只有打开这个开关才允许派活。关着 = 一律拒绝。
   subagentBackground: false,
   workspaceDir: '', // 聊天会话所在的 DSH 工作区目录；留空 = 用户目录下 Aurabot\\chats
-  // 发文件（#52）：默认开但限制很多——她只能把 QQ 工作区（workspaceDir）和 dirs 里列的目录中的文件当文件发出去；
+  // 发文件：默认开但限制很多——她只能把 QQ 工作区（workspaceDir）和 dirs 里列的目录中的文件当文件发出去；
   // 单个文件有大小上限；主人私聊里能触发，群里只在主人开口那一轮能触发（可以发给白名单里的人和群）。日志里会记下发了什么。
-  // imageByPath（#169）：本地图片先按路径直发，被网关明确拒绝才改用 base64；网关和 NapCat 没共享挂载时会自动回退。
+  // imageByPath：本地图片先按路径直发，被网关明确拒绝才改用 base64；网关和 NapCat 没共享挂载时会自动回退。
   media: { ...defaultMediaLimits },
   files: { enabled: true, maxMB: 50, imageByPath: true, dirs: [] as string[] },
   // 危险命令确认（默认开）：她在私聊里执行删根目录/格式化/关机/下载后直接执行等
@@ -176,7 +176,7 @@ export const DEFAULTS = {
     limitTagged: false, // 升级保持原行为；开启后按 autoChance 限制回复中的表情，不再叠加心情倍率
     keywordExemption: false, // 实验性：正文命中配图关键词时保留已有表情，只在 limitTagged 开启时生效
     // 主动给对方的原消息贴 QQ 表情：这是新行为，默认关；开了之后按自己的概率算，
-    // 不从 autoChance 取值（两者是不同动作，隐式联动会让升级后的人莫名其妙被贴表情，#216 review）
+    // 不从 autoChance 取值（两者是不同动作，隐式联动会让升级后的人莫名其妙被贴表情）
     react: false, // 主动贴表情总开关，默认关
     reactChance: 0.15, // 主动贴表情的概率，独立默认值
     reactMaxPerHour: 10, // 每个会话每小时最多主动贴几次
@@ -195,7 +195,7 @@ export const DEFAULTS = {
   // 本地接口：数据目录 local/ 里的脚本接管这几项（文件要在、开关要开）
   local: { ffmpegPath: '', tts: false, image: false, song: false, asr: false, video: false, videoTimeoutMin: 20 },
   speakUp: {
-    // ⚠ 语义归属（Q3/Q4 拍板，P5 注记）：主动搭话已并入目的引擎（ext.purpose，P1 起默认开），
+    // ⚠ 语义归属：主动搭话已并入目的引擎，
     // speakup 模块已退场，但本段的醒着窗口/白名单/小闹钟等键**冻结在 speakUp.* 命名空间**，
     // 由目的引擎维护，社区插件也会直读，改键会连坐。
     enabled: true, // 只在和主人的私聊里主动找你，群里不会
@@ -205,7 +205,7 @@ export const DEFAULTS = {
     maxPerDay: 20, // 每个人每天最多几次；留空就是 20
     allow: [] as string[], // 主动搭话白名单：除主人外还会主动找谁（QQ 号）——目的引擎 friends 线与 memory 相识判定同读此键
     nudge: true, // 她问了你一句、你一直没回时，偶尔轻轻追一句（purpose 侧读 ext.purpose.nudge ?? speakUp.nudge）
-    reminderEnabled: false, // 允许她在主人私聊里给自己设小闹钟（小闹钟 P2b 起由 purpose 承接）
+    reminderEnabled: false, // 允许她在主人私聊里给自己设小闹钟
     reminderLimit: 5, // 最多同时保留几条未过期的提醒（硬上限 10）
     reminderRetry: true, // 触发失败后 15 分钟内每 5 分钟重试
     awakeFrom: 8, // 醒着窗口起点（全天自动任务共用的作息真相；终点 awakeTo 默认 23）
@@ -246,7 +246,7 @@ export const DEFAULTS = {
     extractIdleMinutes: 30, extractMinLines: 20, extractDailyBatches: 24, capacity: { auto: 2000, event: 600, diary: 400 }, eventExpireDays: 90, vector: {
       enabled: false,
       // mode 不写进 DEFAULTS：它是派生值（见下方 normalize 的 defineProperty），
-      // 写进来会变成「用户显式选择」，害得老客户端只传地址时切不到在线服务（#520）。
+      // 写进来会变成「用户显式选择」，害得老客户端只传地址时切不到在线服务。
       // provider 只影响面板预置的地址/模型；请求统一走 OpenAI 兼容的 {baseUrl}/embeddings
       provider: 'siliconflow',
       baseUrl: '',
@@ -358,7 +358,6 @@ type MemoryConfig = Replace<typeof DEFAULTS.memory, {
   consolidateAt?: string
   vector: Replace<typeof DEFAULTS.memory.vector, { mode?: string; modeExplicit?: boolean }>
 }>
-
 
 /**
  * 插件配置的唯一形状来源：DEFAULTS 定全集，这里补上 normalize 派生出来的字段。

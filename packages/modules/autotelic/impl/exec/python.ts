@@ -1,4 +1,4 @@
-// 自驱引擎 · Python（P3.3~P3.7）。
+// 自驱引擎 · Python。
 //
 // 铁律：不许写死解释器名。运行时探测，滤掉三类假货：
 //   ① Microsoft Store 0 字节占位别名（跑不出 Python 3.x 版本串）
@@ -13,11 +13,8 @@ import { writeFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ProbeOneOptions = Partial<Record<'run' | 'timeoutMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ProbePythonOptions = Partial<Record<'configured' | 'run' | 'timeoutMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RunPythonOptions = Partial<Record<'dir' | 'pythonBin' | 'code' | 'timeoutMs' | 'argv' | 'spawnFn', any>>
 
 const PROBE_ORDER = ['python', 'py', 'python3', 'python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3.9']
@@ -104,7 +101,7 @@ export function cleanEnv(base = process.env) {
 const clip = (s, n) => { const t = String(s || ''); return t.length > n ? t.slice(0, n) + '…' : t }
 
 /**
- * 跑一段 Python 脚本（P3.4~P3.7）。
+ * 跑一段 Python 脚本。
  * 脚本落 <dir>/scripts，产物/输出落 <dir>/out；超时击杀；敏感 env 不继承。
  * @param {object} o
  * @param {string} o.dir 模块数据目录（api.dataDir()）

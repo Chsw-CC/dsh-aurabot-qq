@@ -5,67 +5,36 @@ import {
   DEFAULT_EMOTIONS, emotionLabels, emotionProfiles, profileOf, resolveEmotion,
 } from '../../../../../../src/persona/emotions.ts';
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type NormalizePurposeConfigOptions = Partial<Record<'ownerQQ', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type EnsurePurposeScheduleOptions = Partial<Record<'now' | 'config' | 'random', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type BestReplyHourShiftOptions = Partial<Record<'maxShiftMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type BestReplyWeekdayShiftOptions = Partial<Record<'minSamples', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type PlanNextFireOptions = Partial<Record<'now' | 'config' | 'lastRunAt' | 'countToday' | 'replyHours' | 'replyWeekday' | 'random', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type EvaluatePurposeTickOptions = Partial<Record<'now' | 'config' | 'state' | 'env' | 'random', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type MarkPurposeDeliveredOptions = Partial<Record<'now' | 'planned', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type MarkPurposeSkipOptions = Partial<Record<'now' | 'reason' | 'nextFireAt', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type ApplyPurposeOutcomeOptions = Partial<Record<'now' | 'config' | 'outcome' | 'text' | 'memo' | 'planned' | 'random', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type PrunePurposeStateOptions = Partial<Record<'now' | 'config', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type CollectMaterialsOptions = Partial<Record<'now' | 'config' | 'ownerUin' | 'ownerKey' | 'roleName' | 'roleAliases' | 'conversations' | 'biliEntries' | 'memoryRecords' | 'followUpRecords', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type DeriveDrivesOptions = Partial<Record<'drives' | 'drivesAt' | 'materials' | 'now' | 'lastMasterAt' | 'personaBias' | 'needFeedback' | 'halfLifeHours' | 'connectFloor', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type AppraiseMaterialOptions = Partial<Record<'material' | 'need' | 'now' | 'lastMasterAt', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type SatisfyDrivesOptions = Partial<Record<'need' | 'action' | 'outcome', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type NormalizeMoodsOptions = Partial<Record<'at' | 'outcome' | 'kind' | 'need' | 'action' | 'emotion' | 'purpose' | 'text' | 'planned' | 'sourceId' | 'goalId' | 'goalOwner' | 'confidence' | 'id' | 'source' | 'createdAt' | 'expiresAt' | 'hits' | 'day' | 'countToday' | 'lastRunAt' | 'lastAttemptAt' | 'lastSentAt' | 'lastOutcome' | 'lastPurpose' | 'lastText' | 'nextFireAt' | 'attempts' | 'drives' | 'drivesAt' | 'replyHours' | 'replyWeekday' | 'replyHoursSeen' | 'needFeedback' | 'lastEmotion' | 'lastEmotionText' | 'moods' | 'moodsAt' | 'moodsMigratedAt' | 'lastGoalId' | 'lastMaterialCount' | 'lastCandidateCount' | 'goals' | 'observations' | 'pending' | 'history' | 'lastSkip' | 'toLowerCase' | 'replace' | 'trim' | 'includes' | 'key' | 'domain' | 'object' | 'count' | 'firstAt' | 'lastAt' | 'subjects' | 'positive' | 'negative' | 'seenIds' | 'intent' | 'owner' | 'evidence' | 'value' | 'urgency' | 'risk' | 'nextStep' | 'status' | 'lastSeenAt' | 'lastActionAt' | 'lastFeedbackAt' | 'sightings', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type DeriveMoodsOptions = Partial<Record<'moods' | 'moodsAt' | 'lastEmotion' | 'now' | 'halfLifeHours', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type AnalyzeEventOptions = Partial<Record<'drives' | 'persistence' | 'roleName', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type MakeGoalOptions = Partial<Record<'owner' | 'domain' | 'object' | 'intent' | 'action' | 'evidence' | 'confidence' | 'value' | 'urgency' | 'risk' | 'emotion' | 'now' | 'ttlDays' | 'source' | 'status', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type HypothesesForEventOptions = Partial<Record<'drives' | 'now' | 'lastMasterAt' | 'hoursSinceMaster' | 'riskScale', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type MergeGoalOptions = Partial<Record<'fresh', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type PersonaGoalSpecOptions = Partial<Record<'now' | 'lastMasterAt' | 'hoursSinceMaster', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type FormGoalHypothesesOptions = Partial<Record<'materials' | 'goals' | 'observations' | 'drives' | 'now' | 'lastMasterAt' | 'config' | 'roleName' | 'persona', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type ActionForNeedOptions = Partial<Record<'emotion' | 'hoursSinceMaster', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type IntentForNeedOptions = Partial<Record<'emotion' | 'hoursSinceMaster' | 'relation', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type MinePurposeSeedsOptions = Partial<Record<'materials' | 'now' | 'roleName' | 'config' | 'drives' | 'history' | 'lastMasterAt', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type AddOptions = Partial<Record<'need' | 'emotion' | 'action' | 'topic', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type SelectPurposeOptions = Partial<Record<'seeds' | 'goals' | 'pending' | 'history' | 'config' | 'drives' | 'now' | 'lastMasterAt' | 'random' | 'emotions', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type BuildPurposePromptOptions = Partial<Record<'now' | 'config' | 'mode' | 'ownerUin' | 'ownerName' | 'token' | 'contextBlocks' | 'materials' | 'candidates' | 'selected' | 'pending' | 'history' | 'stats' | 'drives' | 'emotions', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type ParseFeelingsOptions = Partial<Record<'need', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type AddPendingPurposeOptions = Partial<Record<'text' | 'kind' | 'need' | 'action' | 'emotion' | 'now' | 'config', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 export type SummarizePurposeStateOptions = Partial<Record<'config' | 'now' | 'emotions', any>>
 
 export const PURPOSE_STATE_VERSION = 1;

@@ -407,7 +407,7 @@ export function createVectorIndexByMode({ getConfig, log, fetchImpl = globalThis
       const idx = createLocalVectorIndex({ dataDir: dataDir(), indexDir: directory, log })
       if (!idx.ready || !idx.ready()) {
         // 用户显式选了本地模式就绝不回退远端：界面承诺「本地离线」，静默把私密查询
-        // 发到在线服务是隐私问题（#520 复审）。老配置（mode 没写、只有 baseUrl）的 mode 是
+        // 发到在线服务是隐私问题。老配置（mode 没写、只有 baseUrl）的 mode 是
         // normalize 派生的 remote，不在此分支。
         if (hasBase && c.mode !== 'local') return createVectorIndex({ getConfig, log, fetchImpl, directory })
         log?.debug?.('本地向量不可用：' + (idx.error || '模型未就绪') + '，这次只走关键词')

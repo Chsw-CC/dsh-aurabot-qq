@@ -141,7 +141,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
    */
   function pickSource() {
     if (activeMode === 'auto') {
-      // auto：只有 purpose（P3 收拢，speakup 源已停止注册）；不可用则降级（交给上层按故障语义处理）
+      // auto：只有 purpose；不可用则降级（交给上层按故障语义处理）
       for (const name of ['purpose']) {
         const p = sources.get(name)
         if (p && isReady(p)) return { name, policy: p, state: 'ready', ready: true }

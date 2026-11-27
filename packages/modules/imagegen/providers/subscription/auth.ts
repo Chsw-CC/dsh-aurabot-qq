@@ -15,15 +15,10 @@ import { createServer as createNetServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import { dataDir, readJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type OpenInBrowserOptions = Partial<Record<'run' | 'platform', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateCodexAuthOptions = Partial<Record<'log' | 'fetchImpl' | 'openUrl' | 'createServerImpl', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ToCredentialOptions = Partial<Record<'accountId' | 'email', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type StartLoginOptions = Partial<Record<'agentName' | 'openBrowser', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type EnsureAccessOptions = Partial<Record<'force', any>>
 
 const CLIENT_ID = 'app_EMoamEEZ73f0CkXaXp7hrann'

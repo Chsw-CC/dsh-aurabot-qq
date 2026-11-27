@@ -11,7 +11,7 @@ import type { RawConfig } from './state/shared.ts'
 export function publicConfig(cfg, schemas: PluginFields = new Map()) {
   const c = structuredClone(cfg)
   maskPools(c.voice?.keyPools)
-  // vector.mode 回传面板（#520）：面板切到「在线服务」后重载又回退「本地模型」。
+  // vector.mode 回传面板：面板切到「在线服务」后重载又回退「本地模型」。
   // 现在 mode 是 normalize 里直接赋值的常规字段，structuredClone 已能带上；这行留着兜住
   // 旧配置里从派生值过来的情形，不额外造字段。
   if (c.memory?.vector && cfg?.memory?.vector?.mode) c.memory.vector.mode = cfg.memory.vector.mode
@@ -40,7 +40,7 @@ export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | nu
     restorePoolKeys(next.voice.keyPools, current.voice?.keyPools, incomingVoice.keyPools as RawPools)
   }
   // 面板局部保存不带 vector 时用上一份 mode 补回，否则 baseUrl 会把用户选中的 local
-  // 在 normalize 里重新推成 remote（#520）。
+  // 在 normalize 里重新推成 remote。
   const incomingVector = isObj(incoming?.memory) && isObj(incoming.memory.vector) ? incoming.memory.vector : {} as RawConfig
   const incomingMode = incomingVector.mode
   const keepMode = incomingMode === 'local' || incomingMode === 'remote'

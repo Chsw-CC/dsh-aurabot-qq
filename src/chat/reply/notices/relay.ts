@@ -1,8 +1,7 @@
+// DSH 里有两种「要人处理」的事：工具要授权（approval/asked 审计事件）、她弹选择（ask_user_question 的 tool/call）。
 import { ownerId } from '../../../core/config/owners.ts'
 
-
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
-type CreateNoticeRelayOptions = Partial<Record<'getConfig' | 'workspaceOf' | 'compose' | 'log' | 'windowMs' | 'maxItems' | 'retryMax' | 'retryDelayMs', any>>// DSH 里有两种「要人处理」的事：工具要授权（approval/asked 审计事件）、她弹选择（ask_user_question 的 tool/call）。
+type CreateNoticeRelayOptions = Partial<Record<'getConfig' | 'workspaceOf' | 'compose' | 'log' | 'windowMs' | 'maxItems' | 'retryMax' | 'retryDelayMs', any>>
 // 这里把它们推到主人 QQ：只上报，不代答——DSH 界面照常弹，谁在电脑前谁点。
 // 按工作区分别开关（config.notice）。
 //

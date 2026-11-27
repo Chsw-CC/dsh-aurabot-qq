@@ -1,7 +1,5 @@
-
-
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
-type CreateSongVoiceOptions = Partial<Record<'getConfig' | 'getSong' | 'dataDir' | 'log', any>>// 语音条变声：用「翻唱」模块里导入的 RVC 音色模型，把 TTS 念出来的声音换成她的音色。
+// 语音条变声：用「翻唱」模块里导入的 RVC 音色模型，把 TTS 念出来的声音换成她的音色。
+type CreateSongVoiceOptions = Partial<Record<'getConfig' | 'getSong' | 'dataDir' | 'log', any>>
 // 这样「说话」和「唱歌」是同一个声音；翻唱环境没装好 / 没导入音色 / 变声失败时，
 // 由 tts.js 的兜底逻辑保留原声（不会让语音条发不出去）。
 

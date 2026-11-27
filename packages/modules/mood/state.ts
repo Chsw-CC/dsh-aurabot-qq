@@ -13,11 +13,8 @@ import {
 } from '../../../src/persona/emotions.ts'
 import { selfName, personaDataDir, personaNow } from '../../../src/persona/personas.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type FeelOptions = Partial<Record<'weight' | 'now' | 'silent', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ImportEmotionsOptions = Partial<Record<'at' | 'now', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ObserveOptions = Partial<Record<'direct' | 'owner' | 'silent' | 'chatId', any>>
 
 // ---------------- 心情 ----------------
@@ -120,7 +117,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
   }
   /**
    * 推一下心情（d 可正可负），记下原因和原因所属的聊天。
-   * chatId 用来防止别的私聊/群里的原因串进当前会话的上下文（issue #273）；不传时只做全局记录。
+   * chatId 用来防止别的私聊/群里的原因串进当前会话的上下文；不传时只做全局记录。
    */
   function nudge(d, reason, chatId = '') {
     if (getConfig().debug) return // 调试模式不动心情：心情是持久状态，调试不该留下痕迹

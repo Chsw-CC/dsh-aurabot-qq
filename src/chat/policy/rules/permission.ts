@@ -2,9 +2,7 @@ import { isChatId } from '../../../core/bot/id.ts'
 import { ownerId } from '../../../core/config/owners.ts'
 import { delegatedCommandCatalog, isDelegatedCommandKey } from './delegation.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ChangePermissionsOptions = Partial<Record<'id' | 'kind' | 'changes', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ChangePrivateWhitelistOptions = Partial<Record<'ids', any>>
 
 const CAPABILITIES = {

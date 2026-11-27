@@ -14,7 +14,7 @@ import { createSongVoice } from './audio/rvc.ts'
 import { toMono16k } from '../../../src/core/message/media/wav.ts'
 import { fileOf } from '../../../src/local/index.ts'
 
-/** 识别链路只吃 PCM16 WAV：自检拿到 mp3 时先用 ffmpeg 转一道（#255）。 */
+/** 识别链路只吃 PCM16 WAV：自检拿到 mp3 时先用 ffmpeg 转一道。 */
 export function asPcmWav (file, buf, ffmpegPath = '', { platform = process.platform, findFfmpegFn = findFfmpeg, runFn = spawnSync } : AsPcmWavOptions = {}) {
   if (buf.length > 44 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.readUInt16LE(20) === 1 && buf.readUInt16LE(34) === 16) return buf
   const ff = findFfmpegFn(ffmpegPath)
@@ -39,9 +39,7 @@ export function asPcmWav (file, buf, ffmpegPath = '', { platform = process.platf
 import { mergeFromPanel, normalize } from '../../../src/core/config/index.ts'
 import { findFfmpeg } from '../../../src/core/message/media/img.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type AsPcmWavOptions = Partial<Record<'platform' | 'findFfmpegFn' | 'runFn', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SpeakOptions = Partial<Record<'useLocal', any>>
 
 export const name = '语音'

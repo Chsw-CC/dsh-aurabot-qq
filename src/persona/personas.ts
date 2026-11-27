@@ -10,7 +10,6 @@ import { dataDir } from '../core/store/index.ts'
 import { deleteLook } from './persona-look.ts'
 import { ROOT } from '../core/support/util/root.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
 
 const BUNDLED = join(ROOT, 'personas')
@@ -192,7 +191,7 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] } : RulesText
     '- 像真人打字一样：一条消息里可以有两三句，句与句用逗号、句号连着写；真想分开发就在句尾换行（也可以用 |||），一次最多两三条，别刷屏。',
     '- 对方明确让你发语音时，一定要把要说的话放进 <voice></voice>。平时想发语音也这样写。',
     '- 下列表情格式只说明如何发送，不代表建议使用。是否使用 QQ 小表情、emoji 或表情包，以当前人格的场景和频率要求为准；对方本轮明确索要或要求原样引用时按要求处理。不要仅因为格式可用就自动配表情。',
-    // 表情包关着就不教她发（#31：以前关了照样写 <sticker:…>）
+    // 表情包关着就不教她发
     ...(off.has('stickers') || cfg.stickers?.enabled === false ? [] : ['- 表情包发送格式是 <sticker:标签>，标签填与本轮表达相符的表情名称或分类。' + (cfg.stickers?.limitTagged ? ' 回复附带的表情会按设置概率省略，不要为了补发而调用工具；对方明确索要表情时才用 send_sticker 单独发送。' : '')]),
     '- 在群里要真 @ 某人（对方会收到提醒），写 <at:QQ号>；不知道 QQ 号就写 @群名片，能对上群里唯一一个人才会变成真 @。',
     // QQ 自带的小黄脸：夹在文字里发

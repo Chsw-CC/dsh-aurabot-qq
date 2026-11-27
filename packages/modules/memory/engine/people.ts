@@ -36,7 +36,7 @@ export function createPeople(deps: Record<string, any>) {
   function profileOf(qq, state = load()) {
     if (!remembers(qq, state)) return null
     const old = (state.profiles || {})[String(qq)] || null
-    // 待重写时仍把旧档案给面板看，避免重写失败把整张小档案变成空白（#107）。
+    // 待重写时仍把旧档案给面板看，避免重写失败把整张小档案变成空白。
     if ((state.dirtyProfiles || {})[String(qq)]) return old ? { ...old, stale: true } : null
     return old
   }

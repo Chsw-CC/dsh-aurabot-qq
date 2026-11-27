@@ -1,4 +1,4 @@
-/** 每轮生成一行本机时间；不要注册为常驻上下文（#79）。 */
+/** 每轮生成一行本机时间；不要注册为常驻上下文。 */
 export function currentTimeLine(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0')
   const h = now.getHours()

@@ -114,7 +114,7 @@ export function registerActivityRoutes({
     const patch: Record<string, any> = {}
     const extPatch: Record<string, any> = {}
     if (typeof b.enabled === 'boolean') extPatch.enabled = b.enabled
-    // 追问开关（P1 翻键）：写入口从 speakUp.nudge 翻到 ext.purpose.nudge（读侧 purposeConfig 双层兼容）。
+    // 追问开关：写入口从 speakUp.nudge 翻到 ext.purpose.nudge（读侧 purposeConfig 双层兼容）。
     if (typeof b.nudge === 'boolean') extPatch.nudge = b.nudge
     if (b.carrier === 'qq' || b.carrier === 'pet') extPatch.carrier = b.carrier
     if (typeof b.petFallbackToQQ === 'boolean') extPatch.petFallbackToQQ = b.petFallbackToQQ

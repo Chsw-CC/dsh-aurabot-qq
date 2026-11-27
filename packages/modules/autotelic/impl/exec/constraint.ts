@@ -12,7 +12,6 @@
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateConstraintWatcherOptions = Partial<Record<'file' | 'now' | 'onAudit', any>>
 
 /** 单条规则的行长上限（超过按解析失败静默跳过，防误粘一大段文本当成一条规则）。 */

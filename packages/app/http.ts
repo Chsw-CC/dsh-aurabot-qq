@@ -65,7 +65,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   // 但一旦用户把插件端口经反代发布到公网，整组管理接口就裸奔了。
   // 因此：**所有管理面默认只允许回环访问**。要做远端管理必须显式开 panelRemoteAccess（并在
   // 反代层再加一道认证——README 写明这是硬要求）。
-  // 【首审 P1-1】闸的覆盖范围不能只有 /panel/*：/state（能读到全部配置与密钥）、/save（能改配置）、
+  // 闸的覆盖范围不能只有 /panel/*：/state（能读到全部配置与密钥）、/save（能改配置）、
   // /logs、/modules*（能装代码）、/bridge/token（直接返回联动密钥）
   // 这些**都是管理面**，必须一起纳入。只有客户端直连用的 /ext/<模块>/* 与 /asset/* 不受此闸限制
   //（它们各自有 token 校验）。
@@ -77,7 +77,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   /** 可信反代地址列表（security.trustedProxy，逗号分隔；留空 = 从不相信任何转发头）。 */
   const trustedProxies = () => String(getConfig().security?.trustedProxy || '').split(',').map(normAddr).filter(Boolean)
   /** 请求是否来自本机回环。
-   *  【首审 P1-2 修法】**socket 地址才是唯一可信来源**，X-Forwarded-For 是客户端自己能写的头。
+   *  **socket 地址才是唯一可信来源**，X-Forwarded-For 是客户端自己能写的头。
    *  旧实现「有 XFF 就只认最后一跳、不看 socket」→ 直连暴露时客户端自带
    *  `X-Forwarded-For: 127.0.0.1` 就能 200 绕过（含 client-package 令牌下载）。
    *  新口径：
@@ -94,7 +94,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     if (list.length && list.includes(sock)) { // ② 可信反代：看最后一跳
       const hops = String(req?.headers?.['x-forwarded-for'] || '').split(',').map((x) => normAddr(x)).filter(Boolean)
       if (hops.length) return isLoopbackAddr(hops[hops.length - 1])
-      // 【复审 2·P1-1】反代场景却没带 XFF：反代没配好（没追加转发头）。按回环放行等于
+      // 反代场景却没带 XFF：反代没配好（没追加转发头）。按回环放行等于
       // 「反代后的所有用户都被当成本机」——这是 fail-open。兜成 fail-closed：拒绝。
       return false
     }
@@ -104,9 +104,9 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   /** 管理面白名单：这些前缀之外的一律不算管理接口（客户端直连用的模块接口与素材不拦）。 */
   const ADMIN_EXEMPT_PREFIXES = [prefix + '/ext/', prefix + '/asset/', prefix + '/open/']
   /** 面板闸：命中管理面且不允许远端时拒绝。
-   *  【首审 P1-1】从「只拦 /panel/*」扩到「拦整个 prefix 下除客户端接口外的所有路由」——
+   *  从「只拦 /panel/*」扩到「拦整个 prefix 下除客户端接口外的所有路由」——
    *  默认拒绝比逐条列举安全：将来新增管理路由忘了登记也不会裸奔。
-   *  【复审 P1-2】/open/* 是给外部程序（curl / 脚本）用的开放接口，有自己的
+   *  /open/* 是给外部程序（curl / 脚本）用的开放接口，有自己的
    *  `Authorization: Bearer 密钥` 鉴权（bridge.authorized），跨机带正确密钥必须放行——
    *  它不是浏览器面板的一部分，不该被本机闸拦。 */
   const panelBlocked = (req, res, force = false) => {
@@ -142,7 +142,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     return panelPublicHosts().includes(h)
   }
   /**
-   * 【复审 2·P1-1】管理面 Host 允许名单（防 DNS rebinding）。
+   * 管理面 Host 允许名单（防 DNS rebinding）。
    * 攻击：恶意页面把 evil.example 的 DNS rebind 到 127.0.0.1，然后 `fetch('http://evil.example:port/state')`
    * ——socket 是本机回环（本机闸放行）、方法是 GET（不过 CSRF）→ 管理面被「同源可读」：
    * /state、/logs、/bridge/token（返回 bearer）、client-package（含令牌）全部外泄。
@@ -153,7 +153,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
    * 但它们也不是 rebinding 载体，且有各自的鉴权层。
    */
   const hostAllowedForAdmin = (hostRaw) => {
-    // 复审 3·小建议：先剥端口再剥方括号。IPv6 回环 Host 是 `[::1]:5099`——
+    // 先剥端口再剥方括号。IPv6 回环 Host 是 `[::1]:5099`——
     // 若先剥 `[` 再剥 `]`，结尾已是数字，`]` 剥不掉，端口剥完剩 `::1]`，会被 403。
     const h = normalizeHost(stripHostPort(hostRaw))
     if (!h) return false
@@ -169,8 +169,8 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     send(res, 403, { ok: false, message: '管理接口拒绝该 Host（只接受本机回环、localhost 或已配置的面板对外域名）' })
     return true
   }
-  /** 【复审 P1-1】CSRF 闸：所有改状态的方法都要过同源校验。
-   *  背景（复审实测）：恶意网页可以从攻击者页面 `fetch('http://127.0.0.1:<port>/save', {method:'POST'})`——
+  /** CSRF 闸：所有改状态的方法都要过同源校验。
+   *  背景：恶意网页可以从攻击者页面 `fetch('http://127.0.0.1:<port>/save', {method:'POST'})`——
    *  请求 socket 是本机回环（面板闸放行）、方法 POST、跨站。没有 CSRF 校验的话
    *  `/save`、`/panel/pet/public-base`、rotate、client-package 全都能被恶意页面打穿，无需暴露端口。
    *  口径：
@@ -219,7 +219,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     handler: (req, res) => answer(req, res, () => {
       let path = ''
       try { path = new URL(req.url, 'http://x').pathname } catch (error) {}
-      // 【复审 2·P1-2】模块 prefix 路由也过 CSRF：实测本机 socket + 恶意 Origin 能跨站打
+      // 模块 prefix 路由也过 CSRF：实测本机 socket + 恶意 Origin 能跨站打
       // POST /aurabot/api/heybox/run、/ext/phone/run 等无 token 的模块路由（真实触发逛/ADB）。
       // 模块路由有自己的 Host 闸与鉴权，但同样缺跨站防护；桌宠 native 客户端不带 Origin，
       // 不受影响；桌面面板的 fetch 是同源，也不受影响。

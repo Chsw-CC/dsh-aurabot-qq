@@ -14,13 +14,9 @@ import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { dataDir } from '../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RunOptions = Partial<Record<'timeoutMs' | 'input' | 'env', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeSynthOptions = Partial<Record<'url' | 'mode' | 'instruct' | 'spkId' | 'sampleRate' | 'textLang' | 'refAudio' | 'promptText' | 'promptLang' | 'key' | 'voiceId' | 'outputFormat' | 'model' | 'languageCode' | 'timeoutMs' | 'instructions' | 'guidanceScale' | 'urlTemplate' | 'method' | 'headers' | 'body' | 'accountKey' | 'keyOrigin' | 'apiKey' | 'voiceType' | 'resourceId' | 'speedRatio' | 'baseUrl' | 'speed' | 'pitch' | 'emotion', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type MinimaxSynthOptions = Partial<Record<'url' | 'mode' | 'instruct' | 'spkId' | 'sampleRate' | 'textLang' | 'refAudio' | 'promptText' | 'promptLang' | 'key' | 'voiceId' | 'outputFormat' | 'model' | 'languageCode' | 'timeoutMs' | 'instructions' | 'guidanceScale' | 'urlTemplate' | 'method' | 'headers' | 'body' | 'accountKey' | 'keyOrigin' | 'apiKey' | 'voiceType' | 'resourceId' | 'speedRatio' | 'baseUrl' | 'speed' | 'pitch' | 'emotion', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type TextToSpeechOptions = Partial<Record<'engine' | 'fishApiKey' | 'keyPools' | 'fishReferenceId' | 'http' | 'voice' | 'rate' | 'pitch', any>>
 
 // edge-tts 的私有 Python 环境，一键安装时自动创建。老安装沿用 C:\Aurabot\pyenv；新安装放在用户目录下
@@ -170,14 +166,14 @@ async function windowsSynth(text) {
 }
 
 /**
- * 这个引擎该不该先试 edge-tts：#255 —— 明确要系统语音（windows / say）时必须直接走系统，
+ * 这个引擎该不该先试 edge-tts：明确要系统语音（windows / say）时必须直接走系统，
  * 否则 macOS 上明明有 say 也会先被 edge 截走，自检拿到 mp3。
  */
 export function edgeAllowed (engine) {
   return !['windows', 'say'].includes(String(engine || ''))
 }
 
-/** 系统自带语音兜底用哪个：#255 —— Windows 用 System.Speech，macOS 用 say，其它平台没有。 */
+/** 系统自带语音兜底用哪个：Windows 用 System.Speech，macOS 用 say，其它平台没有。 */
 export function systemVoiceEngine (platform = process.platform) {
   if (platform === 'win32') return 'windows'
   if (platform === 'darwin') return 'say'
@@ -628,7 +624,7 @@ export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?) {
     }
   }
   if (!file) {
-    // 系统自带语音兜底按平台选（#255）：Windows 用 System.Speech，macOS 用 say，其它平台没有可用系统语音。
+    // 系统自带语音兜底按平台选：Windows 用 System.Speech，macOS 用 say，其它平台没有可用系统语音。
     const system = systemVoiceEngine()
     if (system === 'windows') {
       file = await windowsSynth(clean)

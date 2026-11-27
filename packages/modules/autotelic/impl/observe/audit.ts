@@ -15,7 +15,6 @@ import { createHash } from 'node:crypto'
 import { appendFile, mkdir, readFile, readdir } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateAuditorOptions = Partial<Record<'dir' | 'chatOfSession' | 'isOwnedSession' | 'log' | 'now' | 'maxChars' | 'flushMs' | 'ownRoot', any>>
 
 /** 她的会话前缀：runSystemTurn('autotelic', ...) 开出来的 chatId 都长这样。 */
@@ -228,7 +227,7 @@ export function createAuditor({ dir, chatOfSession, isOwnedSession, log, now = (
     }
   }
 
-  /** 她的会话里直接拒掉的工具（第二道门，P2.3）：shell / 进程级动作不在她的动作菜单里。
+  /** 她的会话里直接拒掉的工具（第二道门）：shell / 进程级动作不在她的动作菜单里。
    *  第一道门在 preset 工具清单（aurabot-autotelic 不带 shell），这里是万一拿到时的兜底。 */
   const DENY_TOOLS = new Set([
     'bash', 'pwsh', 'sh', 'cmd', 'zsh', 'spawn_teammate', 'send_message', 'task_board_run',

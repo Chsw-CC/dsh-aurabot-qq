@@ -47,9 +47,8 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     return streak // 调用方和进度一起清掉计数
   }
 
-
   // 提炼调度排序：私聊优先，其次积压少的小群，再按最久没发言的。谁也不能把一次 tick 的
-  // 12 批全吃光——否则一个活跃千人群的流水会永远挡在私聊前面（#31 / issue #376）。
+  // 12 批全吃光——否则一个活跃千人群的流水会永远挡在私聊前面。
   function extractRank(chatId, pendingLines, lastAt = 0) {
     return [isPrivateRoom(String(chatId)) ? 0 : 1, Number(pendingLines) || 0, Number(lastAt) || 0, String(chatId)]
   }
@@ -127,7 +126,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   /**
    * 她正在跟人说话（聊天/工具回合进行中）：后台提炼要让路。
    *
-   * issue #376：空闲提炼单轮最多连发 12 次模型调用，和交互回合抢同一个端点，实测把她的一轮
+   * 空闲提炼单轮最多连发 12 次模型调用，和交互回合抢同一个端点，实测把她的一轮
    * 卡到六分钟不出字，用户只看到「她不说话了」。这里在每批模型调用前问一次 hub，
    * 有回合在跑就立刻收手；已完成的批次已 checkpoint，下一轮 tick 从断点继续，不丢进度。
    */
@@ -193,7 +192,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
               while (n < lines.length && (lines[n].line.forgottenAt || isIdleDone(progress, lines[n].index))) n++
               if (n >= lines.length) break
               if (batches >= EXTRACT_LIMIT) { stopped = true; break }
-              // issue #376：她正在回话/跑工具时先让路，别抢同一个模型端点把她的一轮挤死。
+              // 她正在回话/跑工具时先让路，别抢同一个模型端点把她的一轮挤死。
               if (o.background && turnInProgress()) { noteTurnYield(); stopped = true; break }
               if (!takeBatch()) { stopped = true; budgetExhausted = true; break }
               const part = []
@@ -462,7 +461,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
               return line?.chatId === q.chatId && !line.forgottenAt ? [{ index, line }] : []
             })
             if (!part.length) { progressed = true; continue }
-            // issue #376：空闲提炼同样要给交互回合让路（之前已 checkpoint 的进度保留）。
+            // 空闲提炼同样要给交互回合让路（之前已 checkpoint 的进度保留）。
             if (turnInProgress()) { noteTurnYield(); return { ok: true, batches, yielded: true } }
             if (!takeBatch()) return { ok: true, batches }
             const version = shared.forgetVersion()

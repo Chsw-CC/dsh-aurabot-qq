@@ -21,9 +21,7 @@
 import { existsSync, copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateExecV5Options = Partial<Record<'settings' | 'hub' | 'book' | 'skills' | 'feedback' | 'auditNote' | 'dataDir' | 'hooks' | 'now' | 'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RunOptions = Partial<Record<'plan', any>>
 
 /** 三级分级（§3.5）。 */
@@ -34,7 +32,6 @@ export const TRANSIENT_RE = /冷却|等太久|还没结束|超时|timeout|timed?
 
 /** 单步瞬态退避上限：瞬态也不许无限退避，超过按失败算。 */
 const MAX_TRANSIENT = 3
-
 
 const RE_HOST_CONFIG = /host\.json|profiles?[/\\]|plugin[-.]?config|settings\.json|config\.(json|ya?ml|toml)\b/i
 const RE_SOURCE_CODE = /(^|[/\\])src[/\\]|node_modules[/\\]|package\.json\b|\.js\b.*源码|源码|源代码/i

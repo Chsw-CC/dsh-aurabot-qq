@@ -13,25 +13,15 @@ import { request as httpsRequest } from 'node:https'
 import { request as httpRequest } from 'node:http'
 import { dataDir, readJson, writeJson } from '../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SiteRequestOptions = Partial<Record<'method' | 'headers' | 'body' | 'timeoutMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeBalanceOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeVoicesOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeLoginOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeLogin2Options = Partial<Record<'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeClaimOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BreezeClaim2Options = Partial<Record<'log' | 'tier', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ShouldAutoClaimOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type AutoClaimOnceOptions = Partial<Record<'siteUrl' | 'url' | 'timeoutMs' | 'key' | 'email' | 'password' | 'voice', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type AutoClaimOnce2Options = Partial<Record<'log', any>>
 
 const DEFAULT_SITE = 'https://breezeblue.ai'

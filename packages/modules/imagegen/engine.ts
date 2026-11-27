@@ -14,13 +14,9 @@ import { imageToolBlock } from '../../../src/core/message/media/img.ts'
 import { canSeeImages } from '../../../src/core/llm/index.ts'
 import { imageSizeFor, normalizeRequestedSize } from './shape.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type MinimaxImageBodyOptions = Partial<Record<'prompt' | 'image' | 'images' | 'size' | 'count' | 'cfg', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type FetchOpenAIModelsOptions = Partial<Record<'baseUrl' | 'apiKey' | 'fetchImpl' | 'timeoutMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type GenerateOptions = Partial<Record<'format' | 'shape' | 'image' | 'images' | 'size' | 'count' | 'onRetry', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type DrawToolMessageOptions = Partial<Record<'visual' | 'seeOwn', any>>
 export { imageToolBlock }
 

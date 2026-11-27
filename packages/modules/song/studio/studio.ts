@@ -362,7 +362,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
   }
 
   /** 人声轨的平均音量（dB）；纯音乐分出来的人声几乎是静音。 */
-  /** 原唱人声的中位基频（#10）：最多分析 90 秒，转成 8 kHz 单声道裸数据交给 YIN；失败返回 null。 */
+  /** 原唱人声的中位基频：最多分析 90 秒，转成 8 kHz 单声道裸数据交给 YIN；失败返回 null。 */
   async function probeF0(file) {
     return new Promise<number | null>((resolve) => {
       const c = spawn(P().ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', file, '-t', '90', '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { windowsHide: true, signal })
@@ -515,7 +515,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     const c = cfg()
     const voice = listVoices(P().models).find((v) => v.id === (job.voice || c.voice)) || listVoices(P().models)[0]
     if (!voice && !local?.active('song')) throw new Error('还没有可用的音色模型')
-    // 没指定变调、开着自动定变调时（默认），分离出人声后按原唱男声 / 女声和她的声线定 0 / +12 / -12（#10）
+    // 没指定变调、开着自动定变调时（默认），分离出人声后按原唱男声 / 女声和她的声线定 0 / +12 / -12
     const manual = Number.isFinite(Number(job.pitch))
     const auto = !manual && c.autoPitch !== false
     let pitch = manual ? Math.max(-24, Math.min(24, Math.round(Number(job.pitch)))) : Number(c.pitch) || 0

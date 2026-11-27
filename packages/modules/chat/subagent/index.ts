@@ -35,7 +35,7 @@ export function createSubagent({ dsh, getConfig, agentFor, assertActive, capabil
 
   const OWNER_ACTIVE_MS = 5 * 60_000
 
-  /** 现在这次调用算不算「主人开口」：最近 5 分钟有主人私聊消息算 owner，否则后台（#177：source 由宿主判断）。 */
+  /** 现在这次调用算不算「主人开口」：最近 5 分钟有主人私聊消息算 owner，否则后台。 */
   function ownerSourceNow() {
     const chatId = ownerRoom(getConfig())
     const last = getLastOwnerChatAt()
@@ -45,7 +45,7 @@ export function createSubagent({ dsh, getConfig, agentFor, assertActive, capabil
 
   /**
    * 宿主给模块的委派入口：moduleId 由宿主注入、source 由宿主判断，
-   * 调用方传的 moduleId / source 一律不认（#177 复审第 1 条）。
+   * 调用方传的 moduleId / source 一律不认。
    */
   function subagentFor(moduleId: string) {
     return (name: string, title: string, prompt: string, opts: any = {}) => runSubagentTurn(name, title, prompt, { ...opts, moduleId, source: ownerSourceNow() })
@@ -58,7 +58,7 @@ export function createSubagent({ dsh, getConfig, agentFor, assertActive, capabil
    */
   async function runSubagentTurn(name: string, title: string, prompt: string, { timeoutMs = 600000, moduleId = '', source = null }: RunSubagentTurnOptions = {}) {
     assertActive()
-    // 权限边界（#177）：① 模块必须在 capabilities 里声明 plugin-internals；
+    // 权限边界：① 模块必须在 capabilities 里声明 plugin-internals；
     // ② 必须带「主人开口」的来源；③ 后台调用只有 config.subagentBackground=true 才放行。
     const caps = typeof capabilitiesOf === 'function' ? capabilitiesOf(moduleId) : []
     if (!moduleId || !Array.isArray(caps) || !caps.includes('plugin-internals')) {

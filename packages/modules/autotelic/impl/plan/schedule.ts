@@ -18,13 +18,9 @@ import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { quietWindowOf } from '../../../../../src/core/support/time/time-window.ts'
 import { inQuietHours, quietEndAfter, nextDayStartAfter, bestReplyHourShift } from '../../../../../src/core/support/time/clock.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ScheduleConfigOptions = Partial<Record<'enabled' | 'awakeFrom' | 'awakeTo' | 'minIntervalMinutes' | 'maxIntervalMinutes' | 'maxPerDay' | 'igniteCooldownMinutes', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ComputeNextFireOptions = Partial<Record<'now' | 'cfg' | 'lastRunAt' | 'countToday' | 'replyHours' | 'random', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateScheduleOptions = Partial<Record<'settings' | 'file' | 'run' | 'now' | 'random' | 'hooks', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type PerformOptions = Partial<Record<'scheduled', any>>
 
 const MINUTE = 60_000

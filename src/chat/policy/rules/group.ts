@@ -151,7 +151,7 @@ export function decideGroupReply(p) {
 
 /**
  * 这一批要自动引用并 @ 谁。只有一个人在说话时才自动：多人时她回的可能是别人的话，
- * 自动 @ 会把话安到错的人头上（#160）；想回某一条她自己会用编号引用。
+ * 自动 @ 会把话安到错的人头上；想回某一条她自己会用编号引用。
  */
 export function pickAutoReply(fresh) {
   if (new Set(fresh.map((x) => x.uid)).size !== 1) return null
@@ -173,7 +173,7 @@ export function engagedHint(run = 0) {
   return `（这段没人提到你。${said}不想接就不接，只回 [沉默]，想停就停，不用找理由。大量重复、没意思的话题不用接，大家在聊自己的、没人接你的话，也该停了；真有话想说再说）`
 }
 
-/** 同一段里有重名的人时提醒她按 QQ 号分：名字一样时她很容易忽略括号（#160）。 */
+/** 同一段里有重名的人时提醒她按 QQ 号分：名字一样时她很容易忽略括号。 */
 export function sameNameNote(lines) {
   const byName = new Map()
   for (const x of lines) {

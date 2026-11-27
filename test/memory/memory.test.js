@@ -64,9 +64,8 @@ before(async () => {
   mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } })
 })
 
-test('默认一天整理两次；老配置的单个时间自动变成两个', () => {
+test('默认一天整理两次', () => {
   assert.deepEqual(normalize({}).memory.consolidateTimes, ['04:00', '16:00'])
-  assert.deepEqual(normalize({ memory: { consolidateAt: '03:30' } }).memory.consolidateTimes, ['03:30', '15:30'])
 })
 
 test('整理：提炼记忆、相处经验和说话方式；同一天再整理只处理新增的聊天', async () => {

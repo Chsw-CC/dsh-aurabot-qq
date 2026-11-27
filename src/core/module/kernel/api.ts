@@ -103,7 +103,7 @@ export function createApi(deps: ApiDeps) {
       if (!isObj(patch)) throw new TypeError('core.setConfig 需要配置对象')
       return setConfig(deepMerge(getConfig(), patch))
     }, () => active() || (rec.cleaning && !live.has(rec.key)))
-    // 模块拿到的 core：hub 换成「宿主按模块身份封装」的白名单副本（三审 #177：原型链斩断，
+    // 模块拿到的 core：hub 换成「宿主按模块身份封装」的白名单副本（三审 原型链斩断，
     // 模块摸不到原始 runSubagentTurn / subagentFor）；core 本体用 Proxy 转发，
     // getPrototypeOf 也掐断，防 getPrototypeOf(api.core).hub 绕回原始入口。
     const bridgeActive = () => active() && isUserOn() && isEnabled(id)

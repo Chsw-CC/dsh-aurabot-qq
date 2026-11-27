@@ -2,8 +2,6 @@ import { mkdirSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs
 import { join, basename } from 'node:path'
 import { readZip } from '../../audio/zip.ts'
 
-
-
 /** models 目录里的音色：[{id, pth, index}]，同名 .index 可选。 */
 export function listVoices(modelsDir) {
   let names = []
@@ -68,7 +66,7 @@ export function deleteVoice(modelsDir, id) {
 /** 缓存目录只留最新的 keep 个文件。 */
 export function pruneCache(dir, keep) {
   let files = []
-  // 只按成品 mp3 计数；旁边记变调的 .json 跟着成品一起删（#10）
+  // 只按成品 mp3 计数；旁边记变调的 .json 跟着成品一起删
   try { files = readdirSync(dir).filter((n) => !n.endsWith('.mp3.json')).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })) } catch (error) { return 0 }
   const old = files.sort((a, b) => b.t - a.t).slice(keep)
   for (const f of old) { rmSync(join(dir, f.n), { force: true }); rmSync(join(dir, f.n + '.json'), { force: true }) }

@@ -3,9 +3,7 @@
 
 import { createCipheriv, randomBytes } from 'node:crypto'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SearchSongsOptions = Partial<Record<'cookie' | 'limit', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SongUrlOptions = Partial<Record<'cookie', any>>
 
 const PRESET_KEY = '0CoJUm6Qyw8W8jud'

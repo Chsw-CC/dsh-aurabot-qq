@@ -18,11 +18,8 @@ import {
 } from '../engine/index.ts'
 import { normalizeEmotions, resolveEmotion } from '../../../../../src/persona/emotions.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type PurposeConfigOptions = Partial<Record<'speakUp' | 'ext' | 'enabled' | 'owners' | 'ownerName', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
 import { MINUTE, MOOD_PREFIX, SILENCE, clip, clampInt, purposeConfig, cleanReply } from './config.ts'
@@ -311,7 +308,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     if (channel?.busy()) return { outcome: 'skipped-busy' }
     const cooldown = !channel && hub.systemSessionCooldown?.('purpose', { key: friend })
     if (cooldown) return { outcome: 'skipped-cooldown', retryAt: cooldown.retryAt }
-    // 迁进私聊会话之后（#446），会话故障的退避是记在 `private:<QQ>` 上的，不是 `system:purpose`。
+    // 迁进私聊会话之后，会话故障的退避是记在 `private:<QQ>` 上的，不是 `system:purpose`。
     // 这里必须先查它：否则第一次挂载失败之后每个 tick 都会重新 prepare、重算驱动力/目标并落盘，
     // 把状态文件改得面目全非（实测会把 drives 一路推高），而实际一条消息都发不出去。
     const cfg = getConfig()
@@ -371,7 +368,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
         raw = await channel.generate(prompt)
       } else if (inChat) {
         // 在这一轮真正的私聊会话里生成：她看到的上下文就是这段聊天本身，
-        // DSH 注入的 elapsed 也就天然是这段私聊的真实静默时长（#446 的核心）。
+        // DSH 注入的 elapsed 也就天然是这段私聊的真实静默时长。
         // suppressDelivery：原文末尾带「内部备忘」（【目的】/【状态】/【待续】），
         // 直接让 hub 投递会把备忘泄到 QQ 里；所以拿回原文，照旧过 cleanReply 再由下面选载体投递。
         const r = await hub.runTurnInChat(chatIdOf(cfg, friend), prompt, {
@@ -429,7 +426,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
           // 同时仍照旧走总开关 / 调试模式 / 禁言。
           const cred = friend ? null : engineCredential() // 朋友各有各的账本，仍走引擎自己直投
           // 不带 own:true：这条是别处（目的回合）发的，hub 只把「实际成功发出」的文本记进 saidElsewhere，
-          // 主人在 QQ 私聊回复时补进她的上下文（#133 同款桥接；#211 review 后改为按真发出结果记）。
+          // 主人私聊回复时补进她的上下文，按真发出结果记。
           const deliverOpts: Record<string, any> = { userText: MOOD_PREFIX }
           if (cred) { deliverOpts.enginePolicy = cred; deliverOpts.enginePolicyName = 'purpose' }
           const r = await hub.deliver(chatIdOf(cfg, friend), text, deliverOpts)
@@ -539,7 +536,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   /** 主人和白名单的朋友各算各的，一次最多找一个人，不一口气群发。
    *  人格卡的性格覆写（胆量/话多/黏人地板）只作用于主人这条线；朋友的排程沿用基础配置。 */
   async function tick() {
-    // 小闹钟优先（P2b 迁入）：到点的闹钟先于目的回合同；闸门（总开关/目的引擎/小闹钟开关）在 tickReminders 内判
+    // 小闹钟优先：到点的闹钟先于目的回合同；闸门（总开关/目的引擎/小闹钟开关）在 tickReminders 内判
     if (channel && !channel.available()) return false
     if (await tickReminders()) return true
     const cfg = getConfig()
@@ -578,7 +575,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       nextFireAt: normalized.nextFireAt,
       lastOutcome: normalized.lastOutcome,
       lastPurpose: normalized.lastPurpose,
-      // 小闹钟（P2b 迁入）：面板/调试要看「她现在挂着哪些闹钟」
+      // 小闹钟：面板/调试要看「她现在挂着哪些闹钟」
       reminders: reminderList(),
     }
   }
@@ -618,7 +615,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   function drivesRule() {
     const cfg = getConfig()
     if (cfg.enabled === false) return ''
-    // P1/Q1 默认开：键缺省（undefined）也掺驱动；只有主人显式关过（false）才静默。
+    // 默认开：键缺省（undefined）也掺驱动；只有主人显式关过（false）才静默。
     if (!isOn(cfg.ext?.purpose)) return ''
     const s = readJson(stateFile(), null)
     if (!s) return ''

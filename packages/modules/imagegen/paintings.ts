@@ -9,11 +9,8 @@ import { basename, extname, isAbsolute, join, normalize, relative } from 'node:p
 import { dataDir, ensureDir } from '../../../src/core/store/index.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SavePaintingOptions = Partial<Record<'now', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ListPaintingsOptions = Partial<Record<'limit', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type OpenPaintFolderOptions = Partial<Record<'run' | 'platform', any>>
 
 const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif'])

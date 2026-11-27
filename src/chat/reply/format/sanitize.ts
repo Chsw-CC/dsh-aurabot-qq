@@ -7,9 +7,7 @@ import { fenceRanges } from './code-fences.ts'
 import { discardedElementRanges } from '../../../core/message/element/parse.ts'
 import { codeRanges, insideCode, toolTag, toolTextRanges, withoutToolRanges, mergeRanges } from './tool-ranges.ts'
 export { codeRanges, insideCode, hasInvalidVoiceMarkup } from './tool-ranges.ts'
-/** 迁移期选项对象：属性名固定，值由调用方传。 */
 export type ToolTextRangesOptions = Partial<Record<'ownerPrivate', any>>
-/** 迁移期选项对象：属性名固定，值由调用方传。 */
 export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>>
 
 export const SILENCE = '[沉默]'
@@ -209,7 +207,7 @@ export function isSilence(text) {
 
 /**
  * 收尾标点后面又跟了逗号（「。，」「！，」）：人格卡要求每句有收尾标点，模型想停顿时会再补一个逗号。
- * 只在紧邻的位置收掉逗号，正常的中文逗号不受影响；语音条和文字气泡共用这一份（#546）。
+ * 只在紧邻的位置收掉逗号，正常的中文逗号不受影响；语音条和文字气泡共用这一份。
  */
 export function tidyPunctuation(text) {
   const raw = String(text || '')
@@ -244,7 +242,7 @@ function silenceMarkRanges(text) {
 const POKE_CLOSE_TAG = /[ \t]*<\s*\/\s*poke\s*>[ \t]*/gi
 
 // 目的引擎内部备忘（【目的】【需求】【情绪】【感受】【类型】【状态】【待续】【持续】）。
-// #446 之后目的回合直接在她的聊天会话里跑，提示词模板和带备忘的回答会留在会话历史里；
+// 目的回合直接在她的聊天会话里跑，提示词模板和带备忘的回答会留在会话历史里；
 // 之后普通回复模型照猫画虎也写备忘，而普通回复不走目的模块的 cleanReply——
 // 所以统一出站清洗必须自己兜底（2026-11-19 实测：对方都看见「状态栏」并问起来了）。
 // 判据要保守：正文里出现 ≥2 个不同备忘头才当备忘块（只出现 1 个可能是真在聊「目的」二字），
@@ -427,7 +425,7 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
   // 这是所有出站口的**公共必经点**，放这里一次就覆盖 deliver / sendText / sendSegments / 语音 /
   // 模块快捷 API 全部出口，不必在每个出口各写一遍。
   const acpRanges = acpLeakRanges(raw)
-  // 图片句柄与真实附件路径（#518）同样在这一层一次收干净。
+  // 图片句柄与真实附件路径同样在这一层一次收干净。
   const imageRanges = imageHandleRanges(raw)
   const markupCuts = outboundMarkupRanges(raw, toolRanges)
   const noiseCount = toolRanges.length + contextRanges.length + markupCuts.length + acpRanges.length + imageRanges.length

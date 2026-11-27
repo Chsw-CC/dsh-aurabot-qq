@@ -21,13 +21,9 @@ import { randomUUID } from 'node:crypto'
 import { sameRoomKind } from '../../../../../src/core/bot/room.ts'
 import { DEFAULT_TAGS, isValidTag } from '../feedback/tags.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateObserveOptions = Partial<Record<'file' | 'now' | 'tagsOf' | 'minSalience' | 'flushMs' | 'maxBuffer' | 'maxText' | 'hooks', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type AppendOptions = Partial<Record<'source' | 'tag' | 'text' | 'salience' | 'ts', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ObserveCorrectionOptions = Partial<Record<'tag' | 'source', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ListOptions = Partial<Record<'since' | 'until' | 'source' | 'tag' | 'limit', any>>
 
 /** 观察来源的封闭集合。 */

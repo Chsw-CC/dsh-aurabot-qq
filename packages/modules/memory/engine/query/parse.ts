@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto'
 import { isPermanentTier } from './rules.ts'
 import { type NormalizeRelationOptions, type CompressionClustersOptions, isCurrent, saidTime, looksLikeRuleMemory } from './query.ts'
 
-
 /** 解析「回顾」的模型输出：{insights:[], style:[]}；老格式的纯数组当作 insights。 */
 export function parseReflection(out) {
   const str = (t) => String(typeof t === 'string' ? t : t?.text || '').trim()
@@ -79,7 +78,7 @@ export function normalizeRelation(x, { chatId = '', names = new Map(), owner = '
   const author = String(x.speaker || (isPrivateRoom(chatId) ? roomId(chatId) : ''))
   if (!names.has(author)) return null
   const who = names.get(author)
-  // 说话人是关系的一方、却被写成宾语时，按真实主客方向翻回来（#101）。
+  // 说话人是关系的一方、却被写成宾语时，按真实主客方向翻回来。
   if (who && obj === who && subj !== who) { [subj, obj] = [obj, subj]; [subjQq, objQq] = [objQq, subjQq] }
   if (author !== String(owner) && subjQq !== author && objQq !== author && subj !== who && obj !== who) return null
   return { id: randomUUID().slice(0, 8), subj, subjQq, pred, obj, objQq, chatId, speaker: author, at: Date.now() }

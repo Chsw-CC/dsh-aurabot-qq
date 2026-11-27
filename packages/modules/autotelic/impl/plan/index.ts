@@ -21,27 +21,16 @@ import { dirname } from 'node:path'
 import { rulesText } from '../exec/constraint.ts'
 import { DEFAULT_TAGS as SOURCE_TAGS } from '../feedback/tags.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildSystemPrefixOptions = Partial<Record<'personaSummary' | 'instinctExtra' | 'constraintRulesText', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type AssembleIntentInputOptions = Partial<Record<'prefix' | 'selfState' | 'skillIndex' | 'observations' | 'backgroundHistory' | 'maxInputTokens', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildIntentPromptOptions = Partial<Record<'selfState' | 'skillIndex' | 'observations', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ParseIntentsOptions = Partial<Record<'observations' | 'maxCandidates', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type TrimGateInputOptions = Partial<Record<'text' | 'maxInputTokens', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildGatePromptOptions = Partial<Record<'candidates' | 'constraintRulesText' | 'observations', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildTicketOptions = Partial<Record<'candidate' | 'index' | 'budget' | 'id' | 'now', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateDecisionLogOptions = Partial<Record<'file' | 'now', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreatePlannerOptions = Partial<Record<'decisionFile' | 'hub' | 'settings' | 'intentTurn' | 'gateTurn' | 'reviewTurn' | 'now' | 'rng' | 'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type DecideRoundOptions = Partial<Record<'round' | 'persona' | 'constraintRulesText' | 'observations' | 'selfState' | 'skillIndex' | 'backgroundHistory' | 'ticketBudget' | 'systemPrefix', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ReviewRoundOptions = Partial<Record<'decisionFile' | 'reviewTurn' | 'hub' | 'settings' | 'now' | 'log', any>>
 
 // ————— tag 封闭词表（§3.3：≤20 个，面板可维护，防换词绕过；抑制表与频控锚定其上） —————

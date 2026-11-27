@@ -3,7 +3,6 @@ import { DeliveryError, type DeliveryOutcome } from '../../../../../src/core/bot
 interface ErrorOptions { transport?: boolean; uncertain?: boolean }
 interface ErrorData { message?: string; wording?: string; retcode?: number | string; status?: string }
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CallOptions = Partial<Record<'timeoutMs' | 'retries', any>>
 
 // OneBot v11 客户端：HTTP 调接口，WS（Universal）收事件，断线自动重连。

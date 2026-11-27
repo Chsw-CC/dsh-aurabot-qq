@@ -18,18 +18,18 @@ export function ownerAuthorizationRevision(cfg) {
 }
 
 // vector.mode 是 normalize 里的不可枚举派生值；JSON.stringify 会丢掉它，
-// 面板切「本地/在线」就永远写不进 config.json（#520）。落盘前复制一份并把它变成可枚举字段。
+// 面板切「本地/在线」就永远写不进 config.json。落盘前复制一份并把它变成可枚举字段。
 function withVectorMode(c) {
   const mode = c?.memory?.vector?.mode
   // 只持久化用户显式选择过的 mode；默认 local 是从空 baseUrl 推出来的派生值，写盘后会
-  // 在下次 load 被误当成 modeExplicit=true，导致旧客户端只传 baseUrl 永远切不到在线（#520）。
+  // 在下次 load 被误当成 modeExplicit=true，导致旧客户端只传 baseUrl 永远切不到在线。
   if (!mode || c?.memory?.vector?.modeExplicit !== true) return c
   return { ...c, memory: { ...c.memory, vector: { ...c.memory.vector, mode } } }
 }
 
 export function saveConfig(cfg, previous = loadConfig()) {
   // 非枚举的 vector.mode 经 spread/structuredClone 会丢；调用方没显式带 mode 时，
-  // 沿用上一份权威配置的 mode，避免一次无关保存把「本地」又推回 baseUrl 推断的 remote（#520 复审）。
+  // 沿用上一份权威配置的 mode，避免一次无关保存把「本地」又推回 baseUrl 推断的 remote。
   const input = (() => {
     const hasMode = cfg?.memory?.vector && Object.hasOwn(cfg.memory.vector, 'mode')
     const prevMode = previous?.memory?.vector?.mode

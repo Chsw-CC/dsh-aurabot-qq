@@ -3,7 +3,6 @@ import { randomUUID } from 'node:crypto'
 import { fetchImage } from '../../../../../src/core/net/index.ts'
 import { pickShape } from '../../shape.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateCodexImageOptions = Partial<Record<'shape' | 'image', any>>
 
 function requestError(message, status?) { const error: any = new Error(message); error.imageRequestFailed = true; if (status) error.imageStatus = status; return error }

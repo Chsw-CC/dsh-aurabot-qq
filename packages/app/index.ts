@@ -66,7 +66,6 @@ import { BUILTINS } from '../index.ts'
 import { ensureDevBuild } from './support.ts'
 import { createHttp } from './http.ts'
 
-
 export const name = 'aurabot'
 export const inject = ['agents', 'sessions', 'webServer', 'timer', 'workspaceRegistry', 'attachments', 'systemPrompt', 'llm']
 
@@ -80,7 +79,7 @@ const PREFIX = '/aurabot/api'
 
 /**
  * 这个 DSH 会话是不是 Aurabot 的 QQ 聊天会话（私聊/群聊各对应一个 DSH 会话）。
- * 桌宠的干活状态只该跟 DSH 自己发起的活儿走，聊天回合不算（#184：每句聊天都弹完工气泡太吵）。
+ * 桌宠的干活状态只该跟 DSH 自己发起的活儿走，聊天回合不算。
  */
 export function isChatSession(hub, session) {
   try { return Boolean(session?.id && hub?.chatOfSession?.(session.id)) } catch (error) { return false }
@@ -351,7 +350,7 @@ export function apply(ctx) {
     return () => { try { if (typeof off === 'function') off() } catch (error) {} }
   }, 'aurabot: 危险命令确认')
 
-  // ---------- 自驱引擎审计（P0.5 地基）----------
+  // ---------- 自驱引擎审计----------
   // 「她可以骗主人，但不能骗账本」：她（system:autotelic* 会话）的工具调用全量机械落盘（哈希链）。
   // 三条硬规矩：只记录不放行（永远 return next()）；异步入队绝不同步写盘（pre-execute 是进程级
   // waterfall，同步写会拖住主人 GUI 里的工具调用）；失败静默（审计挂了不能影响正常聊天）。
@@ -426,7 +425,6 @@ export function apply(ctx) {
   booted.then(() => { if (!unloaded) bridge.refresh() })
   const { relay: noticeRelay, workspaceList, notifyApproval, noticeQuestion } = registerNoticeHandling({ ctx, getConfig, log, hub, approvalRelay })
 
-
   // ---------- 盯会话：一轮结束就发回 QQ ----------
   ctx.effect(() => {
     const off = ctx.on('session/event', (session, event) => {
@@ -438,7 +436,7 @@ export function apply(ctx) {
       // 自驱审计补记「结果」（pre-execute 只拿得到意图；tool/* 事件来了就记一条 outcome，失败静默）
       try { autotelicAudit.onSessionEvent(session, event) } catch (error) { log.debug?.('自驱审计补记失败：', error.message) }
       // 桌宠的「干活状态」动画 / 结束提醒：把同一条事件顺手转给 pet 模块（模块没开就是 null，纯旁路）
-      // QQ 聊天会话不转：聊天每句都有 turn/start→turn/end，桌宠会每句话弹一次「完工」气泡/动作（#184）
+      // QQ 聊天会话不转：聊天每句都有 turn/start→turn/end，桌宠会每句话弹一次「完工」气泡/动作
       try {
         if (!isChatSession(hub, session)) use('pet')?.onSessionEvent?.(session, event)
       } catch (error) { log.debug?.('桌宠状态联动出错：', error.message) }
@@ -483,7 +481,7 @@ export function apply(ctx) {
       // 模块关着时给个空壳，面板照常显示
       mood: moodSummary,
       stickers: { count: use('stickers')?.count?.() ?? 0 },
-      // P3：今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
+      // 今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
       speakUp: use('purpose')?.state?.() ?? { count: 0 },
       purpose: purposeOverview(),
       pet: petStatus(),
@@ -518,8 +516,8 @@ export function apply(ctx) {
     const pu = use('purpose')
     const ext: Record<string, any> = (cfg.ext && cfg.ext.purpose) || {}
     const sp: Record<string, any> = cfg.speakUp || {}
-    // P3：醒着窗口的读法与 purposeConfig 对齐（ext.purpose 覆写位优先、speakUp 兜底），
-    // 键仍冻结在 speakUp.awake*（Q3 拍板），只是概览展示别再绕过覆写位。
+    // 醒着窗口的读法与 purposeConfig 对齐（ext.purpose 覆写位优先、speakUp 兜底），
+    // 键仍冻结在 speakUp.awake*，只是概览展示别再绕过覆写位。
     const awakeFrom = Number.isFinite(ext.awakeFrom) ? ext.awakeFrom : (Number.isFinite(sp.awakeFrom) ? sp.awakeFrom : 8)
     const awakeTo = Number.isFinite(ext.awakeTo) ? ext.awakeTo : (Number.isFinite(sp.awakeTo) ? sp.awakeTo : 23)
     const quiet = quietWindowOf(awakeFrom, awakeTo)
@@ -592,7 +590,7 @@ export function apply(ctx) {
   const openFolder = (dir) => {
     mkdirSync(dir, { recursive: true })
     const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
-    // 子进程起不来是以 error 事件抛的，没人听就是未捕获异常，会把 DSH 整个带走（#135）
+    // 子进程起不来是以 error 事件抛的，没人听就是未捕获异常，会把 DSH 整个带走
     return new Promise((resolve) => {
       const child = spawn(opener, [dir], { detached: true, stdio: 'ignore', windowsHide: true })
       child.once('error', (error) => resolve({ ok: false, message: `打不开文件夹：${dir}（${error.message}）` }))

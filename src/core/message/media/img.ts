@@ -8,9 +8,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { mimeOf } from './inspect.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ShrinkImageOptions = Partial<Record<'timeoutMs', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ImageToolBlockOptions = Partial<Record<'ffmpegPath' | 'maxSide' | 'maxBytes' | 'log', any>>
 
 const resourcesPathOf = (): string => (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''

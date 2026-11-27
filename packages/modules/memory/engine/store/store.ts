@@ -4,9 +4,7 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateMemoryStorageOptions = Partial<Record<'directory' | 'log' | 'Database', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type WriteRowsOptions = Partial<Record<'verify', any>>
 
 let NativeDatabase

@@ -14,16 +14,13 @@ import { dataDir } from '../../store/index.ts'
 import type { SettingsField } from '../../config/shape/schema.ts'
 import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 interface StartOptions {
   replaces?: any
   /** 额外实例名；不写就是主实例（注册表键等于模块 id）。 */
   instance?: string
   [key: string]: any
 }
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type StopOptions = Partial<Record<'quiet', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RemoveModuleOptions = Partial<Record<'purge', any>>
 
 export * from '../loader.ts'
@@ -225,7 +222,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }
     live.set(key, rec)
     if (source !== 'builtin' || errors.get(key)?.source !== 'user') errors.delete(key)
-    generation++ // 新实例：会话里的工具要在下一轮重挂（issue #73）
+    generation++ // 新实例：会话里的工具要在下一轮重挂
     try {
       for (const name of def.inject ?? []) services.require(name)
       const api = makeApi(id, source, rec)
@@ -556,10 +553,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   /** 内置模块里没在跑的（关掉的、被替换的）。 */
   const builtinOff = () => new Set([...builtinDefs.keys()].filter((id) => live.get(id)?.source !== 'builtin'))
 
-
   /**
    * 模块声明的能力（package.json.aurabot.capabilities）：
-   * 内置模块没有清单就当未声明（[]）。子智能体委派这类「要本机权限」的能力靠它把关（一审 #177）。
+   * 内置模块没有清单就当未声明（[]）。子智能体委派这类「要本机权限」的能力靠它把关。
    */
   function capabilitiesOf(id) {
     const key = String(id || '')

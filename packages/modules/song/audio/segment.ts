@@ -1,7 +1,5 @@
-
-
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
-type ValidateSongClipOptions = Partial<Record<'startSec' | 'durationSec', any>>// 每次点歌的片段参数；不修改面板默认值，不影响旧的 /sing 用法。
+// 每次点歌的片段参数；不修改面板默认值，不影响旧的 /sing 用法。
+type ValidateSongClipOptions = Partial<Record<'startSec' | 'durationSec', any>>
 export class SongClipError extends Error {}
 
 export function validateSongClip({ startSec, durationSec } : ValidateSongClipOptions = {}, maxSec = 120) {

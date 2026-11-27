@@ -399,7 +399,6 @@ test('下载源：自动模式下官方源慢就用国内镜像；老配置自�
   assert.equal(await studio.shouldUseCnMirror('off', down), false)
   assert.equal(normalize({}).song.pypiMirror, 'auto')
   assert.equal(normalize({ song: { pypiMirror: '' } }).song.pypiMirror, 'auto')
-  assert.equal(normalize({ song: { pypiMirror: 'tuna' } }).song.pypiMirror, 'cn')
 })
 
 test('翻唱失败那句话：让她自己说，提示词带上歌名和真实原因、明说别念内部信息', async () => {

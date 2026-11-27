@@ -15,7 +15,6 @@ import { dataDir } from '../../../src/core/store/index.ts'
 import { personaScope, personaNow, personaDataDir, personaDataRoots, readPersona, safeId } from '../../../src/persona/personas.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SetupOptions = Partial<Record<'fetchImpl' | 'registerNativePreview', any>>
 
 /** 记忆库的对外形状：直接取 createMemoryStore 的返回值，代理和测试都跟着它走。 */

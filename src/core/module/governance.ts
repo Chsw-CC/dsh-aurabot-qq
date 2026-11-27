@@ -274,7 +274,7 @@ export function governScopedCall(core, id, name, args, log) {
 }
 
 /**
- * 给单个模块的 core：hub 下发「白名单副本」，原始委派入口不下发、也不可经原型链摸回（三审 #177）。
+ * 给单个模块的 core：hub 下发「白名单副本」，原始委派入口不下发、也不可经原型链摸回（三审）。
  * - scopedHub：平面对象，只转发 hub 的函数/取值器（跳过原始 runSubagentTurn / subagentFor），
  *   再补一个固定模块 id 的 runSubagentTurn；原型就是 Object.prototype，没有可逃逸的入口。
  * - 6 个发送函数额外过一层出站治理（moduleId 由宿主绑定，模块伪造不了；未注入服务时完全惰性）。
@@ -322,6 +322,6 @@ export function scopeCoreForModule(core, id, setCoreConfig, compat = null) {
       if (key === 'outbound') return undefined
       return Reflect.get(target, key, recv)
     },
-    getPrototypeOf() { return null }, // 摸原型拿回原始 hub 的路也堵死（三审 #177）
+    getPrototypeOf() { return null }, // 摸原型拿回原始 hub 的路也堵死（三审）
   })
 }

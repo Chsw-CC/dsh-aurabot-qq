@@ -40,7 +40,7 @@ export function createShortTerm(deps: Record<string, any>) {
     for (const [qq, rows] of groups) {
       if (!canProfile(qq)) continue
       if (calls >= EXTRACT_LIMIT || consolidationBusy() || shouldDeferBackground(getConfig())) break
-      // issue #376：短期印象也是模型调用，同样不能跟交互回合抢。
+      // 短期印象也是模型调用，同样不能跟交互回合抢。
       if (turnInProgress()) { noteTurnYield(); break }
       const last = Number(rows.at(-1).t)
       const old = shortTermOf(qq)

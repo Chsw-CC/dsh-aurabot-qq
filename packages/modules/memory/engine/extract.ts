@@ -180,7 +180,7 @@ export function createExtraction(deps: Record<string, any>) {
     // 推理模型可能把预算全花在思考上，一个字没写就被截断；有的模型思考关不掉，所以同时放宽预算
     if (!out) out = await ask({ reasoningEffort: 'off', maxTokens: EXTRACT_RETRY_TOKENS })
     let result = parseExtraction(out)
-    // 有输出但解析失败：多半是 1500 预算被截断（#346）。放宽预算重试一次，仍失败才报错。
+    // 有输出但解析失败：多半是 1500 预算被截断。放宽预算重试一次，仍失败才报错。
     if (!result && out && /[{[]/.test(out)) {
       // 只对「像 JSON 但被截断/格式坏了」的输出重试；完全没 JSON 的输出沿用原逻辑，交给下次整理。
       const retry = await ask({ reasoningEffort: 'off', maxTokens: EXTRACT_RETRY_TOKENS })

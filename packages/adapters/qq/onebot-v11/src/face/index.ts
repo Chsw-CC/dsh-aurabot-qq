@@ -4,7 +4,6 @@
 import { FACE_TABLE } from './table.ts'
 export { textToSegments, textToElements, stripFaceTags, speakableText, splitSpeakable } from '../../../../../../src/chat/reply/format/speech.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateFacesOptions = Partial<Record<'bot' | 'log', any>>
 
 /**
@@ -21,7 +20,6 @@ export const COMMON_FACES = (() => {
 
 /** 给她看的几个例子（提示词里用，别太长）。 */
 export const FACE_EXAMPLES = ['微笑', '呲牙', '偷笑', '捂脸', '斜眼笑', '笑哭', '吃瓜', '白眼', '委屈', '裂开', '摸鱼', '抱拳', '赞', 'OK']
-
 
 /**
  * 网关目录（{ packs: [{ pack_name, emojis: [{ q_sid, q_des, emoji_name_alias, is_super }] }] }）→ 名字 / 编号对照。

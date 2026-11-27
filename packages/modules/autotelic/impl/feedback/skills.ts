@@ -22,7 +22,7 @@
 // 本文件收 personaFile 路径参数，写前必先时间戳快照进 history/；写坏只影响附加段
 // （附加段用 HTML 注释成对标记，损坏可整体剥除，主卡正文不受影响）。
 //
-// 文件头旧接口：createSkills（P4.2 旧技能库）/ writeUserModule（P3.1 用户模块写入）
+// 文件头旧接口：createSkills（旧技能库）/ writeUserModule（用户模块写入）
 // 原样保留在文件尾——模块壳（packages/modules/autotelic/index.ts）与 autotelic-p3.test.js 还在用，
 // 迁移走 v5 接口是模块壳属主的事，这里不动它们的行为。
 
@@ -30,15 +30,10 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, copyFi
 import { join, dirname, basename } from 'node:path'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateSkillStoreOptions = Partial<Record<'now' | 'distill' | 'personaFile' | 'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type MoveDocOptions = Record<string, any>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CheckPromotionOptions = Partial<Record<'fromOutcome' | 'failed', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ReviseOptions = Partial<Record<'content' | 'title', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ResolveMethodOptions = Partial<Record<'kind' | 'keywords' | 'text' | 'want', any>>
 
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
@@ -553,12 +548,12 @@ export function createSkillStore(root, opts : CreateSkillStoreOptions = {}) {
 }
 
 // =====================================================================
-// 以下为旧接口（P3.1/P4.2），模块壳与 autotelic-p3.test.js 仍在用——行为原样保留。
+// 以下为旧接口，模块壳与 autotelic-p3.test.js 仍在用——行为原样保留。
 // =====================================================================
 
 const MAX_CODE = 256 * 1024
 
-/** 【旧】P4.2 技能库（manifest.json 口径）。v5 三层体系见 createSkillStore。 */
+/** 【旧】技能库（manifest.json 口径）。v5 三层体系见 createSkillStore。 */
 export function createSkills(dir) {
   const fileOf = (id) => join(dir, 'skills', id, 'manifest.json')
 
@@ -623,7 +618,7 @@ export function createSkills(dir) {
 }
 
 /**
- * 【旧】写用户模块（P3.1/P3.2）。dir = 用户模块根目录（plugins-data/aurabot/modules）。
+ * 【旧】写用户模块。dir = 用户模块根目录（plugins-data/aurabot/modules）。
  * 写入成功后由插件的 3 秒 watcher 自动热加载——这里不主动 reload（watcher 是唯一加载通道，别抢）。
  * @returns {{ok:boolean, why?:string, file?:string, note?:string}}
  */

@@ -20,7 +20,6 @@ import { dataDir } from '../../../src/core/store/index.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type PythonEnvOptions = Partial<Record<'force', any>>
 
 export const name = '自驱引擎（实验性）'
@@ -429,7 +428,7 @@ export function apply(ctx, config) {
     } catch (error) { log.debug?.('自驱：心跳出错：', error?.message) }
   }, '自驱引擎心跳')
 
-  // ---------- 她的手（P3/P4 保留，只在 system:autotelic* 的会话里出现） ----------
+  // ---------- 她的手（只在 system:autotelic* 的会话里出现） ----------
   const oldSkills = createSkills(ctx.dataDir())
   const userModulesDir = () => { try { return ctx.chat.modules.dir() } catch { return '' } }
   let envCache = null

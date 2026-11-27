@@ -249,7 +249,7 @@ export function createDeliver(deps: DeliverDeps) {
     const failures = []
     const interacted = new Set()
     const sentTexts = [] // 实际成功发出的文字/语音正文：桥接与返回值只认这些，没发出去的话不能算说过
-    // 实际发出去的条目（#349）：流水只能记这些。以前这里用的是「打算发的全部 items」，
+    // 实际发出去的条目：流水只能记这些。以前这里用的是「打算发的全部 items」，
     // 网关在中间断掉时后半截其实没发出去，流水却把全文记成「她说过的话」，
     // 事后既查不出哪段丢了，读 saidElsewhere / lastBotToOwner 的路径也会以为话说完了。
     const sentItems = []
@@ -260,7 +260,7 @@ export function createDeliver(deps: DeliverDeps) {
         const selected = it.replyTo?.startsWith('id:') ? turnRefs.get(it.replyTo.slice(3))
           : it.replyTo ? refs[it.replyTo] : (!explicit && i === firstSendable ? opts.autoReply : null)
         const replyId = selected?.mid
-        // 她自己引用了 @ 她的人就照常 @；自动回复只有一个人说话时才有（#160）
+        // 她自己引用了 @ 她的人就照常 @；自动回复只有一个人说话时才有
         const userId = selected && (selected.direct || opts.autoReply?.uid === selected.uid) ? selected.uid : undefined
         if (it.replyTo && !replyId) log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
         // 这条真发出去没有，看 outputScope 的 sent 计数有没有涨（sendSegments 只在真发/捕获时计数；
@@ -271,7 +271,7 @@ export function createDeliver(deps: DeliverDeps) {
           const asVoice = cfg.voice.enabled
           if (asVoice) await sendVoice(chatId, it.value, replyId, userId, opts)
           else await sendText(chatId, it.value, replyId, missedAt, userId)
-          // 手机客户端渲染媒体比文字慢，紧跟着发配文会被压到语音条上面。语音发完先停一下再发下一条（#546）。
+          // 手机客户端渲染媒体比文字慢，紧跟着发配文会被压到语音条上面。语音发完先停一下再发下一条。
           const next = items[i + 1]
           if (asVoice && !opts.simulate && next && (next.kind === 'text' || next.kind === 'image' || next.kind === 'sticker')) await pause(1200)
         } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId, userId)
@@ -306,7 +306,7 @@ export function createDeliver(deps: DeliverDeps) {
     if (sentTexts.length && typeof opts.onDelivered === 'function') {
       try { opts.onDelivered() } catch (error) { log.warn('发送回执处理出错：', error.message) }
     }
-    // #349：只把真的发出去的条目记成「她说过的话」。一条都没发出去时上面已经 return，这里不会再写空流水。
+    // 只把真的发出去的条目记成「她说过的话」。一条都没发出去时上面已经 return，这里不会再写空流水。
     const said = itemsToLine(sentItems, (q) => stickers.match(q))
     if (said) logChat(chatId, 'bot', said, '', { interaction: [...interacted] })
     // 部分失败要留痕：主人只看到「话说了一半」时，至少能在日志里看到少了几段。
@@ -315,14 +315,13 @@ export function createDeliver(deps: DeliverDeps) {
       log.warn(`${chatId}：这一轮有 ${unattempted}/${items.length} 段没发出去（${failures[0]}），流水只记了实际发出的 ${sentItems.length} 段`)
     }
     // 不是这个聊天自己那一轮发的（主人在私聊里让她去群里说、扩展模块代发）：记下来，下次这个聊天交给她时告诉她自己说过什么。
-    // 只记实际发出去的文本（sentTexts）——她没说出口的话不能算说过（#211 review）。
+    // 只记实际发出去的文本（sentTexts）——她没说出口的话不能算说过。
     if (!opts.own && sentTexts.length) saidElsewhere.set(chatId, [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: sentTexts.join(' ').slice(0, 300) }].slice(-5))
-    // #349：活动时间与「她刚跟主人说过」只认真发出去的条目。
+    // 活动时间与「她刚跟主人说过」只认真发出去的条目。
     noteTurnActivity(chatId, sentItems)
     onActivity?.({ kind: 'out', chatId, reply: text, userText: opts.userText || '' })
     return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
   }
-
 
   let outboundEngineResolver = null
   /**
@@ -396,8 +395,6 @@ export function createDeliver(deps: DeliverDeps) {
       }
     }
   }
-
-
 
   return {
     deliver, deliverWithEnginePolicy, deliverTurn, setOutboundEngineResolver, resolveEnginePolicy,

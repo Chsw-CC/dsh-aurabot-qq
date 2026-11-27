@@ -4,7 +4,6 @@ import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { readZip } from '../audio/zip.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type InstallLinuxUvOptions = Partial<Record<'arch' | 'fetcher' | 'note' | 'signal', any>>
 
 const WHEELS = {

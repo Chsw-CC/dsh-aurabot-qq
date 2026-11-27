@@ -1,9 +1,8 @@
+// DSH 要授权时，在主人 QQ 私聊里问一句，回复「确认」就批准这一次。
 import { isOwnerRoom } from '../core/config/owners.ts'
 import { roomId } from '../core/bot/room.ts'
 
-
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
-type CreateApprovalRelayOptions = Partial<Record<'getConfig' | 'deliver' | 'chatOfSession' | 'timeoutMs' | 'log', any>>// DSH 要授权时，在主人 QQ 私聊里问一句，回复「确认」就批准这一次（#162）。
+type CreateApprovalRelayOptions = Partial<Record<'getConfig' | 'deliver' | 'chatOfSession' | 'timeoutMs' | 'log', any>>
 // 只处理主人私聊会话发起的请求：别的会话照旧交给 DSH 界面。网页也同时能点，谁先答算谁。
 
 const APPROVE_RE = /^(确认|批准|同意|允许)$/
@@ -55,7 +54,7 @@ export function createApprovalRelay({ getConfig, deliver, chatOfSession, timeout
     return true
   }
 
-  /** QQ 不问的会话（开关关着、群聊、别人的私聊）：网页开着没人点时 DSH 会一直等，回合结束不了，后面的消息全堵死（#162）。 */
+  /** QQ 不问的会话（开关关着、群聊、别人的私聊）：网页开着没人点时 DSH 会一直等，回合结束不了，后面的消息全堵死。 */
   function withDeadline(request, next) {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

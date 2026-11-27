@@ -33,7 +33,7 @@ export const clampInt = (v, d, lo, hi) => {
 /**
  * 把 Aurabot 配置映射成引擎配置。
  * 醒着窗口（speakUp.awakeFrom/awakeTo）是唯一真相，引擎的安静时段由它派生；
- * 调参走本模块自己的设置面 cfg.ext.purpose.*（P1/Q1 拍板：默认开，见下）。
+ * 调参走本模块自己的设置面 cfg.ext.purpose.*。
  */
 export function purposeConfig(cfg : PurposeConfigOptions = {}) {
   const su = cfg.speakUp || {}
@@ -61,7 +61,7 @@ export function purposeConfig(cfg : PurposeConfigOptions = {}) {
     }),
     // 素材打分模型（面板「目的引擎」卡下拉选；不配 = 用关键词法，零额外成本）。
     scoringModel: normalizeSelection(ext.scoringModel),
-    // 追问开关（P1 翻键，方案 §2.1）：读保持双层兼容——ext.purpose.nudge 覆写位优先，
+    // 追问开关：读保持双层兼容——ext.purpose.nudge 覆写位优先，
     // 老用户的 speakUp.nudge 仍生效；两边都没设时默认开（与 speakUp.nudge 默认一致）。
     // 注意不能把 nudge 放进模块 defaults：defaults 填充会把 ext.purpose.nudge 落成 true，
     // 老用户「speakUp.nudge=false」的关断就会被覆写位洗掉。

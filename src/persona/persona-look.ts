@@ -4,9 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson, ensureDir } from '../core/store/index.ts'
 import { askModel, canSeeImages, type AskModelOptions } from '../core/llm/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type LookReferencesOptions = Partial<Record<'lazy', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type SaveLookImageOptions = Partial<Record<'imageId' | 'append', any>>
 
 export const MAX_LOOK_BYTES = 5 * 1024 * 1024

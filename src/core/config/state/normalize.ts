@@ -49,10 +49,9 @@ const bodyText = (v: unknown): string => {
 
 // 上报开关：总开关 + 按工作区的覆盖。工作区路径原样当键（调用方会先规范化），
 // 覆盖项只认布尔值，别的（0、''、null）一律当「没写」，跟随总开关。
-function normalizeNotice (v: unknown, legacyNotify: unknown): AurabotConfig['notice'] {
+function normalizeNotice (v: unknown): AurabotConfig['notice'] {
   const o = isObj(v) ? v : {}
-  const approvalDefault = legacyNotify === false ? false : true
-  const out: AurabotConfig['notice'] = { enabled: bool(o.enabled, true), approval: typeof o.approval === 'boolean' ? o.approval : approvalDefault, question: bool(o.question, true), windowSec: 8, workspaces: {} }
+  const out: AurabotConfig['notice'] = { enabled: bool(o.enabled, true), approval: bool(o.approval, true), question: bool(o.question, true), windowSec: 8, workspaces: {} }
   // 合并窗口：审批/选项请求到齐后等多久再推 QQ。范围 1 ~ 60 秒，默认 8（够几条一起到，又不至于太慢）
   const winSec = Number(o.windowSec)
   out.windowSec = Number.isFinite(winSec) ? Math.min(60, Math.max(1, Math.round(winSec))) : 8
@@ -89,8 +88,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.conversationContext = { enabled: bool(c.conversationContext?.enabled, false) }
   c.owners = ownersOf(raw || {})
   c.approvalNotify = bool(c.approvalNotify, true)
-  // 老配置只有 approvalNotify：没写过 notice 时用它当审批上报的默认值，免得更一次版本被重新打开
-  c.notice = normalizeNotice(isObj(raw?.notice) ? raw.notice : null, raw?.approvalNotify)
+  c.notice = normalizeNotice(raw?.notice)
   c.approvalViaChat = bool(c.approvalViaChat, true)
   // 等主人回复授权的时长：坏数据一律回 5 分钟；范围夹在 30 秒 ~ 30 分钟（太短来不及看，太长把回合堵死）
   const approvalSec = Number(c.approvalTimeoutSec)
@@ -294,12 +292,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.local.ffmpegPath = String(c.local.ffmpegPath || '').trim()
   delete (c as RawConfig).bili
   for (const key of ['douyin', 'heybox']) delete (c as RawConfig)[key]
-  delete c.mood.maxInjectPerDay // 旧版的「每天最多提醒几次」，现在心情明显时每轮都会带上
-  // 老配置只有一个 consolidateAt：换成两个时间点（它 + 12 小时后）
-  if (!Array.isArray(rawMemory.consolidateTimes) && rawMemory.consolidateAt) {
-    const [hh, mm] = hhmm(rawMemory.consolidateAt, '04:00').split(':').map(Number)
-    c.memory.consolidateTimes = [`${hh}:${String(mm).padStart(2, '0')}`, `${(hh + 12) % 24}:${String(mm).padStart(2, '0')}`]
-  }
+  delete c.mood.maxInjectPerDay
   delete c.memory.consolidateAt
   c.memory.consolidateTimes = [...new Set((Array.isArray(c.memory.consolidateTimes) ? c.memory.consolidateTimes : String(c.memory.consolidateTimes || '').split(/[\s,，]+/)).map((t) => hhmm(t, '')).filter(Boolean).map((t) => t.padStart(5, '0')))].sort().slice(0, 4)
   if (!c.memory.consolidateTimes.length) c.memory.consolidateTimes = ['04:00', '16:00']
@@ -381,7 +374,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   // 配置结构和 DEFAULTS 完全一致），也不会被写进配置文件「变成用户显式选择」，
   // 但 cfg.memory.vector.mode 仍能正常读。
   // rawVec.modeExplicit === false 表示这是 normalize 出来的对象（不是用户原始输入）：
-  // 再 normalize 时不要把派生 mode 误当成显式选择（#520 旧客户端兼容）。
+  // 再 normalize 时不要把派生 mode 误当成显式选择。
   const explicitMode = (declaredMode === 'remote' || declaredMode === 'local') && rawVec.modeExplicit !== false
   Object.defineProperty(vector, 'mode', {
     value: explicitMode ? declaredMode : (vector.baseUrl ? 'remote' : 'local'),
@@ -390,7 +383,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     configurable: true,
   })
   // 区分「用户明确选了 local/remote」和「没写 mode、按 baseUrl 推出来的默认」。
-  // 前者在 partial 保存时必须保留；后者要让老客户端只传 baseUrl 仍能切到 remote（#520 兼容）。
+  // 前者在 partial 保存时必须保留；后者要让老客户端只传 baseUrl 仍能切到 remote。
   Object.defineProperty(vector, 'modeExplicit', { value: explicitMode, enumerable: false, writable: true, configurable: true })
   if (!isObj(c.memory.rerank)) c.memory.rerank = structuredClone(DEFAULTS.memory.rerank)
   const rerank = c.memory.rerank
@@ -509,7 +502,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     .slice(0, 20)
   if (!isObj(c.imageGen.codex)) c.imageGen.codex = { ...DEFAULTS.imageGen.codex }
   const igx = c.imageGen.codex
-  // 只校验格式，不再按固定白名单改写：#256 —— 预设之外的合法模型名要原样保留，
+  // 只校验格式，不再按固定白名单改写：预设之外的合法模型名要原样保留，
   // 服务端到底支不支持由实际请求结果说话（静默换成别的模型比报错更难查）。
   igx.model = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,79}$/.test(String(igx.model || '').trim())
     ? String(igx.model).trim() : DEFAULTS.imageGen.codex.model
@@ -544,8 +537,6 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.song.vocalVolume = num(c.song.vocalVolume, 1, 0, 10)
   c.song.instVolume = num(c.song.instVolume, 0.8, 0, 10)
   if (!['auto', 'head'].includes(c.song.clipStart)) c.song.clipStart = 'auto'
-  // 老配置：'' 是以前的默认（没开），改成自动；tuna 是以前的「用镜像」
-  c.song.pypiMirror = { '': 'auto', tuna: 'cn' }[c.song.pypiMirror] ?? c.song.pypiMirror
   if (!['auto', 'cn', 'off'].includes(c.song.pypiMirror)) c.song.pypiMirror = 'auto'
   c.song.root = String(c.song.root || '').trim()
   // 云备份：owner/repo 去空格，令牌按密钥处理（SECRETS 里有登记）。
@@ -571,13 +562,6 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   }
   if (!isObj(c.ext)) c.ext = {}
   for (const k of Object.keys(c.ext)) if (!isObj(c.ext[k])) delete c.ext[k] // 传 null = 删掉这个模块的设置
-  // 兼容自驱引擎旧面板 bug（#512）：设置被写进 ext.autotelic[""]，把空键里的值并回父级。
-  const autotelicExt = c.ext.autotelic
-  if (isObj(autotelicExt) && isObj(autotelicExt[''])) {
-    const legacy = autotelicExt['']
-    delete autotelicExt['']
-    for (const [k, v] of Object.entries(legacy)) if (!Object.hasOwn(autotelicExt, k)) autotelicExt[k] = v
-  }
   c.safeMode = bool(c.safeMode, false)
   c.bridge.dshTools = bool(c.bridge.dshTools, false)
   c.bridge.http = bool(c.bridge.http, false)

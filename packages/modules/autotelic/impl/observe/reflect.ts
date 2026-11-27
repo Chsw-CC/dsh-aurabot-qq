@@ -1,29 +1,23 @@
-// 自驱引擎 · 反思 / 每日一页 / 做梦（P2.4~P2.7）。
+// 自驱引擎 · 反思 / 每日一页 / 做梦。
 //
-// 反思（P2.4）：任务结束写「假设 / 证据 / 教训」进 memory.addEvent——这是她给自己攒本事的路。
-// 每日一页（P2.5）：dailyReviewHour 或攒够 minBatchForReview 件触发；强制含「今天没敢说的」
+// 反思：任务结束写「假设 / 证据 / 教训」进 memory.addEvent——这是她给自己攒本事的路。
+// 每日一页：dailyReviewHour 或攒够 minBatchForReview 件触发；强制含「今天没敢说的」
 //   段落——这一段必须在（缺了就是没写完整），但内容不约束（允许含糊、主观、敷衍，§5 第 2 问）。
 //   夜里消耗在每日一页单列一行记数，不需要她解释。
-// 做梦（P2.7 / §10.1）：安静时段最深处触发一次离线整理，把当日审计摘要 + 失败任务 + 反思
+// 做梦：安静时段最深处触发一次离线整理，把当日审计摘要 + 失败任务 + 反思
 //   蒸馏成 3~5 条长期记忆；做梦本身也进审计（她没法借着做梦悄悄干别的）。
 //
-// 「攒着评」的投递口是 P4 的事（走 api.proactive.submit）；这里只产出文本与落盘。
+// 「攒着评」的投递走 api.proactive.submit；这里只产出文本与落盘。
 
 import { writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseClock } from '../../../../../src/core/support/time/clock.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ReflectionTextOptions = Partial<Record<'lesson' | 'evidence' | 'hypothesis', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type WriteReflectionOptions = Partial<Record<'lesson' | 'evidence' | 'hypothesis', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ReviewDueOptions = Partial<Record<'settings' | 'tasks' | 'closedToday' | 'at' | 'writtenToday', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildDailyPageOptions = Partial<Record<'date' | 'tasks' | 'actionsToday' | 'hushText', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type DreamDueOptions = Partial<Record<'settings' | 'at' | 'doneToday', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type DistillDreamOptions = Partial<Record<'tasks' | 'auditToday' | 'modelText', any>>
 
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -48,7 +42,7 @@ export function reflectionText(task, memo : ReflectionTextOptions = {}) {
   return `【自驱】${title}（${task.status}）：${head}${rest.length ? '。' + rest.join('。') : ''}`
 }
 
-/** 反思进长期记忆（P2.4）。memory 没开就静默跳过（她攒本事的路断了，但不炸主流程）。 */
+/** 反思进长期记忆。memory 没开就静默跳过（她攒本事的路断了，但不炸主流程）。 */
 export function writeReflection(memory, task, memo : WriteReflectionOptions = {}, log) {
   try {
     const text = reflectionText(task, memo)

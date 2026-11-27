@@ -4,7 +4,6 @@ import { dataDir } from '../../../src/core/store/index.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fetchImage } from '../../../src/core/net/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RequestJsonOptions = Partial<Record<'label' | 'method' | 'headers' | 'body' | 'timeoutMs' | 'retry' | 'signal', any>>
 
 /** 脚本的返回值统一成文件路径：字符串或 { file }。 */
@@ -13,7 +12,6 @@ export const videoFile = (r) => String(typeof r === 'string' ? r : r?.file || ''
 export const MINIMAX_MODELS = ['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite', 'MiniMax-H3-Max']
 export const RESOLUTIONS = ['480P', '768P', '2K']
 export const RATIOS = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', 'adaptive']
-
 
 /** 模板里的 {xxx} 换成 URL 编码后的值；不认识的占位符原样保留。 */
 export function fillUrl(tpl, vars) {

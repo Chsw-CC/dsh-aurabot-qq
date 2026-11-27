@@ -30,7 +30,7 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
     // 时间戳可能同一毫秒：直接取上一轮之后的消息，避免紧接着到达的消息丢失。
     const fresh = buf.filter((x) => !x.fed).slice(-20)
     const older = buf.filter((x) => x.fed).slice(-8)
-    // 这一段里还没转完的群语音：等它一下，免得交给她时那条只有空正文（#197）
+    // 这一段里还没转完的群语音：等它一下，免得交给她时那条只有空正文
     const pendingVoices = fresh.filter((x) => x.voicePromise && !x.voiceText).map((x) => x.voicePromise)
     if (pendingVoices.length) await Promise.all(pendingVoices)
     check()

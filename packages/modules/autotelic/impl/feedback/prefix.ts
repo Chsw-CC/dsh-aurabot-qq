@@ -15,9 +15,7 @@
 
 import { createHash } from 'node:crypto'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type BuildPrefixOptions = Partial<Record<'personaSummary' | 'instincts' | 'constraints', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type KeyOfOptions = Partial<Record<'personaSummary' | 'instincts' | 'constraints', any>>
 
 const SECTION_SEP = '\n\n'

@@ -18,15 +18,10 @@
 import { appendFileSync } from 'node:fs'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateFeedbackOptions = Partial<Record<'file' | 'decisionsFile' | 'settings' | 'now' | 'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type IngestCorrectionOptions = Partial<Record<'at' | 'tags', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RecordDeliveryOptions = Partial<Record<'id' | 'tag' | 'text' | 'at', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RecordRoundOptions = Partial<Record<'dead' | 'at', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type RecordStopOptions = Partial<Record<'at', any>>
 
 const HOUR = 3600_000

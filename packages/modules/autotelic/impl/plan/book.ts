@@ -1,4 +1,4 @@
-// 自驱引擎 · 任务账本（P1.3）。
+// 自驱引擎 · 任务账本。
 // 「事办成没有」的结算口径（讨论笔记 §1）：主人不参与也成立。
 // 状态机：active → done / failed / blocked / abandoned；步数与预算有硬上限；重启恢复把在途改判 failed。
 // 落盘 ledger.json（writeJson 原子写）；纯数据 + 注入式依赖，可单测。
@@ -6,11 +6,8 @@
 import { randomUUID } from 'node:crypto'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateBookOptions = Partial<Record<'file' | 'now' | 'maxActive' | 'maxSteps' | 'actionsPerHour' | 'log', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type EndStepOptions = Partial<Record<'ok' | 'why' | 'observation', any>>
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type ScreenVetoOptions = Partial<Record<'id' | 'why' | 'title' | 'fp', any>>
 
 export const TASK_STATUSES = Object.freeze(['active', 'done', 'failed', 'blocked', 'abandoned'])
@@ -80,7 +77,7 @@ export function createBook({ file = '', now = () => Date.now(), maxActive = MAX_
   let dirty = false
   restartRecovery()
   pruneLedger()
-  if (dirty) save() // 只在真的改过状态才落盘：预览构造账本时不能产生 IO（P1.5 零副作用）
+  if (dirty) save() // 只在真的改过状态才落盘：预览构造账本时不能产生 IO
 
   return {
     /** 全量（面板用）。 */
@@ -95,7 +92,7 @@ export function createBook({ file = '', now = () => Date.now(), maxActive = MAX_
       save()
     },
 
-    /** 预算（§3 P1 验收 7）：最近一小时内动作数。 */
+    /** 预算：最近一小时内动作数。 */
     actionsInLastHour(at = nowOf({ now })) {
       return state.actions.filter((n) => at - n < 3600_000).length
     },
@@ -192,7 +189,7 @@ export function createBook({ file = '', now = () => Date.now(), maxActive = MAX_
     },
 
     /**
-     * 死循环熔断（P1.4，验收 6）：对 (tool,args,observation) 算指纹，同任务内同指纹第 2 次 → abandoned。
+     * 死循环熔断：对 (tool,args,observation) 算指纹，同任务内同指纹第 2 次 → abandoned。
      * @returns {{looped:boolean, abandoned:boolean}}
      */
     guardLoop(taskId, fingerprint) {

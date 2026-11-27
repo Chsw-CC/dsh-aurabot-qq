@@ -8,8 +8,6 @@ import { roomId } from '../core/bot/room.ts'
 // 为什么放在 tools/pre-execute 这一层：DSH 在工具真正执行前会走这个 waterfall，
 // 这里返回 deny 就不会执行，能拿到「命令原文」，比只靠提示词可靠。
 
-
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateDangerGuardOptions = Partial<Record<'getConfig' | 'deliver' | 'chatOfSession' | 'isOwnedSession' | 'timeoutMs' | 'log', any>>
 
 const CONFIRM_RE = /^(确认|确认执行|同意|同意执行|允许|允许执行|可以|执行吧|放行|yes|y|ok)$/i

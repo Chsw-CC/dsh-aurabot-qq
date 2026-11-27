@@ -210,7 +210,7 @@ export function registerPetControls({
   // Electron 三键：安装（npmmirror 镜像）→ 启动（清 ELECTRON_RUN_AS_NODE 分离进程）→ 停止（杀 pid）
   // 远端直连模式（配了 publicBaseUrl）下安装/启动不再执行——服务器无桌面，spawn 无头 Electron 的坑从入口上消失，
   // 面板据 remoteClient:true 把这两键换成「下载客户端包」（/panel/pet/client-package）。
-  // 【首审 P2】还要看模块具备不具备 clientPackage 能力：装上的是旧版 pet（1.0.8 及以前）时，
+  // 还要看模块具备不具备 clientPackage 能力：装上的是旧版 pet（1.0.8 及以前）时，
   // 面板如果照旧提示「点下载客户端包」，用户点下去只会拿到 404/降级文案。这种情况下要说清楚是版本问题。
   const remotePetHint = () => {
     const pet = use('pet')
@@ -269,7 +269,7 @@ export function registerPetControls({
   })
   // 对外公网地址：保存 + 验证。验证 = 服务端向 <publicBaseUrl>/aurabot/api/state 发一次请求，
   // 回 200 且响应带本插件标识才算通；hairpin NAT 打不通自己的公网地址时可显式确认跳过验证。
-  // 【首审 P1-5 + 复审 P1-4】SSRF 收口，全部复用 core/net.js 的判定（不再手写正则）：
+  // SSRF 收口，全部复用 core/net.js 的判定（不再手写正则）：
   //   ① `assertPublicUrl`：域名要 **DNS 解析后**逐个 IP 校验——`https://[::ffff:127.0.0.1]`、
   //      解析到内网的公网域名都拦得住（旧手写正则只看字符串，这两条都漏）；
   //   ② 跨机必须 https（明文只放行本机回环，自测用）；
@@ -387,7 +387,7 @@ export function registerPetControls({
           answer(req, res, async () => {
             // 【安全】这一条不走 route()，必须自己过面板闸：包内嵌 host.json（含 bearer 令牌），
             // 公网上谁都能无鉴权下到就等于把桌宠令牌送出去。CSRF 闸也要过（一致性；GET 本身不受影响）。
-            // 复审 3·P1-1：还必须过 Host 校验——此前手动注册路由漏了 adminHostBlocked，
+            // 还必须过 Host 校验——此前手动注册路由漏了 adminHostBlocked，
             // 实测 socket 回环 + `Host: evil.example` 的 GET 能拿到含令牌的 zip（DNS rebinding 载体）。
             if (panelBlocked(req, res)) return undefined
             if (adminHostBlocked(req, res)) return undefined
@@ -397,7 +397,7 @@ export function registerPetControls({
               return { ok: false, available: false, message: '桌宠模块还没就绪，打不了客户端包' }
             const r = await Promise.resolve(pet.clientPackage())
             if (!r.ok) return { ok: false, message: r.message }
-            // 【安全 P2】内含 bearer 令牌：任何缓存层都不许留；文件名要清洗（模块来自磁盘，不完全可信）
+            // 内含 bearer 令牌：任何缓存层都不许留；文件名要清洗（模块来自磁盘，不完全可信）
             const safeName = String(r.filename || 'aurabot-pet-client.zip').replace(/[^\w.-]/g, '_')
             res.setHeader?.('content-type', 'application/zip')
             res.setHeader?.('content-disposition', `attachment; filename="${safeName}"`)

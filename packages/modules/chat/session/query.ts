@@ -33,7 +33,7 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     return findSession(key)?.chatId || ''
   }
 
-  // 重启后会话还没被第一条消息唤醒时，内存映射是空的：退回持久化的 聊天→会话 映射（#90 兜底）。
+  // 重启后会话还没被第一条消息唤醒时，内存映射是空的：退回持久化的 聊天→会话 映射兜底。
   // 各人格的会话表都要找：主人可能直接在 DSH 窗口里给不是当前人格的会话打字。
   function findSession(key: string): { chatId: string; persona: string } | null {
     for (const { id } of personaDataRoots(getConfig())) {

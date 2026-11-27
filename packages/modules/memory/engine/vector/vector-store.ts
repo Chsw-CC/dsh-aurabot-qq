@@ -5,7 +5,6 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-/** 迁移期选项对象：属性名固定，值按调用方传。 */
 type CreateVecStoreOptions = Partial<Record<'model', any>>
 
 const b64 = (f32) => Buffer.from(f32.buffer, f32.byteOffset, f32.byteLength).toString('base64')

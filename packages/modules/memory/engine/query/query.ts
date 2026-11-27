@@ -15,7 +15,6 @@ export type SearchOptions = MemoryVisibleOptions
 export type NormalizeRelationOptions = Partial<Record<'chatId' | 'names' | 'owner', any>>
 export type CompressionClustersOptions = Partial<Record<'now' | 'afterDays' | 'minItems', any>>
 
-
 export const NATIVE_MEMORY_VIEW = Symbol('nativeMemoryView')
 
 /** 自己不能变成第三人的档案；无主语字段时也挡住模型补出的「有个叫…的人」。 */
@@ -534,7 +533,7 @@ export const stamp = (t) => {
 
 /** 想起来的一条记忆怎么写给她：[什么时候] [关于谁] 内容。 */
 export function memoryLine(it, now = Date.now()) {
-  // 名字可能重名，带上 QQ 号才分得清是谁的事（#160）
+  // 名字可能重名，带上 QQ 号才分得清是谁的事
   const qq = /^\d+$/.test(String(it.about || '')) && !String(it.aboutName || '').includes(String(it.about)) ? `(${it.about})` : ''
   const status = it.status === 'hearsay' ? '听说' : it.status === 'guess' ? '可能' : ''
   // 带上出处：哪个群或私聊的事，减少张冠李戴
@@ -616,6 +615,5 @@ export function stripMemoryHints(text) {
   }
   return out.trim()
 }
-
 
 // ---------------- 记忆库 ----------------
