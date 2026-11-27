@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { expandMentions, hasMention } from '../../packages/modules/chat-bridge/qq/format/mentions.ts'
+import { expandMentions, hasMention } from '../../packages/modules/chat/format/mentions.ts'
 
 const members = [
   { user: { id: '10001', name: 'zyb' }, nick: '张小明（摸鱼仔）' },

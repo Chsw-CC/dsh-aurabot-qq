@@ -10,7 +10,7 @@ import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts
 import { readMemoryState } from '../helpers/memory-state.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { createConversationArchive } from '../../packages/modules/chat-bridge/recall.ts'
+import { createConversationArchive } from '../../packages/modules/chat/recall.ts'
 import { apply as applyMemory } from '../../packages/modules/memory/index.ts'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -411,7 +411,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [chatId]: { sessionId: oldSession, sessions: { live: oldSession, debug: debugSession } } } }))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, dryRun: true, setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { private: [ALICE, BOB] }, workspaceDir: join(dir, 'workspace'),
-    onebot, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
+    ext: { 'adapter-qq-onebot-v11': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
   const fake = createFakeDsh({ brain: async () => '' })
   try {
     const { apply } = await import('../../packages/app/index.ts')
@@ -461,7 +461,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
       { userId: BOB, createdAt: cutoff - 1, content: '其他人的群消息' },
     ]).map((message) => message.content), ['其他人的群消息'])
     api.setConfig({ ...api.getConfig(), dryRun: false })
-    const bot = api.onebot.bot
+    const bot = api.bots.list().find((entry) => entry.platform === 'qq')
     gateway.state.history = [
       { message_id: 1, time: Math.floor((cutoff - 1000) / 1000), message: 'QQ 历史里的旧消息' },
       { message_id: 2, message: 'QQ 历史里没有时间的消息' },

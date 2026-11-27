@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { createFakeDsh } from '../../helpers/fake-dsh.js'
 import { normalize } from '../../../src/core/config/index.ts'
 import { createHub } from '../../helpers/hub.js'
-import { createConversationArchive, queriesFor, retrieve } from '../../../packages/modules/chat-bridge/recall.ts'
+import { createConversationArchive, queriesFor, retrieve } from '../../../packages/modules/chat/recall.ts'
 import { memoryPromptRanges, promptFingerprint } from '../../../src/security/leak-guard.ts'
 
 const OWNER = '10000001', OTHER = '10000002', BOT = '20000002'

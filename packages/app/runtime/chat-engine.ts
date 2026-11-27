@@ -1,4 +1,4 @@
-import { createHub } from '../../modules/chat-bridge/index.ts'
+import { createHub } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
 
@@ -131,6 +131,7 @@ export function createChatEngines({ registry, create, log }) {
     get(_target, prop) {
       const name = String(prop)
       if (BY_ROOM.has(name)) return routed(ofRoom, name)
+      if (name === 'chatOfSession') return (sessionId) => ofSession(sessionId)?.chatOfSession(sessionId) ?? ''
       if (BY_SESSION.has(name)) return routed(ofSession, name)
       if (BY_CHAT.has(name)) return routed(ofChat, name)
       if (BROADCAST.has(name)) return (...args) => { let out; for (const hub of all()) out = hub[name](...args); return out }

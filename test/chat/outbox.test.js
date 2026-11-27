@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-outbox-'))
 
-const { createOutbox } = await import('../../packages/modules/chat-bridge/qq/delivery/outbox.ts')
+const { createOutbox } = await import('../../packages/modules/chat/delivery/outbox.ts')
 const log = { info () {}, warn () {}, debug () {} }
 const text = (content) => [{ type: 'text', attrs: { content } }]
 

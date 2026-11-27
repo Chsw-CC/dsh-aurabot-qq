@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { identityNote, flatHistory as formatHistory } from '../../packages/modules/chat-bridge/history.ts'
+import { identityNote, flatHistory as formatHistory } from '../../packages/modules/chat/history.ts'
 import { cleanOutboundText } from '../../src/chat/reply/index.ts'
 import { normalize } from '../../src/core/config/index.ts'
 const dir = mkdtempSync(join(tmpdir(), 'ab-identity-'))

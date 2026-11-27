@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { clockAt, clockLabel } from '../../src/chat/reply/index.ts'
-import { flatHistory as formatHistory } from '../../packages/modules/chat-bridge/history.ts'
+import { flatHistory as formatHistory } from '../../packages/modules/chat/history.ts'
 import { hubSource } from '../helpers/hub-source.js'
 
 test('钟点统一按东八区压成 HH:MM', () => {

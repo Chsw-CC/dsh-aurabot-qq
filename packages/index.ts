@@ -8,7 +8,7 @@ import * as modelSwitch from './modules/model-switch/index.ts'
 import * as llm from './modules/llm/index.ts'
 import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
-import * as chatBridge from './modules/chat-bridge/index.ts'
+import * as chat from './modules/chat/index.ts'
 import * as stickers from './modules/stickers/index.ts'
 import * as asr from './modules/asr/index.ts'
 import * as voice from './modules/voice/index.ts'
@@ -31,7 +31,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['llm', llm],
   ['model-switch', modelSwitch],
   ['persona', persona],
-  ['chat-bridge', chatBridge],
+  ['chat', chat],
   ['stickers', stickers],
   ['voice', voice],
   ['asr', asr],

@@ -508,7 +508,7 @@ test('注销函数重复调用不会删掉后来注册的同名工具和上下�
   assert.equal(agent.denied.has('shared'), false)
 })
 test('网关明确没连上时，发送失败的消息进补发队列', { timeout: 5000 }, async (t) => {
-  const { createOutbox } = await import('../../packages/modules/chat-bridge/qq/delivery/outbox.ts')
+  const { createOutbox } = await import('../../packages/modules/chat/delivery/outbox.ts')
   const dir = mkdtempSync(join(root, 'outbox-'))
   const outbox = createOutbox({ log: { info() {}, warn() {}, debug() {} }, file: join(dir, 'queue.json') })
   let calls = 0
@@ -552,7 +552,7 @@ test('用量接入：真实会话事件记一次，失败重试分别记，非 A
 test('QQ 私聊模型收到本轮消息 ID，按 Satori 引用且可关闭时间注入', async t => {
   const inputs = []
   const { hub, calls } = setup(t, {
-    cfg: config({ ext: { 'chat-bridge': { timeContext: false } } }),
+    cfg: config({ ext: { chat: { timeContext: false } } }),
     brain: async ({ text }) => { inputs.push(text); return '<quote id="1"/>收到' },
   })
   await hub.onMessage(event())

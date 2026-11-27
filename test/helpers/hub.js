@@ -1,4 +1,4 @@
-import { createHub as createEngine } from '../../packages/modules/chat-bridge/qq/index.ts'
+import { createHub as createEngine } from '../../packages/modules/chat/hub.ts'
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { inboundOf } from '../../packages/adapters/qq/onebot-v11/src/inbound.ts'
 import { chatNotice } from '../../packages/adapters/qq/onebot-v11/src/notices.ts'

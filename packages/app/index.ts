@@ -305,7 +305,7 @@ export function apply(ctx) {
   const dialogue = createDialogue({
     isOwner: session => isOwnerOf(getConfig(), session),
     tools: where => mods.buildTools(where, true),
-    generate: (prompt, turn) => generate({ ...prompt, module: 'chat-bridge', turn }),
+    generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn }),
   })
   mods = createModules({ ctx, core, deliverModule, chatLog: createPluginJournal(hub), getConfig, setConfig, logger, version: VERSION,
     builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'log-stream': logger, 'local-scripts': local } })
