@@ -1,6 +1,6 @@
 # AuraBot 插件接口（v2）
 
-插件是一个 ES 模块：具名导出 `name`、可选的 `Config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `modules/`，不要手改。
+插件是一个 ES 模块：具名导出 `name`、可选的 `config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `modules/`，不要手改。
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
@@ -11,7 +11,7 @@ import { Schema, type Ctx } from '@aurabot/plugin-api'
 
 export const name = '打招呼'
 
-export const Config = Schema.object({
+export const config = Schema.object({
   reply: Schema.string().default('你好呀～').description('回复内容'),
 })
 
@@ -32,7 +32,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | 导出 | 说明 |
 | --- | --- |
 | `name` / `version` / `description` | 面板显示 |
-| `Config` | `Schema.object({...})`；面板表单和默认值都从它派生 |
+| `config`（或 `Config`） | `Schema.object({...})`；面板表单和默认值都从它派生 |
 | `inject` | 依赖的服务名数组，服务就绪后才调用 `apply` |
 | `kind = 'adapter'` | 适配器插件 |
 | `reusable = true` | 允许多份配置（适配器默认开） |
@@ -206,7 +206,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 ```ts
 export const name = 'Example'
 export const kind = 'adapter'
-export const Config = Schema.object({ token: Schema.string().role('secret').required() })
+export const config = Schema.object({ token: Schema.string().role('secret').required() })
 
 export async function apply(ctx, config) {
   await ctx.adapter({
