@@ -248,6 +248,15 @@ export interface MiddlewareOptions {
   after?: string
 }
 
+/** 已注册指令的公开描述。 */
+export interface CommandInfo {
+  name: string
+  aliases: string[]
+  description: string
+  authority: number
+  module: string
+}
+
 export interface CommandActionContext {
   session: Session
   command: string
@@ -386,6 +395,93 @@ export declare class UnsupportedApiError extends Error {
   readonly code: 'UNSUPPORTED_API'
 }
 
+export interface ChatLine {
+  role: 'user' | 'assistant'
+  speaker: string
+  text: string
+  at?: number
+}
+
+/** `room-timeline` 服务：按 Bot 分房间的对话时间线。 */
+export interface RoomTimeline {
+  enabled(): boolean
+  read(target: Target, selfId: string, persona: string): { room: string; busy: boolean; revision: number; messages: ChatLine[] }
+  record(target: Target, selfId: string, persona: string, line: ChatLine): void
+}
+
+export interface MemoryWhere {
+  room: string
+  persona: string
+  user: string
+}
+
+/** `room-memory` 服务：房间内的长期记忆。 */
+export interface RoomMemory {
+  recall(where: MemoryWhere, query: string, limit: number): Array<{ id: string; text: string; changed: number }>
+  remember(where: MemoryWhere, text: string): { ok: boolean; id: string }
+  tools(where: MemoryWhere): ToolSpec[]
+}
+
+/** `persona` 服务：当前人格。 */
+export interface PersonaService {
+  current(): { id: string; name: string; body: string }
+}
+
+/** 适配器提供的表情表：服务名用 faceService(platform, botId)。 */
+export interface FaceTable {
+  idOf(name: string): string | number | undefined
+  nameOf(id: string | number): string | undefined
+}
+
+/** 适配器提供的平台表情包源：服务名用 stickerService(platform, botId)。 */
+export interface StickerSource {
+  selfId: string
+  active(): boolean
+  read(element: Element, maxBytes: number): Promise<Buffer>
+  add(path: string): Promise<string>
+  rename(id: string, name: string): Promise<void>
+  remove(id: string): Promise<void>
+  list(limit: number): Promise<string[]>
+}
+
+export declare function faceService(platform: string, botId: string): string
+export declare function stickerService(platform: string, botId: string): string
+export declare function roomKey(target: Target): string
+
+/** `ctx.chat`：聊天中枢的运行态。房间键用 roomKey(target)；没有聊天中枢时 available 为 false。 */
+export interface ChatFacade {
+  readonly available: boolean
+  readonly lastOwnerChatAt: number
+  readonly lastBotToOwner: { at: number; text: string }
+  lastPrivateAt(userId: string): number
+  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
+  chatLogDays(): string[]
+  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string }>
+  resetChat(room: string): unknown
+  runTurnInChat(room: string, prompt: string, options?: Record<string, unknown>): Promise<any>
+  runSystemTurn(key: string, title: string, prompt: string, options?: Record<string, unknown>): Promise<string>
+  chatOfSession(sessionId: string): string
+  speakersOf(sessionId: string): Array<{ userId: string; name?: string }>
+  deliver(room: string, text: string, options?: Record<string, unknown>): Promise<any>
+  sendText(room: string, text: string, ...rest: any[]): Promise<any>
+  sendSegments(room: string, elements: Element[], ...rest: any[]): Promise<any>
+  sendImage(room: string, file: string, ...rest: any[]): Promise<any>
+  sendFile(room: string, file: string, name?: string): Promise<any>
+  recentImages(room: string): any
+  transcribe(element: Element): Promise<string>
+  connections(): Array<{ platform: string; [key: string]: unknown }>
+  muted(room: string): boolean
+  mutedUntil(room: string): number | undefined
+  readonly persona: { current(): string }
+  [key: string]: any
+}
+
+export interface ProactiveFacade {
+  readonly available: boolean
+  submit(input: { text: string; itemId?: string; to?: string; link?: string; cause?: { kind: 'reply' | 'delegation' | 'background' } }): Promise<{ deliveryId: string | null; state: string }>
+  statusOf(deliveryId: string): { state: string } | null
+}
+
 export interface Services {
   get<T = any>(name: string): T | null
   has(name: string): boolean
@@ -417,9 +513,11 @@ export interface Ctx {
 
   /** 入站中间件，默认挂在 middleware 段。 */
   middleware(fn: Middleware, options?: MiddlewareOptions): () => void
-  /** 注册不经过 AI 的指令。官方插件需在配置里打开 registerCommands。 */
+  /** 注册不经过 AI 的指令。 */
   command(signature: string): CommandBuilder
   command(signature: string, handler: (session: Session, args: string) => unknown): () => void
+  /** 已注册的指令；给了会话就只列它有权用的。 */
+  commands(session?: Session): CommandInfo[]
   /** 注册给 AI 调用的工具：用户不能直接触发，要模型自己决定调用并传参。 */
   tool(builder: ToolSpec | ((where: ToolContext) => ToolSpec | ToolSpec[] | null)): () => void
   /** 每轮回复前追加一段上下文。 */
@@ -439,7 +537,17 @@ export interface Ctx {
   on(event: NoticeName, fn: (notice: PlatformNotice) => unknown): () => void
   on(event: string, fn: (...args: any[]) => unknown): () => void
 
+  /** 只处理这个平台的消息：ctx.platform('telegram').middleware(...)。返回同一 ctx 的收窄视图。 */
+  platform(name: string): Ctx
+  /** 只处理群 / 频道消息；给了 id 就再收窄到这一个。 */
+  guild(id?: string): Ctx
+  /** 只处理私聊。 */
+  private(): Ctx
+
   get<T = unknown>(id: string): T | null
+  /** 另一个模块导出对象的懒代理（对方晚加载也能用）。 */
+  lazy<T = unknown>(id: string): T
+  has(id: string): boolean
   provide(name: string, impl: any): () => void
   require<T = unknown>(name: string): T
   readonly services: Services
@@ -453,7 +561,14 @@ export interface Ctx {
   readonly generateImage: GenerateImage
   readonly generateVideo: GenerateVideo
   readonly llm: LlmFacade
-  readonly tts: TtsFacade
+  /** 宿主注入；未装语音模块时为空。 */
+  readonly tts?: TtsFacade
+  /** 聊天中枢。 */
+  readonly chat: ChatFacade
+  /** 出站治理：主动消息先过档位与预算。 */
+  readonly proactive: ProactiveFacade
+  /** DeepSeek Harness 原生 ctx。 */
+  readonly harness: Record<string, any>
   readonly bot: {
     (id?: string, platform?: string): Bot | undefined
     list(): Bot[]
