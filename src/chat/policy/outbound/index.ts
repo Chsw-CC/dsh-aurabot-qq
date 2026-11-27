@@ -8,8 +8,7 @@
 
 import { createLedger } from './ledger.ts'
 import { idempotentKey, isGovernedTarget, makeId, normalizeCause, normalizeTarget, readOwner, readTier, resolveConfig, textBytes } from './helpers.ts'
-import type { LedgerItem, OutboundStats } from './helpers.ts'
-import { ACTIVE_MODES, DEFAULT_TIER, KNOWN_STATES, LEGACY_ACTIVE_MODES, LEDGER_TTL_MS, MAX_TEXT_BYTES, POLICY_READY_STATE, RESERVE_REASONS } from './constants.ts'
+import { ACTIVE_MODES, LEGACY_ACTIVE_MODES, LEDGER_TTL_MS, MAX_TEXT_BYTES, POLICY_READY_STATE, RESERVE_REASONS } from './constants.ts'
 
 /** 出站治理的调用选项。 */
 export interface CreateOutboundPolicyOptions {
@@ -64,6 +63,8 @@ export type SubmitHostOptions = Omit<CreateOutboundPolicyOptions, 'dataDir'>
  *                                        条目发出去——模块只调 submit 即可，不必自己管投递与重试；
  *                                        不给则只记账（旧行为，模块自己按 statusOf 跟进）。
  */
+import { createStatus } from './status.ts'
+import { createDelivery } from './delivery.ts'
 export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   const getConfig = opts.getConfig
   const dataDir = opts.dataDir || null
@@ -72,6 +73,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   const hooks = opts.hooks || {}
   // 宿主投递器：由 hub 侧注入（一般是 (to, text) => hub.sendText(...)，带 outboundDone 免重复判定）
   let deliverer = typeof opts.send === 'function' ? opts.send : null
+  const currentDeliverer = () => deliverer
   // hooks.fsSync === false 时彻底不碰磁盘（测试用）；默认同步落盘
   const fsEnabled = hooks.fsSync !== false && Boolean(dataDir)
 
@@ -79,6 +81,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   const sources = new Map()
   /** 活跃策略源选择：'purpose' | 'auto'（auto=取 ready 的那个）；存量 'speakup' 归一化为 'purpose' */
   let activeMode = 'auto'
+  const currentMode = () => activeMode
   /** reserveId -> { policyName, key, deliveryId } —— 等待 commit/release 的预占 */
   const reservations = new Map()
   /** 已结算的 reserveId -> { outcome, at }（重复调用返回 settled，不抛错） */
@@ -555,101 +558,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
     }
   }
 
-  /**
-   * 把已落账的条目真正发出去，并把账本状态推进到位：
-   * pending → sending → sent / failed / uncertain。
-   *
-   * 返回体给调用方（模块）用：模块只需要判断 `state` 是否算发出去了，
-   * 不必自己关心发送、超时、状态回写这些事——这就是「不给模块加负担」的落点。
-   * 失败与结果未明的区分沿用 hub 的口径：明确失败（开关关着/调试模式/参数非法）算 failed，
-   * 网关超时这种「不知道发没发出去」算 uncertain，且不重试（避免重复打扰）。
-   */
-  function deliverItem(item) {
-    if (!item) return { deliveryId: null, state: 'unknown' }
-    if (!deliverer) return { deliveryId: item.deliveryId, state: item.state }
-    setState(item, 'sending')
-    saveLedger()
-    let result
-    try {
-      result = deliverer(item.to, item.text, { link: item.link, item })
-    } catch (err) {
-      // 同步抛错：这里**不能**一律当「明确失败」。投递器同步抛出的多半是网关/参数问题，
-      // 其中超时、断线这类「可能已经发出去了」必须算 uncertain（不退款、不重试），
-      // 否则会当作失败再发一遍，造成重复打扰。判据与异步分支共用一套。
-      return finishDeliverError(item, err)
-    }
-    // 异步结果：投递器返回 Promise 时等它；返回普通值也照常处理
-    if (result && typeof result.then === 'function') {
-      return result.then((r) => finishDeliver(item, r), (err) => finishDeliverError(item, err))
-    }
-    return finishDeliver(item, result)
-  }
-
-  /** 投递成功/明确失败的收尾。 */
-  function finishDeliver(item, result) {
-    // 投递器的约定：返回真值 = 已发出；返回 null/undefined/false = 没发出去。
-    // 抛错且是「结果不确定」类（超时/断线）由 finishDeliverError 处理。
-    if (result) {
-      setState(item, 'sent')
-      stats.committed++
-    } else {
-      setState(item, 'failed', { dropReason: 'deliverer-returned-falsey' })
-      stats.committed++
-    }
-    saveLedger()
-    settleForItem(item)
-    return { deliveryId: item.deliveryId, state: item.state }
-  }
-
-  /** 投递抛错的收尾：区分「明确失败」与「结果未明」，未明的不重试也不退款。 */
-  function finishDeliverError(item, err) {
-    const message = String(err && err.message ? err.message : err).slice(0, 200)
-    const uncertain = /超时|timeout|timed out|abort|ECONNRESET|断线|not connected|未连接/i.test(message)
-    setState(item, uncertain ? 'uncertain' : 'failed', { dropReason: message })
-    saveLedger()
-    stats.committed++
-    settleForItem(item)
-    log(`[outbound-policy] 投递${uncertain ? '结果未明' : '失败'}（${item.deliveryId}）：${message}`)
-    return { deliveryId: item.deliveryId, state: item.state }
-  }
-
-  /**
-   * 条目投递完成后结算它挂着的门闸预占。
-   * uncertain 一律按 uncertain 结算（不退款、不重试），与设计稿 §4 一致。
-   */
-  function settleForItem(item) {
-    if (!item || !item.key) return
-    const verdict = reservedByItem.get(item.key)
-    if (!verdict) return
-    reservedByItem.delete(item.key)
-    if (!verdict.reserveId) return
-    try {
-      const outcome = item.state === 'sent' ? 'sent' : item.state === 'uncertain' ? 'uncertain' : 'failed'
-      commit(verdict.reserveId, { deliveryId: item.deliveryId, outcome })
-    } catch (err) {
-      log(`[outbound-policy] 结算预占失败（${item.deliveryId}）：${err && err.message ? err.message : err}`)
-    }
-  }
-
-  /** submit 内部用：发一条刚落账的条目并返回结果。 */
-  function awaitDeliver(deliveryId) {
-    return deliverItem(getItem(deliveryId))
-  }
-
-  /**
-   * 异步补发：把账本里 pending 的条目重新尝试一遍（宿主可选调用，例如启动后恢复）。
-   * 只处理 pending，且**不改约**：过了 TTL 的已经被 sweepExpired 置 expired，不会发出去。
-   * 同一 deliveryId 不会被重复投递（发送前先置 sending）。
-   */
-  function flushPending(limit = 20) {
-    if (!deliverer) return { ok: true, flushed: 0, skipped: 0 }
-    sweepExpired()
-    const list = ledgerArray().filter((it) => it.state === 'pending').slice(0, Math.max(1, Number(limit) || 20))
-    for (const it of list) deliverItem(it)
-    saveLedger()
-    return { ok: true, flushed: list.length, skipped: 0 }
-  }
-
+  const { awaitDeliver, flushPending } = createDelivery({ log, currentDeliverer, reservedByItem, stats, saveLedger, getItem, ledgerArray, setState, sweepExpired, commit, submit })
   /**
    * 注入/替换实际投递函数（宿主在 hub 装配好之后调用）。
    * 传 null 可撤销（回到「只记账不投递」的旧行为，测试与降级用）。
@@ -660,104 +569,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
     return deliverer !== null
   }
 
-  /** 查一条投递的状态。 */
-  function statusOf(deliveryId) {
-    try {
-      const it = getItem(deliveryId)
-      if (!it) return { deliveryId: deliveryId === null || deliveryId === undefined ? null : String(deliveryId), state: 'unknown' }
-      return {
-        deliveryId: it.deliveryId,
-        state: it.state,
-        at: it.at,
-        updatedAt: it.updatedAt,
-        moduleId: it.moduleId,
-        itemId: it.itemId,
-        to: it.to,
-        channel: it.channel,
-        cause: it.cause,
-        managed: it.managed !== false,
-        ttl: it.ttl,
-        dropReason: it.dropReason ?? null,
-      }
-    } catch (err) {
-      stats.errors++
-      return { deliveryId: null, state: 'unknown' }
-    }
-  }
-
-  /** 账本快照（面板用），按 at 升序。 */
-  function ledgerSnapshot() {
-    try {
-      const dirty = sweepExpired()
-      if (dirty) saveLedger()
-      return ledgerArray().map((it) => ({ ...it }))
-    } catch (err) {
-      stats.errors++
-      log(`[outbound-policy] ledgerSnapshot 异常已收敛：${err && err.message ? err.message : err}`)
-      return []
-    }
-  }
-
-  /** 面板/日志读状态。 */
-  function status() {
-    try {
-      const cfg = resolveConfig(getConfig)
-      const tier = readTier(cfg)
-      // 惰性比对主人身份：变了先把旧 pending 作废，面板与判定口径一致
-      ensureOwnerFresh(readOwner(cfg))
-      const picked = pickSource()
-      const sourcesOut: Record<string, any> = {}
-      for (const [name, p] of sources.entries()) {
-        // 原因文本：设计稿 §8.1 要求面板能显示「为什么不在正常状态」。
-        // 策略源按需提供 lastReason（最近一次拒绝的 reason 键）或 stateReason（当前态原因描述）；
-        // 注意 reasonText(reason) 是「键→中文」的翻译函数，不能无参调用，所以这里不碰它。
-        // 两者都没有就如实给 null，不编造。
-        let reason = null
-        try {
-          const cur = p.stateReason !== null && p.stateReason !== undefined ? String(p.stateReason).trim() : ''
-          const last = p.lastReason !== null && p.lastReason !== undefined ? String(p.lastReason).trim() : ''
-          if (cur) reason = cur
-          else if (last) reason = typeof p.reasonText === 'function' ? String(p.reasonText(last) || last) : last
-        } catch (err) {
-          stats.errors++
-          log(`[outbound-policy] 策略源「${name}」取原因文本出错：${err && err.message ? err.message : err}`)
-        }
-        sourcesOut[name] = { state: stateOf(p), reason }
-      }
-      // 账本统计前先做一次 TTL 与上限维护（只读调用也不该返回脏数据）
-      if (sweepExpired()) saveLedger()
-      if (trimLedger()) saveLedger()
-      const byState: Record<string, any> = {}
-      for (const s of KNOWN_STATES) byState[s] = 0
-      for (const it of items.values()) {
-        byState[it.state] = (byState[it.state] || 0) + 1
-      }
-      let pending = 0
-      for (const it of items.values()) if (it.state === 'pending') pending++
-      const managed = tier !== 'pass' && Boolean(picked.policy) && Boolean(picked.ready)
-      return {
-        tier,
-        activePolicy: effectiveActiveName(),
-        activeMode,
-        sources: sourcesOut,
-        managed,
-        stats: { ...stats },
-        ledger: { pending, byState },
-      }
-    } catch (err) {
-      stats.errors++
-      log(`[outbound-policy] status 异常已收敛：${err && err.message ? err.message : err}`)
-      return {
-        tier: DEFAULT_TIER,
-        activePolicy: null,
-        activeMode,
-        sources: {},
-        managed: false,
-        stats: { ...stats },
-        ledger: { pending: 0, byState: {} },
-      }
-    }
-  }
+  const { statusOf, ledgerSnapshot, status } = createStatus({ getConfig, log, sources, currentMode, stats, items, saveLedger, getItem, ledgerArray, sweepExpired, trimLedger, stateOf, pickSource, effectiveActiveName, ensureOwnerFresh })
 
   // ── 供 hub/modules 复用的辅助面（契约 L102/L108 的接线基石） ────────────
 
