@@ -111,7 +111,7 @@ test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', as
   t.after(() => { work.resolve({ ok: true }); sending.resolve() })
   let entered = false
   const s = setup(t, {
-    cfg: config({ dryRun: false }),
+    cfg: config({}),
     brain: async ({ callTool }) => { await callTool('slow-probe', {}); return '' },
     hooks: { send: async (segments, info) => {
       if (info.note.includes('进度探针')) { entered = true; await sending.promise }
@@ -139,7 +139,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
   t.after(() => work.resolve({ ok: true }))
   let fake
   const s = setup(t, {
-    cfg: config({ dryRun: false }),
+    cfg: config({}),
     brain: async ({ callTool }) => {
       const agent = [...fake.agents.values()][0]
       // 她当轮正文写了「我去画」，同时工具先自己把 notice 发出去并登记 markSlowNotice
@@ -164,7 +164,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
 })
 
 function config(patch = {}) {
-  return normalize({ enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: BOT,
+  return normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: BOT,
     allow: { private: [OTHER], groups: [] }, voice: { enabled: false }, merge: { enabled: false },
     stickers: { collect: true, collectMode: 'ask', caption: false, autoChance: 0 },
     onebot: {}, ...patch })
@@ -372,7 +372,7 @@ test('卸载后不发文件，在途请求失败后也不进行 base64 回退', 
   const calls = []
   const file = join(root, 'lifecycle-file.txt')
   writeFileSync(file, '测试')
-  const s = setup(t, { cfg: config({ dryRun: false, files: { enabled: true, dirs: [root] } }),
+  const s = setup(t, { cfg: config({ files: { enabled: true, dirs: [root] } }),
     onebot: { async call(action, params) {
       calls.push({ action, params })
       entered.resolve()
@@ -394,7 +394,7 @@ test('发送挂钩等待中卸载，挂钩完成后不再向网关发送', { tim
   const entered = deferred()
   const gate = deferred()
   t.after(() => gate.resolve())
-  const { hub, calls } = setup(t, { cfg: config({ dryRun: false }), hooks: { send: async (message) => {
+  const { hub, calls } = setup(t, { cfg: config({}), hooks: { send: async (message) => {
     entered.resolve(); await gate.promise; return message
   } } })
   const work = hub.sendText(CHAT, '不应发出去')
@@ -412,7 +412,7 @@ test('回复拆条发送中卸载，已开始的请求结束后不再发送下�
   const sends = []
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(root, 'deliver-'))
   const fake = createFakeDsh({ brain: async () => '' })
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => config({ dryRun: false }),
+  const hub = createHub({ dsh: fake.ctx, getConfig: () => config({}),
     log: { info() {}, debug() {}, warn() {}, error() {} },
     onebot: { async call(action, params) { sends.push({ action, params }); entered.resolve(); await gate.promise; return { message_id: 1 } } } })
   t.after(() => { try { hub.dispose?.() } finally { fake.dispose() } })
@@ -429,7 +429,7 @@ test('卸载会停止私聊输入状态的定时更新', { timeout: 5000 }, asyn
   const entered = deferred()
   const gate = deferred()
   t.after(() => gate.resolve(''))
-  const { hub, calls } = setup(t, { cfg: config({ dryRun: false }), brain: async () => {
+  const { hub, calls } = setup(t, { cfg: config({}), brain: async () => {
     entered.resolve()
     return gate.promise
   } })
@@ -519,7 +519,7 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
       throw new OneBotError('send_private_msg', { message: '没连上 QQ 网关' }, { transport: true })
     },
   }
-  const { hub } = setup(t, { cfg: config({ dryRun: false }), onebot, outbox })
+  const { hub } = setup(t, { cfg: config({}), onebot, outbox })
   const r = await hub.sendText(`private:${OTHER}#qq/adapter-qq-onebot-v11`, '测试补发')
   assert.equal(r && r.queued, true, '确定没发出去的发送应返回 queued')
   assert.equal(calls, 0, '离线时不该再打网关')

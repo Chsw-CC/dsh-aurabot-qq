@@ -113,7 +113,6 @@ before(async () => {
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: false,
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: ['555', '556', '557', '558', '559'] },
@@ -992,7 +991,7 @@ test('试运行/调试下生图仍算画好了：存盘、有编号，只是没�
   const baseUrl = `http://127.0.0.1:${srv.address().port}/v1`
   const drawTurn = () => [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image'))
   try {
-    await fake.call('/save', { dryRun: true, imageGen: { enabled: true, baseUrl, model: 'test-model', apiKey: 'img-key-123456' } })
+    await fake.call('/save', { imageGen: { enabled: true, baseUrl, model: 'test-model', apiKey: 'img-key-123456' } })
     const before = drawTurn()
     mock.push(priv(OWNER, text('画一只鲸鱼')))
     await until(() => drawTurn() && drawTurn() !== before, 15000)
@@ -1002,7 +1001,7 @@ test('试运行/调试下生图仍算画好了：存盘、有编号，只是没�
     assert.match(String(r.message), /画作编号 #1/, '仍要给她画作编号')
     assert.match(String(r.message), /没真发到 QQ/, '如实说明没真发')
   } finally {
-    await fake.call('/save', { dryRun: false })
+    await fake.call('/save', {})
     srv.close()
   }
 })

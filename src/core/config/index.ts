@@ -2,6 +2,7 @@
 
 export * from './shape/defaults.ts'
 export * from './state/normalize.ts'
+export * from './state/switch.ts'
 export * from './state/persist.ts'
 export * from './state/secrets.ts'
 export * from './panel.ts'

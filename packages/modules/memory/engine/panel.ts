@@ -1,3 +1,4 @@
+import { isChatId } from '../../../../src/core/bot/id.ts'
 import { ownerId } from '../../../../src/core/config/owners.ts'
 import { roomId, isGroupRoom } from '../../../../src/core/bot/room.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
@@ -124,7 +125,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   /** 只改面板允许编辑的字段，保留旧画像的名字和其他元数据。 */
   function savePersonaPerson(qq, patch : SavePersonaPersonOptions = {}) {
     const id = String(qq || '')
-    if (!/^\d+$/.test(id)) return { ok: false, message: 'QQ 号不对' }
+    if (!isChatId(id)) return { ok: false, message: '用户 ID 不对' }
     const fields = ['alias', 'style', 'persona', 'handle', 'text']
     if (!remembers(id) && fields.some((key) => String(patch?.[key] || '').trim() && patch[key] !== load().profiles?.[id]?.[key])) return { ok: false, message: '先撤销不再记住，才能编辑人物印象' }
     if (!patch || ![...fields, 'tags'].some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }
@@ -198,7 +199,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     const exact = all.filter((p) => names(p).includes(want))
     const found = (exact.length ? exact : all.filter((p) => names(p).some((n) => n.includes(want)))).filter(allowed)
     if (!found.length) return { ok: true, message: `对「${want}」没什么印象` }
-    if (found.length > 1 && !exact.length) return { ok: true, message: '有几个人对得上：' + found.slice(0, 5).map((p) => `${personName(p)}(${p.qq})`).join('、') + '。换 QQ 号再查' }
+    if (found.length > 1 && !exact.length) return { ok: true, message: '有几个人对得上：' + found.slice(0, 5).map((p) => `${personName(p)}(${p.qq})`).join('、') + '。换用户 ID 再查' }
     const base = found[0]
     const full = ownerPrivate || mine.has(base.qq)
     const p = profileOf(base.qq) || {}

@@ -10,7 +10,6 @@ export const DEFAULT_TIER = 'pass'
 export const TIERS = ['pass', 'gate', 'broker']
 
 export const ACTIVE_MODES = ['purpose', 'auto']
-export const LEGACY_ACTIVE_MODES = { speakup: 'purpose' }
 export const POLICY_READY_STATE = 'ready'
 
 export const CAUSES = ['reply', 'delegation', 'background', 'unknown']

@@ -6,23 +6,13 @@ export const name = '目的引擎'
 
 export const version = '1.0.0'
 
-export const description = '像人一样主动找主人搭话：攒素材 → 记观察 → 立目标假设 → 挑一个候选，到点了才来找你。默认开启（主动搭话已并入目的引擎）；显式关过的不会被默认值洗回。'
+export const description = '像人一样主动找主人搭话：攒素材 → 记观察 → 立目标假设 → 挑一个候选，到点了才来找你。默认开启，显式关闭后不会被默认值覆盖。'
 
 export const tab = 'speakup'
 
 export { config } from './config.ts'
 
 export function apply(ctx, config) {
-  const seedCfg = ctx.root.config
-  const seedExt = (seedCfg.ext && seedCfg.ext.purpose) || {}
-  if (seedCfg.speakUp?.enabled === true && seedExt.enabled !== false && !seedExt.seededFromSpeakup) {
-    try {
-      ctx.root.update({ ext: { purpose: { enabled: true, seededFromSpeakup: true } } })
-      ctx.logger.info('主动搭话已并入目的引擎，已为你开启目的引擎（醒着时间/频率/白名单都沿用原设置）')
-    } catch (error) {
-      ctx.logger.warn('播种目的引擎开关失败（不影响本轮运行）：', error?.message)
-    }
-  }
   const purpose = createPurposeScheduler(ctx, {
     getConfig: ctx.root.read,
     setConfig: ctx.root.update,

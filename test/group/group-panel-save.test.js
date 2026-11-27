@@ -18,7 +18,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'aurabot-group-save-'))
   process.env.AURABOT_DATA_DIR = dir
   process.env.AURABOT_WORKSPACE = join(dir, 'workspace')
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: false, dryRun: true, setupDone: true,
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: false, setupDone: true,
     owners: [{ platform: 'qq', userId: '10000001' }], voice: { enabled: false },
     onebot: {} }))
   fake = createFakeDsh({ brain: async () => { throw new Error('设置保存不应开启对话') } })
@@ -32,7 +32,7 @@ test('面板草稿早于 /quiet：整次保存拒绝，不写其他字段', asyn
   const old = snapshot()
   await command('/quiet')
   const quiet = snapshot()
-  const r = await save({ group: old.group, dryRun: !quiet.dryRun, _groupSettingsBase: { group: old.group } })
+  const r = await save({ group: old.group, approvalTimeoutSec: 600, _groupSettingsBase: { group: old.group } })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'group_settings_conflict')
   assert.deepEqual(app.getConfig(), quiet)
@@ -40,9 +40,9 @@ test('面板草稿早于 /quiet：整次保存拒绝，不写其他字段', asyn
 })
 test('其他页面不携带未改的群设置：不妨碍 /quiet，也可保存其他项', async () => {
   const group = snapshot().group
-  assert.notEqual((await save({ dryRun: false })).ok, false)
+  assert.notEqual((await save({ approvalTimeoutSec: 600 })).ok, false)
   assert.deepEqual(app.getConfig().group, group)
-  assert.equal(app.getConfig().dryRun, false)
+  assert.equal(app.getConfig().approvalTimeoutSec, 600)
 })
 test('基线匹配可改窗口接话，空 overrides 可恢复继承；元数据不入配置', async () => {
   let base = snapshot().group
@@ -88,7 +88,7 @@ test('旧版和模块不带基线的局部保存继续可用', async () => {
 test('旁听名单混入文字、斜杠或连写多个号码时整次拒绝，不拼成另一个群号', async () => {
   const before = snapshot()
   for (const passiveGroups of [['12345/67890'], ['群30000003'], ['12'], ['3000000340000004'], null, { id: G }]) {
-    const r = await save({ memory: { passiveGroups }, dryRun: !before.dryRun })
+    const r = await save({ memory: { passiveGroups } })
     assert.equal(r.code, 'invalid_passive_groups')
     assert.deepEqual(app.getConfig(), before)
   }

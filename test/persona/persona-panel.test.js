@@ -409,7 +409,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
   const oldSession = 'old-alice-session'
   const debugSession = 'old-alice-debug-session'
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [chatId]: { sessionId: oldSession, sessions: { live: oldSession, debug: debugSession } } } }))
-  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, dryRun: true, setupDone: true,
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { private: [ALICE, BOB] }, workspaceDir: join(dir, 'workspace'),
     ext: { 'adapter-qq-onebot-v11': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
   const fake = createFakeDsh({ brain: async () => '' })
@@ -460,7 +460,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
       { userId: ALICE, createdAt: cutoff - 1, content: '旧群消息' },
       { userId: BOB, createdAt: cutoff - 1, content: '其他人的群消息' },
     ]).map((message) => message.content), ['其他人的群消息'])
-    api.setConfig({ ...api.getConfig(), dryRun: false })
+    api.setConfig({ ...api.getConfig() })
     const bot = api.bots.list().find((entry) => entry.platform === 'qq')
     gateway.state.history = [
       { message_id: 1, time: Math.floor((cutoff - 1000) / 1000), message: 'QQ 历史里的旧消息' },

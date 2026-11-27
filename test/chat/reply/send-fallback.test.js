@@ -16,7 +16,7 @@ function setup(t, failure, { ttsFailure = false, files = { enabled: true } } = {
   const file = join(dir, 'test.txt')
   writeFileSync(file, '音频或文件')
   const calls = [], logs = []
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir, files, voice: { enabled: true }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, workspaceDir: dir, files, voice: { enabled: true }, stickers: { enabled: false } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))])),
     onebot: { async call(action, params, opts) { calls.push({ action, params, opts }); if (calls.length === 1 && failure) throw failure; return { message_id: 42 } } },
@@ -81,7 +81,7 @@ test('语音合成失败时仍然回落到文字', async (t) => {
   // 第一次实际发送就是文字，网关正常接收。
   s.hub.dispose()
   const sent = []
-  const cfg = normalize({ enabled: true, dryRun: false, voice: { enabled: true }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, voice: { enabled: true }, stickers: { enabled: false } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, log: { info() {}, warn() {}, debug() {}, error() {} },
     onebot: { async call(action, params) { sent.push(params); return { message_id: 1 } } },
     tts: { async speak() { throw new Error('合成失败') } },

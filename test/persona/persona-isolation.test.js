@@ -40,7 +40,6 @@ before(async () => {
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: false,
     setupDone: true,
     botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],

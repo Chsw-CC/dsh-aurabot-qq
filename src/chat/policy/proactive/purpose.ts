@@ -1,3 +1,4 @@
+import { isOn } from '../../../core/config/state/switch.ts'
 import { isOwnerRoom, primaryOwner } from '../../../core/config/owners.ts'
 // 目的引擎策略源：清醒窗口、每日生成尝试额度与逻辑发言额度。
 
@@ -137,7 +138,7 @@ export function createPurposePolicy({ getConfig, engine, state, now, dataDir, lo
 
   function enabled() {
     const cfg = cfgOf()
-    return cfg.enabled !== false && cfg.ext?.purpose?.enabled === true
+    return isOn(cfg) && isOn(cfg.ext?.purpose)
   }
 
   /** 配置 → 门闸参数（与 purpose/module.js 的 purposeConfig 同口径，这里自带一份）。 */

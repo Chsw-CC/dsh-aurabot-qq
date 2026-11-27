@@ -21,7 +21,7 @@ function setup(t, { presetIdOverride = false } = {}) {
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = join(root, 'data')
   const fake = createFakeDsh({ brain: async () => '' })
-  const cfg = normalize({ enabled: true, dryRun: true, workspaceDir: join(root, 'workspace'), ext: { autotelic: { presetIdOverride } } })
+  const cfg = normalize({ enabled: true, workspaceDir: join(root, 'workspace'), ext: { autotelic: { presetIdOverride } } })
   const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((k) => [k, (...v) => fake.logs.push(v.join(' '))]))
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, onebot: {}, buildTools: () => [] })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))

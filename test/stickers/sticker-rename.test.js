@@ -24,7 +24,6 @@ function makeStore () {
   const calls = []
   const cfg = normalize({
     enabled: true,
-    dryRun: false,
     owners: [{ platform: 'qq', userId: '10000001' }],
     stickers: { enabled: true, collect: true, caption: false }, // caption 关掉，测改名就够了
   })

@@ -27,7 +27,6 @@ function makeHub(t, overrides = {}) {
   const sent = []
   const cfg = {
     enabled: true,
-    dryRun: false,
     owners: [{ platform: 'qq', userId: '10001' }],
     stickers: { faces: false, enabled: false },
     voice: { enabled: false, emojiSeparate: true, autoMaxChars: 0, autoChance: 0 },
@@ -747,7 +746,7 @@ test('面板路由：/panel/outbound-policy 能读能写，且只认合法档位
   process.env.AURABOT_DATA_DIR = dir
   process.env.AURABOT_WORKSPACE = pjoin(dir, 'ws')
   writeF(pjoin(dir, 'config.json'), JSON.stringify({
-    enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: '10001' }],
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: '10001' }],
     allow: { private: ['10001'], groups: [] },
     onebot: {},
     voice: { enabled: false }, stickers: { enabled: false, autoChance: 0 },

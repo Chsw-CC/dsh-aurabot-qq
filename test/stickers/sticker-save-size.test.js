@@ -39,7 +39,6 @@ const segOf = (buf) => ({ type: 'image', data: { file: 'base64://' + buf.toStrin
 function fixture({ recent = [], uploadBytes = 0 } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    dryRun: true,
     stickers: { enabled: true, collect: true, collectMode: 'ask', caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
   }
   const routes = new Map()

@@ -18,19 +18,9 @@ import { MINUTE, MOOD_PREFIX, SILENCE, purposeConfig, cleanReply } from './confi
 
 export function createNudge(deps: Record<string, any>) {
   const { chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log } = deps
-  // ---------- 追问（沿用旧 speakup 的「轻轻追一句」，不占今日次数） ----------
-  //
-  // #298 的六条缺陷在这里逐条收口：
-  //   · 只判 su.nudge 不够，还要判 speakUp.enabled（对齐旧引擎 companion.js 的 `if (!cfg.enabled || !c.enabled) return`）；
-  //   · nudgedFor 必须「真决定发」之后才写——先抛硬币再写标记会把这条消息的追问机会永久吃掉；
-  //   · 吗/呢/嘛 要锚句尾，否则陈述句里的「嘛」会被当成提问；
-  //   · 追问也是主动开口，安静时段与每日上限跟正常目的回合同一套口径；
-  //   · 生成改在目标私聊的真实会话里（见 runNudgeTurn），DSH 注入的 elapsed 天然就是这段静默的真实时长。
+  // 追问：她问了一句、主人 15～40 分钟没回时轻轻追一句；只在真决定发之后写标记，安静时段与每日上限同正常回合。
   async function maybeNudge(cfg, config, state, now = Date.now()) {
     const su = cfg.speakUp || {}
-    // 总开关关掉就一步都不做：主人关掉「主动搭话」后追问还会发，是用户实际踩到的那个 bug。
-    // 追问键（P1 翻键）：config.nudge 由 purposeConfig 按 ext.purpose.nudge ?? speakUp.nudge ?? true 算好；
-    // speakUp.enabled 总闸 P1 保留（方案 §4.3 兼容期口径，speakup 模块退场批次再收）。
     if (!cfg.enabled || !su.enabled || !config.nudge) return false
     const lb = hub.lastBotToOwner
     const quietMs = now - (lb.at || 0)

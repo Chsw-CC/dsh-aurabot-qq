@@ -11,12 +11,12 @@ import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 // 假环境：onebot.call 可脚本化（第 N 次调用可抛错），hooks 可注入 reply/items。
-function setup(t, { dryRun = false, enabled = true, onebotCall = null, hooks = null } = {}) {
+function setup(t, { enabled = true, onebotCall = null, hooks = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-said-bridge-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const calls = []
-  const cfg = normalize({ enabled, dryRun, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
   const hub = createHub({
     dsh: {}, getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),

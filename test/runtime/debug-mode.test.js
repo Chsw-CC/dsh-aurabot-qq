@@ -1,4 +1,4 @@
-// 调试模式：不真发 + 不写任何持久记忆，只在日志里留痕；和「试运行」互斥。
+// 调试模式：不真发 + 不写任何持久记忆，只在日志里留痕。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -9,32 +9,12 @@ import { stickerBot, stickerHome } from '../helpers/stickers.js'
 
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-debug-'))
 
-const { normalize, publicConfig } = await import('../../src/core/config/index.ts')
+const { normalize } = await import('../../src/core/config/index.ts')
 const { createMemoryStore } = await import('../../packages/modules/memory/engine/index.ts')
 const { createStickerStore } = await import('../../packages/modules/stickers/store.ts')
 
 const logs = []
 const log = { info: (...a) => logs.push(a.join(' ')), warn () {}, debug () {} }
-
-test('配置：开调试就等于不真发（内部 dryRun 置真）', () => {
-  const c = normalize({ debug: true, dryRun: false })
-  assert.equal(c.debug, true)
-  assert.equal(c.dryRun, true, '调试必须连带 dryRun，否则对外动作会漏出去')
-})
-
-test('配置：面板上「试运行」和「调试」互斥显示', () => {
-  const dbg = publicConfig(normalize({ enabled: true, debug: true, dryRun: true }))
-  assert.equal(dbg.debug, true)
-  assert.equal(dbg.dryRun, false, '调试开着时，面板里的「试运行」要显示成关')
-
-  const dry = publicConfig(normalize({ enabled: true, debug: false, dryRun: true }))
-  assert.equal(dry.debug, false)
-  assert.equal(dry.dryRun, true, '只开试运行时它照常显示为开')
-
-  const live = publicConfig(normalize({ enabled: true, debug: false, dryRun: false }))
-  assert.equal(live.dryRun, false)
-  assert.equal(live.debug, false)
-})
 
 function memoryOf (over = {}) {
   const cfg = normalize({ enabled: true, ...over })
@@ -55,7 +35,7 @@ test('调试模式：自己记的、经历都不落盘', () => {
 })
 
 test('试运行（非调试）：照常写记忆 —— 这是和调试的关键区别', () => {
-  const { store } = memoryOf({ dryRun: true, debug: false })
+  const { store } = memoryOf({ debug: false })
   const r = store.add({ text: '主人喜欢白米饭' })
   assert.equal(r.ok, true)
   assert.equal(Boolean(r.debug), false)

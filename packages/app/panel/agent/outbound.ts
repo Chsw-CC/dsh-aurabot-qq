@@ -13,14 +13,13 @@ export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbo
     if (String(req?.method || 'GET').toUpperCase() === 'POST') return saveOutboundPolicy(req)
     return outboundView()
   })
-  // 写：档位（pass/gate/broker）与活跃策略源选择（auto/purpose/speakup）。
+  // 写：档位（pass/gate/broker）与活跃策略源选择（auto/purpose）。
   // 注意 ：面板只暴露当前真实能力，档位切换不改写已有账本条目。
   function saveOutboundPolicy(req) {
     return readBody(req).then((b) => {
       const patch: Record<string, any> = {}
       if (['pass', 'gate', 'broker'].includes(b.tier)) patch.tier = b.tier
-      // P3 存量归一化：老面板/老配置提交的 'speakup' 落盘为 'purpose'（不弹错、行为等价）
-      const wantActive = b.activePolicy === 'speakup' ? 'purpose' : b.activePolicy
+      const wantActive = b.activePolicy
       if (['auto', 'purpose'].includes(wantActive)) patch.activePolicy = wantActive
       if (!Object.keys(patch).length)
         return {

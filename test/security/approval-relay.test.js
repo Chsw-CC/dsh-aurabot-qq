@@ -5,7 +5,7 @@ import { createApprovalRelay } from '../../src/security/approval.ts'
 
 function setup({ over = {}, timeoutMs = 60_000 } = {}) {
   const sent = []
-  const cfg = { enabled: true, dryRun: false, approvalViaChat: true, owners: [{ platform: 'qq', userId: '1' }], ...over }
+  const cfg = { enabled: true, approvalViaChat: true, owners: [{ platform: 'qq', userId: '1' }], ...over }
   const relay = createApprovalRelay({
     getConfig: () => cfg,
     deliver: async (chatId, text) => { sent.push({ chatId, text }) },

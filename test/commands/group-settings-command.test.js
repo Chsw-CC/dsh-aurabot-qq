@@ -7,7 +7,7 @@ import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.
 const OWNER = '10000001', G = '30000003', H = '40000004', OTHER = '10000002'
 const owner = { kind: 'private', userId: OWNER }
 function setup(patch = {}) {
-  let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, dryRun: false, allow: { groups: [G] }, ...patch }), saves = 0, calls = 0
+  let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, allow: { groups: [G] }, ...patch }), saves = 0, calls = 0
   const deps = { getConfig: () => cfg, setConfig: next => { cfg = normalize(next); saves++ },
     onebot: { call: async action => { assert.equal(action, 'get_group_list'); calls++; return [{ group_id: G, group_name: '甲' }, { group_id: H, group_name: '乙' }] } },
     mutes: { until: () => undefined }, log: { warn() {} } }

@@ -29,7 +29,6 @@ before(async () => {
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: false,
     setupDone: true,
     gateway: 'onebot',
     botQQ: BOT,

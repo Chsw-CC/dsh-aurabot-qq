@@ -13,7 +13,7 @@ function setup(t, patch = {}, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-sticker-probability-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir,
+  const cfg = normalize({ enabled: true, workspaceDir: dir,
     chat: { bubbleMinMs: 0, bubbleMaxMs: 0 }, voice: { enabled: false },
     stickers: { enabled: true, limitTagged: true, autoChance: 0 }, ...patch })
   let draws = 0, picks = 0

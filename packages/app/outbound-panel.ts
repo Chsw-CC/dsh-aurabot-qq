@@ -22,8 +22,6 @@ export function registerOutboundPanelRoutes(deps: OutboundPanelDeps) {
     ready: { label: '就绪', tone: 'ok' },
     error: { label: '出错', tone: 'bad' },
   }
-  // P3：活跃策略下拉收拢为 purpose/auto（speakup 档已从服务与面板两侧移除；
-  // 存量 'speakup' 由服务 setActivePolicy 与 /panel/outbound-policy 写入口归一化为 'purpose'）
   const ACTIVE_VIEW = { auto: '自动（挑就绪的那个）', purpose: '目的引擎' }
   const POLICY_NAME_VIEW = { purpose: '目的引擎' }
   const LEDGER_STATE_VIEW = {

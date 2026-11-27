@@ -1,3 +1,4 @@
+import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
 // 她的小闹钟：对话里设定的一次性提醒。到点只把她叫醒（进主人私聊的真实会话），不替她发消息。
 
@@ -54,12 +55,8 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     }
   }
   function loadReminders() {
-    // 新文件存在（哪怕存的是空数组）就只认新文件：首写后旧文件冻结
     const fresh = readJson(remindersFile(), null)
-    const raw = Array.isArray(fresh) ? fresh : channel ? [] : (() => {
-      const legacy = readJson(dataDir('speakup-reminders.json'), null)
-      return Array.isArray(legacy) ? legacy : []
-    })()
+    const raw = Array.isArray(fresh) ? fresh : []
     const reminders = raw.map(normalizeReminder).filter(Boolean)
     const owner = channel?.target.id || String(ownerId(getConfig()) || '')
     if (owner && reminders.some(row => !row.owner)) {
@@ -78,12 +75,12 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
   const reminderList = (now = Date.now()) => pruneReminders(now).sort((a, b) => a.at - b.at)
   /** 小闹钟的总闸：插件总开关 + 目的引擎未显式关 + 主人在面板开了「小闹钟」开关。 */
   function remindersOn(cfg = getConfig()) {
-    return Boolean(cfg.enabled) && !cfg.debug && ((cfg.ext && cfg.ext.purpose) || {}).enabled !== false && cfg.speakUp?.reminderEnabled === true
+    return Boolean(cfg.enabled) && !cfg.debug && isOn(cfg.ext?.purpose) && cfg.speakUp?.reminderEnabled === true
   }
   function addReminder(value, noteText) {
     const cfg = getConfig()
     if (!cfg.enabled) return { ok: false, message: '插件总开关没开启' }
-    if (((cfg.ext && cfg.ext.purpose) || {}).enabled === false) return { ok: false, message: '目的引擎没开启' }
+    if (!isOn(cfg.ext?.purpose)) return { ok: false, message: '目的引擎没开启' }
     if (!cfg.speakUp?.reminderEnabled) return { ok: false, message: '小闹钟没开启' }
     const at = parseReminderTime(value)
     if (!at) return { ok: false, message: '时间格式不对，要用 yyyy-mm-dd HH:MM，例如 2026-11-12 17:30' }

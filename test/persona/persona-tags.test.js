@@ -72,7 +72,7 @@ test('模型形成喜恶并替换原来的喜恶，其他标签保留', async (t
 
 test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
   const { cfg } = fixture(t)
-  Object.assign(cfg, { enabled: true, dryRun: true })
+  cfg.enabled = true
   cfg.allow.private = [a]
   cfg.merge.enabled = false
   cfg.memory.dislikeSilence = 1
@@ -97,7 +97,6 @@ test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
 test('群聊合批中混入其他人时不拦', async (t) => {
   const { cfg } = fixture(t)
   cfg.enabled = true
-  cfg.dryRun = true
   cfg.allow.groups = ['777']
   cfg.memory.dislikeSilence = 1
   Object.assign(cfg.merge, { enabled: true, groupWaitSec: 0.1, groupMaxSec: 1 })

@@ -101,7 +101,7 @@ const PERSONAS = [{ id: 'dafeiyu', name: '大肥鱼', tags: [] }]
 const minimalSt = {
   ok: true,
   config: {
-    enabled: true, dryRun: true, debug: false, safeMode: false, setupDone: true,
+    enabled: true, debug: false, safeMode: false, setupDone: true,
     persona: { current: 'dafeiyu' }, personas: PERSONAS,
     allow: { private: [], groups: [] },
     voice: { enabled: true, engine: 'windows' }, stickers: { enabled: true }, imageGen: { enabled: false },
@@ -132,7 +132,7 @@ const minimalDraft = {
 const minimalBoot = {
   ok: true, bootId: '00000000-0000-4000-8000-000000000000', version: 'test',
   configRevision: 1, navigationRevision: 1, setupDone: true, modulesReady: true,
-  controls: { enabled: true, dryRun: true, debug: false, safeMode: false },
+  controls: { enabled: true, debug: false, safeMode: false },
   connections: [{ platform: 'qq', instanceId: 'adapter-qq-onebot-v11', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
   modules: minimalSt.modules,
 }

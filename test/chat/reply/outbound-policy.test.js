@@ -351,10 +351,10 @@ test('registerPolicySource 幂等：同 name 覆盖；unregister 后回到未纳
   assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).reason, 'no-policy-source')
 })
 
-test('setActivePolicy：存量 speakup 归一化为 purpose；显式选中未注册源 → deny 而非悄悄放行', () => {
+test('setActivePolicy：显式选中未注册源 → deny 而非悄悄放行', () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'gate' }) })
-  // P3：'speakup' 档已从 ACTIVE_MODES 移除，存量值归一化为 'purpose'（不弹错）
-  assert.equal(svc.setActivePolicy('speakup').ok, true)
+  assert.equal(svc.setActivePolicy('speakup').ok, false)
+  assert.equal(svc.setActivePolicy('purpose').ok, true)
   // purpose 尚未注册：显式档指向不存在的源 → deny（policy-error），绝不静默放行
   const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' })
   assert.equal(r.action, 'deny')

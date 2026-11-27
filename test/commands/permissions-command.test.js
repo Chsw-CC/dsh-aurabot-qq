@@ -30,7 +30,7 @@ test('owner can inspect and change independent permissions without implicitly gr
   assert.match(x.call('移除 命令 reset 10000002'), /已移除/)
   assert.deepEqual(x.config().commandAllow.reset, [])
   assert.match(x.call('添加 命令 permissions 10000002'), /无法授予/)
-  assert.match(x.call('添加 私聊 123abc456'), /完整的数字|完整的 QQ 号/)
+  assert.match(x.call('添加 私聊 12/3'), /用户 ID 或群 ID/)
 })
 
 test('permission administration is reserved for the owner private chat', async () => {

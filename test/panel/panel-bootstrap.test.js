@@ -31,7 +31,6 @@ before(async () => {
   // 保证「轻量 GET 无探测」的断言干净——有探测也打不出去，但配合 fetch 计数一起验。
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: true,
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerName: '主人',

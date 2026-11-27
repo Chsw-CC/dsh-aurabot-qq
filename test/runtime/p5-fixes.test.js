@@ -18,7 +18,6 @@ before(async () => {
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: false,
     setupDone: true,
     botQQ: '20000002',
     owners: [{ platform: 'qq', userId: '10000001' }],

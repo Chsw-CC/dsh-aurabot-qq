@@ -16,7 +16,7 @@ function setup(t, patch = {}, { failure = false, supported = true } = {}) {
   process.env.AURABOT_DATA_DIR = dir
   const calls = []
   const logs = []
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir, ...patch })
+  const cfg = normalize({ enabled: true, workspaceDir: dir, ...patch })
   const hub = createHub({
     dsh: {},
     getConfig: () => cfg,

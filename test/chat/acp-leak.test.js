@@ -226,7 +226,7 @@ test('ACP 配置：脏值回落到默认（不能把手填的离谱值当真）'
 
 /** 造一个最小可用的 hub；返回 { hub, calls(), logs() }。 */
 function makeHub (askImpl, patch) {
-  const base = normalize({ enabled: true, dryRun: false, ...(patch || {}) })
+  const base = normalize({ enabled: true, ...(patch || {}) })
   const logs = []
   let calls = 0
   const hub = createHub({

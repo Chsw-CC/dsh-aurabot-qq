@@ -133,7 +133,7 @@ function setup(t, { hooks = {}, brain = async () => '', contextProviders, voice 
   process.env.AURABOT_DATA_DIR = dir
   const fake = createFakeDsh({ brain })
   const calls = [], sent = [], warnings = [], activity = [], spoken = []
-  const cfg = normalize({ enabled: true, dryRun: false, owners: [{ platform: 'qq', userId: '1' }], workspaceDir: dir,
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], workspaceDir: dir,
     chat, voice: { enabled: voice, autoChance: 0 }, stickers: { enabled: false, faces: false } })
   const file = join(dir, 'voice.wav')
   writeFileSync(file, 'voice')

@@ -11,6 +11,7 @@ import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { normalizeEmotions } from '../../../persona/emotions.ts'
 import { DEFAULTS } from '../shape/defaults.ts'
+import { chatIdList } from '../../bot/id.ts'
 import { deepMerge, isObj } from './shared.ts'
 import type { AurabotConfig, NoticeWorkspace } from '../shape/defaults.ts'
 import type { RawConfig } from './shared.ts'
@@ -21,8 +22,7 @@ const num = (v: unknown, d: number, lo: number, hi: number): number => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d
 }
 const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
-const qq = (v: unknown): string => String(v ?? '').replace(/\D/g, '')
-const qqList = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : String(v || '').split(/[\s,，;；]+/)).map(qq).filter(Boolean))]
+const idList = chatIdList
 const hhmm = (v: unknown, d: string): string => (/^\d{1,2}:\d{2}$/.test(String(v)) ? String(v) : d)
 // 严格校验 'YYYY-MM-DD'（面板手填/配置文件手改都可能乱），非法日期当没填。
 const dateKey = (v: unknown): string => {
@@ -110,14 +110,14 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   delete (c as RawConfig).profilePerms
   c.capabilityAllow = Object.fromEntries(['image', 'song', 'video'].map((key) => {
     const ids = Array.isArray(c.capabilityAllow?.[key]) ? c.capabilityAllow[key] : []
-    return [key, [...new Set(ids.map(String).map((id) => id.trim()).filter((id) => /^\d{5,}$/.test(id)))]]
+    return [key, chatIdList(ids)]
   })) as AurabotConfig['capabilityAllow']
   const commandKeys = [...new Set([...DELEGATED_COMMANDS, ...Object.keys(c.commandAllow || {}).filter(isDelegatedCommandKey)])]
   c.commandAllow = Object.fromEntries(commandKeys.map((key) => {
     const ids = Array.isArray(c.commandAllow?.[key]) ? c.commandAllow[key] : []
-    return [key, [...new Set(ids.map(String).map((id) => id.trim()).filter((id) => /^\d{5,}$/.test(id)))]]
+    return [key, chatIdList(ids)]
   }))
-  c.allow = { private: qqList(c.allow.private), groups: qqList(c.allow.groups) }
+  c.allow = { private: idList(c.allow.private), groups: idList(c.allow.groups) }
   // 发文件：开关、大小上限、额外允许的目录（只认绝对路径；空行忽略）
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
@@ -143,7 +143,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     .map((s) => String(s).trim()).filter((s) => /^([a-zA-Z]:[\\/]|\/)/.test(s)).slice(0, 20)
   const g = c.group
   g.privateCommandsEnabled = bool(g.privateCommandsEnabled, true)
-  g.moduleOnlyGroups = qqList(g.moduleOnlyGroups)
+  g.moduleOnlyGroups = idList(g.moduleOnlyGroups)
   const legacyGroup = isObj(raw?.group) ? raw.group : {}
   const words = raw?.wakeWords ?? legacyGroup.wakeWords ?? DEFAULTS.wakeWords
   c.wakeWords = [...new Set((Array.isArray(words) ? words : String(words).split(/[\s,，]+/))
@@ -185,10 +185,10 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(g.ownerBrief)) g.ownerBrief = { enabled: true, lines: 24, groups: [] }
   g.ownerBrief.enabled = bool(g.ownerBrief.enabled, true)
   g.ownerBrief.lines = num(g.ownerBrief.lines, 24, 1, 30)
-  g.ownerBrief.groups = qqList(g.ownerBrief.groups)
+  g.ownerBrief.groups = idList(g.ownerBrief.groups)
   // 群聊里的本机工具：默认关；只有明确写了 owner 才开（all 已移除，写 all 也按 off 处理）
   g.ownerTools = g.ownerTools === 'owner' ? 'owner' : 'off'
-  g.ownerToolsGroups = qqList(g.ownerToolsGroups)
+  g.ownerToolsGroups = idList(g.ownerToolsGroups)
   c.memory.adaptStyle = c.memory.adaptStyle !== false
   c.voice.autoChance = num(c.voice.autoChance, 0.15, 0, 1)
   c.voice.autoMaxChars = num(c.voice.autoMaxChars, 80, 1, BIG)
@@ -282,7 +282,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.speakUp.reminderEnabled = bool(c.speakUp.reminderEnabled, false)
   c.speakUp.reminderLimit = Math.min(10, Math.max(1, Math.round(num(c.speakUp.reminderLimit, 5, 1, 10))))
   c.speakUp.reminderRetry = bool(c.speakUp.reminderRetry, true)
-  c.speakUp.allow = [...new Set((Array.isArray(c.speakUp.allow) ? c.speakUp.allow : []).map((q) => String(q).trim()).filter((q) => /^\d{5,}$/.test(q)))]
+  c.speakUp.allow = chatIdList(Array.isArray(c.speakUp.allow) ? c.speakUp.allow : [])
   c.mood.halfLifeHours = num(c.mood.halfLifeHours, 3, 0.1, BIG)
   c.mood.base = num(c.mood.base, 60, 0, 100)
   c.mood.judge = bool(c.mood.judge, true)
@@ -343,7 +343,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(c.memory.tierDays)) c.memory.tierDays = {}
   for (const k of Object.keys(DEFAULT_TIER_DAYS)) c.memory.tierDays[k] = Math.round(num(c.memory.tierDays[k], DEFAULT_TIER_DAYS[k], 0, BIG))
   // 老版本的 0 是当时的默认值，不是谁选的：升级后改成留 7 天，以后面板里再选 0 才算数
-  c.memory.passiveGroups = qqList(c.memory.passiveGroups)
+  c.memory.passiveGroups = idList(c.memory.passiveGroups)
   const keepUnset = rawMemory.keepChatlogDays === 0 && !rawMemory.keepChatlogSet
   c.memory.keepChatlogDays = keepUnset ? 7 : num(c.memory.keepChatlogDays, 7, -1, 3650)
   c.memory.keepChatlogSet = true

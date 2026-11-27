@@ -21,7 +21,7 @@ function makeStore(t, addFace) {
     cleanupDir(root)
   })
   const calls = []
-  const cfg = normalize({ enabled: true, dryRun: false, stickers: { enabled: true, collect: true, caption: false } })
+  const cfg = normalize({ enabled: true, stickers: { enabled: true, collect: true, caption: false } })
   const store = createStickerStore({
     dsh: null,
     getConfig: () => cfg,

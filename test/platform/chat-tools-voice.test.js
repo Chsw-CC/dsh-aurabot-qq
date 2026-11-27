@@ -20,7 +20,7 @@ function setup(t, { patch = {}, synthFails = false, sendFails = false, outbox, h
   const file = join(dir, 'voice.wav')
   writeFileSync(file, 'test audio')
   const calls = [], spoken = []
-  const cfg = normalize({ enabled: true, dryRun: false, owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['9'], private: [] }, workspaceDir: dir,
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['9'], private: [] }, workspaceDir: dir,
     voice: { enabled: true, autoChance: 0 }, stickers: { enabled: false }, ...patch })
   const onebot = { async call(action, params) {
     calls.push({ action, params })

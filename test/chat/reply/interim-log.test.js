@@ -21,7 +21,6 @@ function setup(t, { fails = false } = {}) {
   const calls = []
   const cfg = normalize({
     enabled: true,
-    dryRun: false,
     workspaceDir: dir,
     chat: { everyStep: true },
     voice: { enabled: false },

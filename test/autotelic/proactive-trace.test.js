@@ -11,14 +11,13 @@ import { rowsOf } from '../helpers/chatlog.mjs'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-function setup(t, { dryRun = false, enabled = true, onebotCall = null, files = null } = {}) {
+function setup(t, { enabled = true, onebotCall = null, files = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-proactive-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const calls = []
   const cfg = normalize({
     enabled,
-    dryRun,
     workspaceDir: dir,
     voice: { enabled: false },
     stickers: { enabled: false },
@@ -125,7 +124,7 @@ test('重启后从聊天流水回捞：换一个 hub 实例也认得上一条主
     else process.env.AURABOT_DATA_DIR = old
     cleanupDir(dir)
   })
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
   const mk = () => createHub({
     dsh: {},
     getConfig: () => cfg,

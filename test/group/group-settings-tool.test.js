@@ -66,8 +66,8 @@ test('严格拒绝错误类型、多个群号、群名、额外参数和混合 g
   const s = setup(), before = structuredClone(s.cfg())
   for (const args of [{}, { engaged: 'false' }, { proactive: null }, { passive_memory: 0 },
     { engaged: true, group_id: '30000003,40000004' }, { engaged: true, group_id: '群30000003' },
-    { engaged: true, group_id: 'abc30000003def' }, { engaged: true, group_id: 30000003 },
-    { engaged: true, group_id: '123' }, { engaged: true, group_id: '030000003' },
+    { engaged: true, group_id: '30000003 40000004' }, { engaged: true, group_id: 30000003 },
+    { engaged: true, group_id: '' }, { engaged: true, group_id: 'g/30000003' },
     { action: 'delete', engaged: true }, { action: 'get', engaged: true }, { action: 'reset', passive_memory: true },
     { engaged: true, owners: [{ platform: 'qq', userId: String(OTHER) }] }, { engaged: true, passive_memory: 'false' }]) {
     assert.equal((await call(s, args)).ok, false, JSON.stringify(args))

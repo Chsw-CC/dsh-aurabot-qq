@@ -1,6 +1,7 @@
 import { isOwnerRoom, ownersOf } from '../../../core/config/owners.ts'
 // 出站治理的纯函数与类型：不碰状态，只做收敛与判定。
 
+import { roomOf } from '../../../core/bot/room.ts'
 import { CAUSES, DEFAULT_TIER, TIERS } from './constants.ts'
 
 export interface LedgerItem {
@@ -63,6 +64,8 @@ export function normalizeTarget(to: unknown): string {
   const m = /^(private|group|channel)\s*:\s*([^#]*?)\s*(#.*)?$/i.exec(s)
   return m ? `${m[1].toLowerCase()}:${m[2]}${m[3] ?? ''}` : s
 }
+
+export const channelOf = (to: unknown): string => roomOf(normalizeTarget(to))?.platform ?? ''
 
 /** 幂等键：moduleId|itemId|to|channel（契约 L97）。 */
 export function idempotentKey(moduleId: unknown, itemId: unknown, to: unknown, channel: unknown): string {

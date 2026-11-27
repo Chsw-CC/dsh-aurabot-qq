@@ -18,7 +18,7 @@ const LIB = join(stickerHome(dataDir, stickerBot('20000002')), 'index.json')
 const { startMockOneBot } = await import('../helpers/mock-onebot.js')
 const gateway = await startMockOneBot({ selfId: BOT })
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [] },
   ext: { 'adapter-qq-onebot-v11': { httpUrl: gateway.httpUrl, wsUrl: gateway.wsUrl, httpToken: gateway.token, wsToken: gateway.token } },
   voice: { enabled: false }, merge: { enabled: false },

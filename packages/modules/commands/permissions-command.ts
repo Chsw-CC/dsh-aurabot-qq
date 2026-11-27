@@ -1,12 +1,13 @@
+import { isChatId } from '../../../src/core/bot/id.ts'
 import { ownerId } from '../../../src/core/config/owners.ts'
 import { isOwner, PERM_LEVELS, whitelistLevel } from '../../../src/chat/policy/rules/access.ts'
 import { changePermissions, privatePermissionCatalog } from '../../../src/chat/policy/rules/permission.ts'
 
 const HELP = [
   '权限管理（仅主人私聊）',
-  '/权限 QQ号  查看这个人的授权',
-  '/权限 授权 QQ号 私聊 生图 reset  一次授予多项权限',
-  '/权限 撤销 QQ号 reset model  一次撤销多项权限',
+  '/权限 用户ID  查看这个人的授权',
+  '/权限 授权 用户ID 私聊 生图 reset  一次授予多项权限',
+  '/权限 撤销 用户ID reset model  一次撤销多项权限',
   '/权限 命令  查看可授权命令',
   '/权限 列表 私聊|群|生图|点歌|视频  查看名单',
   '/权限 添加|移除 群 群号  管理群白名单',
@@ -19,6 +20,8 @@ const NAMES = new Map(Object.entries({
   重开: 'reset', 模型: 'model', 思考: 'effort',
 }))
 
+const KEYWORDS = /^(帮助|help|命令|commands?|档位|level|列表|list|添加|授权|add|移除|撤销|删除|del|remove|用户|user|群|group)$/
+const isSubject = (value) => isChatId(value) && !KEYWORDS.test(value) && !NAMES.has(value)
 const keyOf = (name) => NAMES.get(name) || name?.replace(/^[/／]/, '')
 const hasId = (list, id) => (list || []).map(String).includes(id)
 
@@ -41,7 +44,7 @@ export function runPermissionsCommand(arg, msg, { getConfig, setConfig, extraCom
     return whitelistLevel(getConfig()) === type ? `已将改白名单的档位设为 ${type}。` : '档位未变更。'
   }
   const subject = parts.length === 1 ? action : /^(用户|user)$/.test(action) && parts.length === 2 ? type : ''
-  if (/^\d{5,}$/.test(subject)) {
+  if (isSubject(subject)) {
     if (String(ownerId(cfg)) === subject) return `${subject} 是主人账号。`
     const allowed = hasId(cfg.allow?.private, subject)
     const grants = [...Object.entries(cfg.capabilityAllow || {}), ...Object.entries(cfg.commandAllow || {})]
@@ -60,7 +63,7 @@ export function runPermissionsCommand(arg, msg, { getConfig, setConfig, extraCom
   let kind = 'private'
   let id
   let keys
-  if (/^\d{5,}$/.test(type) && parts.length > 2) {
+  if (parts.length > 2 && isSubject(type)) {
     id = type
     keys = parts.slice(2).flatMap((part) => part.split(/[,，、]+/)).filter(Boolean).map(keyOf)
   } else if (/^(命令|command)$/.test(type) && parts.length === 4) {

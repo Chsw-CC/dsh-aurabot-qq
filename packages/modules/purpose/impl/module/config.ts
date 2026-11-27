@@ -1,3 +1,4 @@
+import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
 import { quietWindowOf } from '../../../../../src/core/support/time/time-window.ts'
 import { cleanOutboundText } from '../../../../../src/chat/reply/index.ts'
@@ -45,10 +46,7 @@ export function purposeConfig(cfg : PurposeConfigOptions = {}) {
   // normalizePurposeConfig 只认引擎字段，打分模型在归一化后补挂（面板下拉同款结构校验）
   return {
     ...normalizePurposeConfig({
-      // 总开关只看本模块自己的设置（ext.purpose.enabled）。P1/Q1 拍板默认开：
-      // 键缺省（undefined）= 开；显式 false = 主人关过，尊重不洗回（模块 defaults 填充也只补缺失键）。
-      // 与旧的「主动搭话」互不影响——companion 见 ext.purpose.enabled 会自动让位。
-      enabled: cfg.enabled !== false && ext.enabled !== false,
+      enabled: isOn(cfg) && isOn(ext),
       ownerUin: configOwner(cfg),
       gapMinMs: clampInt(ext.minIntervalMinutes ?? su.minIntervalMinutes, 90, 5, 2880) * MINUTE,
       gapMaxMs: clampInt(ext.maxIntervalMinutes ?? su.maxIntervalMinutes, 240, 5, 2880) * MINUTE,

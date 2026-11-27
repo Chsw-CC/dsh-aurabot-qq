@@ -16,7 +16,7 @@ const OWNER = '10000001'
 const BOT = '20000002'
 const MAP = join(dataDir, 'sessions.json')
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, debug: false, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, debug: false, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [] },
   onebot: {},
   voice: { enabled: false }, merge: { enabled: false },
@@ -67,7 +67,7 @@ test('老数据（没有 mode / sessions）继续用原会话，不新建', asyn
 test('切到调试再切回来，各自接回原来的会话', async () => {
   const A = entry().sessionId
 
-  api.setConfig({ ...api.getConfig(), debug: true, dryRun: true })
+  api.setConfig({ ...api.getConfig(), debug: true })
   await api.hub.ensureDebugSession()
   await wait(1000)
   const B = entry().sessions.debug
@@ -76,7 +76,7 @@ test('切到调试再切回来，各自接回原来的会话', async () => {
   assert.equal(String(entry().sessions.live), String(A), '正式那条没被顶掉')
 
   const before = await createdCount()
-  api.setConfig({ ...api.getConfig(), debug: false, dryRun: true })
+  api.setConfig({ ...api.getConfig(), debug: false })
   await say('三')
   await wait(1200)
   assert.equal(String(entry().sessions.live), String(A), '切回正式接回原来那条')

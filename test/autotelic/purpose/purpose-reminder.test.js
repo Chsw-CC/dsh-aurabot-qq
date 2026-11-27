@@ -1,4 +1,4 @@
-// 她的小闹钟（P2b 迁 purpose）：设定、上限、到点触发、失败重试、手动关闭、旧数据兼容读。
+// 她的小闹钟（P2b 迁 purpose）：设定、上限、到点触发、失败重试、手动关闭。
 // 方案 docs/SPEAKUP-INTO-PURPOSE-PLAN.md §2.2-A / §7.1 P2b；场景照旧 speakup-reminder.test.js 改写为 purpose 入口。
 // 落盘测试 AURABOT_DATA_DIR 隔离；不引入新依赖。
 import { test, before, beforeEach } from 'node:test'
@@ -26,7 +26,6 @@ function textOf(at) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
 }
 const remindersPath = () => join(process.env.AURABOT_DATA_DIR, 'purpose', 'reminders.json')
-const legacyRemindersPath = () => join(process.env.AURABOT_DATA_DIR, 'speakup-reminders.json')
 
 function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) } = {}) {
   const cfg = normalize({
@@ -160,22 +159,3 @@ test('可以手动关闭指定提醒', () => {
   assert.equal(p.closeReminder('missing').ok, false)
 })
 
-test('兼容读：新文件没建过时读旧 speakup-reminders.json，首写后旧文件冻结', async () => {
-  // 旧文件里放一条已到点的闹钟（老用户升级前留下的）
-  const at = Date.now() - 1000
-  writeFileSync(legacyRemindersPath(), JSON.stringify([{
-    id: 'legacy-1', at, atText: textOf(at), note: '旧闹钟：提醒主人喝水', createdAt: at, attempts: 0, nextAt: at, expiresAt: Date.now() + 14 * 60_000, lastError: '',
-  }]))
-  const { p, pushed } = setup()
-  assert.equal(p.state().reminders.length, 1, '兼容读旧文件')
-  await p.tick()
-  assert.equal(pushed.length, 1, '旧闹钟照常触发')
-  assert.match(pushed[0].text, /旧闹钟：提醒主人喝水/)
-  // 触发成功 → 删除 → 首次写盘落在新文件；旧文件冻结不动（不删不写）
-  assert.ok(existsSync(remindersPath()), '首写后新文件存在')
-  assert.equal(p.state().reminders.length, 0)
-  assert.equal(JSON.parse(readFileSync(legacyRemindersPath(), 'utf8')).length, 1, '旧文件保持原样（冻结，不删）')
-  // 此后新文件优先：旧文件再有数据也不被读到
-  writeFileSync(legacyRemindersPath(), JSON.stringify([{ id: 'legacy-2', at: Date.now() + 3600_000, atText: '', note: '不该被读到', createdAt: Date.now(), attempts: 0, nextAt: Date.now() + 3600_000, expiresAt: Date.now() + 3600_000, lastError: '' }]))
-  assert.equal(p.state().reminders.length, 0, '新文件存在后旧文件不再参与')
-})

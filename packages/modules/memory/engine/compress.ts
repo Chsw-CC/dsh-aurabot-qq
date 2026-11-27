@@ -59,7 +59,7 @@ export function createCompression(deps: Record<string, any>) {
     }
     for (let i = 0; i < chunks.length; i++) {
       if (safeGistText(parts[i], chatId, ownerNames)) continue
-      const input = chunks[i].map((l) => `${l.who === 'bot' ? '我' : /^\d+$/.test(String(l.uid || '')) ? `用户(${l.uid})` : '对方'}：${l.text}`).join('\n')
+      const input = chunks[i].map((l) => `${l.who === 'bot' ? '我' : l.uid ? `用户(${l.uid})` : '对方'}：${l.text}`).join('\n')
       const version = shared.forgetVersion()
       const text = await summarize(input)
       if (!text || !currentChat(day, chatId, signature, version)) return null

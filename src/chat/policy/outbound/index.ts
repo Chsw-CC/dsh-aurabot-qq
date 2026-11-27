@@ -7,8 +7,8 @@
 // 边界：本文件只回答「能不能发 / 记没记账」，不自己发消息（发由 hub 做）。
 
 import { createLedger } from './ledger.ts'
-import { idempotentKey, isGovernedTarget, makeId, normalizeCause, normalizeTarget, readOwner, readTier, resolveConfig, textBytes } from './helpers.ts'
-import { ACTIVE_MODES, LEGACY_ACTIVE_MODES, LEDGER_TTL_MS, MAX_TEXT_BYTES, POLICY_READY_STATE, RESERVE_REASONS } from './constants.ts'
+import { channelOf, idempotentKey, isGovernedTarget, makeId, normalizeCause, normalizeTarget, readOwner, readTier, resolveConfig, textBytes } from './helpers.ts'
+import { ACTIVE_MODES, LEDGER_TTL_MS, MAX_TEXT_BYTES, POLICY_READY_STATE, RESERVE_REASONS } from './constants.ts'
 
 /** 出站治理的调用选项。 */
 export interface CreateOutboundPolicyOptions {
@@ -79,7 +79,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
 
   /** 策略源登记表：name -> policy（幂等，同 name 覆盖） */
   const sources = new Map()
-  /** 活跃策略源选择：'purpose' | 'auto'（auto=取 ready 的那个）；存量 'speakup' 归一化为 'purpose' */
+  /** 活跃策略源选择：'purpose' | 'auto'（auto=取 ready 的那个） */
   let activeMode = 'auto'
   const currentMode = () => activeMode
   /** reserveId -> { policyName, key, deliveryId } —— 等待 commit/release 的预占 */
@@ -193,8 +193,6 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   function setActivePolicy(mode) {
     try {
       let m = String(mode ?? '').trim().toLowerCase()
-      // P3 存量归一化：老配置里存的 'speakup' 读取为 'purpose'，不弹错、行为等价
-      if (LEGACY_ACTIVE_MODES[m]) m = LEGACY_ACTIVE_MODES[m]
       if (!ACTIVE_MODES.includes(m)) return { ok: false, reason: 'invalid-active' }
       activeMode = m
       return { ok: true, activePolicy: activeMode }
@@ -307,14 +305,14 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       // 7) broker 档 + 调用方允许 defer → 进账本排队
       if (tier === 'broker' && ask.allowDefer) {
         const deliveryId = makeId('dlv', at)
-        const key = idempotentKey(moduleId, itemId, to, 'qq')
+        const key = idempotentKey(moduleId, itemId, to, channelOf(to))
         supersede(key)
         putItem({
           deliveryId,
           moduleId,
           itemId,
           to,
-          channel: 'qq',
+          channel: channelOf(to),
           state: 'pending',
           at,
           updatedAt: at,
@@ -337,7 +335,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       // 首版 gate 放行不入账（账本只服务 broker 排队与 api.proactive），避免与策略源重复记账。
       // tier 一并带回：模块包装层据此判断这条要不要走「代发决断」（broker 档的模块消息也要引擎过目）。
       const deliveryId = makeId('dlv', at)
-      const key = idempotentKey(moduleId, itemId, to, 'qq')
+      const key = idempotentKey(moduleId, itemId, to, channelOf(to))
       reservations.set(reserveId, { policyName: picked.name, key, deliveryId, deferred: false })
       stats.allowed++
       return { action: 'allow', reserveId, deliveryId, cause, managed: true, policy: picked.name, tier }
@@ -492,7 +490,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       const moduleId = String(input.moduleId ?? '')
       const itemId = String(input.itemId ?? '')
       const to = normalizeTarget(input.to)
-      const channel = String(input.channel ?? 'qq')
+      const channel = String(input.channel ?? channelOf(to))
       const text = input.text === null || input.text === undefined ? '' : String(input.text)
       const link = input.link === null || input.link === undefined ? null : String(input.link)
 
@@ -602,7 +600,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   /**
    * 每次对外调用前比对一次主人身份：变了就把旧 pending 作废（契约 L96）。
    * 首版没有配置变更事件总线，用「读配置时惰性比对」实现，语义等价且零额外依赖。
-   * @param {string} [owner] 已读到的主人 QQ（省一次 getConfig）
+   * @param {string} [owner] 已读到的主人（省一次 getConfig）
    */
   function ensureOwnerFresh(owner) {
     const qq = owner === undefined ? readOwner(resolveConfig(getConfig)) : owner

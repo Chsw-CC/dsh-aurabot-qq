@@ -1,20 +1,17 @@
-// P1（speakup → purpose 迁移）配置翻转与播种的回归。
-// 方案：docs/SPEAKUP-INTO-PURPOSE-PLAN.md §3（配置迁移）/ §7.1（P1 用例清单）。
-// 覆盖五条验收：新装默认开、显式 false 不被洗回、老用户 speakUp.enabled=true 播种开、
-// 播种只发生一次、nudge 写读一致（双层 fallback）。
-// 播种用例走真实模块壳（packages/modules/purpose/index.js）+ createModules 最小 harness；
-// 落盘用 AURABOT_DATA_DIR 临时目录隔离，不引入新依赖。
-import { test, after } from 'node:test'
+// 目的引擎配置开关语义：缺省即开、显式 false 不被洗回、nudge 读写一致。
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { normalize } from '../../../src/core/config/index.ts'
+import { isOn, normalize } from '../../../src/core/config/index.ts'
 import { purposeConfig } from '../../../packages/modules/purpose/impl/module/index.ts'
 import { quietWindowOf, inHourWindow } from '../../../src/core/support/time/time-window.ts'
-import * as purposeDef from '../../../packages/modules/purpose/index.ts'
-import { createModules } from '../../../src/core/module/index.ts'
-import { cleanupDir } from '../../helpers/cleanup.js'
+
+test('isOn：缺省即开，只有显式 false 才关', () => {
+  assert.equal(isOn(undefined), true)
+  assert.equal(isOn({}), true)
+  assert.equal(isOn({ enabled: null }), true)
+  assert.equal(isOn({ enabled: true }), true)
+  assert.equal(isOn({ enabled: false }), false)
+})
 
 // ---------- 1. purposeConfig 开关语义（纯函数，Q1 拍板：默认开） ----------
 
@@ -93,84 +90,3 @@ test('醒着窗口边界：7/23 当天窗口与跨午夜环绕（非 24 端点�
   assert.equal(h(2), true, '2 点仍醒着')
 })
 
-// ---------- 3. 播种（§3.1：只发生一次，只写 ext.purpose，显式关过不覆盖） ----------
-
-/** createModules 最小 harness：只装 purpose 一个内置模块，getConfig/setConfig 用内存配置。
- *  initialCfg 带顶层 enabled:true：normalize 的安全默认是总开关关（enabled:false），
- *  而播种用例关注的是 ext.purpose 层，先把插件级总开关打开。 */
-function makeMods(initialCfg) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-p1-'))
-  process.env.AURABOT_DATA_DIR = dataDir
-  process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
-  let cfg = normalize({ enabled: true, ...initialCfg })
-  const writes = [] // 每次 setConfig 的深拷贝快照：播种「只发生一次」靠它断言
-  const noop = { info() {}, warn() {}, error() {}, debug() {}, child() { return noop } }
-  const fakeCtx = { effect: () => () => {}, on: () => () => {} }
-  const mods = createModules({
-    ctx: fakeCtx,
-    core: { hub: {} }, // setup 只把 hub 存进闭包，不立即调用
-    getConfig: () => cfg,
-    setConfig: (next) => { cfg = normalize(next); writes.push(JSON.parse(JSON.stringify(cfg))) },
-    logger: { child: () => noop },
-    version: 'test',
-    builtins: [{ ...purposeDef, id: 'purpose' }],
-  })
-  return {
-    mods,
-    cfg: () => cfg,
-    writes,
-    cleanup: () => { mods.dispose(); cleanupDir(dataDir); delete process.env.AURABOT_DATA_DIR; delete process.env.AURABOT_WORKSPACE },
-  }
-}
-
-test('播种：speakUp.enabled=true 且 ext 未设 → 播种开 + 写标记', async () => {
-  const h = makeMods({ speakUp: { enabled: true } })
-  try {
-    await h.mods.boot()
-    const ext = h.cfg().ext?.purpose || {}
-    assert.equal(ext.enabled, true, '播种把 ext.purpose.enabled 落成 true')
-    assert.equal(ext.seededFromSpeakup, true, '播种标记已写（重启不再重复）')
-    assert.equal(h.writes.length, 1, '播种只发生一次写盘')
-    assert.equal(purposeConfig(h.cfg()).enabled, true)
-  } finally { h.cleanup() }
-})
-
-test('播种只发生一次：重启（stop → sync 再启动）不再写盘', async () => {
-  const h = makeMods({ speakUp: { enabled: true } })
-  try {
-    await h.mods.boot()
-    const markerAfterFirst = h.cfg().ext.purpose.seededFromSpeakup
-    assert.equal(h.writes.length, 1)
-    // 模拟重启：停掉再让 sync 按配置重新拉起内置模块
-    h.mods.stop('purpose')
-    await h.mods.sync()
-    assert.equal(h.cfg().ext.purpose.seededFromSpeakup, markerAfterFirst, '标记不变')
-    assert.equal(h.cfg().ext.purpose.enabled, true, '开关保持开')
-    assert.equal(h.writes.length, 1, '第二次启动没有再写盘（标记兜住）')
-  } finally { h.cleanup() }
-})
-
-test('显式关过（ext.purpose.enabled=false）不被播种覆盖', async () => {
-  const h = makeMods({ speakUp: { enabled: true }, ext: { purpose: { enabled: false } } })
-  try {
-    await h.mods.boot()
-    const ext = h.cfg().ext?.purpose || {}
-    assert.equal(ext.enabled, false, '保持关')
-    assert.equal(ext.seededFromSpeakup, undefined, '不写播种标记（用户显式选择过，不再打扰）')
-    assert.equal(h.writes.length, 0, '没有任何写盘')
-    assert.equal(purposeConfig(h.cfg()).enabled, false)
-  } finally { h.cleanup() }
-})
-
-test('speakUp.enabled=false 的用户（新装语义）：不播种标记，引擎按默认开语义运行', async () => {
-  const h = makeMods({ speakUp: { enabled: false } })
-  try {
-    await h.mods.boot()
-    const ext = h.cfg().ext?.purpose || {}
-    assert.equal(ext.seededFromSpeakup, undefined, '没有 speakUp 在用就不打迁移标记')
-    // Q1：默认开是键语义（缺省=开），不依赖 speakUp 状态
-    assert.equal(purposeConfig(h.cfg()).enabled, true)
-  } finally { h.cleanup() }
-})
-
-after(() => { try { delete process.env.AURABOT_DATA_DIR } catch {} try { delete process.env.AURABOT_WORKSPACE } catch {} })

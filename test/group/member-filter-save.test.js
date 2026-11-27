@@ -21,6 +21,6 @@ test('错填不保存任何项目；多个面板同时改名单会提示冲突',
   const saved = structuredClone(app.getConfig())
   const conflict = await save({ memberFilter: before.memberFilter, _groupSettingsBase: { memberFilter: before.memberFilter }, enabled: true })
   assert.equal(conflict.code, 'group_settings_conflict'); assert.deepEqual(app.getConfig(), saved)
-  assert.notEqual((await save({ dryRun: !saved.dryRun })).ok, false)
+  assert.notEqual((await save({ approvalTimeoutSec: 600 })).ok, false)
   assert.deepEqual(app.getConfig().memberFilter, next)
 })

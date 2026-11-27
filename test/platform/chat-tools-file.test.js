@@ -13,7 +13,7 @@ function setup({ level = 'full', kind = 'private', ownerAll = true, files = { en
     sendFile: async (chatId) => { sent.push(chatId); return { message_id: 2 } },
     ...hubOver,
   }
-  const cfg = { enabled: true, dryRun: false, owners: [{ platform: 'qq', userId: '1' }], allow: { private: [], groups: ['9'] }, files }
+  const cfg = { enabled: true, owners: [{ platform: 'qq', userId: '1' }], allow: { private: [], groups: ['9'] }, files }
   const tools = chatToolsFor({ config: cfg, hub, where: { kind, level, sessionId: 's1' } })
   return { tool: tools.find((t) => t.name === 'send_file'), sent, images, cfg }
 }

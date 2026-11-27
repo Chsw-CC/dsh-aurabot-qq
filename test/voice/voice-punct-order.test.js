@@ -17,7 +17,7 @@ function setup(t, { hooks, synthFails = false } = {}) {
   writeFileSync(file, 'wav')
   const calls = []
   const spoken = []
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir, voice: { enabled: true, autoChance: 0 }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, workspaceDir: dir, voice: { enabled: true, autoChance: 0 }, stickers: { enabled: false } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, hooks,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
     onebot: { async call(action, params) { calls.push({ action, params, at: Date.now() }); return { message_id: calls.length } } },

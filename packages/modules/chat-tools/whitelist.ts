@@ -2,10 +2,9 @@ import { isOwnerOf } from '../../../src/core/config/owners.ts'
 import { whitelistPermits, whitelistVisible } from '../../../src/chat/policy/rules/access.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
-export function cleanId(value) {
-  const id = String(value ?? '').trim()
-  return /^[\w.@:-]{1,64}$/.test(id) ? id : ''
-}
+import { chatId as cleanId } from '../../../src/core/bot/id.ts'
+
+export { cleanId }
 
 export function planWhitelist(cfg, { action, kind, id }: Record<string, unknown>, scope = { platform: 'qq', botId: '' }, selfId = '') {
   const act = String(action || '').trim().toLowerCase()

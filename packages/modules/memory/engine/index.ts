@@ -1,3 +1,4 @@
+import { isChatId } from '../../../../src/core/bot/id.ts'
 import { ownerId, personRoom } from '../../../../src/core/config/owners.ts'
 import { roomId, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
@@ -183,7 +184,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
 
   function deletePerson(qq, { keepNoMemory = false } : DeletePersonOptions = {}) {
     const id = String(qq || '')
-    if (!/^\d+$/.test(id)) return { ok: false, message: 'QQ 号不对' }
+    if (!isChatId(id)) return { ok: false, message: '用户 ID 不对' }
     if (isOwner(id)) return { ok: false, message: '不能删除主人' }
     clearPersonMemory(id, { keepNoMemory })
     const marked = hub?.forgetChatLog?.(id) || 0
@@ -191,16 +192,16 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   function resetPerson(qq) {
-    if (typeof qq !== 'string' || !/^\d{5,}$/.test(qq)) return { ok: false, message: '请输入完整的 QQ 号' }
+    if (!isChatId(qq)) return { ok: false, message: '请输入用户 ID' }
     const result = hub.resetPersonChat(qq)
     if (!result.ok) return result
     clearPersonMemory(qq, { keepNoMemory: true, reset: true })
-    return { ok: true, message: '已清理 QQ ' + qq + ' 的记忆，下次私聊将从新会话开始' }
+    return { ok: true, message: '已清理 ' + qq + ' 的记忆，下次私聊将从新会话开始' }
   }
 
   function setNoMemory(qq, enabled, { deleteExisting = false } : SetNoMemoryOptions = {}) {
     const id = String(qq || '')
-    if (!/^\d+$/.test(id) || typeof enabled !== 'boolean') return { ok: false, message: 'QQ 号或开关不对' }
+    if (!isChatId(id) || typeof enabled !== 'boolean') return { ok: false, message: '用户 ID 或开关不对' }
     if (isOwner(id)) return { ok: false, message: '不能对主人设置不再记住' }
     forgetVersion++
     const s = load()

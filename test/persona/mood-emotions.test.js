@@ -188,51 +188,6 @@ test('心情模块：importEmotions 只并「更强的」项，不覆盖她现�
 
 // ---------- 目的引擎：只上报，不再自己存向量 ----------
 
-test('目的引擎：清单里不再有心情向量，旧向量在第一次 load 时迁进心情模块并打标记', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-purpose-mood-migrate-'))
-  const previous = process.env.AURABOT_DATA_DIR
-  process.env.AURABOT_DATA_DIR = dir
-  t.after(() => { process.env.AURABOT_DATA_DIR = previous })
-  mkdirSync(join(dir, 'purpose'), { recursive: true })
-  // 老存档：情绪向量还在目的引擎的状态文件里
-  writeFileSync(join(dir, 'purpose', 'purpose-state.json'), JSON.stringify({
-    day: '2026-11-17',
-    lastEmotion: 'lonely',
-    moods: { lonely: 0.8, excited: 0.3 },
-    moodsAt: Date.now() - 1000,
-  }))
-  const { createPurpose, purposeConfig } = await import('../../packages/modules/purpose/impl/module/index.ts')
-  const { normalize } = await import('../../src/core/config/index.ts')
-  const cfg = normalize({ mood: { enabled: true }, ext: { purpose: { enabled: true } }, speakUp: { enabled: false } })
-  const felt = []
-  const p = createPurpose({
-    getConfig: () => cfg,
-    hub: { chatLogDays: () => [], chatLogOf: () => [] },
-    log: { info() {}, warn() {}, debug() {} },
-    mood: () => ({
-      nudge() {},
-      feel(emotion, opts) { felt.push({ emotion, opts }) },
-      importEmotions(raw, opts) { felt.push({ imported: raw, opts }) },
-    }),
-    memory: () => ({ list: () => [] }),
-    identity: null,
-  })
-  p.state() // 触发 loadState → 迁移
-  const imported = felt.find((x) => x.imported)
-  assert.ok(imported, '旧向量被交给心情模块')
-  assert.equal(imported.imported.lonely, 0.8)
-  // 迁移后的目的状态：向量清空、标记落盘（否则每次启动都会重新搬一遍）
-  const saved = JSON.parse(readFileSync(join(dir, 'purpose', 'purpose-state.json'), 'utf8'))
-  assert.deepEqual(saved.moods, {}, '迁移后目的引擎不再持有向量')
-  assert.equal(saved.moodsAt, 0)
-  assert.ok(saved.moodsMigratedAt > 0, '迁移标记要落盘')
-  // 再 load 一次不应再搬（标记生效）
-  felt.length = 0
-  p.state()
-  assert.equal(felt.filter((x) => x.imported).length, 0, '标记生效后不再重复迁移')
-  // 配置层面也不再暴露向量相关的派生状态
-  assert.equal(typeof purposeConfig(cfg).dailyMax, 'number', 'purposeConfig 照常可用')
-})
 
 test('心情历史路由的数据源仍在 state 里（面板改从 /mood/history 拉，不再依赖 /state）', (t) => {
   const { mood } = setup(t)

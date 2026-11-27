@@ -29,7 +29,7 @@ function setup(t, beforeCall) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-request-identity-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const config = normalize({ enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  const config = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerLevel: 'social', workspaceDir: join(dir, 'workspace'),
     voice: { enabled: false }, allow: { groups: ['30000003'] }, history: { enabled: false },
   })

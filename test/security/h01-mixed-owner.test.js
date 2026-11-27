@@ -22,7 +22,7 @@ const LIB = join(stickerHome(dataDir, stickerBot('20000002')), 'index.json')
 writeFileSync(join(stickerHome(dataDir, stickerBot('20000002')), 'throwaway.png'), Buffer.from('throwaway'))
 writeFileSync(LIB, JSON.stringify({ items: [{ md5: 'throwaway', file: 'throwaway.png', name: '鲸鱼害羞', tags: [] }] }))
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [String(GROUP)] },
   onebot: {},
   voice: { enabled: false },

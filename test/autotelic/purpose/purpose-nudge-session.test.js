@@ -19,13 +19,13 @@ const OWNER = '10000001'
 const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
-function setup(t, { brain, dryRun = false, review } = {}) {
+function setup(t, { brain, review } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-nudge-session-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   process.env.AURABOT_WORKSPACE = join(dir, 'workspace')
   const sent = []
-  const cfg = normalize({ enabled: true, dryRun, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
   const fake = createFakeDsh({ brain })
   const hub = createHub({
     dsh: fake.ctx,

@@ -526,7 +526,7 @@ export function apply(ctx) {
     const state = pu?.state?.(target)
     return {
       available: typeof pu?.status === 'function',
-      enabled: ext.enabled !== false, // P1/Q1 默认开：键缺省=开，显式 false 才算关（与 purposeConfig 同口径）
+      enabled: ext.enabled !== false,
       targets: pu?.targets?.() ?? [],
       status: pu?.status?.(target) ?? null,
       count: state?.count ?? 0,

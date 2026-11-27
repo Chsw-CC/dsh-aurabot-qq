@@ -190,8 +190,7 @@ test('运行和同步收尾的 core.setConfig 合并配置，迟到的回调不�
   const core = { hub: { subagentFor: () => {} }, setConfig: (next) => f.setConfig(next) }
   const f = fixture(t, { core })
   const initial = {
-    ...f.config(), owners: [{ platform: 'qq', userId: '10000002' }], enabled: true,
-    dryRun: false, setupDone: true, voice: { enabled: true, speed: 1.2 },
+    ...f.config(), owners: [{ platform: 'qq', userId: '10000002' }], enabled: true, setupDone: true, voice: { enabled: true, speed: 1.2 },
   }
   f.setConfig(initial)
   f.write('config-writer', `

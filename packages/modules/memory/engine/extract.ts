@@ -118,7 +118,7 @@ export function createExtraction(deps: Record<string, any>) {
   }
   /** 这段聊天相关的旧记忆：关于在场的人的 + 和内容相关的，最多 15 条，给模型比对用。 */
   function relatedTo(chatId, transcript) {
-    const ppl = new Set([...String(transcript).matchAll(/\((\d{5,})\)/g)].map((m) => m[1]))
+    const ppl = new Set([...String(transcript).matchAll(/\(([\w.@:-]{3,64})\)/g)].map((m) => m[1]))
     if (isPrivateRoom(chatId)) ppl.add(roomId(chatId))
     const ownerQQ = String(ownerId(getConfig()) || '')
     const ownerScope = isOwnerRoom(getConfig(), chatId)
@@ -143,7 +143,7 @@ export function createExtraction(deps: Record<string, any>) {
     const cfg = getConfig()
     const ownerQQ = String(ownerId(cfg) || '')
     const ownerScope = isOwnerRoom(getConfig(), chatId)
-    const ppl = new Set([...String(transcript).matchAll(/\((\d{5,})\)/g)].map((m) => m[1]))
+    const ppl = new Set([...String(transcript).matchAll(/\(([\w.@:-]{3,64})\)/g)].map((m) => m[1]))
     if (isPrivateRoom(chatId)) ppl.add(roomId(chatId))
     // 整理结果只能改「当前聊天候选里的、关于当前在场人的」记忆；不能跨聊天/改主人
     const canRevise = (target) => {

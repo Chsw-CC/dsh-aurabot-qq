@@ -1,3 +1,4 @@
+import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
 import { roomOf } from '../../../../../src/core/bot/room.ts'
 import type { OwnerChannel } from '../../owners.ts'
@@ -48,52 +49,15 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   const { addReminder, closeReminder, reminderList, tickReminders } = createReminders({ getConfig, log, hub, purposeDir, channel, primaryIdentity, clean: raw => cleanReply(raw, {}, getConfig()) })
 
   // ---------- 状态 ----------
-  // 【一次性迁移】2026-11-17 之前心情向量存在目的引擎的状态文件里（moods/moodsAt）；
-  // 之后归心情模块所有（persona-data/<人格>/mood.json 的 emotions/emotionsAt）。
-  // 这里在第一次读到带旧向量、且目的状态还没打迁移标记的存档时，把它并进心情模块，
-  // 然后清空自己这份并打标记——不清空的话下次启动会再并一次，把刚衰减下来的向量又抬回去。
-  // 只在主状态（friend===''）做：朋友的引擎状态不承载心情。
-  function migrateLegacyMoods(state, friend = '') {
-    if (friend) return false
-    if (state.moodsMigratedAt) return false
-    const legacy = state.moods && typeof state.moods === 'object' ? state.moods : null
-    const hasLegacy = legacy && Object.values(legacy).some((v) => Number(v) > 0)
-    if (hasLegacy) {
-      const m = moodOf()
-      if (typeof m?.importEmotions === 'function') {
-        try {
-          m.importEmotions(legacy, { at: Number(state.moodsAt) || 0 })
-          log.info?.('目的：旧的心情向量已迁移到心情模块')
-        } catch (error) {
-          log.warn?.('目的：心情向量迁移失败（不影响运行）：', error?.message)
-          return false // 迁移没成功就不打标记，下次再试
-        }
-      }
-    }
-    state.moods = {}
-    state.moodsAt = 0
-    state.moodsMigratedAt = Date.now()
-    return true
-  }
-
   function loadState(config, now = Date.now(), friend = '') {
     const raw = readJson(stateFile(friend), null)
     const state = normalizePurposeState(raw, now)
-    if (!raw && !friend && !channel) {
-      // 旧 speakup.json 只读迁移当日次数，之后弃用
-      const legacy = readJson(dataDir('speakup.json'), null)
-      const legacyCount = Number(legacy?.count) || 0
-      if (legacy?.day === new Date(now).toDateString() && legacyCount > 0) state.countToday = legacyCount
-    }
     if (state.lastOutcome === 'pending') { // 重启不补发：上次在途改判 interrupted，归零重排
       state.lastOutcome = 'interrupted'
       state.nextFireAt = 0
     }
     ensurePurposeDay(state, now)
     ensurePurposeSchedule(state, { now, config })
-    // 迁移必须在 normalize 之后：normalize 只把旧向量原样读回来，不解释它的语义。
-    const migrated = !channel && migrateLegacyMoods(state, friend)
-    if (migrated) writeJson(stateFile(friend), state) // 立刻落盘，避免每次 load 都重跑迁移
     return state
   }
   const saveState = (state, friend = '') => writeJson(stateFile(friend), state)
@@ -469,7 +433,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
           const deliverOpts: Record<string, any> = { userText: MOOD_PREFIX }
           if (cred) { deliverOpts.enginePolicy = cred; deliverOpts.enginePolicyName = 'purpose' }
           const r = await hub.deliver(chatIdOf(cfg, friend), text, deliverOpts)
-          // 真发出去过才算 sent：deliver 返回 {sent, failed}，sent 空 = 一条都没发出去（吞错/拦截/dry-run）
+          // 真发出去过才算 sent：deliver 返回 {sent, failed}，sent 空 = 一条都没发出去（吞错/拦截）
           outcome = r && typeof r === 'object' && String(r.sent || '').trim() ? 'sent' : 'silent'
         } catch (error) {
           outcome = 'delivery-failed'
@@ -655,7 +619,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const cfg = getConfig()
     if (cfg.enabled === false) return ''
     // P1/Q1 默认开：键缺省（undefined）也掺驱动；只有主人显式关过（false）才静默。
-    if (((cfg.ext && cfg.ext.purpose) || {}).enabled === false) return ''
+    if (!isOn(cfg.ext?.purpose)) return ''
     const s = readJson(stateFile(), null)
     if (!s) return ''
     const drives = s.drives || {}

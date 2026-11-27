@@ -55,7 +55,6 @@ before(async () => {
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(process.env.AURABOT_DATA_DIR, 'config.json'), JSON.stringify({
     enabled: true,
-    dryRun: false,
     setupDone: true,
     botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],

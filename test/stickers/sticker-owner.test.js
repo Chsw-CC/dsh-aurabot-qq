@@ -19,7 +19,7 @@ const MEMBER = '10000002'
 const LIB = join(stickerHome(dataDir, stickerBot('20000002')), 'index.json')
 
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, dryRun: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
+  enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   allow: { private: [], groups: [String(GROUP)] },
   onebot: {},
   voice: { enabled: false }, merge: { enabled: false },

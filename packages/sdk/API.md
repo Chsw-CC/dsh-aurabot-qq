@@ -154,7 +154,7 @@ export async function apply(ctx, config) {
 | `friend-request`、`guild-request`、`guild-member-request` | 好友、邀请或入群申请。申请标识和附言可从 `data.message` 读取。 |
 | `message-deleted`、`message-updated` | 撤回或编辑。按 `platform`、`botId`、`channelId` 与 `messageId` 定位消息。 |
 
-对支持撤回且返回频道和消息 ID 的适配器，可在 `send` 监听器里调用 `await event.bot.deleteMessage(event.channelId, event.messageId)`。主动私信时频道 ID 取决于平台回执。试运行、入队和被取消的发送不会触发成功事件。
+对支持撤回且返回频道和消息 ID 的适配器，可在 `send` 监听器里调用 `await event.bot.deleteMessage(event.channelId, event.messageId)`。主动私信时频道 ID 取决于平台回执。入队和被取消的发送不会触发成功事件。
 
 ## 生成图片与视频
 

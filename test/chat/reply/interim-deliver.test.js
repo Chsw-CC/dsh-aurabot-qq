@@ -21,7 +21,6 @@ function setup(t, patch = {}) {
   const calls = []
   const cfg = normalize({
     enabled: true,
-    dryRun: false,
     workspaceDir: dir,
     files: { enabled: true, imageByPath: true, dirs: [dir] },
     voice: { enabled: true, autoChance: 1, autoMaxChars: 300 },

@@ -1,7 +1,7 @@
 const AT_TAG = /<at:\s*([^>]{1,30}?)\s*>/g
 
 export function memberNames(members) {
-  const byName = new Map() // 名字 → Set(QQ号)
+  const byName: Map<string, Set<string>> & { ids?: Set<string> } = new Map()
   const add = (name, qq) => {
     const n = String(name || '').trim()
     if (!n) return
@@ -16,14 +16,15 @@ export function memberNames(members) {
       add(String(raw || '').replace(/\s*[（(【\[][^）)】\]]*[）)】\]]\s*$/, ''), qq)
     }
   }
+  byName.ids = new Set((members || []).map((m) => String(m.user.id ?? '')).filter(Boolean))
   return byName
 }
 
 export function resolveMember(who, byName) {
   const w = String(who || '').replace(/^@/, '').trim()
-  if (/^\d{5,12}$/.test(w)) return w
   const hit = byName.get(w)
-  return hit && hit.size === 1 ? [...hit][0] : ''
+  if (hit) return hit.size === 1 ? [...hit][0] : ''
+  return /^\d{5,}$/.test(w) || byName.ids?.has(w) ? w : ''
 }
 
 function longestName(rest, byName) {

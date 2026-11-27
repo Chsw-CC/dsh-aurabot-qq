@@ -12,7 +12,7 @@ function harness() {
   const sent = { sent: 0, sentTypes: new Set(), queuedTypes: new Set(), blocked: false, allowPromptEcho: false }
   const scope = { run: (_store, fn) => fn(), getStore: () => sent }
   const deliver = createDeliver({
-    getConfig: () => ({ ...normalize({}), enabled: true, dryRun: false, files: { enabled: true, maxMB: 50, dirs: [] } }),
+    getConfig: () => ({ ...normalize({}), enabled: true, files: { enabled: true, maxMB: 50, dirs: [] } }),
     log: { info() {}, warn() {}, debug() {}, error() {} },
     hooks: null,
     stickers: { pickForReply: () => null, match: () => null },

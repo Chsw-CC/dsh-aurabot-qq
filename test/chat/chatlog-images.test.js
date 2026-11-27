@@ -14,7 +14,7 @@ function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-chatlog-images-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ enabled: true, dryRun: false, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const cfg = normalize({ enabled: true, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
   const hub = createHub({
     dsh: {},
     stickers: { match: () => null, segmentFor: () => null, pickForReply: () => null, markUsed: () => {} },

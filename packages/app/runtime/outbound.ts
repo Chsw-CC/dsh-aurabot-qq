@@ -1,3 +1,4 @@
+import { isOn } from '../../../src/core/config/state/switch.ts'
 import { ownerRoom, primaryOwner } from '../../../src/core/config/owners.ts'
 import type { ElementSource } from '../../../src/types/core/element.ts'
 import type { ModuleSendOptions } from '../../../src/types/plugin/ctx.ts'
@@ -79,7 +80,7 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
     const budget = createSharedBudget({ ownerQQ: primaryOwner(cfg)?.userId, dataDir: dir, log: say })
     try {
       const pu = use('purpose')
-      if (cfg.ext?.purpose?.enabled !== false && pu) {
+      if (isOn(cfg.ext?.purpose) && pu) {
         const policy = createPurposePolicy({
           getConfig,
           engine: pu,
@@ -96,11 +97,9 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
         enginePolicies.delete('purpose')
         use('purpose')?.setEnginePolicySource?.(null) // 策略源撤了，凭据一并撤
       }
-      outbound.unregisterPolicySource('speakup')
-      enginePolicies.delete('speakup')
       outbound.syncOwner?.(ownerRoom(cfg))
       const rawActive = (cfg.ext?.outboundPolicy && cfg.ext.outboundPolicy.activePolicy) || 'auto'
-      outbound.setActivePolicy?.(rawActive === 'speakup' ? 'purpose' : rawActive)
+      outbound.setActivePolicy?.(rawActive)
     } catch (error) {
       logger.child('出站策略').warn('策略源装配失败：', error && error.message)
     }
