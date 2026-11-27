@@ -54,7 +54,7 @@ test('观察窗按来源分配额，情绪打点挤不掉聊天', () => {
 
 test('schedule 透出真实 outcome，status 返回 running', () => {
   assert.match(read('../../packages/modules/autotelic/impl/plan/schedule.ts'), /result\.outcome/)
-  assert.match(read('../../packages/modules/autotelic/index.ts'), /running:\s*!!schedule\.view\(\)\.inFlight/)
+  assert.match(read('../../packages/modules/autotelic/routes.ts'), /running:\s*!!schedule\.view\(\)\.inFlight/)
 })
 
 test('窗口条目超过旧去重上限时，第二轮不重复写', (t) => {
