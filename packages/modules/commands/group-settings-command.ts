@@ -168,7 +168,7 @@ function groupIds(ids) {
 
 export async function runGroupSettingsCommand(arg, msg, deps) {
   const { getConfig, setConfig, bot, mutes } = deps
-  const allowed = () => msg?.kind === 'private' && isOwner(getConfig(), msg.userId) && (deps.ownerStillCurrent?.() ?? true)
+  const allowed = () => msg?.kind === 'private' && isOwner(getConfig(), msg.userId, msg) && (deps.ownerStillCurrent?.() ?? true)
   if (!allowed()) return '群设置指令只能由主人私聊使用。'
   let session = sessions.get(getConfig)
   if (!session) { session = { serial: 0, pending: null }; sessions.set(getConfig, session) }

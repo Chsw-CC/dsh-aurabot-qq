@@ -59,8 +59,6 @@ export function createHub({
   contextProviders,
   onActivity,
   memoryScore,
-  onMemoryCommand,
-  onCommand,
   isMuted,
   dislikes,
   random = Math.random,
@@ -524,7 +522,6 @@ export function createHub({
     isMuted,
     transcribe,
     fitForModel,
-    onMemoryCommand,
     logChat,
     activity,
     onActivity,
@@ -560,8 +557,6 @@ export function createHub({
     groups,
     turnGuard,
     policy: {
-      onCommand,
-      onMemoryCommand,
       isMuted,
       dislikes,
       random,
@@ -682,8 +677,8 @@ export function createHub({
         for (const row of groupBuf.get(groupOf(chatId)) || []) if (row.replyId === messageId) row.quote = null
       }
     },
-    joinTopic: (gid) => groupEngaged.set(String(gid), Date.now() + ENGAGE_MS),
-    leaveTopic: (gid) => groupEngaged.delete(String(gid)),
+    joinTopic: (room) => { const gid = groupOf(room); if (gid) groupEngaged.set(gid, Date.now() + ENGAGE_MS) },
+    leaveTopic: (room) => { const gid = groupOf(room); if (gid) groupEngaged.delete(gid) },
     chatOfSession,
     personaOf,
     busy: hubBusy,

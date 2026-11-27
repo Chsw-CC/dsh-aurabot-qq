@@ -170,14 +170,14 @@ function config(patch = {}) {
     onebot: {}, ...patch })
 }
 
-function setup(t, { cfg = config(), brain = async () => '', hooks, buildTools, stickers, onebot, outbox, onCommand, onActivity } = {}) {
+function setup(t, { cfg = config(), brain = async () => '', hooks, buildTools, stickers, onebot, outbox, onActivity } = {}) {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(root, 'data-'))
   const fake = createFakeDsh({ brain })
   const calls = []
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, outbox,
     log: Object.fromEntries(['info', 'warn', 'error', 'debug'].map((k) => [k, (...v) => fake.logs.push(v.join(' '))])),
     onebot: onebot || { connected: true, async call(action, params) { calls.push({ action, params }); return { message_id: calls.length } } },
-    stickers, hooks, buildTools, onCommand, onActivity })
+    stickers, hooks, buildTools, onActivity })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   t.after(() => { try { hub.dispose?.() } finally { fake.dispose() } })
   return { hub, fake, calls }
@@ -338,15 +338,12 @@ test('消息合并等待中卸载，计时结束和新消息均不能再启动�
   assert.equal(fake.turns.length, 0)
 })
 
-test('卸载后消息不再调用命令、记录流水或登记合并计时器', async (t) => {
+test('卸载后消息不再记录流水或登记合并计时器', async (t) => {
   const timers = t.mock.method(globalThis, 'setTimeout')
-  let commands = 0, activity = 0
-  const s = setup(t, { cfg: config({ merge: { enabled: true, waitSec: 5, maxSec: 5 } }),
-    onCommand: async () => { commands++; return '已执行' }, onActivity: () => { activity++ } })
+  let activity = 0
+  const s = setup(t, { cfg: config({ merge: { enabled: true, waitSec: 5, maxSec: 5 } }), onActivity: () => { activity++ } })
   s.hub.dispose()
-  await s.hub.onMessage(event('/test'))
   await s.hub.onMessage(event('卸载后才到达'))
-  assert.equal(commands, 0)
   assert.equal(activity, 0)
   assert.equal(s.hub.stats().received, 0)
   assert.deepEqual(s.hub.chatLogDays(), [])
@@ -528,65 +525,6 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
   assert.equal(calls, 0, '离线时不该再打网关')
   assert.equal(outbox.status().count, 1, '消息应进补发队列')
 })
-
-test('LA-27 敏感命令发送失败时不记录参数、回执和网关错误，也不补发', async (t) => {
-  const { createOutbox } = await import('../../packages/modules/chat-bridge/qq/delivery/outbox.ts')
-  const dir = mkdtempSync(join(root, 'outbox-'))
-  const outbox = createOutbox({ log: { info() {}, warn() {}, debug() {} }, file: join(dir, 'queue.json') })
-  const onebot = {
-    connected: false,
-    async call(action) {
-      if (action !== 'send_private_msg') return []
-      throw new OneBotError(action, { message: '合成网关错误' }, { transport: true })
-    },
-  }
-  const { hub, fake } = setup(t, {
-    cfg: config({ dryRun: false }), onebot, outbox,
-    onCommand: async (_msg, markSensitive) => {
-      markSensitive('news')
-      return '合成回执'
-    },
-  })
-  await hub.onMessage(event('/news 合成查询地区'))
-  const logs = fake.logs.join('\n')
-  assert.match(logs, /主人命令 \/news/)
-  assert.match(logs, /敏感命令回执发送失败/)
-  assert.doesNotMatch(logs, /合成查询地区|合成回执|合成网关错误/)
-  assert.equal(outbox.status().count, 0)
-})
-
-test('敏感命令执行前发现授权代次已变化', async (t) => {
-  const entered = deferred()
-  const resume = deferred()
-  t.after(() => resume.resolve())
-  const cfg = config({ dryRun: false })
-  let executed = false
-  const { hub } = setup(t, {
-    cfg,
-    onebot: {
-      connected: true,
-      async call(action) {
-        assert.equal(action, 'get_friend_list')
-        entered.resolve()
-        await resume.promise
-        return []
-      },
-    },
-    onCommand: async (_msg, markSensitive) => {
-      if (!markSensitive('events')) return ''
-      executed = true
-      return '合成回执'
-    },
-  })
-  Object.assign(cfg, saveConfig(cfg, cfg))
-  const work = hub.onMessage(event('/events'))
-  await entered.promise
-  for (const ownerQQ of [OTHER, OWNER]) Object.assign(cfg, saveConfig({ ...cfg, owners: [{ platform: 'qq', userId: String(ownerQQ) }] }, cfg))
-  resume.resolve()
-  await work
-  assert.equal(executed, false)
-})
-
 
 test('用量接入：真实会话事件记一次，失败重试分别记，非 Aurabot 会话不记', async (t) => {
   const s = setup(t)

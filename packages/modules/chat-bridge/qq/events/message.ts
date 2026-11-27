@@ -3,7 +3,6 @@ import { personaScope } from '../../../../../src/persona/personas.ts'
 import { parseInbound } from './parse.ts'
 import { ignoredGroupMember } from '../../../../../src/chat/inbound/filter/member-filter.ts'
 import { isOwner, checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../../src/chat/policy/rules/access.ts'
-import { ownerAuthorizationRevision } from '../../../../../src/core/config/index.ts'
 import { chatMessageOrigin } from '../turn/receipts.ts'
 import { policyFor, decideGroupReply, topicRelevance } from '../../../../../src/chat/policy/rules/group.ts'
 import { sleep, type ContentBlock } from '../context/context.ts'
@@ -26,8 +25,6 @@ export function createIncomingMessages({
   const { groupBuf, groupSaid, groupEngaged, groupEngagedRun, groupInterjects, groupMusts } = groups
   const { pending } = turnGuard
   const {
-    onCommand,
-    onMemoryCommand,
     isMuted,
     dislikes,
     random,
@@ -71,8 +68,6 @@ export function createIncomingMessages({
     if (ignoredGroupMember(cfg, msg)) return
     const now = Date.now()
     const wasCleared = () => currentMedia() !== account || isBeforeMemoryReset(msg.chatId, msg.userId, now)
-    const fromOwner = onCommand && isOwner(cfg, msg.userId, msg)
-    const ownerRevision = fromOwner ? ownerAuthorizationRevision(cfg) : ''
 
     if (isDisposed() || wasCleared()) return
     stats.bump('received')
@@ -173,64 +168,10 @@ export function createIncomingMessages({
       )
     }
 
-    if (onCommand && (fromOwner || msg.kind === 'private') && /^\s*[/／]/.test(msg.text)) {
-      let sensitiveCommand = ''
-      const ownerStillCurrent = () => {
-        const current = getConfig()
-        return (
-          fromOwner && isOwner(current, msg.userId, msg) && ownerAuthorizationRevision(current) === ownerRevision
-        )
-      }
-      try {
-        const reply = await onCommand(
-          msg,
-          (name) => {
-            sensitiveCommand = '主人命令 /' + name
-            return ownerStillCurrent()
-          },
-          ownerStillCurrent,
-        )
-        if (isDisposed() || wasCleared() || (sensitiveCommand && !ownerStillCurrent())) return
-        if (reply) {
-          log.info(sensitiveCommand || `QQ 命令 ${msg.text.trim().slice(0, 30)} → ${reply.split('\n')[0]}`)
-          await sendSegments(
-            msg.chatId,
-            [{ type: 'text', attrs: { content: reply } }],
-            sensitiveCommand || reply.slice(0, 60),
-            {
-              force: true,
-              sensitive: Boolean(sensitiveCommand),
-              isCurrent: sensitiveCommand ? ownerStillCurrent : null,
-            },
-          )
-          return
-        }
-        if (sensitiveCommand || reply === '') return
-      } catch (error) {
-        if (isDisposed() || wasCleared() || (sensitiveCommand && !ownerStillCurrent())) return
-        const detail = sensitiveCommand || error.message
-        log.warn('执行命令出错：', detail)
-        const text = '命令没执行成功，请先查看当前状态再决定是否重试；详细原因请主人查看本机日志。'
-        await sendSegments(msg.chatId, [{ type: 'text', attrs: { content: text } }], '命令出错', {
-          force: true,
-          sensitive: Boolean(sensitiveCommand),
-          isCurrent: sensitiveCommand ? ownerStillCurrent : null,
-        })
-        return
-      }
-    }
     if (wasCleared()) return
     if (!getConfig().enabled) {
       log.info(`总开关关着，收到 ${msg.chatId} 的消息但不处理：${msg.text.slice(0, 30)}`)
       return
-    }
-
-    if (msg.kind === 'private' && onMemoryCommand) {
-      try {
-        onMemoryCommand(msg, msg.text)
-      } catch (error) {
-        log.warn('处理记忆请求失败：', error.message)
-      }
     }
 
     if (isMuted?.(msg.chatId)) {
@@ -375,13 +316,6 @@ export function createIncomingMessages({
           : ''
     if (isDisposed() || wasCleared()) return
     if (voiceText) text = (text ? text + ' ' : '') + voiceText
-    if (voiceText && msg.kind === 'private' && onMemoryCommand) {
-      try {
-        onMemoryCommand(msg, text)
-      } catch (error) {
-        log.warn('处理记忆请求失败：', error.message)
-      }
-    }
     if (voiceText && msg.kind === 'group') {
       const last = (groupBuf.get(msg.groupId) || []).findLast?.((x) => x.uid === msg.userId)
       if (last) last.text = text

@@ -66,6 +66,18 @@ export interface PipelineResult {
 }
 
 export type Middleware = (session: PipelineSession, next: Next) => unknown
+/** 已注册指令的公开描述（帮助、面板、权限目录用）。 */
+export interface CommandInfo {
+  name: string
+  aliases: string[]
+  description: string
+  authority: number
+  module: string
+}
+
+/** 权限不够时的委托判定：返回 true 就按已授权执行。 */
+export type CommandGrant = (session: PipelineSession, command: CommandInfo) => boolean
+
 export type CommandHandler = (session: PipelineSession, args: string, command: string) => unknown
 export type LlmHandler = (session: PipelineSession) => unknown
 
@@ -78,6 +90,12 @@ export type SessionFilter = (session: PipelineSession) => boolean
 
 export interface CommandOptions {
   authority?: number
+  /** 注册它的模块 id。 */
+  module?: string
+  /** 主名；别名注册时指向主名。 */
+  primary?: string
+  aliases?: string[]
+  description?: string
   /** 只对满足条件的会话生效；不匹配时当作这条不是指令，继续走中间件与模型。 */
   filter?: SessionFilter
 }

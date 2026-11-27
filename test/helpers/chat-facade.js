@@ -8,7 +8,7 @@ export function hostCtx(core = {}, get) {
   const audit = autotelicAudit || (autotelicAuditOn ? {} : undefined)
   const services = { ...(local ? { 'local-scripts': local } : {}), ...(audit ? { 'autotelic-audit': audit } : {}) }
   return {
-    chat: createChatFacade(rest),
+    chat: createChatFacade({ ...rest, mutes: () => rest.mutes }),
     bots: bots ?? { get: (id, platform) => { const b = bot(); return b.id === id && (!platform || b.platform === platform) ? b : undefined }, list: () => [bot()] },
     turnFromOwner: (sessionId) => Boolean(rest.hub?.turnSendersAllOwner?.(sessionId)),
     ...(http ? { http } : {}),

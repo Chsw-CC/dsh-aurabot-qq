@@ -13,6 +13,7 @@ interface CatalogOptions {
   routesAtRoot: (id: string) => boolean
   modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string }
   revision: () => number
+  commandsOf: (id: string) => string[]
 }
 
 export function createModuleCatalog({
@@ -26,6 +27,7 @@ export function createModuleCatalog({
   routesAtRoot,
   modCfg,
   revision,
+  commandsOf,
 }: CatalogOptions) {
   function instancesByModule() {
     const groups = new Map<string, ModuleRecord[]>()
@@ -78,7 +80,7 @@ export function createModuleCatalog({
           error: errors.get(item.key)?.message || '',
           errors: item.errors,
           tools: toolNames(item),
-          commands: item.commands.map((c) => c.name),
+          commands: commandsOf(id),
           routes: [...routes]
             .filter(([, route]) => route.id === item.key)
             .map(([p]) => p.replace('/aurabot/api', '')),
@@ -94,7 +96,7 @@ export function createModuleCatalog({
         error: err ? err.message : '',
         errors: rec ? rec.errors : [],
         tools: rec ? toolNames(rec) : [],
-        commands: rec ? rec.commands.map((c) => c.name) : [],
+        commands: rec ? commandsOf(id) : [],
         routes: [...routes].filter(([, r]) => r.id === id).map(([p]) => p.replace('/aurabot/api', '')),
         settings: (def.settings || []).map((field) =>
           field.type === 'password' ? { ...field, default: '' } : field,

@@ -33,7 +33,7 @@ function setup(t, options = {}) {
       calls.push({ action, params })
       return options.onebotCall ? options.onebotCall(action, params) : { message_id: calls.length }
     } },
-    onMemoryCommand: (chat, text) => memory.push({ chat, text }), onActivity: (a) => activity.push(a),
+    onActivity: (a) => activity.push(a),
     isMuted: () => muted, hooks: {
       journal: (row) => rows.push(row),
       deliveryScope: (chatId, personaId, selfId) => ({ chatId, personaId, selfId }),
@@ -85,7 +85,6 @@ test('外部主人输入复用已有会话、原话档案、即时记忆和来�
   const turn = s.fake.turns.at(-1)
   assert.equal(turn.sessionId, sid); assert.equal(turn.source.speaker.role, 'owner'); assert.ok(checks >= 3)
   assert.ok(s.hub.recentMessagesOf(CHAT).some((r) => r.text.includes('喜欢蓝色')))
-  assert.ok(s.memory.some((m) => m.text === '记住：喜欢蓝色'))
   const row = s.rows.find((r) => r.text === '记住：喜欢蓝色')
   assert.equal(row.via, 'companion'); assert.equal(row.originId, 'source-1'); assert.equal(row.uid, OWNER)
   assert.ok(s.activity.some((a) => a.kind === 'in' && a.owner && a.text.includes('喜欢蓝色')))

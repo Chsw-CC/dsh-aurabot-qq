@@ -38,6 +38,7 @@ import { workspaceDirOf } from '../modules/chat-bridge/qq/index.ts'
 import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
 import { checkAllowed } from '../../src/chat/policy/rules/access.ts'
+import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
@@ -51,7 +52,6 @@ import { dataDir, ensureDir } from '../../src/core/store/index.ts'
 import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
 import { createBotsAccessor } from '../../src/core/bot/instance/registry.ts'
 import { registerDebugRoutes } from './debug.ts'
-import { createMutes } from '../modules/commands/dispatch.ts'
 import { listPersonas, readPersona, currentPersonaText, resolvePersonaId, rulesText, seedPersonas, safeId, dataOwner, claimPending, hasRootData, personaNow } from '../../src/persona/personas.ts'
 import { readLook, lookReferences, appearanceBlock } from '../../src/persona/persona-look.ts'
 import { createModules, API_VERSION } from '../../src/core/module/index.ts'
@@ -209,7 +209,8 @@ export function apply(ctx) {
   ctx.effect(() => () => adapterRegistry.stopAll(), 'aurabot: 适配器下线')
 
   const local = createLocal({ getConfig, log: logger })
-  const mutes = createMutes()
+  const mutes = () => mods?.services.get('mutes') ?? null
+  pipeline.setGrant((session, info) => canDelegate(getConfig(), session, commandKey(info)))
 
   /**
    * DSH 里能用的所有模型：[{provider, model, name, reasoning}]。
@@ -257,7 +258,7 @@ export function apply(ctx) {
     registry: botRegistry, log: logger.child('chat'),
     create: (bot, scope) => createChatHub({
       bot, scope,
-      local, ctx, getConfig, setConfig, logger, stickers: stickersFor(bot), tts, use, mutes, listModels, personaMemoryRuntime, generate,
+      local, ctx, getConfig, logger, stickers: stickersFor(bot), tts, use, mutes, personaMemoryRuntime, generate,
       modules: () => mods, models: () => modelCache, deniedTools: () => bridge?.deniedTools() || [],
     }),
   })
@@ -585,7 +586,7 @@ export function apply(ctx) {
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
   registerPetControls({ http, setConfig, getConfig, log, petStatus, use, redactTokens, publicBaseUrlOf, ctx, PREFIX })
   registerPetBehavior({ http, use, redactTokens, getConfig, setConfig, log })
-  registerPermissionRoutes({ http, logger, mods, directory, getConfig, setConfig, bots: botRegistry, defaultBot: () => anyBot() })
+  registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry, defaultBot: () => anyBot() })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({ http, getConfig, endpoint, onebot, bot: () => anyBot('qq'), warmSince, warmPhase, mods, hub })
   registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log })
@@ -609,7 +610,7 @@ export function apply(ctx) {
   backup = registerBackups({ http, VERSION, getConfig, log, openFolder, isUnloaded: () => unloaded, setConfig })
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })
-  registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, use })
+  registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
   registerFaceRoutes({ http, bot: () => anyBot('qq'), logger })
   registerBridgeRoutes({ http, getConfig, bridge })
   registerModelRoutes({ http, listModels, generate })

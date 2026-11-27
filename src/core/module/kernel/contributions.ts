@@ -75,10 +75,9 @@ export function createContributions(
     }
     return out
   }
-  const commands = () => [...live.values()].flatMap((r) => r.commands)
   const dshTools = () =>
     [...live.values()].flatMap((r) =>
       r.dshTools.map((t) => ({ ...t, module: r.moduleId, instance: r.instance })),
     )
-  return { buildTools, contextFor, rules, commands, dshTools }
+  return { buildTools, contextFor, rules, dshTools }
 }

@@ -1,3 +1,5 @@
+import type { CommandInfo } from '../../../types/plugin/pipeline.ts'
+
 const COMMAND_GRANTS = {
   help: '查看自己可用的命令',
   status: '查看机器人运行状态',
@@ -10,34 +12,35 @@ const COMMAND_GRANTS = {
 }
 
 export const DELEGATED_COMMANDS = Object.keys(COMMAND_GRANTS)
+const OWN = new Set(['commands', 'model-switch', 'song'])
+const EXT = /^ext:[a-z][a-z0-9-]{1,39}:[A-Za-z0-9一-龥_-]+$/
 
-export function delegatedCommandCatalog(extra = []) {
+/** 指令的授权键：内置表与 model/sing 用名字，其他插件用 ext:模块:名字。 */
+export function commandKey(info: Pick<CommandInfo, 'name' | 'module'>): string {
+  if (OWN.has(info.module)) return DELEGATED_COMMANDS.includes(info.name) ? info.name : ''
+  const key = `ext:${info.module}:${info.name}`
+  return EXT.test(key) ? key : ''
+}
+
+export function isDelegatedCommandKey(key) {
+  return DELEGATED_COMMANDS.includes(key) || EXT.test(key)
+}
+
+export function delegatedCommandCatalog(commands: CommandInfo[] = []) {
   return [
     ...DELEGATED_COMMANDS.map((key) => ({ key, label: `/${key}`, description: COMMAND_GRANTS[key], group: '命令' })),
-    ...extra.flatMap((cmd) => {
-      const key = delegatedCommandKey({ name: cmd.name, ext: cmd })
-      return key ? [{ key, label: `/${cmd.name} · ${cmd.module}`, description: cmd.desc || '执行模块命令', group: '扩展命令' }] : []
+    ...commands.flatMap((cmd) => {
+      const key = OWN.has(cmd.module) ? '' : commandKey(cmd)
+      return key ? [{ key, label: `/${cmd.name} · ${cmd.module}`, description: cmd.description || '执行模块命令', group: '扩展命令' }] : []
     }),
   ]
 }
 
-export function delegatedCommandKey(cmd) {
-  if (!cmd) return ''
-  if (!cmd.ext) return DELEGATED_COMMANDS.includes(cmd.name) ? cmd.name : ''
-  if (cmd.ext.delegatable !== true || cmd.ext.sensitive === true) return ''
-  const moduleId = String(cmd.ext.module || '')
-  const name = String(cmd.name || '')
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(moduleId) || !/^[A-Za-z0-9一-龥_-]+$/.test(name)) return ''
-  return `ext:${moduleId}:${name}`
-}
-
-export function isDelegatedCommandKey(key) {
-  return DELEGATED_COMMANDS.includes(key) || /^ext:[a-z][a-z0-9-]{1,39}:[A-Za-z0-9一-龥_-]+$/.test(key)
-}
-
-export function canUseDelegatedCommand(cfg, msg, key) {
-  if (msg?.kind !== 'private' || !isDelegatedCommandKey(key)) return false
-  const userId = String(msg.userId || '')
+/** 私聊里被主人单独授权的命令：任何平台、任何 Bot 都按同一张表判定。 */
+export function canDelegate(cfg, session: { type?: string; isPrivate?: boolean; userId?: string }, key: string): boolean {
+  const isPrivate = session?.isPrivate ?? session?.type === 'private'
+  if (!isPrivate || !isDelegatedCommandKey(key)) return false
+  const userId = String(session.userId || '')
   return Boolean(userId && (cfg.allow?.private || []).map(String).includes(userId)
     && (cfg.commandAllow?.[key] || []).map(String).includes(userId))
 }

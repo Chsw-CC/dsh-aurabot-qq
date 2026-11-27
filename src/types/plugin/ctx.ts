@@ -8,7 +8,7 @@
 import type { BotsAccessor, BotLike, SendOptions } from '../adapter/bot.ts'
 import type { AdapterHandle, AdapterSpec } from '../adapter/adapter.ts'
 import type { Element, ElementFactory, ElementSource } from '../core/element.ts'
-import type { CommandOptions, Middleware, MiddlewareOptions, SessionFilter } from './pipeline.ts'
+import type { CommandInfo, CommandOptions, Middleware, MiddlewareOptions, PipelineSession, SessionFilter } from './pipeline.ts'
 import type { SessionLike } from '../core/session.ts'
 import type { Target } from '../core/target.ts'
 
@@ -185,6 +185,10 @@ export interface ChatFacade {
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any
+  resetChat(room: string): unknown
+  joinTopic(room: string): void
+  leaveTopic(room: string): void
+  stats(): { received?: number; sent?: number; [key: string]: unknown }
   chatCooldown(room: string): { retryAt: number; message?: string } | null
   systemSessionCooldown(key: string, options?: Record<string, unknown>): { retryAt: number; message?: string } | null
   runTurnInChat(room: string, prompt: string, options?: Record<string, unknown>): Promise<any>
@@ -248,6 +252,7 @@ export interface TextHelpers {
 export interface PipelineLike {
   use(fn: Middleware, options?: MiddlewareOptions): () => void
   command(name: string, handler: (...args: any[]) => unknown, options?: CommandOptions): () => void
+  list?(session?: PipelineSession): CommandInfo[]
 }
 
 /**
@@ -329,6 +334,8 @@ export interface PluginContext extends ScopeFactory {
     (signature: string): CommandBuilder
     (signature: string, handler: (...args: any[]) => unknown): () => void
   }
+  /** 已注册的指令；给了会话就只列它有权用的。 */
+  commands: (session?: SessionLike) => CommandInfo[]
   /** 注册给 AI 调用的工具：用户不能直接触发，得模型自己决定调用并传参。 */
   tool: (builder: unknown) => () => void
   /** 构建工具定义（纯构造，不注册）；多个工具用 ctx.tool(工厂函数) 一起挂。 */

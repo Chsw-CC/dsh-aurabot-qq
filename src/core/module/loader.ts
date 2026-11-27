@@ -53,7 +53,6 @@ export interface ModuleRecord {
   contexts: any[]
   /** 追加到系统提示的规则行。 */
   rules: any[]
-  commands: Array<{ name: string; [key: string]: unknown }>
   dshTools: any[]
   errors: any[]
   startedAt: number

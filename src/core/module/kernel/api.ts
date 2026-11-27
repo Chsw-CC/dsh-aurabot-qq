@@ -153,12 +153,6 @@ export function createApi(deps: ApiDeps) {
       defineTool,
       context: (fn) => { rec.contexts.push(fn); return () => remove(rec.contexts, fn) },
       rule: (fn) => { rec.rules.push(fn); return () => remove(rec.rules, fn) },
-      command: (c) => {
-        if (!c || !c.name || typeof c.run !== 'function') throw new Error('command 要有 name 和 run')
-        const item = { ...c, module: id }
-        rec.commands.push(item)
-        return () => remove(rec.commands, item)
-      },
       on: (event, fn) => {
         const off = subscribe(rec.key, event, guard(`事件 ${event}`, fn))
         track(off)

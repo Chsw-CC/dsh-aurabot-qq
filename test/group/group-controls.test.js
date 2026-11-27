@@ -83,7 +83,7 @@ function setup(t, patch = {}) {
     onebot: { connected: true, async call(action, args) { calls.push(action); return { title: '大肥鱼' } } },
     log: Object.fromEntries(['info', 'warn', 'error', 'debug'].map(k => [k, () => {}])),
     hooks: { message: (...a) => { messages.push(a) } },
-    onCommand: (...a) => { commands.push(a) }, onActivity: (...a) => { activity.push(a) } })
+    onActivity: (...a) => { activity.push(a) } })
   t.after(() => { hub.dispose(); fake.dispose(); cleanupDir(root) })
   const event = (text, extra = {}) => ({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
     group_id: Number(G), user_id: Number(U), message_id: 123, sender: { nickname: '小纸船', user_id: Number(U) },

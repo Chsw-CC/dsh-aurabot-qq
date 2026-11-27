@@ -1,120 +1,92 @@
-// QQ 主人命令：解析、闭嘴/恢复、群插话模式、开关。
+// 主人命令：命令表本身（闭嘴/恢复、群插话模式、开关、状态）。
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-let parseCommand
-let runCommand
+let runBuiltin
 let createMutes
 let normalize
 
 before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-cmd-'))
-  ;({ parseCommand, runCommand, createMutes } = await import('../../packages/modules/commands/dispatch.ts'))
+  ;({ runBuiltin } = await import('../../packages/modules/commands/table.ts'))
+  ;({ createMutes } = await import('../../packages/modules/commands/mutes.ts'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
 })
 
-test('解析：英文、中文别名、全角斜杠、中文命令不加空格', () => {
-  assert.deepEqual(parseCommand('/silent 30'), { name: 'silent', arg: '30' })
-  assert.deepEqual(parseCommand('／闭嘴'), { name: 'silent', arg: '' })
-  assert.deepEqual(parseCommand('/记住我不吃香菜'), { name: 'remember', arg: '我不吃香菜' })
-  assert.deepEqual(parseCommand('/ACTIVE'), { name: 'active', arg: '' })
-  assert.equal(parseCommand('/不存在的命令'), null)
-  assert.equal(parseCommand('在吗'), null)
-})
+const G = 'group:555#alpha/bot-a'
+const P = 'private:u1#alpha/bot-a'
+const grp = { kind: 'group', chatId: G, groupId: '555', userId: 'u1', platform: 'alpha', botId: 'bot-a' }
+const priv = { kind: 'private', chatId: P, groupId: '', userId: 'u1', platform: 'alpha', botId: 'bot-a' }
 
-function deps() {
-  let cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '10000001' }], allow: { groups: ['555'] } })
+function env() {
+  let cfg = normalize({ enabled: true, owners: [{ platform: 'alpha', userId: 'u1' }], allow: { groups: ['555'] } })
   const calls = []
   return {
     calls,
     cfg: () => cfg,
-    d: {
+    e: {
       getConfig: () => cfg,
       setConfig: (next) => { cfg = normalize(next) },
       mutes: createMutes(),
-      hub: { joinTopic: (g) => calls.push(['join', g]), leaveTopic: (g) => calls.push(['leave', g]), resetChat: (c) => calls.push(['reset', c]), stats: () => ({ received: 3, sent: 2 }) },
+      chat: { joinTopic: (r) => calls.push(['join', r]), leaveTopic: (r) => calls.push(['leave', r]), resetChat: (r) => calls.push(['reset', r]), stats: () => ({ received: 3, sent: 2 }), modelFor: () => null },
       mood: { label: () => '开心' },
-      memory: { add: (x) => { calls.push(['remember', x.text]); return { ok: true, id: 'm1' } } },
-      qzone: null,
+      memory: { add: (x) => { calls.push(['remember', x.text]); return { ok: true } } },
+      bot: () => null,
+      commands: () => [{ name: 'silent', aliases: ['闭嘴'], description: '闭嘴', authority: 5, module: 'commands' }],
+      ownerStillCurrent: () => true,
+      reasoningFor: async () => null,
     },
   }
 }
-const grp = { kind: 'group', chatId: 'group:555#qq/adapter-qq-onebot-v11', groupId: '555', userId: '10000001' }
-const priv = { kind: 'private', chatId: 'private:10000001#qq/adapter-qq-onebot-v11', userId: '10000001' }
 
-test('/silent 和 /active：按聊天闭嘴，带分钟数会自己解除', async () => {
-  const { d, calls } = deps()
-  assert.match(await runCommand(parseCommand('/silent'), grp, d), /不说话/)
-  assert.equal(d.mutes.muted('group:555#qq/adapter-qq-onebot-v11'), true)
-  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11'), false, '只影响这个群')
-  await runCommand(parseCommand('/active'), grp, d)
-  assert.equal(d.mutes.muted('group:555#qq/adapter-qq-onebot-v11'), false)
-  assert.deepEqual(calls.map((c) => c[0]), ['leave', 'join'])
-
-  await runCommand(parseCommand('/闭嘴 10'), priv, d)
-  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11'), true)
-  assert.equal(d.mutes.muted('private:10000001#qq/adapter-qq-onebot-v11', Date.now() + 11 * 60_000), false, '10 分钟后自动解除')
+test('silent / active：按房间闭嘴，带分钟数会自己解除', async () => {
+  const { e, calls } = env()
+  assert.match(await runBuiltin('silent', '', grp, e), /不说话/)
+  assert.equal(e.mutes.muted(G), true)
+  assert.equal(e.mutes.muted(P), false, '只影响这个群')
+  await runBuiltin('active', '', grp, e)
+  assert.equal(e.mutes.muted(G), false)
+  assert.deepEqual(calls, [['leave', G], ['join', G]])
+  await runBuiltin('silent', '10', priv, e)
+  assert.equal(e.mutes.muted(P), true)
+  assert.equal(e.mutes.muted(P, Date.now() + 11 * 60_000), false, '10 分钟后自动解除')
 })
 
-test('/quiet /chatty /normal 改这个群的插话频率', async () => {
-  const { d, cfg } = deps()
-  await runCommand(parseCommand('/quiet'), grp, d)
+test('quiet / chatty / normal 改这个群的插话频率', async () => {
+  const { e, cfg } = env()
+  await runBuiltin('quiet', '', grp, e)
   assert.equal(cfg().group.overrides['555'].interjectChance, 0)
-  await runCommand(parseCommand('/chatty'), grp, d)
+  await runBuiltin('chatty', '', grp, e)
   assert.equal(cfg().group.overrides['555'].interjectChance, 0.4)
-  await runCommand(parseCommand('/normal'), grp, d)
+  await runBuiltin('normal', '', grp, e)
   assert.equal(cfg().group.overrides['555'], undefined)
-  assert.match(await runCommand(parseCommand('/quiet'), priv, d), /要在群里用/)
+  assert.match(await runBuiltin('quiet', '', priv, e), /要在群里用/)
 })
 
-test('/off /on /status /remember /reset /help', async () => {
-  const { d, cfg, calls } = deps()
-  await runCommand(parseCommand('/off'), priv, d)
+test('off / on / status / remember / reset / help', async () => {
+  const { e, cfg, calls } = env()
+  await runBuiltin('off', '', priv, e)
   assert.equal(cfg().enabled, false)
-  await runCommand(parseCommand('/开机'), priv, d)
+  await runBuiltin('on', '', priv, e)
   assert.equal(cfg().enabled, true)
-  assert.match(await runCommand(parseCommand('/status'), grp, d), /心情：开心[\s\S]*主动加入话题：开；窗口内接话：开/)
-  assert.equal(await runCommand(parseCommand('/记住 我不吃香菜'), priv, d), '记住了')
-  await runCommand(parseCommand('/reset'), grp, d)
-  assert.deepEqual(calls.filter((c) => c[0] !== 'join' && c[0] !== 'leave'), [['remember', '我不吃香菜'], ['reset', 'group:555#qq/adapter-qq-onebot-v11']])
-  assert.match(await runCommand(parseCommand('/help'), priv, d), /\/silent/)
+  assert.match(await runBuiltin('status', '', grp, e), /心情：开心[\s\S]*主动加入话题：开；窗口内接话：开/)
+  assert.equal(await runBuiltin('remember', '我不吃香菜', priv, e), '记住了')
+  await runBuiltin('reset', '', grp, e)
+  assert.deepEqual(calls, [['remember', '我不吃香菜'], ['reset', G]])
+  assert.match(await runBuiltin('help', '', priv, e), /\/silent（\/闭嘴）/)
 })
 
-test('/model：看列表、按序号或名字换、换回默认', async () => {
-  const { d, cfg } = deps()
-  d.listModels = async () => [
-    { provider: 'deepseek-account', model: 'deepseek-flash', name: 'DeepSeek Flash' },
-    { provider: 'deepseek-account', model: 'deepseek-pro', name: 'DeepSeek Pro' },
-  ]
-  d.defaultModel = () => ({ provider: 'deepseek-account', model: 'deepseek-pro' })
-  const list = await runCommand(parseCommand('/model'), priv, d)
-  assert.match(list, /跟随 DSH 默认：deepseek-pro/)
-  assert.match(list, /1\. DeepSeek Flash（deepseek-flash）/)
-  assert.match(await runCommand(parseCommand('/model 1'), priv, d), /换成 DeepSeek Flash/)
-  assert.deepEqual([cfg().model.provider, cfg().model.model], ['deepseek-account', 'deepseek-flash'])
-  assert.match(await runCommand(parseCommand('/model'), priv, d), /deepseek-flash）  ← 当前/)
-  await runCommand(parseCommand('/换模型 pro'), priv, d)
-  assert.equal(cfg().model.model, 'deepseek-pro')
-  assert.match(await runCommand(parseCommand('/model gpt'), priv, d), /没找到/)
-  await runCommand(parseCommand('/model 默认'), priv, d)
-  assert.equal(cfg().model.model, '')
-})
-
-
-test('群命令覆盖新开关，/normal 恢复继承，/status 显示实际策略', async () => {
-  const { d, cfg } = deps()
-  d.setConfig({ ...cfg(), group: { ...cfg().group, overrides: { '555': { proactiveEnabled: false, engagedEnabled: true } } } })
-  assert.match(await runCommand(parseCommand('/status'), grp, d), /主动加入话题：关；窗口内接话：开/)
-  await runCommand(parseCommand('/quiet'), grp, d)
-  assert.equal(cfg().group.overrides['555'].engagedEnabled, false)
-  assert.equal(cfg().group.overrides['555'].proactiveEnabled, false)
-  assert.match(await runCommand(parseCommand('/status'), grp, d), /主动加入话题：关；窗口内接话：关/)
-  await runCommand(parseCommand('/chatty'), grp, d)
+test('群命令覆盖新开关，normal 恢复继承，status 显示实际策略', async () => {
+  const { e, cfg } = env()
+  e.setConfig({ ...cfg(), group: { ...cfg().group, overrides: { '555': { proactiveEnabled: false, engagedEnabled: true } } } })
+  assert.match(await runBuiltin('status', '', grp, e), /主动加入话题：关；窗口内接话：开/)
+  await runBuiltin('quiet', '', grp, e)
+  assert.match(await runBuiltin('status', '', grp, e), /主动加入话题：关；窗口内接话：关/)
+  await runBuiltin('chatty', '', grp, e)
   assert.equal(cfg().group.overrides['555'].proactiveEnabled, true)
-  assert.equal(cfg().group.overrides['555'].engagedEnabled, true)
-  await runCommand(parseCommand('/normal'), grp, d)
+  await runBuiltin('normal', '', grp, e)
   assert.equal(cfg().group.overrides['555'], undefined)
 })

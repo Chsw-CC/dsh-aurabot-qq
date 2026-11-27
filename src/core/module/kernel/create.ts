@@ -110,8 +110,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
   const routesAtRoot = (id) => builtinDefs.has(id) || STABLE_ROUTES.has(id)
 
-  const { status, summarizeModules } = createModuleCatalog({ live, errors, routes, userSeen, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter })
-  const { buildTools, contextFor, rules, commands, dshTools } = createContributions(live, getConfig, log, note)
+  const { status, summarizeModules } = createModuleCatalog({ live, errors, routes, userSeen, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+    commandsOf: (id) => (core.pipeline?.list?.() ?? []).filter(c => c.module === id).map(c => c.name) })
+  const commands = () => core.pipeline?.list?.() ?? []
+  const { buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, log, note)
 
   const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
@@ -206,7 +208,6 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       tools: [],
       contexts: [],
       rules: [],
-      commands: [],
       dshTools: [],
       errors: [],
       startedAt: Date.now(),

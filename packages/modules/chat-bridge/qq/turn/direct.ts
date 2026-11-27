@@ -17,7 +17,6 @@ export function createDirectTurns({
   isMuted,
   transcribe,
   fitForModel,
-  onMemoryCommand,
   logChat,
   activity,
   onActivity,
@@ -194,13 +193,6 @@ export function createDirectTurns({
       })
     }
     chat = validate()
-    if (isOwnerRoom(getConfig(), chatId) && onMemoryCommand) {
-      try {
-        onMemoryCommand(chat, text)
-      } catch (error) {
-        log.warn('处理记忆请求失败：', error.message)
-      }
-    }
     logChat(chatId, chat.nickname, text || '[图片]', owner, { via: source, originId })
     activity.lastChatAt = Date.now()
     if (isOwnerRoom(getConfig(), chatId)) {

@@ -1,4 +1,5 @@
 import { ownerRoom, primaryOwner, ownerId } from '../../../src/core/config/owners.ts'
+import { roomKey } from '../../../src/core/bot/room.ts'
 // 内置模块：记忆。她自己记下值得记的事、聊天时想起相关的、每天把聊天流水整理进长期记忆，还有每个人的小档案、相处经验、说话方式。
 // 导出 createMemoryStore 的返回值：add / addEvent / recall / list / contextFor / topicScore / consolidate ……
 // 别的模块（空间日记、B 站、翻唱）会往这里记她的经历；记忆模块关着时它们自己跳过。
@@ -102,6 +103,15 @@ export function apply(ctx, config) {
     if (!cfg.memory.enabled) return null
     return stores.get(personaDataDir(cfg, personaId))?.[NATIVE_MEMORY_VIEW](chatId, page) ?? null
   })
+
+  ctx.private().middleware((session, next) => {
+    if (ctx.root.config.enabled && parseMemoryCommand(session.content)) {
+      const chatId = roomKey(session.target)
+      try { handleCommand({ kind: 'private', chatId, userId: session.userId, nickname: session.userName }, session.content) }
+      catch (error) { ctx.logger.warn('处理记忆请求失败：', error.message) }
+    }
+    return next()
+  }, { name: 'memory-command' })
 
   ctx.prompt(({ chat, sessionId }) => (chat.kind === 'system' ? '' : memoryOf(sessionId).contextFor(chat, sessionId)))
   ctx.on('prompt', async (content, info) => {

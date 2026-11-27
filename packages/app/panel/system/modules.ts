@@ -5,11 +5,6 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { REGISTRY_URL, PAGES_URL } from '../../../../src/core/module/market/community.ts'
-import { parseCommand } from '../../../modules/commands/dispatch.ts'
-import {
-  canUseDelegatedCommand,
-  delegatedCommandKey,
-} from '../../../../src/chat/policy/rules/delegation.ts'
 
 export function registerModuleRoutes({
   http,
@@ -20,7 +15,7 @@ export function registerModuleRoutes({
   log,
   openFolder,
   hub,
-  use,
+  pipeline,
 }) {
   const { route, query, readBody, send } = http
 
@@ -175,20 +170,9 @@ export function registerModuleRoutes({
     const { sent } = await hub.capture(
       async () => {
         if (text) {
-          const parsed =
-            (owner || chat.kind === 'private') && /^\s*[/／]/.test(text)
-              ? parseCommand(text, mods.commands())
-              : null
-          // 内置命令表默认关（commands 模块）；插件自己注册的命令不受影响
-          const cmd = parsed && (parsed.ext || use('commands')) ? parsed : null
-          if (cmd && !owner && !canUseDelegatedCommand(getConfig(), msg, delegatedCommandKey(cmd))) {
-            steps.push('这个私聊对象没有使用该命令的权限')
-          } else if (cmd && cmd.ext) {
-            const reply = String((await cmd.ext.run(cmd.arg, msg)) ?? '')
-            steps.push(`命令 /${cmd.name}（模块「${cmd.ext.module}」）回：${reply || '（空）'}`)
-            if (reply) await hub.sendText(chat.chatId, reply)
-          } else if (cmd) {
-            steps.push(`这是内置命令 /${cmd.name}，模拟里不执行（会真的改设置）`)
+          const cmd = pipeline.resolve(text)
+          if (cmd) {
+            steps.push(`这是指令 /${cmd.name}${cmd.module ? '（模块「' + cmd.module + '」）' : ''}，需要 ${cmd.authority} 级；模拟里不执行，请在沙盒里试`)
           } else if (await mods.claim('message', msg)) {
             steps.push('有模块接管了这条消息，她不会再回')
           } else {

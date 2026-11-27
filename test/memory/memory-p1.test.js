@@ -98,24 +98,21 @@ test('私聊即时记住和忘记：只改本人，群聊不触发，旧档案�
   assert.equal(mem.handleCommand(privateChat(A), '记住新的事情'), null)
 })
 
-test('hub 收到私聊时执行请求、继续交给消息钩子，忘记标记流水并清掉原话缓存', async (t) => {
+test('私聊记忆请求：记住/忘掉都生效，群里不认，忘记标记流水并清掉原话缓存', async (t) => {
   const s = setup(t, () => '[]', { enabled: true, allow: { private: [A, B], groups: ['777'] }, stickers: { collect: false } })
-  let mem
-  const seen = []
-  const hub = createHub({ dsh: {}, getConfig: () => s.cfg, log, onebot: {}, onMemoryCommand: (msg, text) => mem.handleCommand(msg, text), hooks: { message: async (msg) => { seen.push(msg.text); return true } } })
+  const hub = createHub({ dsh: {}, getConfig: () => s.cfg, log, onebot: {} })
   t.after(() => hub.dispose())
-  mem = createMemoryStore({ dsh: {}, getConfig: () => s.cfg, hub, log })
+  const mem = createMemoryStore({ dsh: {}, getConfig: () => s.cfg, hub, log })
   hub.logChat(`private:${A}#qq/adapter-qq-onebot-v11`, '小明', '我昨天喝了乌龙茶', A)
   hub.logChat(`private:${B}#qq/adapter-qq-onebot-v11`, '别人', '我昨天喝了乌龙茶', B)
   for (let i = 0; i < 7; i++) hub.logChat(`private:${A}#qq/adapter-qq-onebot-v11`, '小明', `闲聊${i}`, A)
   assert.match(mem.recallHint(privateChat(A), '乌龙茶'), /我昨天喝了乌龙茶/)
-  const event = (type, id, text) => ({ message_type: type, self_id: Number(BOT), user_id: Number(A), group_id: type === 'group' ? Number(id) : undefined, sender: { nickname: '小明' }, message: [{ type: 'text', data: { text } }] })
-  await hub.onMessage(event('group', '777', '记住群里的乌龙茶'))
+  assert.equal(mem.handleCommand({ kind: 'group', chatId: 'group:777#qq/adapter-qq-onebot-v11', groupId: '777', userId: A }, '记住群里的乌龙茶'), null)
   assert.equal(mem.list('').length, 0)
-  await hub.onMessage(event('private', A, '记住我喜欢乌龙茶'))
+  mem.handleCommand(privateChat(A), '记住我喜欢乌龙茶')
   assert.equal(mem.list('').filter((x) => x.source === 'said').length, 1)
-  await hub.onMessage(event('private', A, '忘掉乌龙茶'))
-  assert.ok(seen.includes('忘掉乌龙茶'), '记忆请求没有拦截正常消息处理')
+  hub.logChat(`private:${A}#qq/adapter-qq-onebot-v11`, '小明', '忘掉乌龙茶', A)
+  mem.handleCommand(privateChat(A), '忘掉乌龙茶')
   const lines = hub.chatLogOf(dayKey())
   assert.ok(lines.find((x) => x.chatId === `private:${A}#qq/adapter-qq-onebot-v11` && x.text.includes('昨天喝了')).forgottenAt)
   assert.ok(lines.find((x) => x.text === '忘掉乌龙茶').forgottenAt)

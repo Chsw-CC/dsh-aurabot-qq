@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { runCommand, parseCommand } from '../../packages/modules/commands/dispatch.ts'
+import { runBuiltin } from '../../packages/modules/commands/table.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 let fake, app, dir
@@ -13,7 +13,7 @@ const G = '30000003'
 const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: '10000001' }
 const save = async body => (await fake.call('/save', body)).json()
 const snapshot = () => structuredClone(app.getConfig())
-const command = name => runCommand(parseCommand(name), groupMsg, { getConfig: app.getConfig, setConfig: app.setConfig })
+const command = name => runBuiltin(name.replace(/^\//, ''), '', groupMsg, { getConfig: app.getConfig, setConfig: app.setConfig, commands: () => [] })
 before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'aurabot-group-save-'))
   process.env.AURABOT_DATA_DIR = dir

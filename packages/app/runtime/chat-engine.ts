@@ -1,10 +1,4 @@
 import { createHub } from '../../modules/chat-bridge/qq/index.ts'
-import { commandList, parseCommand, runCommand } from '../../modules/commands/dispatch.ts'
-import {
-  canUseDelegatedCommand,
-  delegatedCommandKey,
-} from '../../../src/chat/policy/rules/delegation.ts'
-import { defaultModel, modelReasoning } from '../../../src/core/llm/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
 
@@ -14,7 +8,6 @@ export function createChatHub({
   local,
   ctx,
   getConfig,
-  setConfig,
   logger,
   stickers,
   tts,
@@ -22,7 +15,6 @@ export function createChatHub({
   generate,
   use,
   mutes,
-  listModels,
   models,
   deniedTools,
   personaMemoryRuntime,
@@ -45,58 +37,7 @@ export function createChatHub({
     onActivity: (a) => modules().emit('activity', a),
     memoryScore: (text) => use('memory')?.topicScore?.(text) ?? 0,
     dislikes: (qq) => use('memory')?.dislikes?.(qq) ?? false,
-    onMemoryCommand: (msg, text) => use('memory')?.handleCommand?.(msg, text),
-    onCommand: async (msg, markSensitive, ownerStillCurrent) => {
-      const commands = modules().commands()
-      const cmd = parseCommand(msg.text, commands)
-      if (!cmd) return null
-      if (!cmd.ext && !use('commands')) return null
-      if (!ownerStillCurrent()) {
-        const key = delegatedCommandKey(cmd)
-        if (!canUseDelegatedCommand(getConfig(), msg, key))
-          return '你没有使用这个命令的权限，请联系主人设置。'
-        if (key === 'help') {
-          const list = commandList(commands).filter((item) =>
-            canUseDelegatedCommand(
-              getConfig(),
-              msg,
-              delegatedCommandKey(parseCommand('/' + item.name, commands)),
-            ),
-          )
-          return (
-            '你可以使用的命令：\n' +
-            list
-              .map((item) => {
-                const desc = item.name === 'model' ? '查看或切换当前私聊模型' : item.desc
-                return `/${item.name}  ${desc}`
-              })
-              .join('\n')
-          )
-        }
-      }
-      if (cmd.ext) {
-        if (cmd.ext.sensitive === true && !markSensitive(cmd.name)) return ''
-        return String((await cmd.ext.run(cmd.arg, msg)) ?? '')
-      }
-      if (['permissions', 'groupsettings'].includes(cmd.name) && !markSensitive(cmd.name)) return ''
-      return runCommand(cmd, msg, {
-        getConfig,
-        setConfig,
-        mutes,
-        hub,
-        bot,
-        ownerStillCurrent,
-        log: logger,
-        mood: use('mood'),
-        memory: use('memory'),
-        song: use('song'),
-        listModels,
-        reasoningFor: (provider, model) => modelReasoning(ctx, provider, model, { refresh: true }),
-        defaultModel: () => defaultModel(ctx, { model: {} }),
-        extraCommands: modules().commands(),
-      })
-    },
-    isMuted: (chatId) => mutes.muted(chatId),
+    isMuted: (chatId) => Boolean(mutes()?.muted(chatId)),
     moodEffects: () => use('mood')?.effects?.() ?? null,
     availableModels: models,
     toolsGeneration: () => (modules() ? modules().generation?.() || 0 : 0),
@@ -133,7 +74,7 @@ const BY_ROOM = new Set([
   'cleanOutbound', 'recentMedia', 'recentImages', 'stickerElement', 'recentFiles', 'stickerOf', 'deliver', 'sendText',
   'sendVoice', 'sendVoiceFile', 'sendFile', 'sendSticker', 'sendImage', 'sendSegments', 'noteProactive', 'runTurnInChat',
   'chatCooldown', 'turnRunning', 'resetChat', 'recentMessagesOf', 'logChat', 'noteSaid', 'saidElsewhereOf', 'proactiveHistoryOf',
-  'recallQuote',
+  'recallQuote', 'joinTopic', 'leaveTopic',
 ])
 const BY_SESSION = new Set([
   'turnSendersAllOwner', 'turnDirectFromOwner', 'markSlowNotice', 'turnHasOwner', 'turnSenders', 'chatOfSession', 'personaOf',
@@ -141,7 +82,7 @@ const BY_SESSION = new Set([
 ])
 const BY_CHAT = new Set(['referenceImage', 'pushToSession', 'modelFor'])
 const ANY = ['ensureDebugSession', 'debugSay', 'capture', 'simulateTurn', 'maybeReact', 'checkSendableFile', 'receiveOwnerMessage',
-  'memoryResetAt', 'filterHistory', 'joinTopic', 'leaveTopic', 'chatLogRevision', 'isFriend', 'localTranscribe', 'ensureWorkspace',
+  'memoryResetAt', 'filterHistory', 'chatLogRevision', 'isFriend', 'localTranscribe', 'ensureWorkspace',
   'forgetChatLog', 'deleteChatLog', 'groupName', 'lastChatAt', 'selfId', 'groupNames']
 const BROADCAST = new Set(['remountAll', 'resetPersonChat', 'resetSessions', 'refreshFriends', 'setOutboundGuard', 'setOutboundEngineResolver'])
 

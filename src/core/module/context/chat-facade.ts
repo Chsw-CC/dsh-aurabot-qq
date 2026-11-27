@@ -6,10 +6,12 @@ const HUB_METHODS = [
   'markSlowNotice', 'recentFiles', 'recentMedia', 'recentImages', 'referenceImage', 'stickerElement', 'filterHistory',
   'deliver', 'sendText', 'sendSegments', 'sendImage', 'sendFile', 'sendSticker', 'checkSendableFile', 'runSystemTurn', 'remountAll',
   'runTurnInChat', 'noteSaid', 'logChat', 'deleteChatLog', 'resetPersonChat', 'chatLogDays', 'chatLogOf',
+  'resetChat', 'joinTopic', 'leaveTopic',
 ] as const
 
 export function createChatFacade(core: Record<string, any>): ChatFacade {
   const hub = () => core.hub ?? {}
+  const mutes = () => core.mutes?.()
   const call = (name: string) => (...args: unknown[]) => {
     const fn = hub()[name]
     return typeof fn === 'function' ? fn(...args) : undefined
@@ -19,6 +21,7 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     get available() { return Boolean(core.hub) },
     get lastOwnerChatAt() { return Number(hub().lastOwnerChatAt) || 0 },
     get lastBotToOwner() { return hub().lastBotToOwner ?? { at: 0, text: '' } },
+    stats: () => hub().stats?.() ?? {},
     lastPrivateAt: (userId: string) => Number(hub().lastPrivateAt?.(userId)) || 0,
     memoryResetAt: (userId: string) => Number(hub().memoryResetAt?.(userId)) || 0,
     chatCooldown: (room: string) => hub().chatCooldown?.(room) ?? null,
@@ -31,8 +34,8 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     },
     connections: () => core.adapters?.connections?.() ?? [],
     canReadMedia: (bot: BotLike, draft: unknown) => core.canReadMedia ? core.canReadMedia(bot, draft) !== false : true,
-    muted: (room: string) => { try { return Boolean(core.mutes?.muted(room)) } catch { return false } },
-    mutedUntil: (room: string) => core.mutes?.until?.(room),
+    muted: (room: string) => { try { return Boolean(mutes()?.muted(room)) } catch { return false } },
+    mutedUntil: (room: string) => mutes()?.until?.(room),
     persona: {
       current: () => { try { return String(core.personas?.current?.() || '') } catch { return '' } },
       look: (sessionId?: string) => core.personas?.look?.(sessionId) ?? { image: null, references: [], appearance: '' },

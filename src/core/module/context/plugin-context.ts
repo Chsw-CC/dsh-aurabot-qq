@@ -23,7 +23,7 @@ import type {
   ModuleSendOptions,
   TextHelpers,
 } from '../../../types/plugin/ctx.ts'
-import type { Middleware, MiddlewareOptions, SessionFilter } from '../../../types/plugin/pipeline.ts'
+import type { CommandOptions, Middleware, MiddlewareOptions, SessionFilter } from '../../../types/plugin/pipeline.ts'
 import type { Target } from '../../../types/core/target.ts'
 import { findBot } from '../../bot/instance/registry.ts'
 import { createChatFacade } from './chat-facade.ts'
@@ -217,12 +217,12 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     api.onDispose(off)
     return off
   })
-  const registerCommand = (signature: string, handler: (...args: any[]) => unknown, filter?: SessionFilter, authority = 1) => {
+  const registerCommand = (signature: string, handler: (...args: any[]) => unknown, filter?: SessionFilter, meta: CommandOptions = {}) => {
     if (!pipeline) return () => {}
     // 官方插件必须显式打开 registerCommands（默认 false）；社区插件不声明就照常注册。
     if (api.settings().registerCommands === false) return () => {}
     const parsed = parseSignature(signature)
-    const off = pipeline.command(parsed.name, handler as any, { filter, authority })
+    const off = pipeline.command(parsed.name, handler as any, { authority: 1, ...meta, filter, module: api.id })
     api.onDispose(off)
     return off
   }
@@ -245,7 +245,8 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
           const values = parseValues(parsed.args, String(raw ?? ''))
           return (fn as any)({ session, command, args: String(raw ?? ''), options: {} }, ...values)
         }
-        const offs = [...new Set([parsed.name, ...meta.alias])].map(name => registerCommand(name, action, filter, meta.authority))
+        const options = { authority: meta.authority, primary: parsed.name, aliases: meta.alias, description: meta.description }
+        const offs = [...new Set([parsed.name, ...meta.alias])].map(name => registerCommand(name, action, filter, options))
         dispose = () => offs.forEach(off => off())
         return dispose
       },
@@ -262,6 +263,8 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     if (typeof handler === 'function') return registerCommand(text, handler, filter)
     return commandBuilder(text, filter)
   }) as PluginContext['command'])
+
+  value('commands', (session?: unknown) => pipeline?.list?.(session as any) ?? [])
 
   value('tool', (builder: unknown) => api.tool(builder))
 

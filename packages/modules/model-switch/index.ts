@@ -1,5 +1,5 @@
 import { Schema } from '../../../src/core/config/shape/schema.ts'
-import { canUseDelegatedCommand } from '../../../src/chat/policy/rules/delegation.ts'
+import { canDelegate } from '../../../src/chat/policy/rules/delegation.ts'
 import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
@@ -8,7 +8,7 @@ export const description = '按当前会话选择下一轮对话使用的模型'
 export const Config = Schema.object({
   privateChats: Schema.boolean().default(true).description('允许在私聊中切换'),
   groupChats: Schema.boolean().default(true).description('允许在群组和频道中切换'),
-  access: Schema.union(['owner', 'delegated', 'everyone']).default('owner').description('owner 仅主人，delegated 也允许已授权的 QQ 私聊，everyone 允许本会话成员'),
+  access: Schema.union(['owner', 'delegated', 'everyone']).default('owner').description('owner 仅主人，delegated 也允许已授权的私聊用户，everyone 允许本会话成员'),
 })
 
 export function apply(ctx: PluginContext) {
@@ -17,9 +17,7 @@ export function apply(ctx: PluginContext) {
   function permitted(session: SessionLike) {
     if (!(session.isPrivate ? ctx.config.privateChats : ctx.config.groupChats)) return false
     if (ctx.isOwner(session) || ctx.config.access === 'everyone') return true
-    return ctx.config.access === 'delegated' && session.isPrivate && session.platform === 'qq' &&
-      session.bot.id === 'adapter-qq-onebot-v11' &&
-      canUseDelegatedCommand(ctx.root.config, { kind: 'private', userId: session.userId }, 'model')
+    return ctx.config.access === 'delegated' && canDelegate(ctx.root.config, session, 'model')
   }
   ctx.command('model [choice:text]').alias('模型', '换模型').action(async ({ session, args }) => {
     const { bot, target } = session as SessionLike

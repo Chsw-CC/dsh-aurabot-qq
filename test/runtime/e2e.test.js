@@ -1407,7 +1407,7 @@ test('语音发出去、补发表情失败：这一轮不算没发出去（补�
     await until(() => sentTo('private', OWNER).slice(n).some((c) => (c.params.message || []).some((s) => s.type === 'record')), 20000)
     await until(() => bots().length > before, 8000) // 记了流水 = 这一轮算说出口了
     assert.ok(bots().slice(before).some((x) => /晚安/.test(x.text)), '语音发出去了就该记成说过：' + JSON.stringify(bots().slice(before)))
-    const tried = mock.calls.filter((c) => (c.params?.message || []).some((s) => s.type === 'face'))
+    const tried = mock.calls.filter((c) => [].concat(c.params?.message || []).some((s) => s?.type === 'face'))
     assert.ok(tried.length >= 1, '补发那一步确实试过（这次注定失败）')
   } finally {
     mock.state.failFace = false

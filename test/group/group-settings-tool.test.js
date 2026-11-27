@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { groupSettingsTool, planGroupSettings } from '../../packages/modules/chat-tools/group-settings.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
-import { runCommand, parseCommand } from '../../packages/modules/commands/dispatch.ts'
+import { runBuiltin } from '../../packages/modules/commands/table.ts'
 import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', G = '30000003', H = '40000004'
@@ -86,7 +86,7 @@ test('只改指定群指定开关，保留概率、其它限制、其它群及�
 })
 test('群命令和工具使用同一份设置，quiet 后单独打开窗口立刻有效', async () => {
   const s = setup()
-  await runCommand(parseCommand('/quiet'), { kind: 'group', groupId: G }, { getConfig: s.cfg, setConfig: next => s.set(next) })
+  await runBuiltin('quiet', '', { kind: 'group', groupId: G }, { getConfig: s.cfg, setConfig: next => s.set(next), commands: () => [] })
   let r = await read(s); assert.equal(r.state.engaged, false)
   r = await call(s, { engaged: true }); assert.equal(r.state.proactive, false); assert.equal(r.state.engaged, true)
   const policy = policyFor(s.cfg().group, s.cfg().group.overrides, G)

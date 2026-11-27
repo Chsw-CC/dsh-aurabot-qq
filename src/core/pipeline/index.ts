@@ -12,7 +12,9 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type {
+  CommandGrant,
   CommandHandler,
+  CommandInfo,
   CommandOptions,
   LlmHandler,
   Middleware,
@@ -25,7 +27,9 @@ import type {
 } from '../../types/plugin/pipeline.ts'
 
 export type {
+  CommandGrant,
   CommandHandler,
+  CommandInfo,
   LlmHandler,
   Middleware,
   MiddlewareOptions,
@@ -40,6 +44,8 @@ export type {
 export interface PipelineOptions extends Partial<PipelineConfig> {
   /** 某段出错时的回调（中间件失败会被跳过，这里负责让它可见）。 */
   onError?: (info: PipelineErrorInfo) => void
+  /** 权限不够时的委托判定。 */
+  grant?: CommandGrant
 }
 
 export const DEFAULT_CONFIG: PipelineConfig = {
@@ -61,14 +67,52 @@ export class Pipeline {
   private readonly commands = new Map<string, CommandOptions & { handler: CommandHandler }>()
   private llmHandler: LlmHandler | null = null
   private readonly onError?: (info: PipelineErrorInfo) => void
+  private grant?: CommandGrant
   private seq = 0
   private readonly executing = new AsyncLocalStorage<boolean>()
   config: PipelineConfig = { ...DEFAULT_CONFIG }
 
   constructor(options: PipelineOptions = {}) {
-    const { onError, ...config } = options
+    const { onError, grant, ...config } = options
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.onError = onError
+    this.grant = grant
+  }
+
+  /** 设置委托判定（宿主装配时注入）。 */
+  setGrant(grant: CommandGrant | undefined): void {
+    this.grant = grant
+  }
+
+  /** 已注册指令（按主名去重）；给了会话就只列它能用的。 */
+  list(session?: PipelineSession): CommandInfo[] {
+    const out = new Map<string, CommandInfo>()
+    for (const [name, entry] of this.commands) {
+      const primary = entry.primary || name
+      if (out.has(primary)) continue
+      const info = this.infoOf(primary)
+      if (session && !(this.matches(primary, session) && this.allowed(session, info))) continue
+      out.set(primary, info)
+    }
+    return [...out.values()]
+  }
+
+  private infoOf(name: string): CommandInfo {
+    const entry = this.commands.get(name)!
+    const primary = entry.primary || name
+    const main = this.commands.get(primary) ?? entry
+    return {
+      name: primary,
+      aliases: main.aliases ?? [],
+      description: main.description ?? '',
+      authority: main.authority ?? 1,
+      module: main.module ?? '',
+    }
+  }
+
+  private allowed(session: PipelineSession, info: CommandInfo): boolean {
+    if ((session.authority ?? 1) >= info.authority) return true
+    try { return Boolean(this.grant?.(session, info)) } catch { return false }
   }
 
   /** 注册中间件，返回卸载函数。 */
@@ -131,9 +175,10 @@ export class Pipeline {
     // ① 指令段
     const parsed = this.findCommand(session)
     if (parsed) {
-      const { handler, authority = 1 } = this.commands.get(parsed.command)!
-      if ((session.authority ?? 1) < authority) return { handled: true, by: 'command' }
-      try {
+      const { handler } = this.commands.get(parsed.command)!
+      if (!this.allowed(session, this.infoOf(parsed.command))) {
+        if (parsed.prefixed) return { handled: true, by: 'command' }
+      } else try {
         const value = await handler(session, parsed.args, parsed.command)
         if (!this.config.middlewareAfterCommand) return { handled: true, by: 'command', value }
       } catch (error) {
@@ -165,29 +210,47 @@ export class Pipeline {
     return this.executing.run(true, () => this.dispatch(forkSession(session, String(text ?? ''))))
   }
 
-  private findCommand(session: PipelineSession): { command: string; args: string } | null {
+  /** 这段文字会命中哪条指令（不看会话过滤与权限，面板模拟用）。 */
+  resolve(content: string): CommandInfo | null {
+    const found = this.findCommand({ content: String(content ?? '') }, false)
+    return found ? this.infoOf(found.command) : null
+  }
+
+  private findCommand(session: PipelineSession, filtered = true): { command: string; args: string; prefixed: boolean } | null {
     const text = String(session.content ?? '')
-    // 带前缀
+    // 带前缀；全角斜杠等同半角
     for (const prefix of this.config.commandPrefixes) {
-      if (!prefix || !text.startsWith(prefix)) continue
-      const rest = text.slice(prefix.length).trimStart()
-      const { command, args } = splitWord(rest)
-      if (this.matches(command, session)) return { command, args }
+      if (!prefix) continue
+      const head = prefix === '/' && text.startsWith('／') ? '／' : prefix
+      if (!text.startsWith(head)) continue
+      const found = this.lookup(text.slice(head.length).trimStart(), session, filtered)
+      if (found) return { ...found, prefixed: true }
     }
     // 无前缀（含「命令消费后要不要继续」的默认口径：只有对得上指令才算）
     if (this.config.commandPrefixes.includes(null)) {
-      const trimmed = text.trimStart()
-      const { command, args } = splitWord(trimmed)
-      if (this.matches(command, session)) return { command, args }
+      const { command, args } = splitWord(text.trimStart())
+      if (this.matches(command, session, filtered)) return { command, args, prefixed: false }
     }
     return null
   }
 
+  /** 先按整词找；中文指令名允许后面直接跟参数（「/记住我不吃香菜」）。 */
+  private lookup(rest: string, session: PipelineSession, filtered: boolean): { command: string; args: string } | null {
+    const { command, args } = splitWord(rest)
+    if (this.matches(command, session, filtered)) return { command, args }
+    const lower = command.toLowerCase()
+    if (lower !== command && this.matches(lower, session, filtered)) return { command: lower, args }
+    const glued = [...this.commands.keys()]
+      .filter((name) => /[一-龥]/.test(name) && command.startsWith(name) && this.matches(name, session, filtered))
+      .sort((a, b) => b.length - a.length)[0]
+    return glued ? { command: glued, args: (rest.slice(glued.length)).trim() } : null
+  }
+
   /** 这条指令存在，且当前会话满足它的作用域过滤器。 */
-  private matches(command: string, session: PipelineSession): boolean {
+  private matches(command: string, session: PipelineSession, filtered = true): boolean {
     if (!command || !this.commands.has(command)) return false
     const filter = this.commands.get(command)?.filter
-    if (!filter) return true
+    if (!filter || !filtered) return true
     try {
       return Boolean(filter(session))
     } catch {

@@ -1,12 +1,11 @@
 import { registerIdentityRoutes } from './identity.ts'
-import { commandList } from '../../../modules/commands/dispatch.ts'
 import {
   privatePermissionCatalog,
   changePermissions,
   changePrivateWhitelist,
 } from '../../../../src/chat/policy/rules/permission.ts'
 
-export function registerPermissionRoutes({ http, logger, mods, getConfig, setConfig, bots, defaultBot, directory }) {
+export function registerPermissionRoutes({ http, logger, pipeline, getConfig, setConfig, bots, defaultBot, directory }) {
   registerIdentityRoutes(http, directory)
   const { route, query, readBody } = http
 
@@ -18,8 +17,8 @@ export function registerPermissionRoutes({ http, logger, mods, getConfig, setCon
     }
   })
 
-  route('/commands', async () => ({ ok: true, list: commandList(mods.commands()) }))
-  route('/permissions/catalog', async () => ({ ok: true, list: privatePermissionCatalog(mods.commands()) }))
+  route('/commands', async () => ({ ok: true, list: pipeline.list() }))
+  route('/permissions/catalog', async () => ({ ok: true, list: privatePermissionCatalog(pipeline.list()) }))
   route('/permissions/subject', async (req) => {
     if (
       req.method !== 'POST' ||
@@ -27,7 +26,7 @@ export function registerPermissionRoutes({ http, logger, mods, getConfig, setCon
     )
       return { ok: false, message: '权限修改需要 POST JSON 请求' }
     const body = await readBody(req)
-    const result = changePermissions(getConfig(), body || {}, mods.commands())
+    const result = changePermissions(getConfig(), body || {}, pipeline.list())
     if (!result.ok) return result
     setConfig(result.config)
     return { ok: true }

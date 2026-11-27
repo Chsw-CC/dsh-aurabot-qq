@@ -24,7 +24,7 @@ const hasId = (list, id) => (list || []).map(String).includes(id)
 
 export function runPermissionsCommand(arg, msg, { getConfig, setConfig, extraCommands = [] }) {
   const cfg = getConfig()
-  if (msg?.kind !== 'private' || !isOwner(cfg, msg.userId)) return '权限管理只能由主人私聊使用。'
+  if (msg?.kind !== 'private' || !isOwner(cfg, msg.userId, msg)) return '权限管理只能由主人私聊使用。'
   const catalog = privatePermissionCatalog(extraCommands)
   const labels = new Map(catalog.map(({ key, label }) => [key, label]))
   const labelOf = (key) => labels.get(key) || '/' + key

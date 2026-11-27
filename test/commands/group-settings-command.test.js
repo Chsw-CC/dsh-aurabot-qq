@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalize } from '../../src/core/config/index.ts'
-import { parseCommand, runCommand } from '../../packages/modules/commands/dispatch.ts'
+import { runBuiltin } from '../../packages/modules/commands/table.ts'
 import { parseGroupSettingsCommand, runGroupSettingsCommand } from '../../packages/modules/commands/group-settings-command.ts'
-import { canUseDelegatedCommand, delegatedCommandKey } from '../../src/chat/policy/rules/delegation.ts'
+import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 const OWNER = '10000001', G = '30000003', H = '40000004', OTHER = '10000002'
 const owner = { kind: 'private', userId: OWNER }
 function setup(patch = {}) {
@@ -18,13 +18,9 @@ function setup(patch = {}) {
 const confirm = text => '确认 ' + text.match(/确认 (\d{6})/)[1]
 test('中文英文入口保留给内置命令，不能授权给非主人', async () => {
   const x = setup()
-  for (const text of ['/群设置', '／群设置 查看 全部', '/groupsettings 查看 全部']) {
-    const cmd = parseCommand(text, [{ name: '群设置', aliases: ['groupsettings'], delegatable: true, module: 'fake' }])
-    assert.equal(cmd.name, 'groupsettings'); assert.equal(cmd.ext, undefined)
-    assert.equal(delegatedCommandKey(cmd), '')
-    assert.equal(canUseDelegatedCommand(x.cfg(), { kind: 'private', userId: OTHER }, 'groupsettings'), false)
-  }
-  assert.match(await runCommand(parseCommand('/群设置'), owner, x.deps), /不经过模型/)
+  assert.equal(commandKey({ name: 'groupsettings', module: 'commands' }), '')
+  assert.equal(canDelegate(x.cfg(), { type: 'private', userId: OTHER }, 'groupsettings'), false)
+  assert.match(await runGroupSettingsCommand('', owner, x.deps), /不经过模型/)
 })
 test('仅主人私聊；总开关只控制新指令，不控制自然语言权限或原有群命令', async () => {
   const x = setup({ whitelistLevel: 'off' })
@@ -35,7 +31,7 @@ test('仅主人私聊；总开关只控制新指令，不控制自然语言权�
   x.patch({ group: { ...x.cfg().group, privateCommandsEnabled: false } })
   for (const cmd of ['查看 全部', `修改 ${G} 窗口 关`, '确认 123456', '帮助']) assert.match(await x.run(cmd), /指令已关闭/)
   assert.equal(x.calls(), 0); assert.equal(x.saves(), 1)
-  await runCommand(parseCommand('/quiet'), { ...owner, kind: 'group', groupId: G }, x.deps)
+  await runBuiltin('quiet', '', { ...owner, kind: 'group', groupId: G }, { ...x.deps, commands: () => [] })
   assert.equal(x.cfg().group.overrides[G].engagedEnabled, false)
 })
 test('完整解析后才执行：错误群号、额外词、重复项、不明开关均整次拒绝', async () => {
