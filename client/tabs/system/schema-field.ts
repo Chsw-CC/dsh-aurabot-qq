@@ -1,3 +1,4 @@
+import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch, h } from '../../core/ui/ui.ts'
 
 interface Field {
@@ -48,6 +49,7 @@ export function SchemaField({ field, value, onChange, saved = false }: Props) {
 }
 
 function FieldInput({ field, value, onChange, saved }: Props) {
+  const groupName = useId()
   const label = field.label || field.key
   let input
   if (field.item) {
@@ -110,6 +112,13 @@ function FieldInput({ field, value, onChange, saved }: Props) {
     )
   } else if (field.type === 'switch' || field.type === 'boolean') {
     input = h(Switch, { on: value === true, onChange })
+  } else if (field.type === 'select' && field.role === 'radio') {
+    input = h('div', { className: 'ab-flex', role: 'radiogroup', 'aria-label': label }, (field.options || []).map(option => {
+      const choice = typeof option === 'string' ? { value: option, label: option } : option
+      return h('label', { key: choice.value, className: 'ab-radio-option' }, h('input', {
+        type: 'radio', name: groupName, checked: choice.value === (value ?? initial(field)), onChange: () => onChange(choice.value),
+      }), choice.label || choice.value)
+    }))
   } else if (field.type === 'select') {
     input = h(Select, {
       value: value ?? initial(field),

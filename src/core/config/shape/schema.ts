@@ -13,7 +13,7 @@ export interface SettingsField {
   key: string
   label?: string
   type: FieldType
-  role?: 'table'
+  role?: 'table' | 'radio'
   rows?: [number, number]
   default?: unknown
   hint?: string
@@ -45,7 +45,7 @@ export class SchemaNode<T = unknown> {
   private desc = ''
   private label = ''
   private multiline = false
-  private table = false
+  private fieldRole?: 'table' | 'radio'
   private rows?: [number, number]
   private visibilityKey?: string
   private isHidden = false
@@ -106,7 +106,8 @@ export class SchemaNode<T = unknown> {
   }
 
   role(name: string, options?: { rows?: [number, number] }): this {
-    if (name === 'table' && this.kind === 'array') this.table = true
+    if (name === 'table' && this.kind === 'array') this.fieldRole = 'table'
+    if (name === 'radio' && this.kind === 'union') this.fieldRole = 'radio'
     if (name === 'textarea' && options?.rows) {
       const [min, max] = options.rows
       if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) throw Error('textarea 的行数范围无效')
@@ -248,7 +249,7 @@ export class SchemaNode<T = unknown> {
     }
     if (this.hasDefault && !this.containsSecret()) field.default = this.fallback
     if (this.kind === 'object') field.fields = this.toSettings()
-    if (this.table) field.role = 'table'
+    if (this.fieldRole) field.role = this.fieldRole
     if (this.rows) field.rows = [...this.rows]
     if (this.item) field.item = this.item.toField('')
     if (this.intOnly) field.step = 1

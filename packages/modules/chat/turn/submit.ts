@@ -68,7 +68,7 @@ export function createTurnSubmission({
       if (!tgt) return content
       const bot = botOf()
       if (!bot) return content
-      const list = await bot.getMessageList(tgt.id, { channelType: tgt.kind, limit: count })
+      const list = await bot.getMessageList(tgt.id, { address: tgt.kind === 'private' ? 'user' : 'channel', channelType: tgt.kind, limit: count })
       const lines = flatHistory(filterHistory(chat.chatId, list), bot.selfId, {
         clockLabel,
       }).slice(-count)

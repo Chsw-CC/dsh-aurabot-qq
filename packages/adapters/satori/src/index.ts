@@ -48,6 +48,7 @@ class SatoriBot extends Bot {
   private readonly client: SatoriClient
   private readonly log: (message: string) => void
   private readonly directChannels = new Map<string, string>()
+  private loginRevision = 0
   private self = ''
   private state: BotStatus = 'registered'
   private reason = ''
@@ -77,7 +78,10 @@ class SatoriBot extends Bot {
 
   setLogin(login: SatoriLogin | undefined): void {
     const next = String(login?.user?.id ?? '')
-    if (this.self !== next) this.directChannels.clear()
+    if (this.self !== next) {
+      this.loginRevision++
+      this.directChannels.clear()
+    }
     this.self = next
   }
 
@@ -105,20 +109,31 @@ class SatoriBot extends Bot {
   }
 
   async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
-    this.assertOnline('sendPrivateMessage')
+    const revision = this.loginRevision
+    const channelId = await this.directChannel(userId)
+    this.checkLogin(revision)
+    return this.sendMessage(channelId, content, _options)
+  }
+
+  private checkLogin(revision: number): void {
+    if (revision !== this.loginRevision) throw new Error('请求期间机器人账号已切换')
+  }
+
+  private async directChannel(userId: string): Promise<string> {
+    this.assertOnline('解析私聊频道')
     const user = String(userId)
-    const self = this.self
+    const revision = this.loginRevision
     let channelId = this.directChannels.get(user)
     if (!channelId) {
       const channel = await this.api('user.channel.create', { user_id: user })
-      if (self !== this.self) throw new Error('创建私聊期间机器人账号已切换')
+      this.checkLogin(revision)
       if (channel?.type !== CHANNEL_DIRECT || typeof channel.id !== 'string' || !channel.id) {
         throw new Error('平台未返回有效的直聊频道')
       }
       channelId = channel.id
       this.rememberDirect(user, channelId)
     }
-    return this.sendMessage(channelId, content, _options)
+    return channelId
   }
 
   private assertOnline(action: string): void {
@@ -175,12 +190,16 @@ class SatoriBot extends Bot {
   }
 
   async getMessageList(channelId: string, query: MessageQuery = {}): Promise<Message[]> {
+    const revision = this.loginRevision
+    const channel = query.address === 'user' ? await this.directChannel(channelId) : String(channelId)
+    this.checkLogin(revision)
     const raw = await this.api('message.list', {
-      channel_id: String(channelId),
+      channel_id: channel,
       next: query.next,
       limit: query.limit,
     })
-    return rowsOf(raw).map((item) => mapMessage(item, channelId))
+    this.checkLogin(revision)
+    return rowsOf(raw).map((item) => mapMessage(item, channel))
   }
 
   async deleteMessage(channelId: string, messageId: string): Promise<void> {

@@ -3,6 +3,7 @@ import type { Target } from '../../../src/types/core/target.ts'
 
 export async function readHistory(bot: BotLike, target: Target, limit: number, before: string, visible?: (rows: Message[]) => Message[]) {
   const rows = await bot.getMessageList(target.id, {
+    address: target.type === 'private' ? 'user' : 'channel',
     channelType: target.type,
     limit: before ? limit + 1 : limit,
     next: before || undefined,

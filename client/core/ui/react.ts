@@ -5,6 +5,7 @@ declare const require: (id: string) => any
 
 const React: any = require('react')
 
+export const useId = React.useId
 export const useState = React.useState
 export const useEffect = React.useEffect
 export const useRef = React.useRef

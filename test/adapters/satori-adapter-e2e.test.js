@@ -70,6 +70,7 @@ async function startSatoriServer() {
     token: '',
     identifySn: undefined,
     directs: [],
+    histories: [],
     posts: [],
     closed: false,
   }
@@ -88,6 +89,12 @@ async function startSatoriServer() {
         state.directs.push(body.user_id)
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify(body.user_id === 'fresh' ? { id: 'opaque-7', type: 1 } : { id: 'public', type: 0 }))
+        return
+      }
+      if (req.method === 'POST' && req.url === '/v1/message.list') {
+        state.histories.push(body.channel_id)
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ data: [{ id: 'recording', user: { id: 'fresh' }, content: '<text>历史</text>' }] }))
         return
       }
       if (req.method === 'POST' && req.url === '/v1/message.create') {
@@ -240,6 +247,12 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   await handle.bot.sendPrivateMessage('u9', '收到')
   const dm = await waitFor(() => server.state.posts[1])
   assert.equal(dm.body.channel_id, 'dm-9')
+  const history = await handle.bot.getMessageList('fresh', { address: 'user', channelType: 'private' })
+  assert.equal(history[0].channelId, 'opaque-7')
+  await handle.bot.getMessageList('u9', { address: 'user' })
+  await handle.bot.getMessageList('actual-dm-channel', { channelType: 'private' })
+  await handle.bot.getMessageList('fresh', { channelType: 'group' })
+  assert.deepEqual(server.state.histories, ['opaque-7', 'dm-9', 'actual-dm-channel', 'fresh'])
   await handle.bot.sendPrivateMessage('fresh', '首次联系')
   await handle.bot.sendPrivateMessage('fresh', '再次联系')
   assert.deepEqual(server.state.directs, ['nobody', 'fresh'])

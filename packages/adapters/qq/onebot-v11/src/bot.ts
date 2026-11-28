@@ -192,7 +192,7 @@ export class OneBotBot extends Bot {
   async getMessageList(channelId: string, query: MessageQuery = {}): Promise<Message[]> {
     const id = String(channelId)
     const count = Math.max(1, Math.min(Number(query.limit) || 20, 100))
-    const direct = query.channelType === 'private'
+    const direct = query.address === 'user' || query.channelType === 'private'
     const target = direct ? { user_id: id } : { group_id: id }
     const params: Record<string, unknown> = { ...target, count }
     if (query.next !== undefined) {

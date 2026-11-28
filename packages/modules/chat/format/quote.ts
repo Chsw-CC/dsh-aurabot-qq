@@ -13,7 +13,7 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     for (const query of attempts) {
       if (!current()) return null
       try {
-        const list = await account.getMessageList(room.id, { channelType: room.kind, ...query })
+        const list = await account.getMessageList(room.id, { address: room.kind === 'private' ? 'user' : 'channel', channelType: room.kind, ...query })
         const hit = list.find((m) => String(m?.id ?? '') === id)
         if (hit) return hit
       } catch (error) {

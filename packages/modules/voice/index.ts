@@ -1,4 +1,4 @@
-import { ownerId } from '../../../src/core/config/owners.ts'
+import { transcribeLastVoice } from './history.ts'
 // 内置模块：语音。把她的话念出来发语音条（edge-tts / Windows 语音 / CosyVoice / GPT-SoVITS / 豆包 / MiniMax / Breeze / 本地接口），
 // 面板里的试听、语音识别自检也在这里。
 // 导出 speak(text) → { file, engine }：聊天中枢发语音时找它。替换这个模块就能换成任何你想要的念法。
@@ -51,7 +51,7 @@ export const description = '发语音条：把她的话念出来（关掉后想�
 export const tab = 'voice'
 
 export function apply(ctx, config) {
-  const { chat, http } = ctx
+  const { http } = ctx
   const local = ctx.get('local-scripts')
 
   async function speak(text, voice = ctx.root.config.voice, { useLocal = true } : SpeakOptions = {}) {
@@ -165,19 +165,7 @@ export function apply(ctx, config) {
     s0.prepare(s0.snapshot().selection.providerId)
     return { ok: true, message: '开始下载识别模型（约 200MB，下好后常驻本机）' }
   })
-  ctx.server.post('/voice/asr-last', async (req) => {
-    const b = await http.body(req)
-    const uid = Number(b.userId || ownerId(ctx.root.config))
-    const bot = (ctx.bots.list().find(row => row.status === 'online' && ctx.isOwner(String(uid), row.platform, row.id)) ?? ctx.bots.list().find(row => row.status === 'online'))
-    if (!bot) return { ok: false, message: '机器人不在线' }
-    const list = await bot.getMessageList(String(uid), { channelType: 'private', limit: 30 })
-    const recs = list.filter((m) => String(m.userId) === String(uid)).flatMap((m) => (m.elements || []).filter((el) => el.type === 'voice').map((el) => ({ element: el, time: (m.createdAt || 0) / 1000 })))
-    const last = recs.at(-1)
-    if (!last) return { ok: false, message: '最近的聊天里没有对方发的语音' }
-    const t = Date.now()
-    const text = await chat.transcribe(last.element)
-    return { ok: Boolean(text), heard: text, at: new Date(last.time * 1000).toLocaleString(), ms: Date.now() - t }
-  })
+  ctx.server.post('/voice/asr-last', async (req) => transcribeLastVoice(ctx, await http.body(req)))
   ctx.server.post('/voice/asr-test', async (req) => {
     const b = await http.body(req)
     const s0 = stt()

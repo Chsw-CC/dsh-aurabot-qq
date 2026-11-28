@@ -79,6 +79,8 @@ export interface Message {
 }
 
 export interface MessageQuery {
+  /** 默认使用频道 ID。按私聊用户 ID 查询时，由适配器解析直聊频道。 */
+  address?: 'channel' | 'user'
   channelType?: Message['channelType']
   limit?: number
   /** 平台分页游标；不传取最近一页。 */
