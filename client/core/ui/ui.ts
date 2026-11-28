@@ -8,13 +8,15 @@ const h = React.createElement
 const cx = (...a) => a.filter(Boolean).join(' ')
 
 function useStyle() {
-  useEffect(() => {
-    if (document.getElementById('aurabot-style')) return
-    const el = document.createElement('style')
-    el.id = 'aurabot-style'
-    el.textContent = CSS
-    document.head.appendChild(el)
-  }, [])
+  React.useLayoutEffect(() => {
+    let sheet = document.getElementById('aurabot-style')
+    if (!sheet) {
+      sheet = document.createElement('style')
+      sheet.id = 'aurabot-style'
+      document.head.appendChild(sheet)
+    }
+    if (sheet.textContent !== CSS) sheet.textContent = CSS
+  }, [CSS])
 }
 
 // ---------------- 基础控件 ----------------

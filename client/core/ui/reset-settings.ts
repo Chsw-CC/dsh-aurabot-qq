@@ -1,5 +1,6 @@
 import { pluginEnabled, togglePlugin } from '../nav.ts'
 import { useState } from './react.ts'
+import { navIcon } from './icons.ts'
 import { Btn, Switch, h } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
@@ -84,7 +85,7 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, alias
       onKeyDown: e => { if (e.key === 'Escape') { setFields(null); e.currentTarget.querySelector('[aria-expanded]')?.focus() } } },
       h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),
       h('button', { type: 'button', className: 'ab-reset-chevron', title: '按配置项恢复', 'aria-label': '按配置项恢复', 'aria-expanded': Boolean(fields),
-        disabled: busy, onClick: chooseField }, '⌄'),
+        disabled: busy, onClick: chooseField }, navIcon('m6 9 6 6 6-6')),
       fields && h('div', { className: 'ab-reset-options' }, h('input', { autoFocus: true, className: 'ab-input', placeholder: '查找配置项',
         'aria-label': '查找配置项', value: query, onChange: e => setQuery(e.target.value) }),
         fields.filter(f => (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase())).map(field =>
@@ -93,5 +94,5 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, alias
     h('label', null, '重命名插件', h(Switch, { on: alias !== undefined, title: '重命名插件', onChange: on => rename(mod.id, on ? mod.name : null) })),
     alias !== undefined && h('input', { className: 'ab-input', 'aria-label': '侧栏显示名称', placeholder: mod.name, maxLength: 64,
       value: alias, onChange: e => rename(mod.id, e.target.value) }),
-    mod.hasUser && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, mod.builtin ? '卸载副本' : '卸载'))
+    mod.hasUser && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, navIcon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), mod.builtin ? '卸载副本' : '卸载'))
 }

@@ -479,7 +479,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
     onChange: value => setSettings({ [s.key]: value }),
   })
   return h('div', { className: 'ab-grid' },
-    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : undefined, desc: m.description, right: embedded && h('code', null, m.id) },
+    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : '插件配置', desc: m.description, right: embedded && h('code', null, m.id) },
       (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast, reload }) : null,

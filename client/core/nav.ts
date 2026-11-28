@@ -143,7 +143,7 @@ function NavBar({ tabs, cur, go, mark }) {
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation)
   return h('div', { className: 'ab-menu-bar' },
     h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: open }, navIcon('M4 6h16M4 12h11M4 18h16')),
-    h('span', null, cur.label),
+    h('span', null, navGroupOf(cur)?.label || 'AuraBot'),
     h('dialog', { className: 'ab-drawer', ref: drawer, 'aria-label': '功能菜单',
       onClose: () => { setOpened(false); setQuery('') },
       onClick: event => { if (event.target === drawer.current && event.clientX >= drawer.current.getBoundingClientRect().right) drawer.current.close() } },
