@@ -5,7 +5,7 @@ const HUB_METHODS = [
   'sessions', 'chatOfSession', 'turnSenders', 'turnDirectFromOwner', 'speakersOf', 'personaOf', 'lastTextOf', 'modelFor',
   'markSlowNotice', 'recentFiles', 'recentMedia', 'recentImages', 'referenceImage', 'stickerElement', 'filterHistory',
   'deliver', 'sendText', 'sendSegments', 'sendImage', 'sendFile', 'sendSticker', 'checkSendableFile', 'runSystemTurn', 'remountAll',
-  'runTurnInChat', 'noteSaid', 'logChat', 'deleteChatLog', 'resetPersonChat', 'chatLogDays', 'chatLogOf',
+  'runTurnInChat', 'noteSaid', 'logChat', 'forgetChatLog', 'deleteChatLog', 'resetPersonChat', 'chatLogDays', 'chatLogOf',
   'resetChat', 'joinTopic', 'leaveTopic',
 ] as const
 

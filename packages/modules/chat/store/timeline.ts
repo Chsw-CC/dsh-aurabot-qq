@@ -1,5 +1,5 @@
 import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { isSharedRoom, isPrivateRoom, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom, isPrivateRoom, sameRoomAccount, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
 import { existsSync, readFileSync } from 'node:fs'
@@ -8,6 +8,8 @@ import { createConversationArchive } from '../recall.ts'
 import { createChatLog } from './chatlog.ts'
 import { openEvidenceStore } from '../../../../src/core/store/evidence.ts'
 import { createMessageLogScope } from '../../../../src/core/store/messages.ts'
+
+let forgetRevision = 0
 
 export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
@@ -18,20 +20,22 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
   let closed = false
 
   let forgottenRules = null
+  let rulesRevision = -1
 
   const forgottenFile = () => join(dataDir('conversation-context'), 'forgotten.json')
 
   function conversationRules() {
-    if (forgottenRules === null) {
+    if (forgottenRules === null || rulesRevision !== forgetRevision) {
       const rules = existsSync(forgottenFile()) ? JSON.parse(readFileSync(forgottenFile(), 'utf8')) : []
       if (
         !Array.isArray(rules) ||
         rules.some(
-          (r) => !r || typeof r.qq !== 'string' || typeof r.query !== 'string' || !Number.isFinite(r.at),
+          (r) => !r || typeof r.qq !== 'string' || typeof r.query !== 'string' || (r.room !== undefined && !sameRoomKind(r.room, 'private', r.qq)) || !Number.isFinite(r.at),
         )
       )
         throw new Error('Conversation forget rules are corrupt; refusing recall')
       forgottenRules = rules
+      rulesRevision = forgetRevision
     }
     return forgottenRules
   }
@@ -40,7 +44,7 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
     !isBeforeMemoryReset(chatId, message.role === 'user' ? message.speakerId : '', message.at) &&
     !conversationRules().some(
       (r) =>
-        (message.contextAt ?? message.at) <= r.at &&
+        (message.contextAt ?? message.at) <= r.at && (!r.room || sameRoomAccount(chatId, r.room)) &&
         (sameRoomKind(chatId, 'private', r.qq) ||
           (isSharedRoom(chatId) && message.role === 'user' && message.speakerId === r.qq)) &&
         (!r.query || matchesMemoryKeyword(message.text, r.query)),
@@ -112,12 +116,12 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
     if (botAt) activity.lastBotToOwner = { at: botAt, text: botText }
   }
 
-  function forgetChatLog(qq, query = '') {
-    if (existsSync(dataDir('conversation-context'))) {
-      const rules = [...conversationRules(), { qq: String(qq), query: String(query), at: Date.now() }]
-      writeJson(forgottenFile(), rules)
-      forgottenRules = rules
-    }
+  function forgetChatLog(qq, query = '', room?: string) {
+    if (room !== undefined && !sameRoomKind(room, 'private', qq)) throw new Error('忘记请求的用户与私聊会话不匹配')
+    const rules = [...conversationRules(), { qq: String(qq), query: String(query), at: Date.now(), ...(room && { room }) }]
+    writeJson(forgottenFile(), rules)
+    rulesRevision = ++forgetRevision
+    forgottenRules = rules
     let marked = 0
     try {
       const store = logs.open(chatDir())
@@ -126,7 +130,7 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
           const own =
             sameRoomKind(row.chatId, 'private', qq) ||
             (isSharedRoom(row.chatId) && String(row.uid || '') === String(qq))
-          if (!own || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
+          if (!own || (room && !sameRoomAccount(room, row.chatId)) || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
           return { ...row, forgottenAt: Date.now() }
         })
       }

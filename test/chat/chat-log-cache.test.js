@@ -67,6 +67,17 @@ test('忘记和删除流水立即生效', (t) => {
   assert.deepEqual(hub.chatLogOf(day), [])
 })
 
+test('同号用户撤回只标记本机器人的私聊和本人发言', t => {
+  const hub = setup(t)
+  const own = 'private:42#matrix/home'
+  const rows = [[own, '42'], ['group:1#matrix/home', '42'], ['channel:1#matrix/home', '99'],
+    ['private:42#matrix/work', '42'], ['private:42#telegram/home', '42']]
+  for (const [room, uid] of rows) hub.logChat(room, uid, '周末露营', uid)
+  assert.throws(() => hub.forgetChatLog('99', '露营', own))
+  assert.equal(hub.forgetChatLog('42', '露营', own), 2)
+  assert.deepEqual(hub.chatLogOf(localDay()).filter(r => r.forgottenAt).map(r => r.chatId).sort(), rows.slice(0, 2).map(r => r[0]).sort())
+})
+
 test('不同天的流水互不串数据', (t) => {
   const hub = setup(t)
   const now = Date.now()

@@ -38,6 +38,22 @@ test('同号用户与多机器人分别校验主人，见闻只来自同一机�
   }
 })
 
+test('从私聊撤回长期事实只作用于同一账号', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'aurabot-account-forget-'))
+  const cfg = normalize({ memory: { enabled: true, profileOnlyAcquainted: false } })
+  const marked = []
+  const hub = { forgetChatLog(...args) { marked.push(args); return 1 } }
+  const store = createMemoryStore({ getConfig: () => cfg, directory, dsh: null, hub, log: { info() {}, warn() {}, debug() {} } })
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }) })
+  const rooms = ['private:42#matrix/home', 'private:42#matrix/work', 'private:42#telegram/home']
+  for (const chatId of rooms) store.add({ about: '42', chatId, text: '我下周要去山里露营' })
+  const result = store.handleCommand({ kind: 'private', userId: '42', chatId: rooms[0] }, '忘掉下周要去山里露营', true)
+  assert.equal(result.forgotten, 1)
+  assert.deepEqual(marked, [['42', '下周要去山里露营', rooms[0]]])
+  const records = store.inheritState().items
+  assert.deepEqual(records.filter(r => !r.invalidAt).map(r => r.chatId).sort(), rooms.slice(1).sort())
+})
+
 test('同一用户 ID 在三个机器人上的相处经验与说话习惯独立保存、读取和编辑', t => {
   const directory = mkdtempSync(join(tmpdir(), 'aurabot-private-reflection-'))
   const cfg = normalize({ memory: { enabled: true, profileOnlyAcquainted: false } })

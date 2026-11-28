@@ -184,6 +184,7 @@ export interface ChatFacade {
   memoryResetAt(userId: string): number
   logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
   deleteChatLog(day: string): void
+  forgetChatLog(userId: string, query?: string, room?: string): number | undefined
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any

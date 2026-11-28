@@ -471,6 +471,7 @@ export interface ChatFacade {
   readonly lastBotToOwner: { at: number; text: string }
   lastPrivateAt(userId: string): number
   logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
+  forgetChatLog(userId: string, query?: string, room?: string): number | undefined
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string }>
   resetChat(room: string): unknown

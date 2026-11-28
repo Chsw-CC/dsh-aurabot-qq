@@ -1,5 +1,5 @@
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
-import { sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { selfName } from '../../../../src/persona/personas.ts'
@@ -22,7 +22,7 @@ export function createCommands(deps: Record<string, any>) {
     shortSwitch.delete(chat.chatId)
     let count = 0
     for (const m of s.items) {
-      if ((validUntilOf(m) == null || validUntilOf(m) > (validFromOf(m) || 0)) && m.scope !== 'group' && String(m.about || '') === qq && matchesMemoryKeyword(m.text, cmd.text)) {
+      if (sameRoomAccount(m.chatId, chat.chatId) && (validUntilOf(m) == null || validUntilOf(m) > (validFromOf(m) || 0)) && m.scope !== 'group' && String(m.about || '') === qq && matchesMemoryKeyword(m.text, cmd.text)) {
         m.invalidAt = Date.now()
         delete m.followUp
         // 忘掉是撤回记忆，不是历史状态：空区间不能再被「以前」召回。
@@ -31,10 +31,12 @@ export function createCommands(deps: Record<string, any>) {
       }
     }
     // 未完成的压缩片段也可能包含被要求忘记的内容，留待下次重新生成。
-    delete s.gistParts
+    for (const rooms of Object.values<Record<string, unknown>>(s.gistParts || {})) {
+      for (const room of Object.keys(rooms)) if (sameRoomAccount(room, chat.chatId)) delete rooms[room]
+    }
     s.gists = (s.gists || []).filter((g) => {
       const own = sameRoomKind(g.chatId, 'private', qq) || (g.scope !== 'group' && String(g.about || '') === qq)
-      if (own && matchesMemoryKeyword(g.text, cmd.text)) {
+      if (own && sameRoomAccount(g.chatId, chat.chatId) && matchesMemoryKeyword(g.text, cmd.text)) {
         count++
         return false
       }
@@ -42,7 +44,7 @@ export function createCommands(deps: Record<string, any>) {
     })
     const key = personKey(chat)
     if (s.relations) {
-      const kept = s.relations.filter((r) => !(relationHas(r, qq) && matchesMemoryKeyword(relationText(r), cmd.text)))
+      const kept = s.relations.filter((r) => !(sameRoomAccount(r.chatId, chat.chatId) && relationHas(r, qq) && matchesMemoryKeyword(relationText(r), cmd.text)))
       count += s.relations.length - kept.length
       s.relations = kept
     }
@@ -60,7 +62,7 @@ export function createCommands(deps: Record<string, any>) {
     invalidateProfile(s, qq)
     s.rev = (s.rev || 0) + 1
     save(s)
-    const marked = hub?.forgetChatLog?.(qq, cmd.text) || 0
+    const marked = hub?.forgetChatLog?.(qq, cmd.text, chat.chatId) || 0
     hintCache.tail = null
     return { ok: true, forgotten: count, marked }
   }
