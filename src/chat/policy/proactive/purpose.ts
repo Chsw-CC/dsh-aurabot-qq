@@ -1,5 +1,5 @@
 import { isOn } from '../../../core/config/state/switch.ts'
-import { isOwnerRoom, primaryOwner } from '../../../core/config/owners.ts'
+import { isOwnerRoom } from '../../../core/config/owners.ts'
 // 目的引擎策略源：清醒窗口、每日生成尝试额度与逻辑发言额度。
 
 import { join } from 'node:path'
@@ -20,6 +20,7 @@ export interface CreatePurposePolicyOptions {
   now?: () => number
   dataDir?: string
   log?: PolicyLog
+  room?: string
   budget?: Record<string, any>
 }
 
@@ -71,10 +72,10 @@ function ensurePurposePolicyDay(s, at) {
  * commit('failed') → 退逻辑发言额度、不退生成尝试额度（契约 §2）。
  * commit('uncertain') → 不退款（到底发没发不知道，保守按已占处理）。
  */
-export function createPurposePolicy({ getConfig, engine, state, now, dataDir, log, budget: injectedBudget } : CreatePurposePolicyOptions = {}) {
+export function createPurposePolicy({ getConfig, engine, state, now, dataDir, log, room, budget: injectedBudget } : CreatePurposePolicyOptions = {}) {
   const name = 'purpose'
   const clock = clockOf(now)
-  const dir = resolveDir(dataDir)
+  const dir = resolveDir(dataDir, room)
   const stateFile = () => (dir ? join(dir, 'purpose-policy.json') : '')
 
   const cfgOf = () => {
@@ -127,14 +128,7 @@ export function createPurposePolicy({ getConfig, engine, state, now, dataDir, lo
   // 最近一次拒绝的 reason / detail（面板显示「为什么现在不发」，见 §8.1）
   let lastReason = null
   let lastDetail = null
-  const ownerQQ = (() => {
-    try {
-      return String(primaryOwner(cfgOf())?.userId ?? '')
-    } catch {
-      return ''
-    }
-  })()
-  const budget = injectedBudget || createSharedBudget({ ownerQQ, dataDir, now: clock, log })
+  const budget = injectedBudget || createSharedBudget({ room, dataDir, now: clock, log })
 
   function enabled() {
     const cfg = cfgOf()
@@ -408,7 +402,7 @@ export function createPurposePolicy({ getConfig, engine, state, now, dataDir, lo
     const conf = gateConf()
     return {
       name,
-      ownerQQ,
+      room,
       state: stateOf(),
       day: s.day,
       attemptCount: s.attemptCount,

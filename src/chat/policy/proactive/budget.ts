@@ -1,10 +1,10 @@
-// 共享预算域：按 ownerQQ 一份，两个策略源竞争同一份额度。
+// 共享预算域：按 room 一份，两个策略源竞争同一份额度。
 
 import { join } from 'node:path'
 import { clampInt, clockOf, isPlainObject, localDateKey, readJsonFile, resolveDir, writeJsonFile, MINUTE, VERSION } from './helpers.ts'
 
 export interface CreateSharedBudgetOptions {
-  ownerQQ?: string
+  room?: string
   dataDir?: string
   now?: () => number
   log?: (message: string) => void
@@ -16,15 +16,15 @@ export interface SetLimitsOptions { source?: string; dailyMax?: number; minGapMs
 export interface TryAcquireOptions { reserveId?: string; source?: string; at?: number }
 export interface SettleOptions { refund?: boolean; at?: number }
 
-// ---------------- 共享预算域（按 ownerQQ 唯一） ----------------
+// ---------------- 共享预算域（按 room 唯一） ----------------
 
 const BUDGET_REGISTRY = new Map()
 
-function normalizeBudgetState(raw, at, ownerQQ) {
+function normalizeBudgetState(raw, at, room) {
   const src = isPlainObject(raw) ? raw : {}
   const s = {
     version: VERSION,
-    ownerQQ: String(ownerQQ ?? ''),
+    room: String(room ?? ''),
     day: typeof src.day === 'string' ? src.day : localDateKey(at),
     used: clampInt(src.used, 0, 0, 99999),
     lastSettledAt: Number(src.lastSettledAt) || 0,
@@ -46,7 +46,7 @@ function normalizeBudgetState(raw, at, ownerQQ) {
 }
 
 /**
- * 共享预算域：两个策略源抢同一份「按 ownerQQ 的逻辑发言额度」。
+ * 共享预算域：两个策略源抢同一份「按 room 的逻辑发言额度」。
  *
  * 语义：
  *   · 占用口径 = `used`（已结算的逻辑发言数）+ `inFlight`（已预占未结算）；
@@ -57,18 +57,18 @@ function normalizeBudgetState(raw, at, ownerQQ) {
  *   · 结算：`settle(id, {refund:false})` 记一次占用；`settle(id, {refund:true})` 只退还预占；
  *   · 重启：`used` 保留（额度不被重复授予），`inFlight` 丢弃（在途结果未知，不额外扣也不补发）。
  *
- * 单例：同进程内 `${dataDir}|${ownerQQ}` 唯一，两个策略源各建一次拿到的仍是同一份域。
+ * 单例：同进程内 `${dataDir}|${room}` 唯一，两个策略源各建一次拿到的仍是同一份域。
  */
-export function createSharedBudget({ ownerQQ, dataDir, now, log, dailyMax, minGapMs } : CreateSharedBudgetOptions = {}) {
+export function createSharedBudget({ room, dataDir, now, log, dailyMax, minGapMs } : CreateSharedBudgetOptions = {}) {
   const clock = clockOf(now)
-  const dir = resolveDir(dataDir)
-  const owner = String(ownerQQ ?? '')
-  const regKey = `${dir || '<memory>'}|${owner}`
+  const dir = resolveDir(dataDir, room)
+  const scope = String(room ?? '')
+  const regKey = `${dir || '<memory>'}|${scope}`
   if (BUDGET_REGISTRY.has(regKey)) return BUDGET_REGISTRY.get(regKey)
 
   const file = () => (dir ? join(dir, 'shared-budget.json') : '')
   const t0 = clock()
-  const state = normalizeBudgetState(readJsonFile(file(), null), t0, owner)
+  const state = normalizeBudgetState(readJsonFile(file(), null), t0, scope)
   if (Number(dailyMax) > 0) state.dailyMax = Math.round(Number(dailyMax))
   if (Number(minGapMs) > 0) state.minGapMs = Math.round(Number(minGapMs))
 
@@ -154,7 +154,7 @@ export function createSharedBudget({ ownerQQ, dataDir, now, log, dailyMax, minGa
   function snapshot() {
     const lim = limits()
     return {
-      ownerQQ: owner,
+      room: scope,
       day: state.day,
       used: state.used,
       inFlight: state.inFlight.map((x) => ({ ...x })),
@@ -166,7 +166,7 @@ export function createSharedBudget({ ownerQQ, dataDir, now, log, dailyMax, minGa
   }
 
   const budget = {
-    ownerQQ: owner,
+    room: scope,
     kind: 'shared-budget',
     limits,
     setLimits,

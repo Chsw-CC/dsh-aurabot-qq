@@ -4,6 +4,7 @@
 //   purpose 策略源的 reserve→commit/release 口径、共享预算竞争、重启恢复。
 //   P5（speakup → purpose 迁移）：speakup 策略源已删除，相关用例随之移除。
 // 全部走 dataDir 临时目录 + 冻结时钟，不打网络、不发消息。
+import { createOutboundRuntime } from '../../packages/app/runtime/outbound.ts'
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -200,8 +201,8 @@ test('共享预算: 同 owner 同 dataDir 的两个实例抢最后一个额度�
 })
 
 test('共享预算: 没给 dataDir 时退化为内存，不碰磁盘、且同 owner 仍唯一', () => {
-  const b1 = createSharedBudget({ owners: [{ platform: 'qq', userId: String(OWNER) }] })
-  const b2 = createSharedBudget({ owners: [{ platform: 'qq', userId: String(OWNER) }] })
+  const b1 = createSharedBudget({ room: 'private:staff#matrix/work' })
+  const b2 = createSharedBudget({ room: 'private:staff#matrix/work' })
   assert.equal(b1, b2)
   assert.equal(b1.snapshot().file, '')
   assert.equal(b1.tryAcquire({ reserveId: 'x', source: 'purpose', at: NOON }).ok, true)
@@ -418,4 +419,41 @@ test('四态与 reasonText: configured / running / ready / error', () => {
   for (const reason of ok.policy.reasons()) {
     assert.equal(typeof ok.policy.reasonText(reason), 'string')
   }
+})
+
+test('宿主按主人会话预占和恢复额度，同一用户可通过两个机器人同时收件', async t => {
+  const prev = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = freshDir()
+  t.after(() => { if (prev === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = prev })
+  const cfg = baseCfg()
+  cfg.owners = [{ platform: 'matrix', userId: 'staff' }]
+  cfg.ext.purpose.speechMaxPerDay = 1
+  cfg.outboundPolicy = { tier: 'broker' }
+  const sent = []
+  const recipients = []
+  const engine = {
+    state(target) { recipients.push(target.botId); return {} },
+    async brokerReview({ text }) { return { ok: true, send: true, text } },
+  }
+  const open = () => {
+    const rt = createOutboundRuntime({
+      getConfig: () => cfg, logger: { child: () => ({ info() {}, warn() {} }) },
+      hub: { deliver(to, text) { sent.push([to, text]); return { failed: 0 } } }, use: () => engine,
+    })
+    rt.wirePolicySources()
+    return rt
+  }
+  const rt = open()
+  const send = (runtime, bot) => runtime.outbound.submit({ to: 'private:staff#matrix/' + bot, text: bot, moduleId: 'news', itemId: bot })
+  const work = send(rt, 'work')
+  rt.wirePolicySources()
+  const home = send(rt, 'home')
+  assert.deepEqual((await Promise.all([work, home])).map(r => r.state), ['sent', 'sent'])
+  assert.deepEqual(sent, [['private:staff#matrix/work', 'work'], ['private:staff#matrix/home', 'home']])
+  assert.deepEqual(new Set(recipients), new Set(['work', 'home']))
+  resetSharedBudgets()
+  const restart = open()
+  assert.equal((await send(restart, 'work')).reason, 'budget')
+  assert.equal((await send(restart, 'home')).reason, 'budget')
+  assert.equal((await send(restart, 'third')).state, 'sent')
 })

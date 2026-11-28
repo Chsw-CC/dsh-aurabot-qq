@@ -1,7 +1,8 @@
 // 策略源共用的小工具与常量：额度、时间键、JSON 读写。
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
 
 export const MINUTE = 60_000
 export const VERSION = 1
@@ -39,11 +40,12 @@ export function localDateKey(at) {
 }
 
 /** dataDir 允许传字符串或函数（模块 api.dataDir 是函数），空值 → 内存模式。 */
-export function resolveDir(dataDir) {
+export function resolveDir(dataDir, room?: string) {
   if (!dataDir) return ''
   try {
     const v = typeof dataDir === 'function' ? dataDir() : dataDir
-    return v ? String(v) : ''
+    if (!v) return ''
+    return room ? join(String(v), 'rooms', createHash('sha256').update(room).digest('hex')) : String(v)
   } catch {
     return ''
   }

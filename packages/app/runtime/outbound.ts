@@ -1,5 +1,5 @@
+import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { isOn } from '../../../src/core/config/state/switch.ts'
-import { primaryOwner } from '../../../src/core/config/owners.ts'
 import type { ElementSource } from '../../../src/types/core/element.ts'
 import type { ModuleSendOptions } from '../../../src/types/plugin/ctx.ts'
 import { acknowledged } from '../../../src/core/bot/send-events.ts'
@@ -10,25 +10,32 @@ import { governedSend } from '../../../src/core/module/governance.ts'
 import { join } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { createOutboundPolicy } from '../../../src/chat/policy/outbound/index.ts'
-import { createPurposePolicy, createSharedBudget } from '../../../src/chat/policy/proactive/index.ts'
+import { createRoomPolicies } from '../../../src/chat/policy/proactive/index.ts'
 
 export function createOutboundRuntime({ getConfig, logger, hub, use }) {
+  const dir = join(dataDir('modules-data'), 'outbound-policy')
+  const roomPolicies = createRoomPolicies({
+    getConfig, getEngine: () => use('purpose'), dataDir: dir, log: logger.child('出站策略'),
+  })
   const enginePolicies = new Map()
   const outbound = createOutboundPolicy({
     getConfig,
-    dataDir: join(dataDir('modules-data'), 'outbound-policy'),
+    dataDir: dir,
     log: (msg) => logger.child('出站策略').info(msg),
-    send: async (to, text, meta: { item?: { moduleId?: string; itemId?: string } } = {}) => {
+    send: async (to, text, meta: { item?: { moduleId?: string; itemId?: string; reserveId?: string; managed?: boolean } } = {}) => {
       const item = (meta && meta.item) || {}
       const moduleId = String(item.moduleId || '')
       const itemId = String(item.itemId || '')
       const policy = enginePolicies.get('purpose') || null
-      let reviewId = ''
-      if (policy && typeof policy.reserveReview === 'function') {
-        const r = policy.reserveReview({ to: String(to), itemId, at: Date.now() })
-        if (!r || r.ok !== true) return false // 引擎没开/安静时段/上一条还在途：这条不审查不发
-        reviewId = r.reserveId
+      const role = item.reserveId ? 'speak' : 'review'
+      let reservation: string | undefined
+      if (policy && item.managed && !policy.holds(item.reserveId)) {
+        const ask = { to: String(to), sourceModule: moduleId, itemId, at: Date.now() }
+        const result = role === 'speak' ? policy.reserve(ask) : policy.reserveReview(ask)
+        if (!result?.ok) return false
+        reservation = result.reserveId
       }
+      let outcome = 'failed'
       let finalText = String(text ?? '')
       try {
         const purpose = use('purpose')
@@ -37,16 +44,18 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
           if (verdict && verdict.ok && verdict.send === false) return false // 引擎决断：这条不说
           if (verdict && verdict.ok && verdict.text) finalText = verdict.text
         }
+        if ((item.managed !== false) !== isOwnerRoom(getConfig(), to)) return false
         const r = await hub.deliver(String(to), finalText, {
           userText: '【系统提醒，不是主人说的话】（代发·经目的引擎决断）',
         })
-        return Boolean(r && (r.failed ?? 0) === 0)
+        const sent = Boolean(r && !r.silent && (r.failed ?? 0) === 0)
+        outcome = sent ? 'sent' : 'failed'
+        return sent
+      } catch (error) {
+        outcome = 'uncertain'
+        throw error
       } finally {
-        if (reviewId && policy && typeof policy.commit === 'function') {
-          try {
-            policy.commit(reviewId, { outcome: 'sent' }, 'review')
-          } catch {}
-        }
+        if (reservation) policy.commit(reservation, { outcome }, role)
       }
     },
   })
@@ -75,23 +84,12 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
   function wirePolicySources() {
     if (!outbound) return
     const cfg = getConfig()
-    const dir = join(dataDir('modules-data'), 'outbound-policy')
-    const say = (msg) => logger.child('出站策略').info(msg)
-    const budget = createSharedBudget({ ownerQQ: primaryOwner(cfg)?.userId, dataDir: dir, log: say })
     try {
       const pu = use('purpose')
       if (isOn(cfg.ext?.purpose) && pu) {
-        const policy = createPurposePolicy({
-          getConfig,
-          engine: pu,
-          state: () => pu.state?.() || null,
-          dataDir: dir,
-          log: say,
-          budget,
-        })
-        outbound.registerPolicySource(policy)
-        enginePolicies.set('purpose', policy) // 给 deliver(…, { enginePolicy: 'purpose' }) 用
-        pu.setEnginePolicySource?.(policy)
+        outbound.registerPolicySource(roomPolicies)
+        enginePolicies.set('purpose', roomPolicies)
+        pu.setEnginePolicySource?.(roomPolicies)
       } else {
         outbound.unregisterPolicySource('purpose')
         enginePolicies.delete('purpose')
