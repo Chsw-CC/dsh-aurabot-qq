@@ -55,7 +55,7 @@ function ConnectForm({ adapters, owners, toast, onDone, masterOn, go }) {
     toast(masterOn ? '已保存，正在连接' : '账号已保存，开启机器人总开关后连接', 'ok')
 
   }
-  return h('div', { className: 'ab-connect' },
+  return h('div', { className: 'ab-connect ab-schema-form' },
     fixed && fixed.length === 1 ? null : h(Row, { label: '平台标识', hint: fixed ? '这个适配器支持多个平台' : '这个适配器能接任意平台，填对端的平台名' },
       fixed
         ? h(Select, { value: platform, ariaLabel: '平台标识', options: fixed.map((p) => ({ value: p, label: p })), onChange: setPlatform })

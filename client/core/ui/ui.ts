@@ -40,7 +40,7 @@ function FoldHeading({ title, icon, open, toggle, summary, right }) {
     right || null)
 }
 
-function Card({ title, desc, icon, right, children, className, collapsible, defaultOpen = true }) {
+function Card({ title, desc, icon, extra = null, right = extra, children, className, collapsible, defaultOpen = true }) {
   const [open, setOpen] = useState(!collapsible || defaultOpen)
   const head = !title ? null : collapsible
     ? h(FoldHeading, { title, icon, right, open, toggle: () => setOpen(v => !v) })

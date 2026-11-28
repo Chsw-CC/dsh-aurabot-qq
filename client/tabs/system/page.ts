@@ -10,7 +10,7 @@ export function PluginPageFrame({ page }: { page: { name: string; path: string; 
       ? h('iframe', {
           src: url,
           title: page.name,
-          style: { width: '100%', height: 'calc(100dvh - 100px)', minHeight: 320, border: '1px solid var(--ab-line)', borderRadius: 8, background: '#fff' },
+          style: { display: 'block', boxSizing: 'border-box', width: '100%', height: 'calc(100dvh - 100px)', minHeight: 320, border: '1px solid var(--ab-line)', borderRadius: 8, background: '#fff' },
         })
       : h('div', { className: 'ab-note' }, h('a', { href: url, target: '_blank', rel: 'noreferrer' }, url))
 }

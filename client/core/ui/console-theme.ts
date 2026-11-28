@@ -303,6 +303,62 @@ export const consoleTheme = `
   .ab-root .ab-preference-rows>.ab-row{grid-template-columns:minmax(0,1fr);gap:8px}
   .ab-root .ab-preference-rows>.ab-row>.ab-ctl{justify-content:flex-start}
 }
+.ab-schema-find{display:flex;align-items:center;gap:12px;margin:12px 0}
+.ab-schema-find input.ab-input{width:min(100%,24rem);min-width:0}
+.ab-schema-find small{color:var(--ab-sub);white-space:nowrap}
+.ab-schema-form>.ab-row{
+  display:grid;grid-template-columns:minmax(12rem,1fr) minmax(0,1.4fr);
+  align-items:center;column-gap:clamp(16px,3cqw,40px)
+}
+.ab-root .ab-schema-form>.ab-row>.ab-label{padding-top:0;min-width:0}
+.ab-schema-form>.ab-row>.ab-label small{max-width:52ch}
+.ab-root .ab-schema-form>.ab-row>.ab-ctl{justify-content:flex-end;justify-self:stretch;width:auto;min-width:0}
+.ab-schema-form .ab-ctl>.ab-setting-actions:has(>:is(.ab-input,.ab-textarea)){
+  flex:1;max-width:34rem
+}
+.ab-schema-form .ab-ctl>.ab-setting-actions>:is(.ab-input,.ab-textarea){width:100%;max-width:none;box-sizing:border-box}
+.ab-schema-form .ab-ctl>.ab-setting-actions>input[type=number]{width:min(100%,9rem);margin-inline-start:auto}
+.ab-root .ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object)){
+  display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start;position:relative
+}
+.ab-root .ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object))>.ab-label{
+  width:auto;padding:0 40px 0 0
+}
+.ab-root .ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object))>.ab-label small{max-width:none}
+.ab-root .ab-ctl>.ab-setting-actions:has(>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object)){display:block;width:100%;max-width:none}
+.ab-ctl>.ab-setting-actions:has(>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object))>.ab-field-reset{position:absolute;inset:8px 0 auto auto}
+.ab-schema-list,.ab-schema-object{display:grid;gap:6px;min-width:0}
+.ab-schema-list>.ab-btn{justify-self:start;color:var(--ab-deep);margin-top:2px}
+.ab-schema-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.ab-root .ab-schema-item>.ab-setting-actions{display:flex;min-width:0;width:100%;max-width:none;gap:4px}
+.ab-schema-item>.ab-setting-actions>:first-child{flex:1;min-width:0}
+.ab-root .ab-schema-item :is(.ab-input,.ab-textarea){width:100%;max-width:none;box-sizing:border-box!important}
+.ab-schema-item textarea{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}
+.ab-schema-remove{border:0;border-radius:8px;background:transparent;color:var(--ab-sub);min-width:30px;min-height:32px;font:inherit;font-size:20px;line-height:1;cursor:pointer}
+.ab-schema-remove:hover,.ab-schema-remove:focus-visible{background:var(--ab-card-2);color:var(--ab-err)}
+.ab-command-directory{margin-bottom:14px}
+.ab-root .ab-command-directory>summary:before{display:none}
+.ab-command-directory ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:6px 16px;padding:12px 16px;margin:0;list-style:none;color:var(--ab-deep)}
+.ab-persona{grid-template-columns:minmax(160px,220px) minmax(0,1fr)}
+.ab-persona>*{min-width:0}
+@container ab-content (max-width:720px){
+  .ab-persona{grid-template-columns:minmax(0,1fr)}
+  .ab-root .ab-schema-form>.ab-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  .ab-root .ab-schema-form>.ab-row>.ab-ctl{justify-content:flex-start}
+  .ab-root .ab-schema-form .ab-ctl>.ab-setting-actions:has(>:is(.ab-input,.ab-textarea)){max-width:none}
+  .ab-root .ab-schema-form .ab-ctl>.ab-setting-actions>input[type=number]{margin-inline-start:0}
+  .ab-root .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch):not(:has(.ab-label small)),
+  .ab-root .ab-schema-form>.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px
+  }
+  .ab-root .ab-row>.ab-ctl:has(>.ab-setting-actions~*)>.ab-setting-actions{width:auto;max-width:100%;justify-content:flex-start}
+  .ab-root .ab-row>.ab-ctl>.ab-seg,.ab-root .ab-row>.ab-ctl>.ab-setting-actions>.ab-seg{
+    display:flex;flex-wrap:wrap;gap:4px;border:0;overflow:visible
+  }
+  .ab-root .ab-row .ab-seg button{white-space:nowrap;border:1px solid var(--ab-hair);border-radius:7px;padding:6px 9px}
+  .ab-root .ab-ctl:has(>.ab-setting-actions~.ab-setting-actions) input.ab-input.sm[type=number]{width:4.2rem}
+  .ab-command-directory ul{grid-template-columns:minmax(0,1fr)}
+}
 @media(prefers-reduced-motion:reduce){
   .ab-root *,.ab-root *::before,.ab-root *::after,.ab-drawer::backdrop{animation:none!important;transition:none!important}
 }

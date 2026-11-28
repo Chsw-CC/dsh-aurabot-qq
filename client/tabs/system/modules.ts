@@ -440,6 +440,22 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
   return h(PanelBoundary, null, h(Comp, { settings, draftSettings, setSettings, save, toast, reload }))
 }
 
+function SchemaRows({ fields, render }) {
+  const [query, setQuery] = useState('')
+  const searchable = fields.length >= 12
+  const needle = searchable ? query.trim().toLocaleLowerCase() : ''
+  const matches = needle ? fields.filter(field => [field.label, field.key, field.hint]
+    .some(text => text?.toLocaleLowerCase().includes(needle))) : fields
+  return h(React.Fragment, null,
+    searchable && h('div', { className: 'ab-schema-find' },
+      h('input', { className: 'ab-input', type: 'search', placeholder: '查找配置项', 'aria-label': '查找配置项',
+        value: query, onChange: event => setQuery(event.target.value) }),
+      h('small', { role: 'status' }, needle ? matches.length + ' / ' + fields.length + ' 项' : fields.length + ' 项')),
+    needle && !matches.length && h('p', { className: 'ab-desc' }, '没有匹配的配置项。'),
+    matches.map(field => h(Row, { key: field.key, label: field.label || field.key,
+      hint: field.hint !== field.label ? field.hint : undefined }, render(field))))
+}
+
 function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
@@ -460,10 +476,10 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
       onModuleChange(result)
       toast(result.message, result.ok ? 'ok' : 'err')
     }
-    return h(Card, { title: '实例配置', right: m.serviceState && h(Btn, { small: true, disabled: !runtime?.running, onClick: probe }, runtime?.serviceState === 'ready' ? '重新测试服务' : '测试服务') }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
-      (m.settings || []).filter(s => fieldVisible(s, values)).map(s => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined },
+    return h(Card, { title: '实例配置', className: 'ab-schema-form', right: m.serviceState && h(Btn, { small: true, disabled: !runtime?.running, onClick: probe }, runtime?.serviceState === 'ready' ? '重新测试服务' : '测试服务') }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
+      h(SchemaRows, { fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
         h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
-          onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }))))
+          onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }))
   }
   const field = (s) => h(SchemaField, {
     field: s, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
@@ -471,9 +487,9 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
   })
   const visible = (m.settings || []).filter(s => fieldVisible(s, draftSettings))
   return h('div', { className: 'ab-grid' },
-    (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : '插件配置', desc: m.description, right: embedded && h('code', null, m.id) },
+    (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
-      visible.map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
+      h(SchemaRows, { fields: visible, render: field }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }

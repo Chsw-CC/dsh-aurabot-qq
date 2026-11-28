@@ -74,28 +74,23 @@ function FieldInput({ field, value, onChange, saved }: Props) {
           h('tbody', null, rows.map(renderRow))),
         h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '添加一项'))
     }
-    input = h(
-      'div',
-      { className: 'ab-grid' },
-      ...rows.map((row, i) =>
-        h(
-          'div',
-          { key: i, className: 'ab-note' },
-          h(SchemaField, {
-            field: item,
-            value: row,
-            onChange: (next) => onChange(rows.map((v, j) => (i === j ? next : v))),
-          }),
-          h(Btn, { small: true, onClick: () => onChange(rows.filter((_, j) => j !== i)) }, '移除此项'),
-        ),
-      ),
-      h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '添加一项'),
-    )
+    input = h('div', { className: 'ab-schema-list' },
+      rows.map((row, index) => h('div', { key: index, className: 'ab-schema-item' },
+        h(SchemaField, {
+          field: { ...item, default: Array.isArray(field.default) && index < field.default.length ? field.default[index] : item.default,
+            label: (item.label || label) + ' · ' + (index + 1) },
+          value: row,
+          onChange: next => onChange(rows.map((previous, i) => i === index ? next : previous)),
+        }),
+        h('button', { type: 'button', className: 'ab-schema-remove', title: '移除此项',
+          'aria-label': '移除' + label + '第 ' + (index + 1) + ' 项',
+          onClick: () => onChange(rows.filter((_, i) => i !== index)) }, '×'))),
+      h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '＋ 添加一项'))
   } else if (field.fields) {
     const data = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
     input = h(
       'div',
-      { className: 'ab-grid' },
+      { className: 'ab-schema-object' },
       ...field.fields
         .filter((s) => fieldVisible(s, data))
         .map((s) =>

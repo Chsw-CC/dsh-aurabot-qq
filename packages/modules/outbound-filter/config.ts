@@ -9,6 +9,6 @@ export const defaultPatterns = [
   String.raw`\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|authorization)\s*["']?\s*[:=]\s*["']?(?:bearer\s+)?[\w./+=-]{8,}`,
 ]
 export const config = Schema.object({
-  patterns: Schema.array(Schema.string()).default(defaultPatterns).description('正则表达式，每项一条，忽略大小写。无效规则会暂停发送，修正并保存后恢复。'),
-  keywords: Schema.array(Schema.string()).default(['-----BEGIN PRIVATE KEY-----', '-----BEGIN OPENSSH PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----']).description('需要拦截的关键词，每项填写一个'),
+  patterns: Schema.array(Schema.string().role('textarea', { rows: [1, 10] })).title('正则表达式').default(defaultPatterns).description('每项一条，忽略大小写。无效规则会暂停发送，修正并保存后恢复。'),
+  keywords: Schema.array(Schema.string()).title('拦截关键词').default(['-----BEGIN PRIVATE KEY-----', '-----BEGIN OPENSSH PRIVATE KEY-----', '-----BEGIN RSA PRIVATE KEY-----']).description('需要拦截的关键词，每项填写一个'),
 })

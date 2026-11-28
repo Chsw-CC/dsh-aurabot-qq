@@ -524,8 +524,15 @@ function AurabotPage() {
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
-        !curTab.page && displayedCommands.length > 0 && h('div', { className: 'ab-plugin-commands' },
-          h('b', null, '已注册指令'), displayedCommands.map(name => h('code', { key: name }, '/' + name))),
+        !curTab.page && displayedCommands.length > 0 && (displayedCommands.length > 5
+          ? h('div', { className: 'ab-commands-overview' },
+              h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
+                displayedCommands.slice(0, 2).map(name => h('code', { key: name }, '/' + name))),
+              h('details', { className: 'ab-command-directory' },
+                h('summary', null, '其余 ' + (displayedCommands.length - 2) + ' 条指令'),
+                h('ul', null, displayedCommands.slice(2).map(name => h('li', { key: name }, h('code', null, '/' + name))))))
+          : h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
+              displayedCommands.map(name => h('code', { key: name }, '/' + name)))),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
           h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, reloadAccounts: async () => { await reload(); await loadConfigDraft() }, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
