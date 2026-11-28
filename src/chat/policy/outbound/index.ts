@@ -7,7 +7,7 @@
 // 边界：本文件只回答「能不能发 / 记没记账」，不自己发消息（发由 hub 做）。
 
 import { createLedger } from './ledger.ts'
-import { channelOf, idempotentKey, isGovernedTarget, makeId, normalizeCause, normalizeTarget, readOwner, readTier, resolveConfig, textBytes } from './helpers.ts'
+import { channelOf, idempotentKey, isGovernedTarget, makeId, normalizeCause, normalizeTarget, ownerSignature, readTier, resolveConfig, textBytes } from './helpers.ts'
 import { ACTIVE_MODES, LEDGER_TTL_MS, MAX_TEXT_BYTES, POLICY_READY_STATE, RESERVE_REASONS } from './constants.ts'
 
 /** 出站治理的调用选项。 */
@@ -86,12 +86,6 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   const reservations = new Map()
   /** 已结算的 reserveId -> { outcome, at }（重复调用返回 settled，不抛错） */
   const settled = new Map()
-  /**
-   * 幂等键 -> 门闸判定结果。submit 过完门闸后把预占挂在这里，
-   * 投递完成时按 sent/failed/uncertain 结算——不结算的话预占会一直挂着，
-   * 下一次判定就变成 busy（这也是实现期踩过的坑）。
-   */
-  const reservedByItem = new Map()
   /** 统计（status() 里给面板看） */
   const stats = {
     admitted: 0,
@@ -106,7 +100,9 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   }
   /** 上一次观察到的 owner（用于惰性比对，变了就作废旧 pending） */
   let lastOwner = ''
-  const ledger = createLedger({ dataDir, log, now, fsEnabled, stats })
+  const ledger = createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard(item, reason) {
+    if (item.reserveId) release(item.reserveId, { reason })
+  } })
   const { items, saveLedger, getItem, ledgerArray, putItem, setState, sweepExpired, trimLedger, dropPending, supersede } = ledger
 
   // ── 策略源 ──────────────────────────────────────────────────────────────
@@ -178,9 +174,10 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   function unregisterPolicySource(name) {
     try {
       const key = String(name ?? '')
-      const had = sources.delete(key)
+      const had = sources.has(key)
       // 契约 L96：模块卸载 → 相关 pending 置 dropped
       const dropped = dropPending((it) => it.moduleId === key || it.policySource === key, 'module-unloaded')
+      sources.delete(key)
       if (dropped) saveLedger()
       return { ok: true, removed: had, dropped }
     } catch (err) {
@@ -230,7 +227,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       stats.admitted++
       const at = Number.isFinite(ask.at) ? Number(ask.at) : now()
       const cfg = resolveConfig(getConfig)
-      const owner = ensureOwnerFresh(readOwner(cfg))
+      ensureOwnerFresh(cfg)
       const tier = readTier(cfg)
       const to = normalizeTarget(ask.to)
       const moduleId = String(ask.moduleId ?? '')
@@ -317,13 +314,13 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
           at,
           updatedAt: at,
           ttl: LEDGER_TTL_MS,
-          owner,
+          managed: true,
           cause,
           key,
           reserveId,
           policySource: picked.name,
         })
-        reservations.set(reserveId, { policyName: picked.name, key, deliveryId })
+        reservations.set(reserveId, { policyName: picked.name, policy: picked.policy, key, deliveryId })
         sweepExpired()
         trimLedger()
         saveLedger()
@@ -336,7 +333,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       // tier 一并带回：模块包装层据此判断这条要不要走「代发决断」（broker 档的模块消息也要引擎过目）。
       const deliveryId = makeId('dlv', at)
       const key = idempotentKey(moduleId, itemId, to, channelOf(to))
-      reservations.set(reserveId, { policyName: picked.name, key, deliveryId, deferred: false })
+      reservations.set(reserveId, { policyName: picked.name, policy: picked.policy, key, deliveryId, deferred: false })
       stats.allowed++
       return { action: 'allow', reserveId, deliveryId, cause, managed: true, policy: picked.name, tier }
     } catch (err) {
@@ -348,8 +345,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   }
 
   /** 内部：安全调用策略源 commit。 */
-  function callCommit(policyName, reserveId, payload) {
-    const p = sources.get(policyName)
+  function callCommit(p, reserveId, payload) {
     if (!p || typeof p.commit !== 'function') return { ok: false, reason: 'missing' }
     try {
       const r = p.commit(reserveId, payload)
@@ -363,8 +359,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   }
 
   /** 内部：安全调用策略源 release。uncertain 不退款（契约 L41）。 */
-  function callRelease(policyName, reserveId, payload) {
-    const p = sources.get(policyName)
+  function callRelease(p, reserveId, payload) {
     if (!p || typeof p.release !== 'function') return { ok: false, reason: 'missing' }
     try {
       const r = p.release(reserveId, payload)
@@ -404,19 +399,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
         else setState(item, 'failed', { failReason: String((payload && payload.reason) || 'commit-failed') })
       }
 
-      let policyRes
-      if (outcome === 'uncertain') {
-        // 不确定 = 可能已经发出去了：告知策略源终态，**不退款**（契约 L41「uncertain 不退款」）
-        policyRes = callCommit(res.policyName, id, { deliveryId, outcome })
-      } else if (outcome === 'sent') {
-        policyRes = callCommit(res.policyName, id, { deliveryId, outcome })
-      } else {
-        // queued / failed：只 commit，不在这里 release。
-        // 契约 L41：failed 是否退款由策略源自定（purpose 生成额度不退款、逻辑发言额度退款；speakup 一律不退款），
-        // 所以退款判断留在策略源的 commit(outcome) 里，宿主不代替它决定。
-        policyRes = callCommit(res.policyName, id, { deliveryId, outcome })
-      }
-
+      const policyRes = callCommit(res.policy, id, { deliveryId, outcome })
       reservations.delete(id)
       settled.set(id, { outcome, at })
       if (settled.size > 500) {
@@ -451,7 +434,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       const item = getItem(res.deliveryId)
       if (item && item.state === 'pending') setState(item, 'dropped', { dropReason: reason })
 
-      const policyRes = callRelease(res.policyName, id, { reason })
+      const policyRes = callRelease(res.policy, id, { reason })
       reservations.delete(id)
       settled.set(id, { outcome: 'released', at: now() })
       stats.released++
@@ -486,7 +469,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       const tier = readTier(cfg)
       if (tier !== 'broker') return { deliveryId: null, state: 'unsupported' }
 
-      const owner = ensureOwnerFresh(readOwner(cfg))
+      ensureOwnerFresh(cfg)
       const moduleId = String(input.moduleId ?? '')
       const itemId = String(input.itemId ?? '')
       const to = normalizeTarget(input.to)
@@ -510,17 +493,21 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
       // hostDelegate=true（模块打包层把 broker 档的快捷发送改交给宿主）时跳过这里：
       // 宿主投递器内部自己做审查预占（reserveReview，不占引擎说话额度、不看排程），
       // 再走一次 admit 会把「代发不占她额度」的口径打回去、还会二次扣额度。
+      let reserveId: string | undefined
+      let policySource: string | undefined
+      let deliveryId: string | undefined
       if (managed && opts.hostDelegate !== true) {
-        const verdict = admit({ to, moduleId, origin: 'module', cause: input.cause || { kind: 'background' }, itemId, at, allowDefer: true })
-        if (verdict.action !== 'allow' && verdict.action !== 'defer') {
-          stats.denied++
+        const verdict = admit({ to, moduleId, origin: 'module', cause: input.cause || { kind: 'background' }, itemId, at })
+        if (verdict.action !== 'allow') {
           return { deliveryId: null, state: 'dropped', reason: verdict.reason || 'denied' }
         }
         // gate/broker 档：把预占挂在条目上，投递成功/失败时结算
-        reservedByItem.set(key, verdict)
+        reserveId = verdict.reserveId
+        policySource = verdict.policy
+        deliveryId = verdict.deliveryId
       }
 
-      const deliveryId = makeId('dlv', at)
+      deliveryId ??= makeId('dlv', at)
       putItem({
         deliveryId,
         moduleId,
@@ -533,11 +520,11 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
         at,
         updatedAt: at,
         ttl: LEDGER_TTL_MS,
-        owner,
         cause: 'background',
         key,
         managed,
-        supersededKey: key,
+        reserveId,
+        policySource,
       })
       sweepExpired()
       trimLedger()
@@ -556,7 +543,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
     }
   }
 
-  const { awaitDeliver, flushPending } = createDelivery({ log, currentDeliverer, reservedByItem, stats, saveLedger, getItem, ledgerArray, setState, sweepExpired, commit, submit })
+  const { awaitDeliver, flushPending } = createDelivery({ ensureOwnerFresh, log, currentDeliverer, stats, saveLedger, getItem, ledgerArray, setState, sweepExpired, commit })
   /**
    * 注入/替换实际投递函数（宿主在 hub 装配好之后调用）。
    * 传 null 可撤销（回到「只记账不投递」的旧行为，测试与降级用）。
@@ -571,41 +558,21 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
 
   // ── 供 hub/modules 复用的辅助面（契约 L102/L108 的接线基石） ────────────
 
-  /**
-   * owner 变更时调用：把旧主人的 pending 全部置 dropped。
-   * 返回被作废的条数。
-   * （内部每次 admit/submit/status 前都会自动比对一次，见 ensureOwnerFresh）
-   */
-  function syncOwner(ownerIn?) {
-    try {
-      const owner = ownerIn === undefined ? readOwner(resolveConfig(getConfig)) : String(ownerIn ?? '')
-      let changed = 0
-      for (const it of items.values()) {
-        if (it.state !== 'pending') continue
-        if (String(it.owner ?? '') === owner) continue
-        setState(it, 'dropped', { dropReason: 'owner-changed' })
-        it.owner = owner
-        changed++
-      }
-      lastOwner = owner
-      if (changed) saveLedger()
-      return changed
-    } catch (err) {
-      stats.errors++
-      log(`[outbound-policy] syncOwner 异常已收敛：${err && err.message ? err.message : err}`)
-      return 0
-    }
+  function syncOwner() {
+    const cfg = resolveConfig(getConfig)
+    return reconcileOwners(cfg, ownerSignature(cfg))
   }
 
-  /**
-   * 每次对外调用前比对一次主人身份：变了就把旧 pending 作废（契约 L96）。
-   * 首版没有配置变更事件总线，用「读配置时惰性比对」实现，语义等价且零额外依赖。
-   * @param {string} [owner] 已读到的主人（省一次 getConfig）
-   */
-  function ensureOwnerFresh(owner) {
-    const qq = owner === undefined ? readOwner(resolveConfig(getConfig)) : owner
-    if (qq !== lastOwner) syncOwner(qq)
-    return qq
+  function reconcileOwners(cfg, signature: string) {
+    const changed = dropPending(item => isGovernedTarget(item.to, cfg) !== (item.managed !== false), 'owner-changed')
+    lastOwner = signature
+    if (changed) saveLedger()
+    return changed
+  }
+
+  function ensureOwnerFresh(cfg = resolveConfig(getConfig)) {
+    const signature = ownerSignature(cfg)
+    if (signature !== lastOwner) reconcileOwners(cfg, signature)
   }
 
   /**
@@ -634,7 +601,7 @@ export function createOutboundPolicy(opts : CreateOutboundPolicyOptions = {}) {
   function isGoverned(to) {
     try {
       const cfg = resolveConfig(getConfig)
-      ensureOwnerFresh(readOwner(cfg))
+      ensureOwnerFresh(cfg)
       return isGovernedTarget(to, cfg)
     } catch {
       return false

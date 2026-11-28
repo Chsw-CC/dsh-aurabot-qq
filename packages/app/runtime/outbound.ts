@@ -1,5 +1,5 @@
 import { isOn } from '../../../src/core/config/state/switch.ts'
-import { ownerRoom, primaryOwner } from '../../../src/core/config/owners.ts'
+import { primaryOwner } from '../../../src/core/config/owners.ts'
 import type { ElementSource } from '../../../src/types/core/element.ts'
 import type { ModuleSendOptions } from '../../../src/types/plugin/ctx.ts'
 import { acknowledged } from '../../../src/core/bot/send-events.ts'
@@ -97,7 +97,7 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
         enginePolicies.delete('purpose')
         use('purpose')?.setEnginePolicySource?.(null) // 策略源撤了，凭据一并撤
       }
-      outbound.syncOwner?.(ownerRoom(cfg))
+      outbound.syncOwner()
       const rawActive = (cfg.ext?.outboundPolicy && cfg.ext.outboundPolicy.activePolicy) || 'auto'
       outbound.setActivePolicy?.(rawActive)
     } catch (error) {

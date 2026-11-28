@@ -1,6 +1,6 @@
 
 export function createDelivery(deps: Record<string, any>) {
-  const { log, currentDeliverer, commit, submit, reservedByItem, stats, saveLedger, getItem, ledgerArray, setState, sweepExpired } = deps
+  const { ensureOwnerFresh, log, currentDeliverer, commit, stats, saveLedger, getItem, ledgerArray, setState, sweepExpired } = deps
   /**
    * 把已落账的条目真正发出去，并把账本状态推进到位：
    * pending → sending → sent / failed / uncertain。
@@ -12,7 +12,8 @@ export function createDelivery(deps: Record<string, any>) {
    */
   function deliverItem(item) {
     if (!item) return { deliveryId: null, state: 'unknown' }
-    if (!currentDeliverer()) return { deliveryId: item.deliveryId, state: item.state }
+    ensureOwnerFresh()
+    if (item.state !== 'pending' || !currentDeliverer()) return { deliveryId: item.deliveryId, state: item.state }
     setState(item, 'sending')
     saveLedger()
     let result
@@ -61,14 +62,10 @@ export function createDelivery(deps: Record<string, any>) {
    * uncertain 一律按 uncertain 结算（不退款、不重试），与设计稿 §4 一致。
    */
   function settleForItem(item) {
-    if (!item || !item.key) return
-    const verdict = reservedByItem.get(item.key)
-    if (!verdict) return
-    reservedByItem.delete(item.key)
-    if (!verdict.reserveId) return
+    if (!item.reserveId) return
     try {
       const outcome = item.state === 'sent' ? 'sent' : item.state === 'uncertain' ? 'uncertain' : 'failed'
-      commit(verdict.reserveId, { deliveryId: item.deliveryId, outcome })
+      commit(item.reserveId, { deliveryId: item.deliveryId, outcome })
     } catch (err) {
       log(`[outbound-policy] 结算预占失败（${item.deliveryId}）：${err && err.message ? err.message : err}`)
     }
@@ -84,8 +81,9 @@ export function createDelivery(deps: Record<string, any>) {
    */
   function flushPending(limit = 20) {
     if (!currentDeliverer()) return { ok: true, flushed: 0, skipped: 0 }
+    ensureOwnerFresh()
     sweepExpired()
-    const list = ledgerArray().filter((it) => it.state === 'pending').slice(0, Math.max(1, Number(limit) || 20))
+    const list = ledgerArray().filter((it) => it.state === 'pending' && typeof it.text === 'string').slice(0, Math.max(1, Number(limit) || 20))
     for (const it of list) deliverItem(it)
     saveLedger()
     return { ok: true, flushed: list.length, skipped: 0 }

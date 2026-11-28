@@ -10,10 +10,11 @@ export interface CreateLedgerOptions {
   log: (message: string) => void
   now: () => number
   fsEnabled: boolean
+  onDiscard: (item: LedgerItem, reason: string) => void
   stats: OutboundStats
 }
 
-export function createLedger({ dataDir, log, now, fsEnabled, stats }: CreateLedgerOptions) {
+export function createLedger({ dataDir, log, now, fsEnabled, stats, onDiscard }: CreateLedgerOptions) {
   const items = new Map<string, LedgerItem>()
 
   /** 读账本文件；任何异常都退回空账本（服务不因磁盘问题挂掉）。 */
@@ -86,6 +87,7 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats }: CreateLedg
       const exp = Number(it.at || 0) + Number(it.ttl)
       if (Number.isFinite(exp) && t >= exp) {
         setState(it, 'expired')
+        onDiscard(it, 'expired')
         dirty = true
       }
     }
@@ -104,6 +106,7 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats }: CreateLedg
     for (const it of evictOrder) {
       if (items.size <= LEDGER_MAX_ITEMS) break
       items.delete(it.deliveryId)
+      if (it.state === 'pending') onDiscard(it, 'evicted')
       removed = true
     }
     return removed
@@ -116,6 +119,7 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats }: CreateLedg
       if (it.state !== 'pending') continue
       if (!predicate(it)) continue
       setState(it, 'dropped', { dropReason: reason })
+      onDiscard(it, reason)
       changed++
     }
     return changed
@@ -123,14 +127,7 @@ export function createLedger({ dataDir, log, now, fsEnabled, stats }: CreateLedg
 
   /** 同源合并：同幂等键且旧条目仍 pending → 旧条目 dropped(superseded)。 */
   function supersede(key: string): number {
-    let dropped = 0
-    for (const it of items.values()) {
-      if (it.state !== 'pending') continue
-      if (it.key !== key) continue
-      setState(it, 'dropped', { dropReason: 'superseded' })
-      dropped++
-    }
-    return dropped
+    return dropPending(it => it.key === key, 'superseded')
   }
 
   loadLedger()

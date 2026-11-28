@@ -480,3 +480,47 @@ test('面板原因：status().sources[name].reason 能显示策略源给的理�
   const st = svc.status()
   assert.equal(st.sources.purpose.reason, '今天额度已用完', '面板要能看到原因，不能只有状态')
 })
+
+test('增删其他机器人主人时只作废治理范围改变的投递，补发前重新核对', async () => {
+  const config = makeConfig({ tier: 'broker' })
+  const { svc } = makeService({ config })
+  const policy = fakePolicy()
+  svc.registerPolicySource(policy)
+  const a = { platform: 'matrix', botId: 'work', userId: 'staff' }
+  const b = { ...a, botId: 'home' }
+  config.get().owners = [a, b]
+  const submit = bot => svc.submit({ moduleId: 'news', itemId: 'update', to: 'private:staff#matrix/' + bot, text: bot })
+  const work = await submit('work')
+  const home = await submit('home')
+  config.get().owners.push({ platform: 'telegram', userId: 'reader' })
+  svc.syncOwner()
+  assert.equal(svc.statusOf(work.deliveryId).state, 'pending')
+  assert.equal(svc.statusOf(home.deliveryId).state, 'pending')
+  config.get().owners = [b]
+  const sent = []
+  svc.setDeliverer((to, text) => { sent.push([to, text]); return true })
+  svc.flushPending()
+  assert.deepEqual(sent, [['private:staff#matrix/home', 'home']])
+  assert.deepEqual(policy.calls.release.map(x => x.reason), ['owner-changed'])
+  assert.deepEqual(policy.calls.commit.map(x => x.deliveryId), [home.deliveryId])
+  assert.equal(svc.statusOf(work.deliveryId).dropReason, 'owner-changed')
+  assert.equal(svc.statusOf(home.deliveryId).state, 'sent')
+})
+
+test('排队重试复用已退回的余额；只有最新正文进入投递器', async () => {
+  const { svc } = makeService({ config: makeConfig({ tier: 'broker' }) })
+  const policy = fakePolicy('purpose', { budget: 1 })
+  svc.registerPolicySource(policy)
+  const message = { moduleId: 'news', itemId: 'weekly', to: 'private:10001#qq/work' }
+  const first = await svc.submit({ ...message, text: '第一版' })
+  const second = await svc.submit({ ...message, text: '第二版' })
+  assert.equal(svc.statusOf(first.deliveryId).dropReason, 'superseded')
+  assert.equal(second.state, 'pending')
+  assert.deepEqual(policy.calls.release.map(x => x.reason), ['superseded'])
+  const sent = []
+  svc.setDeliverer((to, text) => { sent.push(text); return true })
+  svc.flushPending()
+  svc.flushPending()
+  assert.deepEqual(sent, ['第二版'])
+  assert.deepEqual(policy.calls.commit.map(x => [x.deliveryId, x.outcome]), [[second.deliveryId, 'sent']])
+})

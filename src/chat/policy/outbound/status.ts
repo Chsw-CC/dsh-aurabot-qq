@@ -1,4 +1,4 @@
-import { readOwner, readTier, resolveConfig } from './helpers.ts'
+import { readTier, resolveConfig } from './helpers.ts'
 import { DEFAULT_TIER, KNOWN_STATES } from './constants.ts'
 
 export function createStatus(deps: Record<string, any>) {
@@ -6,6 +6,7 @@ export function createStatus(deps: Record<string, any>) {
   /** 查一条投递的状态。 */
   function statusOf(deliveryId) {
     try {
+      ensureOwnerFresh()
       const it = getItem(deliveryId)
       if (!it) return { deliveryId: deliveryId === null || deliveryId === undefined ? null : String(deliveryId), state: 'unknown' }
       return {
@@ -30,6 +31,7 @@ export function createStatus(deps: Record<string, any>) {
   /** 账本快照（面板用），按 at 升序。 */
   function ledgerSnapshot() {
     try {
+      ensureOwnerFresh()
       const dirty = sweepExpired()
       if (dirty) saveLedger()
       return ledgerArray().map((it) => ({ ...it }))
@@ -45,7 +47,7 @@ export function createStatus(deps: Record<string, any>) {
       const cfg = resolveConfig(getConfig)
       const tier = readTier(cfg)
       // 惰性比对主人身份：变了先把旧 pending 作废，面板与判定口径一致
-      ensureOwnerFresh(readOwner(cfg))
+      ensureOwnerFresh(cfg)
       const picked = pickSource()
       const sourcesOut: Record<string, any> = {}
       for (const [name, p] of sources.entries()) {

@@ -54,8 +54,8 @@ export function readTier(cfg: Record<string, any>): string {
   return TIERS.includes(tier) ? tier : DEFAULT_TIER
 }
 
-export function readOwner(cfg: Record<string, any>): string {
-  return ownersOf(cfg || {}).map(row => `${row.platform}/${row.botId ?? ''}/${row.userId}`).sort().join(',')
+export function ownerSignature(cfg: Record<string, any>): string {
+  return JSON.stringify(ownersOf(cfg || {}).map(row => JSON.stringify([row.platform, row.botId ?? '', row.userId])).sort())
 }
 
 export function normalizeTarget(to: unknown): string {
