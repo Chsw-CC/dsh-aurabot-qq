@@ -184,6 +184,7 @@ test('mood.judge 明确标注双方角色、防反转规则并清洗角色标签
   assert.ok(!text.includes('她回：'))
   assert.ok(!text.includes('\n<tag>'))
   assert.match(system, /严禁反转/)
+  assert.ok(system.includes('直接称「主人 tag x」，不要写成「对方」'))
   assert.match(text, /角色归属提醒/)
 
   // 清洗后为空时回退到默认称呼「对方」，并且跟随当前人格名而非写死名字
@@ -200,6 +201,7 @@ test('mood.judge 明确标注双方角色、防反转规则并清洗角色标签
   assert.ok(h.calls[1].text.includes('【对方（对方）说】\n早安'))
   assert.ok(h.calls[1].text.includes('【你（Alice role 1）回】\n早安呀'))
   assert.ok(h.calls[1].system.includes('Alice role 1'))
+  assert.ok(!h.calls[1].system.includes('不要写成「对方」'))
   assert.ok(!h.calls[1].system.includes('大肥鱼'))
 })
 

@@ -273,20 +273,23 @@ export function createMood({ getConfig, dsh, log }) {
       const self = sanitizeRoleLabel(selfName(cfgAll), '你')
       const safeWho = sanitizeRoleLabel(who, '对方')
       const scene = isSpeakUp
-        ? `这一轮是「${self}」自己想${safeWho}了、主动去找${safeWho}说话（不是被叫来干活，也不是对方先发消息）`
-        : `这一轮是对方（${safeWho}）先跟「${self}」说话，随后「${self}」回复对方`
+        ? `这一轮是「${self}」自己想${safeWho}了、主动去找${safeWho}说话（不是被叫来干活，也不是${safeWho}先发消息）`
+        : `这一轮是${safeWho}先跟「${self}」说话，随后「${self}」回复${safeWho}`
       const roleRule = isSpeakUp
-        ? `角色归属规则（严禁反转）：消息中【你（${self}）主动对${safeWho}说】后面是「${self}」自己主动发出的话，不是对方（${safeWho}）说的话；不要把「${self}」自己的嘱咐、提醒、催促或吐槽误判成对方对「${self}」的态度。`
-        : `角色归属规则（严禁反转）：【对方（${safeWho}）说】是对方对「${self}」说的话；【你（${self}）回】是「${self}」自己回复对方的话。严禁把【你（${self}）回】里的提醒、嘱咐、催促或吐槽当成对方对「${self}」说的话。`
+        ? `角色归属规则（严禁反转）：【你（${self}）主动对${safeWho}说】是「${self}」自己主动发出的话，不是${safeWho}说的话；不要把「${self}」自己的嘱咐、提醒、催促或吐槽误判成${safeWho}对「${self}」的态度。`
+        : `角色归属规则（严禁反转）：【对方（${safeWho}）说】是${safeWho}对「${self}」说的话；【你（${self}）回】是「${self}」自己回复${safeWho}的话。严禁把【你（${self}）回】里的提醒、嘱咐、催促或吐槽当成${safeWho}对「${self}」说的话。`
+      const reasonHint = safeWho !== '对方'
+        ? `十几个字的理由（提到说话人时直接称「${safeWho}」，不要写成「对方」）`
+        : '十几个字的理由'
       const system = [
         `你在判断聊天角色「${self}」聊完一轮后的心情变化。现在心情 ${v}/100（${base()} 是平常）。${scene}。`,
         roleRule,
-        '只看这一轮真正影响她心情的东西：被夸、被关心、被惦记会开心；被凶、被冷落、被嫌弃会难过。对方明显是在开玩笑、调侃、傲娇或亲昵称呼时（例如「讨厌~」「笨蛋」「坏蛋」「哼」），即使字面带负面词，也不要判成被嘲讽/被嫌弃，按轻松互动给 0 或轻微正向；只有明确恶意、攻击、羞辱或刻意冷落才降心情。',
-        '只输出 JSON：{"delta": -15~15 的整数, "reason": "十几个字的理由", "confidence": 0~1 你有多确定}。没什么影响就 delta 为 0。',
+        `只看这一轮真正影响她心情的东西：被夸、被关心、被惦记会开心；被凶、被冷落、被嫌弃会难过。${safeWho}明显是在开玩笑、调侃、傲娇或亲昵称呼时（例如「讨厌~」「笨蛋」「坏蛋」「哼」），即使字面带负面词，也不要判成被嘲讽/被嫌弃，按轻松互动给 0 或轻微正向；只有明确恶意、攻击、羞辱或刻意冷落才降心情。`,
+        `只输出 JSON：{"delta": -15~15 的整数, "reason": "${reasonHint}", "confidence": 0~1 你有多确定}。没什么影响就 delta 为 0。`,
       ].join('')
       const text = isSpeakUp
-        ? `角色归属提醒：以下是你（${self}）主动发给对方（${safeWho}）的话，不是对方对你说的。\n\n【你（${self}）主动对${safeWho}说】\n${replyText.slice(0, 600)}`
-        : `角色归属提醒：【对方（${safeWho}）说】是对方对你说的话，【你（${self}）回】是你（${self}）自己的回复，切勿混淆说话人。\n\n【对方（${safeWho}）说】\n${incomingText.slice(0, 600)}\n\n【你（${self}）回】\n${replyText.slice(0, 600)}`
+        ? `角色归属提醒：以下是你（${self}）主动发给${safeWho}的话，不是${safeWho}对你说的。\n\n【你（${self}）主动对${safeWho}说】\n${replyText.slice(0, 600)}`
+        : `角色归属提醒：【对方（${safeWho}）说】是${safeWho}对你（${self}）说的话，【你（${self}）回】是你（${self}）自己的回复，切勿混淆说话人。\n\n【对方（${safeWho}）说】\n${incomingText.slice(0, 600)}\n\n【你（${self}）回】\n${replyText.slice(0, 600)}`
       try {
         const out = await askModel(dsh, {
           module: 'mood',
