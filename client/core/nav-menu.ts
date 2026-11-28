@@ -73,8 +73,9 @@ export function useNavMenu({ select, rename, add, remove, toast }) {
     menu.rail ? [
       renameButton,
       action('在新标签页中打开', () => {
-        const url = new URL(menu.tab.page?.url || location.href, location.href)
-        if (!menu.tab.page) url.searchParams.set('aurabotTab', menu.tab.id)
+        const consoleTab = !menu.tab.page || menu.tab.page.path === '/sandbox'
+        const url = new URL(consoleTab ? location.href : menu.tab.page.url, location.href)
+        if (consoleTab) url.searchParams.set('aurabotTab', menu.tab.id)
         if (['http:', 'https:'].includes(url.protocol)) window.open(url.href, '_blank', 'noopener,noreferrer')
       }),
       menu.plugin ? action('跳转到插件配置项', () => select({ id: menu.plugin.tab }))

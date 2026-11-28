@@ -2,6 +2,9 @@ import http from 'node:http'
 import { once } from 'node:events'
 import { validPortRange, portDefaults } from './ports.ts'
 import crypto from 'node:crypto'
+import { openHistory, PAGE_SIZE } from './history.ts'
+import { archiveMedia, mediaType } from './media.ts'
+import { fromSatori } from '../../../src/core/message/satori/satori.ts'
 import { servePage } from './page.ts'
 import type { SandboxMessage } from './protocol.ts'
 export type { SandboxMessage } from './protocol.ts'
@@ -10,6 +13,7 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_MESSAGES = 300
 
 export interface SandboxServerOptions {
+  database?: string
   host?: string
   port?: number
   portStart?: number
@@ -86,8 +90,13 @@ export function decodeFrames(buffer: Buffer): { frames: Array<{ opcode: number; 
   return { frames, rest: buffer.subarray(cursor) }
 }
 
+class RequestError extends Error {
+  status: number
+  constructor(status: number, message: string) { super(message); this.status = status }
+}
+
 function readBody(req: http.IncomingMessage, limit = 1024 * 1024): Promise<Record<string, any>> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
     req.on('data', (chunk: Buffer) => {
@@ -95,15 +104,15 @@ function readBody(req: http.IncomingMessage, limit = 1024 * 1024): Promise<Recor
       if (size <= limit) chunks.push(chunk)
     })
     req.on('end', () => {
-      if (size > limit) return resolve({})
+      if (size > limit) return reject(new RequestError(413, '消息超过大小限制'))
       const text = chunks.length ? Buffer.concat(chunks).toString('utf8') : ''
       try {
         resolve(text ? JSON.parse(text) : {})
       } catch {
-        resolve({})
+        reject(new RequestError(400, '无效的消息 JSON'))
       }
     })
-    req.on('error', () => resolve({}))
+    req.on('error', reject)
   })
 }
 
@@ -123,47 +132,46 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const defaultUserName = String(options.defaultUserName || '沙盒用户')
   const log = options.log || (() => {})
 
-  const messages: SandboxMessage[] = []
-  const assets = new Map<string, { bytes: Buffer; mime: string; name: string }>()
-  let assetBytes = 0
+  let history: ReturnType<typeof openHistory>
   const storeFile = (file: { data: string; name: string }, sticker = false) => {
     const match = /^data:([\w.+-]+\/[\w.+-]+)?;base64,([a-z\d+/]*={0,2})$/i.exec(file.data)
     if (!match || !file.name || file.name.length > 255) throw Error('无效的附件')
     const bytes = Buffer.from(match[2], 'base64')
-    const mime = /^image\/(png|jpeg|webp|gif)$/i.test(match[1]) ? match[1].toLowerCase() : 'application/octet-stream'
-    const path = '/_sandbox/assets/' + crypto.randomUUID()
-    while (assets.size >= 256 || assetBytes + bytes.length > 32 * 1024 * 1024) {
-      const oldest = assets.keys().next().value
-      assetBytes -= assets.get(oldest)!.bytes.length
-      assets.delete(oldest)
-    }
-    assets.set(path, { bytes, mime, name: file.name })
-    assetBytes += bytes.length
+    const mime = mediaType(bytes, match[1])
+    const path = history.putAsset(bytes, mime, file.name)
     const isImage = mime.startsWith('image/')
-    const tag = isImage ? 'img' : 'file'
-    const attributes = ' title="' + escapeXml(file.name).replaceAll('"', '&quot;') + '"' + (sticker ? ' sticker' : '')
+    const tag = isImage ? 'img' : mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'file'
+    const attributes = ' title="' + escapeXml(file.name).replaceAll('"', '&quot;') + '"' + (sticker ? ' sticker="true"' : '')
     const media = (source: string) => '<' + tag + ' src="' + source + '"' + attributes + '/>'
-    const preview = media(addressOf() + path)
-    return { preview, inbound: isImage ? media(file.data) : preview }
+    const preview = media(path)
+    return { preview, inbound: isImage ? media(file.data) : media(addressOf() + path) }
   }
-  let sequence = 0
   const channels = new Map<string, { id: string; name: string; type: number }>([
     ['sandbox-1', { id: 'sandbox-1', name: '沙盒群', type: 0 }],
   ])
   const directByUser = new Map<string, string>()
   const members = new Set<string>()
   const sockets = new Set<SocketConn>()
-  const streams = new Set<http.ServerResponse>()
+  const streams = new Map<http.ServerResponse, string>()
   let sn = 0
   let server: http.Server | null = null
   let closing = false
 
+  function browserMessage(message: SandboxMessage) {
+    return message.direction === 'out' || message.rich ? { ...message, elements: fromSatori(message.content) } : message
+  }
+
+  function browserPage(before = '', channel = '') {
+    const page = history.page(PAGE_SIZE, before, channel)
+    return { ...page, messages: page.messages.map(browserMessage) }
+  }
+
   const remember = (message: SandboxMessage) => {
-    messages.push(message)
-    if (messages.length > MAX_MESSAGES) messages.shift()
-    for (const stream of streams) {
+    history.save(message)
+    for (const [stream, channel] of streams) {
+      if (channel && channel !== message.channelId) continue
       try {
-        stream.write(`data: ${JSON.stringify(message)}\n\n`)
+        stream.write(`data: ${JSON.stringify(browserMessage(message))}\n\n`)
       } catch {
         streams.delete(stream)
       }
@@ -198,6 +206,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     if (!users.has(uid)) users.set(uid, { id: uid, name: String(name || `沙盒用户${users.size + 1}`) })
     const user = users.get(uid)!
     if (name) user.name = String(name)
+    history.saveUser(user)
     return user
   }
 
@@ -210,6 +219,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     }
     const channel = { id, name: '与 ' + user.name + ' 的私聊', type: 1 }
     channels.set(id, channel)
+    history.saveChannel({ ...channel, directUser: user.id })
     return channel
   }
 
@@ -218,15 +228,15 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       case 'message.create': {
         const channelId = String(body.channel_id || 'sandbox-1')
         const channel = channels.get(channelId) || { id: channelId, name: channelId, type: 0 }
-        channels.set(channelId, channel)
+        if (!channels.has(channelId)) { channels.set(channelId, channel); history.saveChannel(channel) }
         const message: SandboxMessage = {
-          id: `out-${++sequence}`,
+          id: `out-${crypto.randomUUID()}`,
           at: Date.now(),
           channelId,
           channelName: channel.name, kind: channel.type === 1 ? 'private' : 'group',
           userId: selfId,
           userName: selfName,
-          content: String(body.content ?? ''),
+          content: archivedBody(body),
           direction: 'out',
         }
         remember(message)
@@ -251,29 +261,28 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       case 'channel.list':
         return [...channels.values()]
       case 'message.get': {
-        const hit = messages.find((m) => m.id === String(body.message_id || '') && m.channelId === String(body.channel_id || ''))
+        const hit = history.get(String(body.channel_id || ''), String(body.message_id || ''))
         return hit ? resource(hit) : {}
       }
       case 'message.list': {
-        const rows = messages.filter(message => message.channelId === String(body.channel_id || ''))
-        const end = body.next ? rows.findIndex(message => message.id === String(body.next)) : rows.length
-        const limit = Math.max(1, Math.min(MAX_MESSAGES, Number(body.limit) || 20))
-        return end < 0 ? [] : rows.slice(Math.max(0, end - limit), end).map(resource)
+        const channel = String(body.channel_id || '')
+        if (!channel) return []
+        const limit = Math.max(1, Math.min(MAX_MESSAGES, Math.floor(Number(body.limit)) || 20))
+        return history.page(limit, String(body.next || ''), channel).messages.map(resource)
       }
       case 'message.delete':
       case 'message.update': {
-        const index = messages.findIndex(message => message.channelId === String(body.channel_id) && message.id === String(body.message_id))
-        if (index < 0) return null
-        const message = messages[index]
+        const message = history.get(String(body.channel_id), String(body.message_id))
+        if (!message) return null
         const deleted = method === 'message.delete'
-        if (deleted) messages.splice(index, 1)
-        else message.content = String(body.content ?? '')
+        if (deleted) history.remove(message.id)
+        else { message.content = archivedBody(body); history.save(message) }
         const channel = channels.get(message.channelId)
         const result = resource(message)
         push({ type: deleted ? 'message-deleted' : 'message-updated', message: result, channel,
           guild: channel?.type === 1 ? undefined : guild, user: result.user })
-        const change = JSON.stringify({ message, deleted })
-        for (const stream of streams) stream.write(`event: change\ndata: ${change}\n\n`)
+        const change = JSON.stringify({ message: browserMessage(message), deleted })
+        for (const [stream, channel] of streams) if (!channel || channel === message.channelId) stream.write(`event: change\ndata: ${change}\n\n`)
         return deleted ? {} : result
       }
       case 'reaction.create':
@@ -284,10 +293,23 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     }
   }
 
+  function archivedBody(body: Record<string, any>) {
+    if (!String(body.content ?? '').trim()) throw new RequestError(400, '消息不能为空')
+    return archiveMedia(String(body.content), history.putAsset, addressOf())
+  }
+
   function resource(message: SandboxMessage) {
     return {
-      id: message.id, content: message.content, channel: { id: message.channelId },
+      id: message.id, content: message.content.replace(/src="(\/_sandbox\/assets\/[\w-]+)"/g, (_, path) => 'src="' + addressOf() + path + '"'), channel: { id: message.channelId },
       user: { id: message.userId, name: message.userName }, created_at: message.at,
+    }
+  }
+
+  function selectedChannel(url: URL) {
+    switch (url.searchParams.get('kind')) {
+      case 'private': return directChannel(userOf(defaultUserId)).id
+      case 'group': return 'sandbox-1'
+      default: return ''
     }
   }
 
@@ -299,20 +321,36 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       return json(res, 403, { ok: false, message: '请求来源与沙盒地址不一致' })
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && path.startsWith('/_sandbox/assets/')) {
-      const asset = assets.get(path)
-      if (!asset) return json(res, 404, { ok: false, message: '附件已过期' })
-      res.writeHead(200, { 'Content-Type': asset.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Length': asset.bytes.length,
-        'Content-Disposition': (asset.mime.startsWith('image/') ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(asset.name) })
-      res.end(req.method === 'HEAD' ? undefined : asset.bytes)
+      const asset = history.asset(path)
+      if (!asset) return json(res, 404, { ok: false, message: '找不到附件' })
+      let start = 0, end = asset.size - 1
+      const range = req.headers.range
+      if (range) {
+        const match = /^bytes=(\d*)-(\d*)$/.exec(range)
+        if (match && (match[1] || match[2])) {
+          start = match[1] ? Number(match[1]) : Math.max(0, asset.size - Number(match[2]))
+          end = match[1] && match[2] ? Math.min(end, Number(match[2])) : end
+        } else start = asset.size
+        if (start > end || start >= asset.size) {
+          res.writeHead(416, { 'Content-Range': 'bytes */' + asset.size }); res.end(); return
+        }
+      }
+      res.writeHead(range ? 206 : 200, { 'Content-Type': asset.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Length': end - start + 1,
+        'Accept-Ranges': 'bytes', ...(range ? { 'Content-Range': 'bytes ' + start + '-' + end + '/' + asset.size } : {}),
+        'Content-Disposition': (asset.mime === 'application/octet-stream' ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(asset.name) })
+      res.end(req.method === 'HEAD' ? undefined : history.bytes(path, start, end - start + 1))
       return
     }
     if (req.method === 'GET' && await servePage(path, res)) return
+    if (req.method === 'GET' && path === '/_sandbox/history') {
+      return json(res, 200, browserPage(url.searchParams.get('before') || '', selectedChannel(url)))
+    }
     if (req.method === 'GET' && path === '/_sandbox/state') {
       json(res, 200, {
         ok: true,
         url: addressOf(),
         channels: [...channels.values()],
-        messages,
+        ...browserPage(),
         self: botUser,
         clients: [...sockets].filter((conn) => conn.authed).length,
         user: { id: defaultUserId, name: defaultUserName },
@@ -325,9 +363,10 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         'cache-control': 'no-store',
         connection: 'keep-alive',
       })
-      res.write('event: snapshot\ndata: ' + JSON.stringify({ url: addressOf(), messages, self: botUser,
+      const channel = selectedChannel(url)
+      res.write('event: snapshot\ndata: ' + JSON.stringify({ url: addressOf(), ...browserPage('', channel), self: botUser,
         user: { id: defaultUserId, name: defaultUserName } }) + '\n\n')
-      streams.add(res)
+      streams.set(res, channel)
       req.on('close', () => streams.delete(res))
       return
     }
@@ -354,11 +393,15 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       const user = userOf(String(body.userId || defaultUserId), String(body.userName || defaultUserName))
       const channelId = kind === 'private' ? directChannel(user).id : String(body.channelId || 'sandbox-1')
       if (kind === 'group' && channels.get(channelId)?.type === 1) return json(res, 400, { ok: false, message: '此标识用于沙盒私聊，请另选群标识' })
-      if (!channels.has(channelId)) channels.set(channelId, { id: channelId, name: channelId, type: 0 })
-      const quoted = body.quoteId && messages.find(m => m.id === body.quoteId && m.channelId === channelId)
+      if (!channels.has(channelId)) {
+        const channel = { id: channelId, name: channelId, type: 0 }
+        channels.set(channelId, channel)
+        history.saveChannel(channel)
+      }
+      const quoted = body.quoteId && history.get(channelId, String(body.quoteId))
       if (body.quoteId && !quoted) return json(res, 400, { ok: false, message: '引用消息不在当前会话中' })
       const message: SandboxMessage = {
-        id: `in-${++sequence}`,
+        id: `in-${crypto.randomUUID()}`,
         at: Date.now(),
         channelId,
         channelName: channels.get(channelId)!.name, kind,
@@ -387,7 +430,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         if (auth !== `Bearer ${token}`) return json(res, 401, { error: { code: 401, message: 'invalid token' } })
       }
       const method = path.slice('/v1/'.length)
-      const body = await readBody(req)
+      const body = await readBody(req, method === 'message.create' || method === 'message.update' ? 70 * 1024 * 1024 : undefined)
       const data = apiResult(method, body)
       if (data === null) return json(res, 404, { error: { code: 404, message: `unknown api ${method}` } })
       return json(res, 200, { data })
@@ -396,6 +439,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   }
 
   return {
+    prepareMedia: (content: string) => archiveMedia(content, history.putAsset, addressOf(), true),
     get url() {
       return addressOf()
     },
@@ -404,10 +448,17 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     },
     async start() {
       if (server) return { url: this.url, port: actualPort }
+      closing = false
+      history = openHistory(options.database)
+      for (const user of history.users()) users.set(user.id, user)
+      for (const channel of history.channels()) {
+        channels.set(channel.id, channel)
+        if (channel.directUser) directByUser.set(channel.directUser, channel.id)
+      }
       server = http.createServer((req, res) => {
         handler(req, res).catch((error) => {
           log(`沙盒请求出错：${error?.message || error}`)
-          if (!res.headersSent) json(res, 500, { ok: false, message: 'internal error' })
+          if (!res.headersSent) json(res, error instanceof RequestError ? error.status : 500, { ok: false, message: error instanceof RequestError ? error.message : 'internal error' })
           else res.end()
         })
       })
@@ -477,6 +528,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         } catch (error) {
           if (server !== listener || closing) throw error
           if (error.code === 'EADDRINUSE' && candidate < end) continue
+          history.close()
           server = null
           closing = true
           throw error
@@ -500,7 +552,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         } catch {}
       }
       sockets.clear()
-      for (const stream of streams) {
+      for (const stream of streams.keys()) {
         try {
           stream.end()
         } catch {}
@@ -510,6 +562,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       server = null
       current.closeAllConnections?.()
       await new Promise<void>((resolve) => current.close(() => resolve()))
+      history.close()
     },
   }
 }

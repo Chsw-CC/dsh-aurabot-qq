@@ -1,4 +1,4 @@
-:root { color-scheme:light; --fg:#393249; --dim:#71687e; --bg:#f5f2fa; --card:#fff; --line:#e5dfee; --accent:#7950a4; }
+:root { --fg:var(--ab-ink); --dim:var(--ab-sub); --bg:var(--ab-bg); --card:var(--ab-card); --line:var(--ab-hair); --accent:var(--ab-sea) }
 * { box-sizing:border-box }
 body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font:14px/1.55 system-ui,"Segoe UI","Microsoft YaHei UI",sans-serif; background:var(--bg); color:var(--fg) }
 header { display:flex; align-items:center; gap:10px; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--card) }
@@ -12,19 +12,19 @@ main { flex:1; min-height:0; width:min(100%,920px); margin:auto; padding:16px; d
 .row.me { align-items:flex-end }
 .who { max-width:8rem; overflow-wrap:anywhere }
 .bubble { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:8px 13px; max-width:76%; white-space:pre-wrap; overflow-wrap:anywhere }
-.me .bubble { background:#eee4f9; border-color:#dfceed }
+.me .bubble { background:var(--ab-accent-wash); border-color:var(--ab-hair) }
 form { display:flex; align-items:center; gap:6px; padding:6px; border:1px solid var(--line); border-radius:14px; background:var(--card) }
 input,select,button { min-height:38px; border-radius:8px; font:inherit; color:inherit }
 input,select { border:1px solid transparent; background:var(--bg); padding:6px 9px }
 #name { width:7rem; min-width:0 }
 #text { flex:1; min-width:0; background:transparent }
-button { padding:6px 17px; background:var(--accent); color:white; border:0; cursor:pointer }
+button { padding:6px 17px; background:var(--accent); color:var(--ab-card); border:0; cursor:pointer }
 button:disabled { opacity:.5; cursor:default }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px }
 .attach{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--bg);color:var(--accent);cursor:pointer;font-size:24px;line-height:1;overflow:hidden}
 .attach input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}.attach:focus-within{outline:2px solid var(--accent)}
 #mention{align-self:flex-start}#attachments{display:flex;gap:6px;flex-wrap:wrap}#attachments:empty{display:none}#attachments button{display:flex;align-items:center;gap:4px;background:var(--card);color:var(--fg);border:1px solid var(--line)}
-.bubble img{display:block;max-width:min(48vw,320px);max-height:250px;border-radius:8px}#attachments img{width:32px;height:32px;object-fit:cover}.bubble a{color:var(--accent)}
+.bubble audio{display:block;width:min(58vw,280px);max-width:100%}.bubble video{display:block;max-width:min(62vw,400px);max-height:300px}.bubble img{display:block;max-width:min(48vw,320px);max-height:250px;border-radius:8px}#attachments img{width:32px;height:32px;object-fit:cover}.bubble a{color:var(--accent)}
 @media(max-width:560px) {
   main { padding:10px }
   header { padding:9px 12px }
@@ -43,3 +43,5 @@ button:disabled { opacity:.5; cursor:default }
 #send .attach, #send button { flex:none; border-radius:50%; width:40px; height:40px; display:grid; place-items:center; padding:0 }
 #send button:hover { filter:brightness(1.08) }
 #text { min-height:40px }
+
+#earlier { align-self:center; min-height:30px; background:var(--card); color:var(--accent); border:1px solid var(--line) }

@@ -51,6 +51,11 @@ function describeChanges(base, draft) {
 function AurabotPage() {
   useStyle()
   const [appearance, setAppearance] = useState(initialAppearance)
+  useEffect(() => {
+    const sync = event => { if (event.key === 'aurabot.appearance') setAppearance(initialAppearance()) }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [])
   const changeAppearance = next => {
     setAppearance(next)
     try { localStorage.setItem('aurabot.appearance', JSON.stringify(next)) } catch {}

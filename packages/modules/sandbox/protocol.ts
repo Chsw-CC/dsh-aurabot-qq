@@ -1,4 +1,7 @@
+import type { Element } from '../../../src/types/core/element.ts'
+
 export interface SandboxMessage {
+  elements?: Element[]
   id: string
   at: number
   channelId: string
@@ -15,5 +18,6 @@ export interface SandboxSnapshot {
   url: string
   self: { id: string; name: string }
   user: { id: string; name: string }
+  hasEarlier: boolean
   messages: SandboxMessage[]
 }

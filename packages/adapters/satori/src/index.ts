@@ -53,8 +53,11 @@ class SatoriBot extends Bot {
   private state: BotStatus = 'registered'
   private reason = ''
 
-  constructor(platform: string, client: SatoriClient, log: (message: string) => void) {
+  private readonly prepareContent: (body: string) => string
+
+  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string) {
     super()
+    this.prepareContent = prepareContent
     this.platform = platform
     this.client = client
     this.log = log
@@ -105,7 +108,7 @@ class SatoriBot extends Bot {
 
   async sendMessage(channelId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendMessage')
-    return this.client.call('message.create', { channel_id: String(channelId), content: render(content) })
+    return this.client.call('message.create', { channel_id: String(channelId), content: this.prepareContent(render(content)) })
   }
 
   async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
@@ -210,7 +213,7 @@ class SatoriBot extends Bot {
     const raw = await this.api('message.update', {
       channel_id: String(channelId),
       message_id: String(messageId),
-      content: render(content),
+      content: this.prepareContent(render(content)),
     })
     return mapMessage(raw, channelId)
   }
@@ -262,7 +265,7 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(): AdapterSpec {
+export function satoriAdapter(prepareContent = (body: string) => body): AdapterSpec {
   return {
     platform: 'satori',
     // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
@@ -320,7 +323,7 @@ export function satoriAdapter(): AdapterSpec {
         },
       })
 
-      bot = new SatoriBot(platform, client, runtime.log)
+      bot = new SatoriBot(platform, client, runtime.log, prepareContent)
       const cancel = () => client.close()
       runtime.signal?.throwIfAborted()
       runtime.signal?.addEventListener('abort', cancel, { once: true })

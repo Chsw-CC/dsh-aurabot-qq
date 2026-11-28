@@ -1,5 +1,10 @@
 type ImageDimensions = {width:number; height:number; bytes:number}
 
+function isWebp(bytes: Uint8Array) {
+  return bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+}
+
 /** 偷表情的尺寸兜底（拿到字节、宽高之后再判）。 */
 export function stickerSizeOk({ width, height, bytes }: ImageDimensions, limits: { maxSide?: number } = {}) {
   const maxSide = limits.maxSide ?? 520
@@ -16,7 +21,7 @@ export function imageSize(buf) {
     if (!buf || buf.length < 24) return { width: 0, height: 0 }
     if (buf[0] === 0x89 && buf[1] === 0x50) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
     if (buf[0] === 0x47 && buf[1] === 0x49) return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) }
-    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[8] === 0x57) {
+    if (isWebp(buf)) {
       const chunk = buf.toString('ascii', 12, 16)
       if (chunk === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) }
       if (chunk === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff }
@@ -53,7 +58,7 @@ export function mimeOf(buf) {
   if (!buf || buf.length < 12) return 'application/octet-stream'
   if (buf[0] === 0x89 && buf[1] === 0x50) return 'image/png'
   if (buf[0] === 0x47 && buf[1] === 0x49) return 'image/gif'
-  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[8] === 0x57) return 'image/webp'
+  if (isWebp(buf)) return 'image/webp'
   if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg'
   return 'application/octet-stream'
 }

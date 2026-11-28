@@ -12,7 +12,7 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = 'sandbox'
-  const server = createSandboxServer({ ...settings, platform, ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
+  const server = createSandboxServer({ ...settings, database: ctx.dataDir('chat.sqlite'), platform, ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''
@@ -21,7 +21,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
     if (disposed) return
     ctx.page({ path: '/sandbox', name, icon: 'message', order: 40, url: server.url })
     if (!settings.autoConnect) return
-    adapter = await ctx.adapter(satoriAdapter(), { endpoint: server.url, token: settings.token, platform })
+    adapter = await ctx.adapter(satoriAdapter(server.prepareMedia), { endpoint: server.url, token: settings.token, platform })
     if (disposed) await adapter.dispose()
   }
 

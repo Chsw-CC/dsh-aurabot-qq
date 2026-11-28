@@ -1,21 +1,7 @@
+import { appearanceCss } from '../../../src/core/config/appearance-css.ts'
+
 export const consoleTheme = `
 .ab-root{
-  --ab-bg:light-dark(#f6f4fb,#171b25);
-  --ab-canvas:var(--ab-bg);
-  --ab-card:light-dark(#fff,#232836);
-  --ab-card-2:light-dark(#f5f7fa,#2a3040);
-  --ab-ink:light-dark(#3d3951,#e2e7f2);
-  --ab-text:var(--ab-ink);
-  --ab-sub:light-dark(#645c72,#b3bdd1);
-  --ab-dim:light-dark(#70697b,#99a7c0);
-  --ab-sea:light-dark(#7451a7,#67d3ff);
-  --ab-deep:light-dark(#60418f,#a5e5fa);
-  --ab-accent-wash:light-dark(#eee7fa,#193c50);
-  --ab-rail:var(--ab-card);
-  --ab-hair:light-dark(#e3deeb,#384253);
-  --ab-hair-2:light-dark(#cfc6dc,#546177);
-  --ab-line:var(--ab-hair);
-  --ab-line-2:var(--ab-hair-2);
   --ab-lift:0 2px 7px rgb(25 42 67 / .055);
   --ab-ease:cubic-bezier(.22,1,.36,1);
   --ab-spring:cubic-bezier(.34,1.3,.64,1);
@@ -359,15 +345,7 @@ export const consoleTheme = `
   .ab-root .ab-ctl:has(>.ab-setting-actions~.ab-setting-actions) input.ab-input.sm[type=number]{width:4.2rem}
   .ab-command-directory ul{grid-template-columns:minmax(0,1fr)}
 }
-.ab-root[data-mode=light]{color-scheme:light}
-.ab-root[data-mode=dark]{color-scheme:dark}
-.ab-root[data-mode=auto]{color-scheme:light dark}
-.ab-root[data-palette=rose]{--ab-sea:light-dark(#a43f68,#f2a8c2);--ab-accent-wash:light-dark(#fae7ef,#482c3e);--ab-bg:light-dark(#fbf5f7,#211920)}
-.ab-root[data-palette=sky]{--ab-sea:light-dark(#22678b,#81cbea);--ab-accent-wash:light-dark(#e0f1f8,#203c4b);--ab-bg:light-dark(#f2f7fa,#161e25)}
-.ab-root[data-palette=mint]{--ab-sea:light-dark(#277360,#92d1b8);--ab-accent-wash:light-dark(#e0f3e9,#253f35);--ab-bg:light-dark(#f2f8f5,#171f1c)}
-.ab-root[data-palette=amber]{--ab-sea:light-dark(#90551c,#eabd8e);--ab-accent-wash:light-dark(#f6ebdc,#44362a);--ab-bg:light-dark(#faf6f1,#221e1a)}
-.ab-root[data-palette=slate]{--ab-sea:light-dark(#525f75,#b6c6e1);--ab-accent-wash:light-dark(#e4e9f0,#333b4a);--ab-bg:light-dark(#f4f6f9,#1a1d24)}
-.ab-root[data-palette]:not([data-palette=lilac]){--ab-deep:var(--ab-sea)}
+${appearanceCss}
 .ab-root .ab-btn.primary,.ab-root .ab-calendar-grid button[data-boundary=true],.ab-root .ab-pm-face{color:light-dark(white,#16202b)}
 .ab-dialog{box-sizing:border-box;width:min(92vw,440px);padding:22px;color:var(--ab-ink);background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:16px;box-shadow:0 14px 60px #18132238;max-height:85dvh}
 .ab-dialog::backdrop{background:#16132166}

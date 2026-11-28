@@ -1,4 +1,7 @@
 // 聊天沙盒：服务端 + Satori 适配器 + 网页那一路的收发，全走真实实现。
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSandboxServer } from '../../packages/modules/sandbox/server.ts'
@@ -110,4 +113,52 @@ test('聊天沙盒：网页能拿到状态', async (t) => {
   const state = await fetch(`${server.url}/_sandbox/state`).then((r) => r.json())
   assert.equal(state.ok, true)
   assert.ok(state.channels.some((c) => c.id === 'sandbox-1'))
+})
+
+test('沙盒重启后按原会话读取消息、附件和翻页游标', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-sandbox-'))
+  const options = { database: join(dir, 'chat.sqlite'), port: 0 }
+  let server = createSandboxServer(options)
+  t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }) })
+  await server.start()
+  const upload = body => postJson(server.url + '/_sandbox/send', body)
+  const rpc = async (method, body) => {
+    const res = await postJson(server.url + '/v1/' + method, body)
+    assert.equal(res.status, 200)
+    return (await res.json()).data
+  }
+  const first = await (await upload({ text: '群消息' })).json()
+  const privateRow = await (await upload({ text: '私聊记录', kind: 'private' })).json()
+  const img = new URL('../../assets/dafeiyu.jpg', import.meta.url)
+  const wav = readFileSync(new URL('../../assets/service-probe.wav', import.meta.url))
+  const prepared = server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/>')
+  const [sent] = await rpc('message.create', { channel_id: 'sandbox-1', content: prepared })
+  const oversized = Buffer.alloc(1120000)
+  readFileSync(img).copy(oversized)
+  const [large] = await rpc('message.create', { channel_id: 'sandbox-1', content: '<img src="base64://' + oversized.toString('base64') + '"/>' })
+  assert.ok(large.content.length < 200)
+  await server.close()
+  server = createSandboxServer(options)
+  await server.start()
+  const page = kind => fetch(server.url + '/_sandbox/history?kind=' + kind).then(r => r.json())
+  assert.deepEqual((await page('private')).messages.map(m => m.id), [privateRow.id])
+  assert.deepEqual((await page('group')).messages.map(m => m.id), [first.id, sent.id, large.id])
+  const props = { channel_id: 'sandbox-1', message_id: sent.id }
+  const message = await rpc('message.get', props)
+  const urls = [...message.content.matchAll(/src="([^"]+)"/g)].map(m => m[1])
+  assert.equal(urls.length, 2)
+  assert.equal(new URL(urls[0]).origin, server.url)
+  assert.deepEqual(Buffer.from(await (await fetch(urls[0])).arrayBuffer()), readFileSync(img))
+  const partial = await fetch(urls[1], { headers: { Range: 'bytes=0-11' } })
+  assert.equal(partial.status, 206)
+  assert.equal(partial.headers.get('content-type'), 'audio/wav')
+  assert.deepEqual(Buffer.from(await partial.arrayBuffer()), wav.subarray(0, 12))
+  assert.deepEqual((await rpc('message.list', { channel_id: 'sandbox-1', next: sent.id, limit: 1 })).map(m => m.id), [first.id])
+  await rpc('message.update', { ...props, content: '<text>修改后的消息</text>' })
+  assert.equal((await fetch(urls[0])).status, 404)
+  await rpc('message.delete', props)
+  await server.close()
+  server = createSandboxServer(options)
+  await server.start()
+  assert.deepEqual(await rpc('message.get', props), {})
 })
