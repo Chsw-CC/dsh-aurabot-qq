@@ -10,6 +10,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 
 let fake, app, dir
 const G = '30000003'
+const key = JSON.stringify(['qq', 'group', G])
 const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: '10000001' }
 const save = async body => (await fake.call('/save', body)).json()
 const snapshot = () => structuredClone(app.getConfig())
@@ -32,16 +33,16 @@ test('面板草稿早于 /quiet：整次保存拒绝，不写其他字段', asyn
   const old = snapshot()
   await command('/quiet')
   const quiet = snapshot()
-  const r = await save({ group: old.group, approvalTimeoutSec: 600, _groupSettingsBase: { group: old.group } })
+  const r = await save({ chatRooms: old.chatRooms, approvalTimeoutSec: 600, _groupSettingsBase: { chatRooms: old.chatRooms } })
   assert.equal(r.ok, false)
   assert.equal(r.code, 'group_settings_conflict')
   assert.deepEqual(app.getConfig(), quiet)
   assert.match(r.message, /读取最新设置/)
 })
 test('其他页面不携带未改的群设置：不妨碍 /quiet，也可保存其他项', async () => {
-  const group = snapshot().group
+  const rooms = snapshot().chatRooms
   assert.notEqual((await save({ approvalTimeoutSec: 600 })).ok, false)
-  assert.deepEqual(app.getConfig().group, group)
+  assert.deepEqual(app.getConfig().chatRooms, rooms)
   assert.equal(app.getConfig().approvalTimeoutSec, 600)
 })
 test('基线匹配可改窗口接话，空 overrides 可恢复继承；元数据不入配置', async () => {
@@ -74,9 +75,9 @@ test('读取最新设置后可继续保存，/chatty /normal 仍可覆盖新开�
   const base = snapshot()
   assert.notEqual((await save({ memory: { passiveGroups: [] }, _groupSettingsBase: { passiveGroups: base.memory.passiveGroups } })).ok, false)
   await command('/chatty')
-  assert.equal(app.getConfig().group.overrides[G].proactiveEnabled, true)
+  assert.equal(app.getConfig().chatRooms[key].group.proactiveEnabled, true)
   await command('/normal')
-  assert.equal(app.getConfig().group.overrides[G], undefined)
+  assert.equal(app.getConfig().chatRooms[key], undefined)
   assert.equal(fake.agents.size, 0)
 })
 test('旧版和模块不带基线的局部保存继续可用', async () => {
@@ -85,15 +86,15 @@ test('旧版和模块不带基线的局部保存继续可用', async () => {
   assert.equal(app.getConfig().group.overrides[G].engagedEnabled, true)
 })
 
-test('旁听名单混入文字、斜杠或连写多个号码时整次拒绝，不拼成另一个群号', async () => {
+test('旁听名单允许平台原始 ID，混入无效 ID 时整次拒绝', async () => {
   const before = snapshot()
-  for (const passiveGroups of [['12345/67890'], ['群30000003'], ['12'], ['3000000340000004'], null, { id: G }]) {
+  for (const passiveGroups of [['bad/../id'], ['bad|id'], ['x'.repeat(257)], null, { id: G }]) {
     const r = await save({ memory: { passiveGroups } })
     assert.equal(r.code, 'invalid_passive_groups')
     assert.deepEqual(app.getConfig(), before)
   }
-  assert.notEqual((await save({ memory: { passiveGroups: '30000003，40000004' } })).ok, false)
-  assert.deepEqual(app.getConfig().memory.passiveGroups, ['30000003', '40000004'])
+  assert.notEqual((await save({ memory: { passiveGroups: '群30000003，forum/12，0300000340000004' } })).ok, false)
+  assert.deepEqual(app.getConfig().memory.passiveGroups, ['群30000003', 'forum/12', '0300000340000004'])
 })
 
 test('模式同时改白名单和 AI 限制；旧草稿不能覆盖另一个入口的加白', async () => {
@@ -105,7 +106,7 @@ test('模式同时改白名单和 AI 限制；旧草稿不能覆盖另一个入�
   r = await save({ allow: { groups: [G] }, group: { moduleOnlyGroups: [G] }, _groupSettingsBase: { groups: current.allow.groups, group: current.group } })
   assert.notEqual(r.ok, false); assert.deepEqual(app.getConfig().group.moduleOnlyGroups, [G])
   const before = snapshot()
-  for (const value of [null, ['群30000003'], ['30000003/40000004']]) {
+  for (const value of [null, ['非法|字符'], ['30000003/../40000004']]) {
     r = await save({ group: { moduleOnlyGroups: value }, enabled: !before.enabled })
     assert.equal(r.code, 'invalid_group_ids'); assert.deepEqual(snapshot(), before)
   }

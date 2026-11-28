@@ -1,3 +1,4 @@
+import { chatSettingsKey, withRoomGroup } from '../room-settings.ts'
 import { isChannelId } from '../../../core/bot/id.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { groupResponseMode, GROUP_RESPONSE_LABELS } from './access.ts'
@@ -8,14 +9,22 @@ export const isGroupSettingsId = (id: unknown): id is string => isChannelId(id) 
 
 const keys = new Set(['action', 'group_id', ...switches, 'mode'])
 
-export function readSettings(cfg, id, pausedUntil?) {
-  const override = cfg.group?.overrides?.[id] || {}
-  const policy = policyFor(cfg.group, cfg.group?.overrides, id)
+export function groupSettingsKey(platform: string, id: string) {
+  return chatSettingsKey({ platform, type: 'group', id })
+}
+
+function groupPolicy(cfg, platform: string, id: string) {
+  const override = { ...cfg.group?.overrides?.[id], ...cfg.chatRooms?.[groupSettingsKey(platform, id)]?.group }
+  return { override, policy: policyFor(cfg.group, { [id]: override }, id) }
+}
+
+export function readSettings(cfg, id, platform: string, pausedUntil?) {
+  const { override, policy } = groupPolicy(cfg, platform, id)
   const listed = (cfg.memory?.passiveGroups || []).includes(id)
   const whitelisted = (cfg.allow?.groups || []).includes(id)
   const state: Record<string, any> = {
     group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id),
-    follows_defaults: Object.keys(override).length === 0,
+    follows_defaults: !Object.keys(DEFAULT_GROUP_POLICY).some(field => Object.hasOwn(override, field)),
     reply_paused: pausedUntil === 0 || pausedUntil > Date.now(),
     overrides: { proactive: override.proactiveEnabled ?? null, engaged: override.engagedEnabled ?? null },
     proactive: policy.proactiveEnabled !== false && policy.interjectChance > 0,
@@ -58,7 +67,8 @@ export function readSettings(cfg, id, pausedUntil?) {
 }
 
 /** 输入先完整验证，再规划一次局部修改；只有显式 mode 才联动本群白名单。 */
-export function planGroupSettings(cfg, args) {
+export function planGroupSettings(cfg, args, platform: string) {
+  if (!platform) return { ok: false, message: '无法定位当前平台，未修改设置。' }
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !keys.has(k))) return { ok: false, message: '只能查看或修改指定群的接话和旁听设置；未修改设置。' }
   const id = typeof args.group_id === 'string' ? args.group_id.trim() : ''
   if (!isGroupSettingsId(id)) return { ok: false, message: '请明确提供一个群 ID，不要填群名或多个 ID；未修改设置。' }
@@ -68,25 +78,26 @@ export function planGroupSettings(cfg, args) {
   const supplied = switches.filter(k => Object.hasOwn(args, k))
   if (supplied.some(k => typeof args[k] !== 'boolean') || (args.action !== 'set' && supplied.length) || (args.action === 'set' && !supplied.length && !hasMode)) return { ok: false, message: '请明确要打开或关闭哪一项；查看和恢复默认不能同时修改开关。未修改设置。' }
   if (args.action === 'get') return { ok: true, id, next: cfg, changed: false }
-  const next = { ...cfg }
+  let next = { ...cfg }
   if (args.action === 'reset' || supplied.some(k => k !== 'passive_memory')) {
-    const overrides = { ...cfg.group?.overrides }
-    if (args.action === 'reset') delete overrides[id]
-    else {
-      const entry = { ...overrides[id] }
+    const key = groupSettingsKey(platform, id)
+    const entry = { ...cfg.chatRooms?.[key]?.group }
+    if (args.action === 'reset') {
+      for (const field of Object.keys(DEFAULT_GROUP_POLICY)) delete entry[field]
+    } else {
+      const { policy } = groupPolicy(cfg, platform, id)
       if (Object.hasOwn(args, 'proactive')) {
         entry.proactiveEnabled = args.proactive
         // /quiet 留下的零概率不能让「开启」名存实亡；只为这一个群恢复基础概率。
-        if (args.proactive && !(policyFor(cfg.group, overrides, id).interjectChance > 0)) {
+        if (args.proactive && !(policy.interjectChance > 0)) {
           entry.interjectChance = cfg.group?.interjectChance > 0 ? cfg.group.interjectChance : DEFAULT_GROUP_POLICY.interjectChance
           // 旧配置把窗口开关绑在概率上；恢复概率时，未指定的窗口行为仍须保持原样。
-          if (!Object.hasOwn(args, 'engaged') && typeof policyFor(cfg.group, overrides, id).engagedEnabled !== 'boolean') entry.engagedEnabled = false
+          if (!Object.hasOwn(args, 'engaged') && typeof policy.engagedEnabled !== 'boolean') entry.engagedEnabled = false
         }
       }
       if (Object.hasOwn(args, 'engaged')) entry.engagedEnabled = args.engaged
-      overrides[id] = entry
     }
-    next.group = { ...cfg.group, overrides }
+    next = withRoomGroup(next, key, entry)
   }
   if (Object.hasOwn(args, 'passive_memory')) {
     const list = cfg.memory?.passiveGroups || []

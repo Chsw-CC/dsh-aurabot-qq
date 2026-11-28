@@ -5,7 +5,8 @@ import { runBuiltin } from '../../packages/modules/commands/table.ts'
 import { parseGroupSettingsCommand, runGroupSettingsCommand } from '../../packages/modules/commands/group-settings-command.ts'
 import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 const OWNER = '10000001', G = '30000003', H = '40000004', OTHER = '10000002'
-const owner = { kind: 'private', userId: OWNER }
+const owner = { kind: 'private', userId: OWNER, platform: 'qq', botId: 'adapter-qq-onebot-v11' }
+const room = (id, platform = owner.platform) => JSON.stringify([platform, 'group', id])
 function setup(patch = {}) {
   let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, allow: { groups: [G] }, ...patch }), saves = 0, calls = 0
   const deps = { getConfig: () => cfg, setConfig: next => { cfg = normalize(next); saves++ },
@@ -46,13 +47,13 @@ test('完整解析后才执行：错误群号、额外词、重复项、不明�
 test('单群只改明确项，保持原有继承、白名单、记忆及其它群；重复操作不写入', async () => {
   const x = setup({ group: { overrides: { [H]: { engagedEnabled: false } } }, memory: { passiveGroups: [H] } }), before = structuredClone(x.cfg())
   assert.match(await x.run(`修改 ${G} 主动 关`), /已保存/)
-  assert.deepEqual(x.cfg().group.overrides[G], { proactiveEnabled: false })
+  assert.deepEqual(x.cfg().chatRooms[room(G)]?.group, { proactiveEnabled: false })
   assert.deepEqual(x.cfg().group.overrides[H], before.group.overrides[H])
   assert.deepEqual(x.cfg().allow, before.allow); assert.deepEqual(x.cfg().memory, before.memory)
   assert.match(await x.run(`修改 ${G} 主动 关`), /设置没变/); assert.equal(x.saves(), 1)
   await x.run(`修改 ${G} 窗口 开 旁听 开 白名单 关`)
-  assert.equal(x.cfg().group.overrides[G].proactiveEnabled, false)
-  assert.equal(x.cfg().group.overrides[G].engagedEnabled, true)
+  assert.equal(x.cfg().chatRooms[room(G)]?.group.proactiveEnabled, false)
+  assert.equal(x.cfg().chatRooms[room(G)]?.group.engagedEnabled, true)
   assert.deepEqual(x.cfg().allow.groups, []); assert.deepEqual(x.cfg().memory.passiveGroups, [H, G])
 })
 test('跨平台群 ID 原样保留，两个账号的批量预览各自确认', async () => {
@@ -64,7 +65,18 @@ test('跨平台群 ID 原样保留，两个账号的批量预览各自确认', a
   assert.match(await x.run(confirm(preview), second), /没有有效/)
   await x.run('取消', second)
   assert.match(await x.run(confirm(preview), first), /已保存 4 个群/)
-  for (const id of channelIds) assert.equal(x.cfg().group.overrides[id].proactiveEnabled, false)
+  for (const id of channelIds) {
+    assert.equal(x.cfg().chatRooms[room(id, 'one')].group.proactiveEnabled, false)
+    assert.equal(x.cfg().chatRooms[room(id, 'two')], undefined)
+  }
+  const p = await x.run('修改 7,0300 窗口 开', first)
+  await x.run('修改 7 主动 开', second)
+  assert.match(await x.run(confirm(p), first), /已保存/)
+  assert.equal(x.cfg().chatRooms[room('7', 'two')].group.proactiveEnabled, true)
+  assert.equal(x.cfg().chatRooms[room('7', 'one')].group.proactiveEnabled, false)
+  const stale = await x.run('修改 7,0300 窗口 关', first)
+  x.patch({ chatRooms: { ...x.cfg().chatRooms, [room('7', 'one')]: { group: { interjectChance: 0 } } } })
+  assert.match(await x.run(confirm(stale), first), /相关设置已变化/)
 })
 test('批量须确认，只保存一次；确认不能重放，群号去重，中英文逗号都可用', async () => {
   const x = setup(), before = structuredClone(x.cfg())
@@ -72,7 +84,7 @@ test('批量须确认，只保存一次；确认不能重放，群号去重，�
   assert.match(preview, /2 个群/); assert.match(preview, /尚未修改/); assert.deepEqual(x.cfg(), before)
   assert.match(await x.run('确认 000000'), /不匹配/); assert.equal(x.saves(), 0)
   assert.match(await x.run(confirm(preview)), /已保存 2 个群/); assert.equal(x.saves(), 1)
-  for (const id of [G, H]) assert.deepEqual(x.cfg().group.overrides[id], { proactiveEnabled: false, engagedEnabled: true })
+  for (const id of [G, H]) assert.deepEqual(x.cfg().chatRooms[room(id)]?.group, { proactiveEnabled: false, engagedEnabled: true })
   assert.deepEqual(x.cfg().memory.passiveGroups, [G, H]); assert.deepEqual(x.cfg().allow.groups, [G])
   assert.match(await x.run(confirm(preview)), /没有有效/); assert.equal(x.saves(), 1)
 })
@@ -98,7 +110,7 @@ test('全部固定预览名单，不把新加入群或配置中残留群算进�
   assert.match(p, /2 个群/); assert.doesNotMatch(p, /50000005/)
   x.deps.onebot.call = async () => [{ group_id: G }, { group_id: H }, { group_id: '60000006' }]
   await x.run(confirm(p)); assert.equal(x.calls(), 1)
-  assert.equal(x.cfg().group.overrides['50000005'], undefined); assert.equal(x.cfg().group.overrides['60000006'], undefined)
+  assert.equal(x.cfg().chatRooms[room('50000005')], undefined); assert.equal(x.cfg().chatRooms[room('60000006')], undefined)
   const y = setup(); y.deps.onebot.call = async () => [{ group_id: G }]
   assert.match(await y.run('修改 全部 主动 关'), /尚未修改/); assert.equal(y.saves(), 0)
 })
@@ -134,11 +146,11 @@ test('查询等待期间换主人、关闭指令或收到更新指令，旧操�
   assert.match(await old, /当前指令已变化/); assert.match(await x.run('确认 123456'), /没有有效/)
 })
 test('恢复默认只删接话覆盖；零概率恢复与自然语言工具一致，调试时只预览', async () => {
-  const x = setup({ group: { interjectChance: 0, overrides: { [G]: { proactiveEnabled: false, cooldownSec: 222 } } }, memory: { passiveGroups: [G] } })
+  const x = setup({ group: { interjectChance: 0 }, chatRooms: { [room(G)]: { group: { proactiveEnabled: false, cooldownSec: 222 } } }, memory: { passiveGroups: [G] } })
   await x.run(`修改 ${G} 主动 开`)
-  assert.equal(x.cfg().group.overrides[G].interjectChance, .15)
-  assert.equal(x.cfg().group.overrides[G].engagedEnabled, false, '保持原来的有效关闭')
-  await x.run(`恢复 ${G}`); assert.equal(x.cfg().group.overrides[G], undefined)
+  assert.equal(x.cfg().chatRooms[room(G)]?.group.interjectChance, .15)
+  assert.equal(x.cfg().chatRooms[room(G)]?.group.engagedEnabled, false, '保持原来的有效关闭')
+  await x.run(`恢复 ${G}`); assert.equal(x.cfg().chatRooms[room(G)]?.group, undefined)
   assert.deepEqual(x.cfg().memory.passiveGroups, [G]); assert.deepEqual(x.cfg().allow.groups, [G])
   const y = setup({ debug: true }), before = structuredClone(y.cfg())
   assert.match(await y.run('修改 全部 主动 关'), /仅预览，未保存/)

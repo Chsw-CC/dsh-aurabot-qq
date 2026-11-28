@@ -1,4 +1,4 @@
-import { chatSettingsKey, roomSettings } from '../../../src/chat/policy/room-settings.ts'
+import { chatSettingsKey, roomSettings, withRoomGroup } from '../../../src/chat/policy/room-settings.ts'
 import { targetOfRoom } from '../../../src/core/bot/room.ts'
 import { policyFor } from '../../../src/chat/policy/rules/group.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
@@ -72,17 +72,11 @@ export async function runBuiltin(name: string, arg: string, chat: ChatRef, env: 
   const key = target ? chatSettingsKey(target) : ''
   const setGroup = (patch: Record<string, unknown> | null) => {
     if (!key) throw new Error('无法定位当前会话')
-    const rooms = { ...cfg.chatRooms }
-    const settings = { ...rooms[key] }
-    const group = { ...settings.group, ...patch }
+    const group = { ...cfg.chatRooms?.[key]?.group, ...patch }
     if (!patch) {
       for (const field of ['interjectChance', 'minRelevance', 'proactiveEnabled', 'engagedEnabled']) delete group[field]
     }
-    if (Object.keys(group).length) settings.group = group
-    else delete settings.group
-    if (Object.keys(settings).length) rooms[key] = settings
-    else delete rooms[key]
-    setConfig({ ...cfg, chatRooms: rooms })
+    setConfig(withRoomGroup(cfg, key, group))
   }
   const deps = { ...env, getConfig, setConfig, bot: env.bot, extraCommands: env.commands(),
     hub: env.chat, ownerStillCurrent: env.ownerStillCurrent }

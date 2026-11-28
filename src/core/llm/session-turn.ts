@@ -43,41 +43,45 @@ export function sessionOwner(sessionId: string): boolean | undefined {
   if (!value) return undefined
   return value.active && value.sessionId === sessionId && value.owner()
 }
+export async function withSessionOwner<T>(sessionId: string, owner: () => boolean, run: (live: () => boolean) => Promise<T>): Promise<T> {
+  const current = { sessionId, owner, active: true }
+  try {
+    return await scope.run(current, () => run(() => current.active))
+  } finally {
+    current.active = false
+  }
+}
+
 export function createDialogue(options: Options): Dialogue {
   return {
     async respond(session, prompt, active, extras = () => [], beforeTool) {
       const { sessionId } = prompt
       const owner = () => active() && options.isOwner(session)
-      const current = { sessionId, owner, active: true }
-      try {
-        return await scope.run(current, () =>
-          options.generate(prompt, {
-            active: () => current.active && active(),
-            beforeTool,
-            available: () => {
-              if (!current.active || !active()) return []
-              const target = session.target
-              const primary = extras()
-              const names = new Set(primary.map((t) => t.name))
-              const registered = options.tools({
-                sessionId,
-                target,
-                images: prompt.images,
-                level: owner() && session.isPrivate ? 'full' : 'social',
-                chat: {
-                  kind: session.type,
-                  chatId: roomKey(target),
-                  userId: session.userId,
-                  channelId: session.channelId,
-                },
-              })
-              return [...primary, ...registered.filter((t) => !names.has(t.name))]
-            },
-          }),
-        )
-      } finally {
-        current.active = false
-      }
+      return withSessionOwner(sessionId, owner, live =>
+        options.generate(prompt, {
+          active: () => live() && active(),
+          beforeTool,
+          available: () => {
+            if (!live() || !active()) return []
+            const target = session.target
+            const primary = extras()
+            const names = new Set(primary.map((t) => t.name))
+            const registered = options.tools({
+              sessionId,
+              target,
+              images: prompt.images,
+              level: owner() && session.isPrivate ? 'full' : 'social',
+              chat: {
+                kind: session.type,
+                chatId: roomKey(target),
+                userId: session.userId,
+                channelId: session.channelId,
+              },
+            })
+            return [...primary, ...registered.filter((t) => !names.has(t.name))]
+          },
+        }),
+      )
     },
   }
 }

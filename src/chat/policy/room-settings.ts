@@ -7,6 +7,16 @@ export function chatSettingsKey(target: Pick<Target, 'platform' | 'type' | 'id'>
   return JSON.stringify([target.platform, target.type, target.id])
 }
 
+export function withRoomGroup<T extends Settings>(cfg: T, key: string, group: Settings): T {
+  const rooms = { ...cfg.chatRooms }
+  const settings = { ...rooms[key] }
+  if (Object.keys(group).length) settings.group = group
+  else delete settings.group
+  if (Object.keys(settings).length) rooms[key] = settings
+  else delete rooms[key]
+  return { ...cfg, chatRooms: rooms }
+}
+
 function object(value: unknown): value is Settings {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }

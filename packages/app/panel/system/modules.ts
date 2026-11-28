@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
 import { moduleDefaults } from './module-defaults.ts'
-import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
-import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
+import { withSessionOwner } from '../../../../src/core/llm/session-turn.ts'
+import { isOwnerOf, ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
+import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -215,27 +216,31 @@ export function registerModuleRoutes({
     )
     return { ok: true, steps, sent: sentLines(sent) }
   })
+  function simulatedTools(input) {
+    const { owner, userId, chat } = simChat(input)
+    const target = targetOfRoom(chat.chatId)
+    const sessionId = 'sim-' + randomUUID()
+    const fromOwner = () => !!(owner && target && isOwnerOf(getConfig(), userId, target.platform, target.botId))
+    const level = fromOwner() && chat.kind === 'private' ? 'full' : 'social'
+    const tools = mods.buildTools({ chat, target, level, sessionId, actors: () => [userId] })
+    return { level, tools, sessionId, fromOwner }
+  }
+
   route('/modules/tools', async (req) => {
-    const q = query(req)
-    const { owner, chat } = simChat(q)
-    const level = owner && chat.kind === 'private' ? 'full' : 'social'
+    const { level, tools } = simulatedTools(query(req))
     return {
       ok: true,
       level,
-      list: mods
-        .buildTools({ chat, level, sessionId: 'sim' })
-        .map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })),
+      list: tools.map(t => ({ name: t.name, description: t.description, parameters: t.parameters })),
     }
   })
   route('/modules/tool', async (req) => {
     const b = await readBody(req)
-    const { owner, userId, chat } = simChat(b)
-    const level = owner && chat.kind === 'private' ? 'full' : 'social'
-    const tool = mods.buildTools({ chat, level, sessionId: 'sim' }).find((t) => t.name === b.name)
+    const { tools, sessionId, fromOwner } = simulatedTools(b)
+    const tool = tools.find(t => t.name === b.name)
     if (!tool) return { ok: false, message: `这个场合没有 ${b.name} 这个工具` }
-    hub.simulateTurn('sim', [userId])
     const { result, sent } = await hub.capture(
-      () => tool.execute(b.args && typeof b.args === 'object' ? b.args : {}, {}),
+      () => withSessionOwner(sessionId, fromOwner, () => tool.execute(b.args && typeof b.args === 'object' ? b.args : {}, {})),
       { simulate: true },
     )
     return { ok: true, result, sent: sentLines(sent) }

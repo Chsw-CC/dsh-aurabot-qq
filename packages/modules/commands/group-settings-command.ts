@@ -1,12 +1,12 @@
 import { ownerAuthorizationRevision } from '../../../src/core/config/state/persist.ts'
-import { roomKey } from '../../../src/core/bot/room.ts'
+import { roomKey, scopeOfRoom } from '../../../src/core/bot/room.ts'
 // 确定性主人私聊入口；配置和自然语言工具共用规划器，不通过 LLM 执行。
 import { randomInt } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { isOwner, GROUP_RESPONSE_LABELS } from '../../../src/chat/policy/rules/access.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../src/chat/policy/rules/group.ts'
 import { changePermissions } from '../../../src/chat/policy/rules/permission.ts'
-import { isGroupSettingsId, planGroupSettings, readSettings } from '../../../src/chat/policy/rules/group-settings.ts'
+import { groupSettingsKey, isGroupSettingsId, planGroupSettings, readSettings } from '../../../src/chat/policy/rules/group-settings.ts'
 
 type GroupReportOptions = Partial<Record<'name' | 'brief', any>>
 
@@ -67,12 +67,12 @@ export function parseGroupSettingsCommand(arg) {
   return { action: 'set', ids, target, changes }
 }
 
-function plan(cfg, request, ids) {
+function plan(cfg, request, ids, platform: string) {
   let next = cfg
   for (const id of ids) {
     const { whitelist, ...toggles } = request.changes || {}
     if (request.action === 'reset' || Object.keys(toggles).length) {
-      const r = planGroupSettings(next, { action: request.action, group_id: id, ...toggles })
+      const r = planGroupSettings(next, { action: request.action, group_id: id, ...toggles }, platform)
       if (!r.ok) throw new Error(r.message)
       next = r.next
     }
@@ -86,21 +86,21 @@ function plan(cfg, request, ids) {
 }
 
 // 只关心会影响这批操作的设置；别的群或模型设置变化不造成冲突，也不会被覆盖。
-function baseline(cfg, ids) {
+function baseline(cfg, ids, platform: string) {
   const { overrides, moduleOnlyGroups, ...defaults } = cfg.group
   return structuredClone({ ownerRevision: ownerAuthorizationRevision(cfg), defaults, enabled: cfg.enabled, debug: cfg.debug,
     memoryEnabled: cfg.memory.enabled,
-    groups: ids.map(id => ({ id, moduleOnly: (moduleOnlyGroups || []).includes(id), override: overrides[id], allowed: cfg.allow.groups.includes(id), passive: cfg.memory.passiveGroups.includes(id) })) })
+    groups: ids.map(id => ({ id, moduleOnly: (moduleOnlyGroups || []).includes(id), override: overrides[id], room: cfg.chatRooms?.[groupSettingsKey(platform, id)]?.group, allowed: cfg.allow.groups.includes(id), passive: cfg.memory.passiveGroups.includes(id) })) })
 }
 
 function changeText(request) {
   return request.action === 'reset' ? '恢复全部接话默认（包括概率和次数等单独设置），白名单和旁听不变'
     : Object.entries(FIELDS).filter(([, key]) => Object.hasOwn(request.changes, key)).map(([label, key]) => `${label} ${key === 'mode' ? GROUP_RESPONSE_LABELS[request.changes[key]] : request.changes[key] ? '开' : '关'}`).join('\n') + '\n其余设置不变。'
 }
-function consequences(request, cfg, ids) {
+function consequences(request, cfg, ids, platform: string) {
   const lines = []
   if (request.changes?.proactive) {
-    const count = ids.filter(id => readSettings(cfg, id).state.interject_chance === 0).length
+    const count = ids.filter(id => readSettings(cfg, id, platform).state.interject_chance === 0).length
     if (count) lines.push(`${count} 个群的主动概率为 0，将恢复为 ${Math.round((cfg.group.interjectChance || DEFAULT_GROUP_POLICY.interjectChance) * 100)}%；未指定的窗口开关保持原样。`)
   }
   if (request.changes?.mode) lines.push(request.changes.mode === 'off' ? '将移出白名单；若在旁听名单中，仍可记录新文字。' : '将加入白名单，记忆按白名单群规则；模块仍受自身开关和权限限制。')
@@ -166,11 +166,12 @@ function groupIds(ids) {
 
 export async function runGroupSettingsCommand(arg, msg, deps) {
   const { getConfig, setConfig, bot, mutes } = deps
-  const allowed = () => msg?.kind === 'private' && isOwner(getConfig(), msg.userId, msg) && (deps.ownerStillCurrent?.() ?? true)
+  const scope = msg?.platform && msg?.botId ? { platform: msg.platform, botId: msg.botId } : scopeOfRoom(msg?.chatId)
+  const allowed = () => scope && msg?.kind === 'private' && isOwner(getConfig(), msg.userId, scope) && (deps.ownerStillCurrent?.() ?? true)
   if (!allowed()) return '群设置指令只能由主人私聊使用。'
   let host = sessions.get(getConfig)
   if (!host) { host = new Map(); sessions.set(getConfig, host) }
-  const key = JSON.stringify([msg.platform, msg.botId, msg.userId])
+  const key = JSON.stringify([scope.platform, scope.botId, msg.userId])
   let session = host.get(key)
   if (!session) { session = { serial: 0, pending: null }; host.set(key, session) }
   const serial = ++session.serial
@@ -181,7 +182,7 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
   if (request.action === 'help') return HELP
   if (request.action === 'cancel') { session.pending = null; return '已取消待确认的群设置修改。' }
   const stillCurrent = () => serial === session.serial && allowed() && enabled()
-  const report = (cfg, id) => readSettings(cfg, id, mutes?.until?.(bot?.() ? roomKey({ platform: bot().platform, botId: bot().id, type: 'group', id }) : ''))
+  const report = (cfg, id) => readSettings(cfg, id, scope.platform, mutes?.until?.(roomKey({ ...scope, type: 'group', id })))
   try {
     if (request.action === 'confirm') {
       const pending = session.pending
@@ -189,11 +190,11 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
       if (pending.code !== request.code) return '确认码不匹配，未修改。请核对预览消息，或发 /群设置 取消。'
       session.pending = null // 一次性确认；失败也要先查设置，再重新发起，不能重放。
       const current = getConfig()
-      if (!isDeepStrictEqual(pending.base, baseline(current, pending.ids))) return '预览后相关设置已变化，未执行旧操作。请重新发修改指令。'
+      if (!isDeepStrictEqual(pending.base, baseline(current, pending.ids, scope.platform))) return '预览后相关设置已变化，未执行旧操作。请重新发修改指令。'
       if (current.debug) return '调试中，未保存。'
-      const result = plan(current, pending.request, pending.ids)
+      const result = plan(current, pending.request, pending.ids, scope.platform)
       if (result.changed) setConfig(result.next)
-      return `已${result.changed ? '保存' : '检查，设置没变'} ${pending.ids.length} 个群\n${groupIds(pending.ids)}\n\n${changeText(pending.request)}\n\n${consequences(pending.request, current, pending.ids)}\n可用 /群设置 查看 群号 核对。`
+      return `已${result.changed ? '保存' : '检查，设置没变'} ${pending.ids.length} 个群\n${groupIds(pending.ids)}\n\n${changeText(pending.request)}\n\n${consequences(pending.request, current, pending.ids, scope.platform)}\n可用 /群设置 查看 群号 核对。`
     }
     if (request.action !== 'get') session.pending = null
     const names = new Map()
@@ -221,13 +222,13 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
         request.page < pages ? `下一页：/群设置 查看 ${request.target} ${request.page + 1}` : '已到末页。'].filter(Boolean).join('\n\n')
     }
     if (ids.length > MAX_BATCH) return '一次最多修改 100 个群，请用逗号分隔群号分批操作；本次未修改。'
-    const result = plan(cfg, request, ids)
+    const result = plan(cfg, request, ids, scope.platform)
     if (!result.changed) return '设置没变。\n' + (ids.length === 1 ? groupReport(cfg, report(cfg, ids[0])) : changeText(request))
-    const summary = `${ids.length} 个群\n${groupIds(ids)}\n\n${changeText(request)}\n\n${consequences(request, cfg, ids)}`
+    const summary = `${ids.length} 个群\n${groupIds(ids)}\n\n${changeText(request)}\n\n${consequences(request, cfg, ids, scope.platform)}`
     if (cfg.debug) return '调试：仅预览，未保存。\n' + summary
     if (ids.length > 1 || request.target === '全部') {
       const code = String(randomInt(100000, 1000000))
-      session.pending = { code, ids, request, expires: Date.now() + TTL, base: baseline(cfg, ids) }
+      session.pending = { code, ids, request, expires: Date.now() + TTL, base: baseline(cfg, ids, scope.platform) }
       return `待确认，尚未修改。\n${summary}\n仅修改以上群号，不包含之后新加入的群。\n2 分钟内发送 /群设置 确认 ${code}\n放弃请发 /群设置 取消；新的修改指令会替换这次预览。`
     }
     setConfig(result.next)

@@ -42,20 +42,20 @@ test('三种模式复用白名单；恢复接话默认、旧加白操作不解�
   let cfg = normalize({ allow: { groups: [H] }, group: { overrides: { [G]: { engagedEnabled: false } } } })
   assert.equal(groupResponseMode(cfg, H), 'chat'); assert.equal(groupResponseMode(cfg, G), 'off')
   const old = structuredClone(cfg)
-  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'modules' }).next
+  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'modules' }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'modules')
   assert.deepEqual(cfg.memory, old.memory); assert.deepEqual(cfg.group.overrides, old.group.overrides)
-  cfg = planGroupSettings(cfg, { action: 'reset', group_id: G }).next
+  cfg = planGroupSettings(cfg, { action: 'reset', group_id: G }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'modules')
-  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'off' }).next
+  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'off' }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'off')
   const add = planWhitelist(cfg, { action: 'add', kind: 'group', id: G })
   cfg = { ...cfg, allow: { ...cfg.allow, groups: add.next } }
   assert.match(add.message, /仍为仅模块/); assert.equal(groupResponseMode(cfg, G), 'modules')
-  assert.equal(readSettings(cfg, G).state.can_reply_by_settings, false)
-  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'chat' }).next
+  assert.equal(readSettings(cfg, G, 'qq').state.can_reply_by_settings, false)
+  cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'chat' }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'chat'); assert.equal(groupResponseMode(cfg, H), 'chat')
-  for (const mode of [null, [], ['chat'], {}, true, 'constructor', 'auto']) assert.equal(planGroupSettings(cfg, { action: 'set', group_id: G, mode }).ok, false)
+  for (const mode of [null, [], ['chat'], {}, true, 'constructor', 'auto']) assert.equal(planGroupSettings(cfg, { action: 'set', group_id: G, mode }, 'qq').ok, false)
 })
 
 test('仅模块：普通消息、@、引用、唤醒词和戳一戳不进入 AI；模块命令仍可发送', async t => {

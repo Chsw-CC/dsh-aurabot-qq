@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { groupSettingsTool, planGroupSettings } from '../../packages/modules/chat-tools/group-settings.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
+import { chatSettingsKey, roomSettings } from '../../src/chat/policy/room-settings.ts'
 import { runBuiltin } from '../../packages/modules/commands/table.ts'
 import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', G = '30000003', H = '40000004'
 const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
 const target = { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: OWNER }
+const key = chatSettingsKey({ ...target, type: 'group', id: G })
 function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {}) {
   let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true,
     allow: { groups: [G] }, ...patch })
@@ -62,12 +64,12 @@ test('查看不写配置、不返回私密字段；只开放固定参数', async
   assert.equal(s.tool.parameters.additionalProperties, false)
   assert.deepEqual(s.tool.parameters.properties.action.enum, ['list', 'get', 'set', 'reset'])
 })
-test('严格拒绝错误类型、多个群号、群名、额外参数和混合 get/reset，整次不改', async () => {
+test('严格拒绝错误类型、多个群号、非法 ID、额外参数和混合 get/reset，整次不改', async () => {
   const s = setup(), before = structuredClone(s.cfg())
   for (const args of [{}, { engaged: 'false' }, { proactive: null }, { passive_memory: 0 },
-    { engaged: true, group_id: '30000003,40000004' }, { engaged: true, group_id: '群30000003' },
+    { engaged: true, group_id: '30000003,40000004' }, { engaged: true, group_id: '坏|号' },
     { engaged: true, group_id: '30000003 40000004' }, { engaged: true, group_id: 30000003 },
-    { engaged: true, group_id: '' }, { engaged: true, group_id: 'g/30000003' },
+    { engaged: true, group_id: '' }, { engaged: true, group_id: 'g/../30000003' },
     { action: 'delete', engaged: true }, { action: 'get', engaged: true }, { action: 'reset', passive_memory: true },
     { engaged: true, owners: [{ platform: 'qq', userId: String(OTHER) }] }, { engaged: true, passive_memory: 'false' }]) {
     assert.equal((await call(s, args)).ok, false, JSON.stringify(args))
@@ -76,20 +78,21 @@ test('严格拒绝错误类型、多个群号、群名、额外参数和混合 g
   assert.equal(s.saves(), 0)
 })
 test('只改指定群指定开关，保留概率、其它限制、其它群及白名单；同样请求幂等', async () => {
-  const s = setup({ group: { overrides: { [G]: { cooldownSec: 93, interjectChance: .22 }, [H]: { engagedEnabled: false } } } })
+  const s = setup({ chatRooms: { [key]: { group: { cooldownSec: 93, interjectChance: .22 } } }, group: { overrides: { [H]: { engagedEnabled: false } } } })
   const before = structuredClone(s.cfg())
   let r = await call(s, { proactive: false, engaged: true })
   assert.equal(r.ok, true); assert.equal(r.changed, true)
-  assert.deepEqual(s.cfg().group.overrides[G], { cooldownSec: 93, interjectChance: .22, proactiveEnabled: false, engagedEnabled: true })
+  assert.deepEqual(s.cfg().chatRooms[key].group, { cooldownSec: 93, interjectChance: .22, proactiveEnabled: false, engagedEnabled: true })
   assert.deepEqual(s.cfg().group.overrides[H], before.group.overrides[H]); assert.deepEqual(s.cfg().allow, before.allow)
   r = await call(s, { proactive: false, engaged: true }); assert.equal(r.changed, false); assert.equal(s.saves(), 1)
 })
 test('群命令和工具使用同一份设置，quiet 后单独打开窗口立刻有效', async () => {
   const s = setup()
-  await runBuiltin('quiet', '', { kind: 'group', groupId: G }, { getConfig: s.cfg, setConfig: next => s.set(next), commands: () => [] })
+  await runBuiltin('quiet', '', { kind: 'group', groupId: G, chatId: 'group:' + G + '#qq/' + target.botId }, { getConfig: s.cfg, setConfig: next => s.set(next), commands: () => [] })
   let r = await read(s); assert.equal(r.state.engaged, false)
   r = await call(s, { engaged: true }); assert.equal(r.state.proactive, false); assert.equal(r.state.engaged, true)
-  const policy = policyFor(s.cfg().group, s.cfg().group.overrides, G)
+  const { group } = roomSettings(s.cfg(), key)
+  const policy = policyFor(group, group.overrides, G)
   assert.equal(decideGroupReply({ policy, now: 10000, hour: 12, text: '我也喜欢', relevance: 1, engagedUntil: 20000 }).mode, 'engaged')
 })
 test('开启主动插话时恢复零概率，并保留未指定的旧式窗口行为', async () => {
@@ -106,9 +109,9 @@ test('开启主动插话时恢复零概率，并保留未指定的旧式窗口�
   assert.equal(r.state.engaged, true)
 })
 test('reset 对齐 /normal，只恢复群覆盖，不删除其它群或旁听名单', async () => {
-  const s = setup({ group: { overrides: { [G]: { engagedEnabled: true, cooldownSec: 99 }, [H]: { proactiveEnabled: false } } }, memory: { passiveGroups: [G] } })
+  const s = setup({ chatRooms: { [key]: { group: { engagedEnabled: true, cooldownSec: 99 }, chat: { bubbleMinMs: 400 } } }, group: { overrides: { [H]: { proactiveEnabled: false } } }, memory: { passiveGroups: [G] } })
   let r = await call(s, { action: 'reset' }); assert.equal(r.changed, true)
-  assert.equal(s.cfg().group.overrides[G], undefined); assert.ok(s.cfg().group.overrides[H])
+  assert.deepEqual(s.cfg().chatRooms[key], { chat: { bubbleMinMs: 400 } }); assert.ok(s.cfg().group.overrides[H])
   assert.deepEqual(s.cfg().memory.passiveGroups, [G]); assert.equal(r.state.overrides.engaged, null)
   r = await call(s, { action: 'reset' }); assert.equal(r.changed, false); assert.equal(s.saves(), 1)
 })
@@ -153,12 +156,12 @@ test('保存异常不会把堆栈、宿主路径或密钥回到工具结果', as
 })
 test('规划器不修改输入对象', () => {
   const cfg = normalize({}), before = structuredClone(cfg)
-  const plan = planGroupSettings(cfg, { action: 'set', group_id: G, proactive: false, passive_memory: true })
+  const plan = planGroupSettings(cfg, { action: 'set', group_id: G, proactive: false, passive_memory: true }, target.platform)
   assert.equal(plan.ok, true); assert.deepEqual(cfg, before)
 })
 
 test('查询把保存的设置和暂停、试运行、零上限区分开，恢复默认不解除暂停', async () => {
-  const s = setup({ group: { overrides: { [G]: { engagedEnabled: true } }, maxPerHour: 0, engagedMax: 0 } })
+  const s = setup({ chatRooms: { [key]: { group: { engagedEnabled: true } } }, group: { maxPerHour: 0, engagedMax: 0 } })
   s.mutes.until = () => 0
   let r = await read(s)
   assert.equal(r.state.reply_paused, true)
@@ -225,6 +228,15 @@ test('全群总览含非白名单群，不改配置，分页明确且不遗漏',
   assert.deepEqual(actions, ['list', 'list'])
   assert.deepEqual(s.cfg(), before); assert.equal(s.saves(), 0)
 })
+test('全群查询保留平台原始 ID 和前导零', async () => {
+  const s = setup()
+  const ids = ['群30000003', 'g/30000003', '7', '07', '-10012345678901', 'team:design']
+  s.bot.getGuildList = async () => ids.map(id => ({ id }))
+  const result = await s.tool.execute({ action: 'list' })
+  assert.equal(result.ok, true)
+  assert.deepEqual(new Set(result.groups.map(g => g.group_id)), new Set(ids))
+})
+
 test('全群只读，不接受批量修改、群号 all 或不正确的分页参数', async () => {
   const s = setup(); let calls = 0
   s.bot.getGuildList = async () => { calls++; return [] }
@@ -243,7 +255,7 @@ test('取群列表失败不冒充全群结果、不泄露路径；等待期间�
   let r = await s.tool.execute({ action: 'list' })
   assert.equal(r.ok, false); assert.match(r.message, /未完成全群查询/); assert.doesNotMatch(r.message, /home|secret/)
   assert.equal(r.groups, undefined)
-  s.bot.getGuildList = async () => [{ id: 'invalid' }]
+  s.bot.getGuildList = async () => [{ id: 'bad/../id' }]
   assert.equal((await s.tool.execute({ action: 'list' })).ok, false)
   s.bot.getGuildList = async () => { s.set({ whitelistLevel: 'off' }); return [{ id: G }] }
   r = await s.tool.execute({ action: 'list' }); assert.equal(r.ok, false); assert.equal(r.groups, undefined)
