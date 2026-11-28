@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
-import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { isOwnerRoom, ownersForRoom, ownerId } from '../../../../src/core/config/owners.ts'
+import { roomId, isSharedRoom, sameRoomAccount } from '../../../../src/core/bot/room.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
 import type { GistsOptions, PersonaNotesOptions, PersonaPersonOptions, RecommendationsOptions, SaveChatOptions, SavePersonaPersonOptions, TimelineOptions } from './types.ts'
@@ -156,12 +156,12 @@ export function createPanelViews(deps: PanelViewDeps) {
   }
   function visibleRelations(chat, state = load()) {
     const ownerPrivate = chat?.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
-    return (state.relations || []).filter((r) => rememberedRelation(r, state) && (ownerPrivate || r.chatId === chat?.chatId))
+    return (state.relations || []).filter((r) => rememberedRelation(r, state) && (ownerPrivate ? sameRoomAccount(r.chatId, chat.chatId) : r.chatId === chat?.chatId))
   }
   /** 同一对人只留最新的关系：分手了、换了说法都直接盖掉。 */
   function putRelation(s, relation) {
     if (!rememberedRelation(relation) || [...relationPeople(relation, s), relation.speaker].filter(Boolean).some((qq) => !canProfile(qq))) return false
-    s.relations = (s.relations || []).filter((r) => relationPair(r) !== relationPair(relation))
+    s.relations = (s.relations || []).filter((r) => !sameRoomAccount(r.chatId, relation.chatId) || relationPair(r) !== relationPair(relation))
     s.relations.push(relation)
     s.relations = s.relations.slice(-300)
     return true
@@ -189,11 +189,11 @@ export function createPanelViews(deps: PanelViewDeps) {
   function lookupPerson(chat, who, speakers = []) {
     const want = String(who || '').trim()
     if (!want) return { ok: false, message: '要说查谁' }
-    const owner = String(ownerId(getConfig()) || '')
-    const ownerPrivate = chat.kind === 'private' && String(chat.userId) === owner
+    const owners = ownersForRoom(getConfig(), chat.chatId)
+    const ownerPrivate = isOwnerRoom(getConfig(), chat.chatId)
     const mine = new Set([...speakers.map(String), ...(chat.userId ? [String(chat.userId)] : [])])
     const seen = (qq) => list('').some((m) => String(m.about || '') === qq && m.chatId === chat.chatId)
-    const allowed = (p) => remembers(p.qq) && (ownerPrivate || (p.qq !== owner && (mine.has(p.qq) || seen(p.qq))))
+    const allowed = (p) => remembers(p.qq) && (ownerPrivate || (!owners.includes(p.qq) && (mine.has(p.qq) || seen(p.qq))))
     const names = (p) => [p.qq, p.alias, p.name].filter(Boolean)
     const all = personaOverview()
     const exact = all.filter((p) => names(p).includes(want))
@@ -223,7 +223,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   function lookupChat(chat, group = '') {
     const ownerPrivate = chat.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
     if (chat.kind !== 'group' && !ownerPrivate) return { ok: false, message: '这里看不了群印象' }
-    const all = chats()
+    const all = chats().filter(row => sameRoomAccount(row.chatId, chat.chatId))
     const want = String(group || '').trim()
     if (ownerPrivate && !want) return { ok: true, message: all.length ? '有印象的群：' + all.slice(0, 20).map((c) => `${c.name || '未命名'}(${roomId(c.chatId)})`).join('、') : '还没有群印象' }
     const c = ownerPrivate ? all.find((x) => roomId(x.chatId) === want || x.name === want) || all.find((x) => x.name.includes(want)) : all.find((x) => x.chatId === chat.chatId)

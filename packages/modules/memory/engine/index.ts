@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { ownerId, personRoom } from '../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isSharedRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { roomId, isPrivateRoom, isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dataDir } from '../../../../src/core/store/index.ts'
@@ -344,10 +344,10 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   /** 最近 hours 小时里她做过的事（经历 + 空间日记），新的在前。 */
-  function recentEvents(hours = 24, limit = 4, state = load()) {
+  function recentEvents(hours = 24, limit = 4, state = load(), accountRoom = '') {
     const since = Date.now() - hours * 3600_000
     // 整库只读一次：rememberedItem 默认参数会 load()，逐条传进去就是按条数读库
-    return state.items.filter((m) => rememberedItem(m, state) && isCurrent(m) && (m.source === 'event' || m.source === 'diary') && m.at >= since).sort((a, b) => b.at - a.at).slice(0, limit)
+    return state.items.filter((m) => (!accountRoom || sameRoomAccount(m.chatId, accountRoom)) && rememberedItem(m, state) && isCurrent(m) && (m.source === 'event' || m.source === 'diary') && m.at >= since).sort((a, b) => b.at - a.at).slice(0, limit)
   }
 
   function update(id, patch) {

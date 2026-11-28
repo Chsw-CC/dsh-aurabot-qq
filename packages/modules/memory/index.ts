@@ -1,4 +1,4 @@
-import { ownerRoom, primaryOwner, ownerId } from '../../../src/core/config/owners.ts'
+import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
 // 内置模块：记忆。她自己记下值得记的事、聊天时想起相关的、每天把聊天流水整理进长期记忆，还有每个人的小档案、相处经验、说话方式。
@@ -156,12 +156,12 @@ export function apply(ctx, config) {
     return [
       defineTool({
         name: 'lookup_person',
-        description: '查你对某个人的整体印象和人物关系。聊到不在眼前的人、别人问你觉得谁怎么样时用；具体的事用 recall_memory。who 写名字、称呼或 QQ 号。',
-        properties: { who: str('名字、称呼或 QQ 号') },
+        description: '查你对某个人的整体印象和人物关系。聊到不在眼前的人、别人问你觉得谁怎么样时用；具体的事用 recall_memory。who 写名字、称呼或用户 ID。',
+        properties: { who: str('名字、称呼或用户 ID') },
         required: ['who'],
         execute: async ({ who }) => memory.lookupPerson(chat, who, senders()),
       }),
-      ...(chat.kind === 'group' || String(chat.userId) === String(ownerId(ctx.root.config) || '') ? [defineTool({
+      ...(chat.kind === 'group' || isOwnerRoom(ctx.root.config, chat.chatId) ? [defineTool({
         name: 'chat_impression',
         description: chat.kind === 'group' ? '想一想你对这个群的印象：气氛、常聊什么、怎么相处。' : '查你对某个群的印象。group 写群号或群名，不写就列出有印象的群。',
         properties: chat.kind === 'group' ? {} : { group: str('群号或群名，可选') },
@@ -193,7 +193,7 @@ export function apply(ctx, config) {
         execute: async ({ query, period }) => {
           // 群聊 / 非主人私聊里只翻「这个人自己」的记忆，不能把主人的私事翻出来。
           // F2：群聊的 onlyAbout 必须是本轮说话的人（以前 chat.userId 为空 → 完全不按人物过滤，能翻到不在场的人）。
-          const owner = chat.kind === 'private' && String(chat.userId) === String(ownerId(ctx.root.config) || '')
+          const owner = isOwnerRoom(ctx.root.config, chat.chatId)
           const speakers = owner ? []
             : chat.kind === 'group'
               ? (hub.available ? hub.turnSenders(sessionId) : [])
@@ -203,7 +203,7 @@ export function apply(ctx, config) {
           const window = period ? parsePeriod(period) : null
           if (period && !window) return { ok: false, message: 'period 没认出来，写 2026-03-05 或 2026-03-01..2026-03-31' }
           const vectorHits = await memory.vectorHits(query)
-          const hits = await memory.recallAsync(String(query || ''), { about, onlyAbout, requireAbout: !owner, excludeAbout: owner ? '' : ownerId(ctx.root.config), includeGroup: owner, groupChatId: chat.kind === 'group' ? current : '', limit: 8, where: current + '（翻记忆）', vectorHits, period: window ?? undefined })
+          const hits = await memory.recallAsync(String(query || ''), { about, onlyAbout, requireAbout: !owner, includeGroup: owner, groupChatId: chat.kind === 'group' ? current : '', limit: 8, where: current + '（翻记忆）', vectorHits, period: window ?? undefined })
           return hits.length ? { ok: true, message: hits.map((h) => memoryLine(h.it)).join('；') } : { ok: true, message: '没想起相关的事' }
         },
       }),
