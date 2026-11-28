@@ -11,7 +11,6 @@ export function createSessionReset({
   chatLog,
   sessionToChat,
   turnState,
-  sessionTarget,
   bindings,
   clearSeed,
   stopTyping,
@@ -52,7 +51,6 @@ export function createSessionReset({
         const rec = mounted.get(key)
         if (rec) unmount(rec)
         mounted.delete(key)
-        sessionTarget.delete(key)
         clearSeed(key)
         clearSlowNotices(key)
         stopTyping(key)

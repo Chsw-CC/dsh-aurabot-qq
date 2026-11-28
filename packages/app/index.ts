@@ -2,6 +2,7 @@ import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
 import { createPluginJournal } from './runtime/journal.ts'
 import { createOutboundRuntime } from './runtime/outbound.ts'
+import { createMessageCounts } from './runtime/message-counts.ts'
 import { createTransport } from './runtime/transport.ts'
 import { createChatGateway } from './runtime/chat-gateway.ts'
 import { registerUpdateRoutes } from './panel/system/update.ts'
@@ -49,6 +50,7 @@ import { isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.t
 import { createDialogue } from '../../src/core/llm/session-turn.ts'
 import { createMediaAccess } from '../../src/core/message/media/media.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
+import { sessionStreamProxy } from '../../src/core/llm/usage/proxy.ts'
 import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
 import { createBotsAccessor } from '../../src/core/bot/instance/registry.ts'
 import { registerDebugRoutes } from './debug.ts'
@@ -175,9 +177,10 @@ export function apply(ctx) {
       : '')
   })
 
+  const messageCounts = createMessageCounts(dataDir(), logger.child('stats'))
   const sendEvents = createSendEvents(
     (name, data) => mods?.claim(name, data) ?? Promise.resolve(false),
-    (name, data) => mods?.emit(name, data),
+    (name, data) => { messageCounts.sent(data.elements); mods?.emit(name, data) },
   )
   let hub = null
   let dangerGuard = null // 危险命令确认（security.dangerConfirm 开着才生效）
@@ -195,7 +198,10 @@ export function apply(ctx) {
     emit: (event, payload) => mods?.emit(event, payload),
     hasListeners: event => mods?.hasListeners(event) ?? false,
     emitAsync: (event, data) => mods?.emitAsync(event, data) ?? Promise.resolve(), sendEvents,
-    beforeMessage: gateway.beforeMessage,
+    beforeMessage: (bot, message) => {
+      if (message.userId !== bot.selfId) messageCounts.stats.bump('received')
+      return gateway.beforeMessage(bot, message)
+    },
     beforeEvent: (event, data, bot) => mods?.has('chat') ? gateway.beforeEvent(event, data, bot) : undefined,
     respond: session => {
       const claimed = mods?.has('chat') && gateway.respond(session, adapterRegistry)
@@ -258,6 +264,7 @@ export function apply(ctx) {
     }),
   })
   hub = engines.router
+  ctx.on('llm/stream', sessionStreamProxy(id => hub.chatOfSession(id), id => ctx.sessions?.get(id)?.header?.parentSession))
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
   const { send, readBody, readRaw, query, answer, route, panelBlocked, adminHostBlocked, csrfBlocked, isLoopbackAddr } = http
   const { outbound, wirePolicySources, deliverModule } = createOutboundRuntime({ getConfig, logger, hub, use })
@@ -466,6 +473,7 @@ export function apply(ctx) {
     dangerGuard?.dispose()
     approvalRelay?.dispose()
     closeQuoteHistory()
+    messageCounts.stats.save(true)
     directory.close()
     hub.dispose()
     closeUsage()
@@ -490,7 +498,7 @@ export function apply(ctx) {
         return { label: row.nickname || row.selfId || row.id, platform: row.platform, route: '/ext/' + moduleId + (instance ? '/i/' + instance : '') + '/faces' }
       }),
       problem: connectionProblem(),
-      stats: hub.stats(),
+      stats: { ...messageCounts.stats.value, errors: hub.stats().errors || 0 },
       // 模块关着时给个空壳，面板照常显示
       mood: moodSummary,
       stickers: { count: use('stickers')?.count?.() ?? 0 },

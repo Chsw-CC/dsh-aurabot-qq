@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createImageGen, minimaxImageBody, minimaxBaseUrl, minimaxImageKey, MINIMAX_IMAGE_MODELS } from '../../packages/modules/imagegen/engine.ts'
 import { normalize } from '../../src/core/config/index.ts'
-import imagegenModule from '../../packages/modules/imagegen/index.ts'
+import { hostCtx } from '../helpers/chat-facade.js'
+import { apply as installImageGen } from '../../packages/modules/imagegen/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 const log = { info() {}, warn() {}, debug() {} }
@@ -200,14 +201,11 @@ test('draw_image：count 多张时逐张发送、存盘、给编号', async (t) 
     canSeeImages: async () => false,
     lastTextOf: () => '',
   }
-  imagegenModule.setup({
-    config: () => cfg,
-    log,
-    dsh: {},
-    lazy: () => ({}),
-    route() {},
-    tool: (fn) => { build = fn },
-    core: { hub, local: { active: () => false } },
+  installImageGen({
+    root: { config: cfg, read: () => cfg }, logger: log, harness: {},
+    effect() {}, provide() {}, prompt() {}, on() {}, lazy: () => ({}),
+    server: { get() {}, post() {} }, tool: fn => { build = fn },
+    ...hostCtx({ hub, local: { active: () => false } }),
   })
   const tool = build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'minimax-test' })
   assert.ok(tool.parameters.properties.count, '工具要暴露 count')

@@ -1,10 +1,3 @@
-// 用量记账的去重口径：一次模型调用最多记一行，聊天回合和后台任务两路不重叠。
-//
-// 这是 PR 评审要的那条保证：
-//   · 后台任务走 askModel → llm.stream，只在流结束时按「最后一次 usage」记一行；
-//     适配器分片上报多个 usage 块也只记一次。
-//   · 聊天回合走 DSH 会话的 assistant/message 事件（hub 里记），askModel 不参与聊天回合，
-//     所以同一次调用不会被两路各记一遍。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -78,8 +71,7 @@ test('流报错也记（已经计费了），但仍然只有一行', async () =>
   assert.equal(moduleRuns(after.modules, '表情包') - moduleRuns(before.modules, '表情包'), 1)
 })
 
-test('聊天回合与后台任务口径互斥：各模块加起来正好等于总调用数', () => {
-  // 会话事件那一路的入参形状：hub 在 assistant/message 上按 { module: 聊天, chat, model, usage } 记
+test('按会话汇总的调用数与总量一致', () => {
   const before = snap()
   usage.recordUsage({ module: usage.moduleLabel('group:1#qq/adapter-qq-onebot-v11'), chat: 'group:1#qq/adapter-qq-onebot-v11', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
   const after = snap()
@@ -87,4 +79,34 @@ test('聊天回合与后台任务口径互斥：各模块加起来正好等于�
   assert.equal(moduleRuns(after.modules, '聊天') - moduleRuns(before.modules, '聊天'), 1)
   const sum = after.modules.reduce((n, m) => n + m.runs, 0)
   assert.equal(sum, after.runs, '各模块的调用数加起来必须等于总调用数，说明没有重复计入')
+})
+
+test('代理区分并发会话与后台请求，提前退出仍结算最后一次用量', async () => {
+  const { sessionStreamProxy, modelProxy } = await import('../../src/core/llm/usage/proxy.ts')
+  const hook = sessionStreamProxy(id => id === 'owned' ? 'private:test' : '', id => id === 'child' ? 'owned' : undefined)
+  const upstream = { async *[Symbol.asyncIterator]() {
+    yield { type: 'usage', usage: { inputTokens: 90, outputTokens: 10 } }
+    yield { type: 'usage', usage: { inputTokens: 100, outputTokens: 20 } }
+  }}
+  const llm = { stream: p => hook(p, () => upstream) }
+  const before = snap()
+  const consume = async stream => { for await (const _ of stream) { /* consume */ } }
+  const stop = async stream => { for await (const _ of stream) break }
+  await Promise.all([consume(llm.stream({ sessionId: 'other' })), consume(llm.stream({ sessionId: 'child' })),
+    stop(modelProxy(llm, { module: '记忆' }).stream({ sessionId: 'owned' }))])
+  assert.equal(snap().runs - before.runs, 2)
+  assert.equal(snap().tokens - before.tokens, 220)
+})
+
+test('媒体服务重复轮询同一任务只入账一次，未返回 token 的响应原样交付', async () => {
+  const { providerFetch } = await import('../../src/core/llm/usage/proxy.ts')
+  const before = snap()
+  const json = { usage: { input_tokens: 7, output_tokens: 3 } }
+  const request = providerFetch({ module: '视频', id: 'poll-test' }, async () => Response.json(json))
+  assert.deepEqual(await (await request('https://example.invalid')).json(), json)
+  assert.deepEqual(JSON.parse(await (await request('https://example.invalid')).text()), json)
+  const audio = providerFetch({ module: '语音合成' }, async () => new Response(new Uint8Array([1,2])))
+  assert.deepEqual(new Uint8Array(await (await audio('https://example.invalid')).arrayBuffer()), new Uint8Array([1,2]))
+  assert.equal(snap().runs - before.runs, 1)
+  assert.equal(snap().tokens - before.tokens, 10)
 })

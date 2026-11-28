@@ -1,3 +1,4 @@
+import { providerFetch } from '../../../src/core/llm/usage/proxy.ts'
 export const ASR_PRESETS = {
   siliconflow: {
     name: '硅基流动',
@@ -63,7 +64,7 @@ export async function transcribeAudio(buffer: Buffer, voice, log, {
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`
   const timeout = AbortSignal.timeout(timeoutMs)
   const started = Date.now()
-  const r = await fetchImpl(`${c.baseUrl}/audio/transcriptions`, {
+  const r = await providerFetch({ module: '语音识别', model: c.model, provider: c.provider }, fetchImpl)(`${c.baseUrl}/audio/transcriptions`, {
     method: 'POST',
     headers,
     body: form,

@@ -1,10 +1,12 @@
+import { randomUUID } from 'node:crypto'
+import { providerFetch } from '../../../src/core/llm/usage/proxy.ts'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { extname, isAbsolute, join } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fetchImage } from '../../../src/core/net/index.ts'
 
-type RequestJsonOptions = Partial<Record<'label' | 'method' | 'headers' | 'body' | 'timeoutMs' | 'retry' | 'signal', any>>
+type RequestJsonOptions = Partial<Record<'label' | 'method' | 'headers' | 'body' | 'timeoutMs' | 'retry' | 'signal' | 'request', any>>
 
 /** 脚本的返回值统一成文件路径：字符串或 { file }。 */
 export const videoFile = (r) => String(typeof r === 'string' ? r : r?.file || '').trim()
@@ -127,11 +129,11 @@ async function download(url: string, cfg, signal: AbortSignal) {
 }
 
 /** 普通 JSON 请求（创建/轮询用；不经过 SSRF 闸，兼容自建局域网接口）。 */
-async function requestJson(url, { label = '请求', method = 'GET', headers = {}, body, timeoutMs = 60_000, retry = false, signal } : RequestJsonOptions = {}) {
+async function requestJson(url, { label = '请求', method = 'GET', headers = {}, body, timeoutMs = 60_000, retry = false, signal, request = fetch } : RequestJsonOptions = {}) {
   const attempts = retry ? 3 : 1
   let lastError = null
   for (let i = 1; i <= attempts; i++) {
-    const r = await fetch(url, { method, headers, body, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) })
+    const r = await request(url, { method, headers, body, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) })
     const raw = await r.text().catch(() => '')
     let json = null
     try { json = JSON.parse(raw) } catch (error) {}
@@ -158,8 +160,9 @@ export async function minimaxGenerate({ prompt, seconds, image, cfg, log, timeou
   const body = minimaxBody({ prompt, seconds, image: ref, cfg })
 
   log?.info?.(`MiniMax ${body.model} ${body.resolution} ${body.duration}s ${body.ratio}${ref ? ' +首帧' : ''}，提交任务…`)
+  const request = providerFetch({ module: '视频', provider: 'minimax', model: m.model, id: randomUUID() })
   const created = await requestJson(base + '/v2/video_generation', {
-    signal, label: '创建任务',
+    request, signal, label: '创建任务',
     method: 'POST',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -172,7 +175,7 @@ export async function minimaxGenerate({ prompt, seconds, image, cfg, log, timeou
   for (;;) {
     await delay(pollMs, undefined, { signal })
     const q = await requestJson(`${base}/v2/query/video_generation/${encodeURIComponent(taskId)}`, {
-      signal, label: '查询任务',
+      request, signal, label: '查询任务',
       retry: true,
       headers: { authorization: 'Bearer ' + key },
       timeoutMs: 30_000,
@@ -199,8 +202,9 @@ export async function customGenerate({ prompt, seconds, image, cfg, log, timeout
   const parts = customRequestParts({ prompt, seconds, image: ref, cfg })
 
   log?.info?.('提交自定义视频任务…')
+  const request = providerFetch({ module: '视频', provider: 'custom', id: randomUUID() })
   const created = await requestJson(parts.createUrl, {
-    signal, label: '创建任务',
+    request, signal, label: '创建任务',
     method: parts.method,
     headers: { 'content-type': 'application/json', ...parts.headers },
     body: parts.method === 'POST' ? parts.body : undefined,
@@ -216,7 +220,7 @@ export async function customGenerate({ prompt, seconds, image, cfg, log, timeout
   for (;;) {
     await delay(pollMs, undefined, { signal })
     const qUrl = fillUrl(c.queryUrl, { taskId, reqid: '' })
-    const json = await requestJson(qUrl, { signal, label: '查询任务', headers: parts.headers, timeoutMs: 30_000, retry: true })
+    const json = await requestJson(qUrl, { request, signal, label: '查询任务', headers: parts.headers, timeoutMs: 30_000, retry: true })
     const status = String(dotted(json, c.statusPath || 'status') || '')
     if (status === okValue) {
       const outUrl = dotted(json, c.urlPath || 'content.url')

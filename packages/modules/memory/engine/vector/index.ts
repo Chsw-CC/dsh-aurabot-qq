@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { STATUS_CODES } from 'node:http'
-import { recordRetrievalUsage } from '../../../../../src/core/llm/usage/usage.ts'
+import { providerFetch } from '../../../../../src/core/llm/usage/proxy.ts'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { createLocalVectorIndex } from './vector-local.ts'
 import type { VectorIndex } from '../../../../../src/types/memory.ts'
@@ -170,7 +170,7 @@ export function createVectorIndex({ getConfig, log, fetchImpl = globalThis.fetch
         const input = texts.map((text) => String(text || ''))
         const body: Record<string, any> = { model: c.model, input }
         if (c.dimensions) body.dimensions = c.dimensions
-        const response = await fetchImpl(`${c.baseUrl}/embeddings`, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal, redirect: 'error' })
+        const response = await providerFetch({ module: '记忆', task: '生成记忆向量', model: c.model }, fetchImpl)(`${c.baseUrl}/embeddings`, { method: 'POST', headers, body: JSON.stringify(body), signal: controller.signal, redirect: 'error' })
         if (!response.ok) {
           // 服务正文可能回显凭证或记忆；只使用 HTTP 状态与标准状态名。
           const status = Number.isInteger(response.status) ? response.status : null
@@ -185,7 +185,6 @@ export function createVectorIndex({ getConfig, log, fetchImpl = globalThis.fetch
           if (error instanceof SyntaxError) throw new Error('向量响应不是有效 JSON')
           throw error
         }
-        recordRetrievalUsage('生成记忆向量', c.model, json?.usage)
         if (!current(c)) return []
         if (!Array.isArray(json?.data) || json.data.length !== texts.length) throw new Error('向量数量不符')
         const rows = [...json.data]

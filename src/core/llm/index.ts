@@ -3,7 +3,8 @@
 import { runToolTurn, type ToolTurn } from './tool-turn.ts'
 import { randomUUID } from 'node:crypto'
 import { cleanText } from '../support/util/text.ts'
-import { recordUsage, moduleLabel } from './usage/usage.ts'
+import { modelProxy } from './usage/proxy.ts'
+import { moduleLabel } from './usage/usage.ts'
 
 type ModelReasoningOptions = Partial<Record<'refresh', any>>
 
@@ -146,29 +147,21 @@ const isUnsupportedTemperature = (error) => {
 let lastEmpty = ''
 export const lastEmptyInfo = () => lastEmpty
 
-async function runStream (llm, params, onUsage) {
+async function runStream (llm, params) {
   let out = ''
   const types: Record<string, any> = {}
   let finish = ''
-  let usage = null
-  try {
-    for await (const chunk of llm.stream(params)) {
-      if (!chunk) continue
-      types[chunk.type] = (types[chunk.type] || 0) + 1
-      // 有的适配器会分片上报用量：只留最后一次，保证「一次调用只记一行」，不会重复计费
-      if (chunk.type === 'usage') usage = chunk.usage
-      if (chunk.type === 'finish') finish = JSON.stringify(chunk.reason || {}).slice(0, 120)
-      if (chunk.type === 'text-delta') out += chunk.text
-      if (chunk.type === 'finish' && chunk.reason && chunk.reason.kind === 'error') {
-        const f = chunk.reason.failure || {}
-        const error = new Error('模型报错：' + (f.message || f.code || '未知'))
-        if (f.code) (error as Error & { code?: string }).code = f.code
-        throw error
-      }
+  for await (const chunk of llm.stream(params)) {
+    if (!chunk) continue
+    types[chunk.type] = (types[chunk.type] || 0) + 1
+    if (chunk.type === 'finish') finish = JSON.stringify(chunk.reason || {}).slice(0, 120)
+    if (chunk.type === 'text-delta') out += chunk.text
+    if (chunk.type === 'finish' && chunk.reason && chunk.reason.kind === 'error') {
+      const f = chunk.reason.failure || {}
+      const error = new Error('模型报错：' + (f.message || f.code || '未知'))
+      if (f.code) (error as Error & { code?: string }).code = f.code
+      throw error
     }
-  } finally {
-    // 报错也已经计费了，所以在 finally 里记，且一次调用最多一行；记的是数字，不含聊天内容
-    if (usage && onUsage) { try { onUsage(usage) } catch (error) {} }
   }
   if (!out.trim()) lastEmpty = `结束原因 ${finish || '无'}，数据块 ${JSON.stringify(types)}`
   return out.trim()
@@ -245,20 +238,20 @@ export async function askModel (dsh, o: AskModelOptions): Promise<string> {
   let widened = false
   let temperatureTried = false
   // 记用量：模块名由调用方给（模块 API 会自动带上自己的 id），没给就算后台任务
-  const onUsage = (usage) => recordUsage({ module: moduleLabel(o.module || 'background'), task: o.usageTask, provider: t.provider, model: t.model, usage })
+  const proxy = modelProxy(llm, { module: moduleLabel(o.module || 'background'), task: o.usageTask, provider: t.provider, model: t.model })
   if (o.turn?.available().length) {
-    return runToolTurn(llm, {
+    return runToolTurn(proxy, {
       ...base,
       ...(temperature !== undefined && !temperatureUnsupported(t.provider, t.model) && { temperature }),
       ...(effort && { reasoningEffort: effort }),
-    }, o.turn, onUsage)
+    }, o.turn)
   }
   for (let attempt = 0; ; attempt++) {
     const params = { ...base }
     if (temperature !== undefined && !temperatureUnsupported(t.provider, t.model)) params.temperature = temperature
     if (effort) params.reasoningEffort = effort
     try {
-      const out = await runStream(llm, params, onUsage)
+      const out = await runStream(proxy, params)
       // 推理模型可能把输出预算全花在思考上，一个字没写：放宽预算再试一次
       if (out || widened) return out
       widened = true

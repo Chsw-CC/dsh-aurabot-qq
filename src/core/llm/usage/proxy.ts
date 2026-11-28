@@ -1,0 +1,76 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { moduleLabel, recordUsage, type RecordUsageOptions } from './usage.ts'
+
+const directDispatch = new AsyncLocalStorage<boolean>()
+type Usage = RecordUsageOptions['usage']
+type Attribution = Omit<RecordUsageOptions, 'usage' | 'id' | 'at'>
+
+async function* meter<T extends { type?: string; usage?: Usage }>(stream: AsyncIterable<T>, source: Attribution) {
+  let last: Usage
+  try {
+    for await (const chunk of stream) {
+      if (chunk?.type === 'usage' && chunk.usage) last = chunk.usage
+      yield chunk
+    }
+  } finally {
+    if (last) recordUsage({ ...source, usage: last })
+  }
+}
+
+export function modelProxy(llm, source: Attribution) {
+  return { stream: params => meter<any>(directDispatch.run(true, () => llm.stream(params)), source) }
+}
+
+export function sessionStreamProxy(chatOfSession: (id: string) => string, parentOf?: (id: string) => string | undefined) {
+  function owningChat(id?: string) {
+    const seen = new Set<string>()
+    while (id && !seen.has(id)) {
+      seen.add(id)
+      const chat = chatOfSession(id)
+      if (chat) return chat
+      id = parentOf?.(id)
+    }
+  }
+  return (options, next) => {
+    let chat: string | undefined
+    if (!directDispatch.getStore()) {
+      try { chat = owningChat(options.sessionId) } catch { /* Session metadata can disappear during disposal. */ }
+    }
+    const upstream = next()
+    return chat ? meter(upstream, { chat, module: moduleLabel(chat), provider: options.provider, model: options.model }) : upstream
+  }
+}
+
+type HttpAttribution = Pick<RecordUsageOptions, 'module' | 'provider' | 'model' | 'task' | 'id'>
+
+export function providerFetch(source: HttpAttribution, transport: typeof fetch = (...args) => globalThis.fetch(...args)): typeof fetch {
+  return async (input, init) => {
+    const response = await transport(input, init)
+    let settled = false
+    function account(payload) {
+      const u = payload?.usage ?? payload?.usageMetadata
+      if (settled || !u || typeof u !== 'object') return
+      const output = u.output_tokens ?? u.completion_tokens ?? u.candidatesTokenCount ?? 0
+      const input = u.input_tokens ?? u.prompt_tokens ?? u.promptTokenCount ?? (Number.isSafeInteger(u.total_tokens) ? Math.max(0, u.total_tokens - output) : 0)
+      const cached = u.input_tokens_details?.cached_tokens ?? u.prompt_tokens_details?.cached_tokens ?? u.cachedContentTokenCount ?? 0
+      if (input || output || cached) {
+        recordUsage({ ...source, usage: { inputTokens: input, outputTokens: output, cacheReadTokens: cached } })
+        settled = true
+      }
+    }
+    return new Proxy(response, {
+      get(target, key) {
+        if (key === 'json') return async () => { const json = await target.json(); account(json); return json }
+        if (key === 'text') return async () => {
+          const raw = await target.text()
+          if (raw.includes('"usage"') || raw.includes('"usageMetadata"')) {
+            try { account(JSON.parse(raw)) } catch { /* A provider may return plain text. */ }
+          }
+          return raw
+        }
+        const value = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+  }
+}

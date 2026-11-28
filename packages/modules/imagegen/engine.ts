@@ -1,3 +1,4 @@
+import { providerFetch } from '../../../src/core/llm/usage/proxy.ts'
 // 生图：OpenAI 兼容、自定义接口，以及实验性 Codex 订阅接法。
 //   ① openai —— 兼容 OpenAI /v1/images/generations 的服务（硅基流动、通义万相兼容层、本地 ComfyUI / SD WebUI 的 OpenAI 代理……）
 //   ② custom —— 自己填接口：GET / POST、URL 模板（{prompt} 占位）、自定义参数名、从返回 JSON 里按路径取图
@@ -304,7 +305,7 @@ async function valueToBuffer (v) {
 export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAuth, upstream }: { getConfig: () => any; log: any; local?: any; dsh?: any; fetchImpl?: any; codexAuth?: any; upstream?: any }) {
   const fetch: (input: any, init?: any) => Promise<any> = fetchImpl || ((...args: Parameters<typeof globalThis.fetch>) => globalThis.fetch(...args))
   const auth = codexAuth || createCodexAuth({ log, fetchImpl: fetch })
-  const viaCodex = createCodexImage({ auth, fetchImpl: fetch, log })
+  const viaCodex = createCodexImage({ auth, fetchImpl: providerFetch({ module: '生图', provider: 'codex' }, fetch), log })
   async function generate(prompt, { format, shape, image, images, size, count, onRetry } : GenerateOptions = {}) {
     const cfg = getConfig()
     const config = cfg.imageGen
@@ -399,7 +400,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     if (req.images.length > 16) throw new Error('MiniMax H3 最多支持 16 张参考图')
     let r
     try {
-      r = await fetch(`${base}/v1/images/${req.endpoint}`, {
+      r = await providerFetch({ module: '生图', provider: 'minimax', model: c.model }, fetch)(`${base}/v1/images/${req.endpoint}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         body: JSON.stringify(req.body),
@@ -451,7 +452,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     let r, j
     let retries = 0
     for (;;) {
-      try { r = await fetch(`${base}/images/${image ? 'edits' : 'generations'}`, { method: 'POST', headers, body: requestBody || JSON.stringify(body), signal: AbortSignal.timeout(180000) }) } catch (error) { error.imageRequestFailed = true; error.imageNetworkFailure = true; throw error }
+      try { r = await providerFetch({ module: '生图', provider: 'openai', model: c.model }, fetch)(`${base}/images/${image ? 'edits' : 'generations'}`, { method: 'POST', headers, body: requestBody || JSON.stringify(body), signal: AbortSignal.timeout(180000) }) } catch (error) { error.imageRequestFailed = true; error.imageNetworkFailure = true; throw error }
       j = await r.json().catch(() => ({}))
       if (r.ok) break
       const message = j?.error?.message || j?.message || `HTTP ${r.status}`
@@ -485,7 +486,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     const req = customRequest(c, prompt, image, refs)
     log.info(`生图请求：${req.method} ${image ? '（含参考图）' : req.url.slice(0, 160)}`)
     let r
-    try { r = await fetch(req.url, {
+    try { r = await providerFetch({ module: '生图', provider: 'custom', model: c.model }, fetch)(req.url, {
       method: req.method,
       headers: req.headers,
       body: req.body,

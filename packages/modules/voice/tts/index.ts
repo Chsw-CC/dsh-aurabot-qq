@@ -1,3 +1,4 @@
+import { providerFetch } from '../../../../src/core/llm/usage/proxy.ts'
 import { createKeyRouter, rateMeta } from '../../../../src/core/config/state/key-pool.ts'
 export const runCloud = createKeyRouter()
 // 文字 → 语音文件。
@@ -194,7 +195,7 @@ async function saySynth (text) {
 // ---------- 本地 / 自建 TTS 服务（地址是主人自己填的，所以允许 127.0.0.1） ----------
 
 async function fetchAudio(url, init, timeoutMs = 120000) {
-  const r = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+  const r = await providerFetch({ module: '语音合成' })(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
   if (!r.ok) throw new Error(`HTTP ${r.status}：${(await r.text().catch(() => '')).slice(0, 120)}`)
   const buf = Buffer.from(await r.arrayBuffer())
   if (buf.length < 400) throw new Error('返回的音频太短：' + buf.toString('utf8').slice(0, 120))
@@ -259,7 +260,7 @@ export async function breezeSynth(text, c : BreezeSynthOptions = {}) {
   const timeout = Number(c.timeoutMs) || 60000
   let r
   try {
-    r = await fetch(url, {
+    r = await providerFetch({ module: '语音合成' })(url, {
       method: 'POST', redirect: 'error',
       headers: { 'xi-api-key': key, accept: 'application/json, audio/*', 'content-type': 'application/json' },
       body: JSON.stringify(body),
@@ -296,7 +297,7 @@ async function breezeLocal(text, c, base) {
   const timeout = Number(c.timeoutMs) || 60000
   let r
   try {
-    r = await fetch(`${base}/v1/audio/speech`, { method: 'POST', body: form, signal: AbortSignal.timeout(timeout) })
+    r = await providerFetch({ module: '语音合成' })(`${base}/v1/audio/speech`, { method: 'POST', body: form, signal: AbortSignal.timeout(timeout) })
   } catch (error) {
     throw new Error(`Breeze 本地服务连不上（${base}）：${error.message}`)
   }
@@ -376,7 +377,7 @@ export async function httpSynth(text, c) {
   const keyed = Object.values(headers).some(v => v.includes('{apiKey}'))
   if (keyed && (!c.accountKey || new URL(target).protocol !== 'https:' || new URL(target).origin !== c.keyOrigin)) throw new Error('请在此 HTTPS 服务的「多账号设置」中添加密钥')
   if (keyed) for (const h of Object.keys(headers)) headers[h] = headers[h].split('{apiKey}').join(c.accountKey)
-  const r = await fetch(target, { method, headers, body, ...(keyed && { redirect: 'error' }), signal: AbortSignal.timeout(120000) })
+  const r = await providerFetch({ module: '语音合成' })(target, { method, headers, body, ...(keyed && { redirect: 'error' }), signal: AbortSignal.timeout(120000) })
   if (!r.ok && keyed) { await r.body?.cancel().catch(() => {}); throw Object.assign(new Error(`HTTP ${r.status}`), rateMeta(r)) }
   if (!r.ok) throw new Error(`HTTP ${r.status}：${(await r.text().catch(() => '')).slice(0, 160)}`)
 
@@ -462,7 +463,7 @@ export async function volcanoSynth(text, c) {
   // 语速 1.0 就不传，省得某些音色不认这个字段
   if (Math.abs(speed - 1) > 0.001) audioParams.speech_rate = Math.round((speed - 1) * 100)
 
-  const r = await fetch(VOLCANO_URL, {
+  const r = await providerFetch({ module: '语音合成', provider: 'volcano' })(VOLCANO_URL, {
     method: 'POST', redirect: 'error',
     headers: {
       'content-type': 'application/json',
@@ -540,7 +541,7 @@ export async function minimaxSynth(text, c : MinimaxSynthOptions = {}) {
   const emotion = String(c.emotion || 'auto').trim()
   if (emotion && emotion !== 'auto') voiceSetting.emotion = emotion
 
-  const r = await fetch(`${base}/v1/t2a_v2`, {
+  const r = await providerFetch({ module: '语音合成', provider: 'minimax' })(`${base}/v1/t2a_v2`, {
     method: 'POST', redirect: 'error',
     headers: {
       'content-type': 'application/json',

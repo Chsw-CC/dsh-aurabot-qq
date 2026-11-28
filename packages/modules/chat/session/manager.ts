@@ -18,7 +18,6 @@ export function createSessionManager({
   groupNames,
   systemFailures,
   sessionToChat,
-  sessionTarget,
   checkTurn,
   assertActive,
   isDisposed,
@@ -359,7 +358,6 @@ export function createSessionManager({
     }
     sessionToChat.set(sessionKey(sid), chat.chatId)
     sessionPersona.set(sessionKey(sid), pnow())
-    if (target) sessionTarget.set(sessionKey(sid), { provider: target.provider, model: target.model })
     mount(agent, chat, level)
     sessionFailures.delete(chat.chatId)
     return { agent, sessionId: sid, level }

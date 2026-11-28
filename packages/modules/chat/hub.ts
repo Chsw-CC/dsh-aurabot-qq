@@ -85,7 +85,6 @@ export function createHub({
   const { pnow, map, sessionPersona, memoryResetAt, filterHistory } = store
 
   const sessionToChat = new Map() // sessionKey → chatId
-  const sessionTarget = new Map() // sessionKey → { provider, model }：记 token 用量时按这次会话用的模型计价
   const turnState = new Map()
 
   const systemStarting = new Set() // 建会话和恢复期间，同一个聊天只能有一个调用
@@ -306,7 +305,6 @@ export function createHub({
     groupNames,
     systemFailures,
     sessionToChat,
-    sessionTarget,
     checkTurn,
     assertActive,
     isDisposed,
@@ -485,7 +483,6 @@ export function createHub({
     chatLog,
     sessionToChat,
     turnState,
-    sessionTarget,
     bindings,
     clearSeed,
     stopTyping,
@@ -534,7 +531,6 @@ export function createHub({
     isDisposed,
     selfId: () => activity.selfId,
     sessionToChat,
-    sessionTarget,
     store,
     findSession,
     turnState,

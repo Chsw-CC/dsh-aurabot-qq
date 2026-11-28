@@ -149,6 +149,8 @@ export function createOutbound(deps: OutboundDeps) {
       }
       bump('sent')
       if (message.some(part => part.type === 'voice')) bump('voice')
+      if (message.some(part => part.type === 'image')) bump('images')
+      if (message.some(part => part.type === 'video')) bump('videos')
       recordDeliveryTypes(chatId, message)
       if (outputScope.getStore()?.chatId === chatId) outputScope.getStore().sent++
       settleOutbound(verdict, 'sent')

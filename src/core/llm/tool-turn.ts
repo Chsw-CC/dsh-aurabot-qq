@@ -62,7 +62,6 @@ export async function runToolTurn(
   llm: Stream,
   base: LlmParams,
   turn: ToolTurn,
-  onUsage: (usage: unknown) => void,
 ) {
   const messages = [...base.messages]
   const completed = new Map<string, { key: string; result: Awaited<ReturnType<typeof execute>> }>()
@@ -73,23 +72,17 @@ export async function runToolTurn(
     const blocks = new Map<number, Block>()
     let text = '',
       replayState: unknown,
-      usage: unknown,
       finished = ''
-    try {
-      for await (const chunk of llm.stream({ ...base, messages, tools })) {
-        if (!turn.active()) throw Error('会话已结束')
-        if (chunk.type === 'text-delta') text += chunk.text || ''
-        if (chunk.type === 'block-end' && chunk.block) blocks.set(chunk.index ?? blocks.size, chunk.block)
-        if (chunk.type === 'usage') usage = chunk.usage
-        if (chunk.type === 'finish') {
-          finished = chunk.reason?.kind || ''
-          if (finished === 'error' || finished === 'aborted')
-            throw Error(chunk.reason?.failure?.message || '模型回合中止')
-          replayState = chunk.replayState
-        }
+    for await (const chunk of llm.stream({ ...base, messages, tools })) {
+      if (!turn.active()) throw Error('会话已结束')
+      if (chunk.type === 'text-delta') text += chunk.text || ''
+      if (chunk.type === 'block-end' && chunk.block) blocks.set(chunk.index ?? blocks.size, chunk.block)
+      if (chunk.type === 'finish') {
+        finished = chunk.reason?.kind || ''
+        if (finished === 'error' || finished === 'aborted')
+          throw Error(chunk.reason?.failure?.message || '模型回合中止')
+        replayState = chunk.replayState
       }
-    } finally {
-      if (usage) onUsage(usage)
     }
     const content = [...blocks.entries()].sort(([a], [b]) => a - b).map(([, v]) => v)
     const calls = content.filter(isCall)

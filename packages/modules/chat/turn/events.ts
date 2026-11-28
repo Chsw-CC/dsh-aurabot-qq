@@ -1,7 +1,6 @@
 import { withChatSettings } from '../context/settings.ts'
 import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { sessionKey, assistantReplyText, SOURCE_KIND } from '../context/context.ts'
-import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
 import { personaScope } from '../../../../src/persona/personas.ts'
 import {
   reasoningOf,
@@ -20,7 +19,6 @@ export function createTurnEvents({
   isDisposed,
   selfId,
   sessionToChat,
-  sessionTarget,
   store,
   findSession,
   turnState,
@@ -56,9 +54,6 @@ export function createTurnEvents({
     const found = sessionToChat.has(key) ? null : findSession(key)
     const chatId = sessionToChat.get(key) || found?.chatId
     if (!chatId || !event) return
-    try {
-      recordSessionUsage(key, chatId, event, sessionTarget.get(key))
-    } catch {}
     return personaScope.run(sessionPersona.get(key) || pnow(), () =>
       withChatSettings(chatId, () => onPersonaSessionEvent(key, chatId, event)),
     )

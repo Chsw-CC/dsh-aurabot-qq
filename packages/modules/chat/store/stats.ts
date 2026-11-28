@@ -5,14 +5,16 @@ export interface HubStats {
   received: number
   sent: number
   voice: number
+  images: number
+  videos: number
   stickers: number
   errors: number
   day: string
 }
 
-const KEYS = ['received', 'sent', 'voice', 'stickers', 'errors'] as const
+const KEYS = ['received', 'sent', 'voice', 'stickers', 'images', 'videos', 'errors'] as const
 
-const empty = (day: string): HubStats => ({ received: 0, sent: 0, voice: 0, stickers: 0, errors: 0, day })
+const empty = (day: string): HubStats => ({ received: 0, sent: 0, voice: 0, stickers: 0, images: 0, videos: 0, errors: 0, day })
 
 export function createStats ({ file, log }) {
   let value: HubStats = (() => {
@@ -35,6 +37,7 @@ export function createStats ({ file, log }) {
   let timer = null
 
   function save (force = false) {
+    if (force && timer) { clearTimeout(timer); timer = null }
     if (!dirty && !force) return
     dirty = false
     try { writeJson(file, value) } catch (error) { log.debug('今日统计写盘失败：', error.message) }
