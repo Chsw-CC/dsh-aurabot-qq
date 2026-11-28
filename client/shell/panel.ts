@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
-import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById } from '../core/nav.ts'
+import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
@@ -437,6 +437,8 @@ function AurabotPage() {
   return h('div', { className: 'ab-root' },
     h(PanelLayout, { navigation: h(NavBar, {
         tabs, cur: curTab, go,
+        footer: h('button', { type: 'button', className: 'ab-nav-status', onClick: () => go('bots') },
+          h('i', { className: cx('ab-dot', status.cls) }), h('span', null, conn ? `${online.length} 个机器人在线` : '没有机器人在线'), h('b', null, 'v' + st.version)),
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
           if (!t.flag && !t.flagFn) return null
@@ -444,7 +446,13 @@ function AurabotPage() {
           return h('i', { className: cx('ab-dot', flag && 'ok'), title: flag ? '开着' : '关着' })
         },
       }) },
-      h('div', { className: 'ab-hero' },
+      h('div', { className: 'ab-topbar' },
+        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, h('span', null, navGroupOf(curTab).label), h('span', { 'aria-hidden': true }, '/'), h('b', { 'aria-current': 'page' }, curTab.label)),
+        h('div', { className: 'ab-spacer' }),
+        curTab.id === 'overview' ? null : h(Fragment, null,
+          h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
+          h('label', { className: 'ab-switch-row' }, h('span', null, '总开关'), h(Switch, { on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
+      curTab.id !== 'overview' ? null : h('div', { className: 'ab-hero' },
         h('button', { type: 'button', className: 'ab-avatar-btn', title: '点击换头像', onClick: () => pickAvatar(toast, reload) }, h('img', { className: 'ab-avatar', src: avatarSrc(st), alt: '头像' }), h('span', { className: 'ab-avatar-tip' }, '换头像')),
         h('div', { className: 'ab-hero-main' },
           h('h1', null, '大肥鱼'),

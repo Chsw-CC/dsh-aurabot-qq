@@ -62,10 +62,18 @@ const NAV_ALIAS = {
   pet: '桌宠 宠物 悬浮窗 气泡 electron', local: '本地 接口 sd sovits', browser: '浏览器 侧边 侧边栏 ego 共享 独立窗口', security: '安全 防护 ssrf 内网 图片 下载', modules: '扩展 自己写 模板 安全模式', market: '模块 市场 插件 社区 下载 安装 桌宠 群管', logs: '日志 报错', about: '关于 关于我们 版本 许可 鸣谢 开源', backup: '备份 恢复 换电脑 迁移 导入 导出',
 }
 
-function NavBar({ tabs, cur, go, mark }) {
+const readFolded = (): string[] => { try { return JSON.parse(localStorage.getItem('aurabot.nav-folded') || '[]') } catch { return [] } }
+
+function NavBar({ tabs, cur, go, mark, footer = null }) {
   const drawer = useRef(null)
   const search = useRef(null)
   const [query, setQuery] = useState('')
+  const [folded, setFolded] = useState(readFolded)
+  const toggle = (id) => setFolded((list) => {
+    const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
+    try { localStorage.setItem('aurabot.nav-folded', JSON.stringify(next)) } catch {}
+    return next
+  })
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
   const [opened, setOpened] = useState(false)
   useEffect(() => {
@@ -93,16 +101,25 @@ function NavBar({ tabs, cur, go, mark }) {
   })).filter(group => group.pages.length)
   const select = page => { go(page.id); setQuery(''); drawer.current?.close() }
   const navigation = h('nav', { className: 'ab-directory', 'aria-label': '功能导航' },
-    h('div', { className: 'ab-brand' }, h('span', null, h(WhaleIcon, { size: 25 })), 'AuraBot'),
+    h('div', { className: 'ab-brand' }, h('span', null, h(WhaleIcon, { size: 22 })), 'AuraBot'),
     h('input', { type: 'search', className: 'ab-input', ref: search, placeholder: '查找功能', 'aria-label': '查找功能', value: query,
       onChange: event => setQuery(event.target.value), onKeyDown: event => {
         if (event.key === 'Enter' && groups.length) select(groups[0].pages[0])
       } }),
-    groups.map(group => h('section', { key: group.id, 'data-group': group.id },
-      h('h2', null, navIcon(group.icon), group.label),
-      group.pages.map(page => h('button', { key: page.id, type: 'button', 'aria-current': page.id === cur.id ? 'page' : undefined,
-        onClick: () => select(page) }, page.label, mark(page))))),
-    groups.length ? null : h('p', { role: 'status' }, '没有匹配的页面'))
+    h('div', { className: 'ab-tree' },
+      groups.map(group => {
+        const active = group.pages.some((page) => page.id === cur.id)
+        const open = Boolean(needle) || !folded.includes(group.id)
+        return h('section', { key: group.id, 'data-group': group.id, className: cx(open && 'open', active && 'active') },
+          h('h2', null, h('button', { type: 'button', className: 'ab-tree-head', 'aria-expanded': open, onClick: () => toggle(group.id) },
+            navIcon(group.icon), h('span', null, group.label), h('svg', { className: 'chev', viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: 'm9 6 6 6-6 6' })))),
+          h('div', { className: 'ab-tree-body', inert: open ? undefined : '' },
+            h('div', { className: 'ab-tree-list' },
+              group.pages.map(page => h('button', { key: page.id, type: 'button', className: 'ab-tree-item', 'aria-current': page.id === cur.id ? 'page' : undefined,
+                onClick: () => select(page) }, h('span', null, page.label), mark(page))))))
+      }),
+      groups.length ? null : h('p', { role: 'status' }, '没有匹配的页面')),
+    footer ? h('div', { className: 'ab-nav-foot' }, footer) : null)
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, navigation)
   return h('div', { className: 'ab-menu-bar' },
     h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: open }, navIcon('M4 6h16M4 12h11M4 18h16')),
