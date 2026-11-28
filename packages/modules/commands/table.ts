@@ -1,3 +1,5 @@
+import { chatSettingsKey, roomSettings } from '../../../src/chat/policy/room-settings.ts'
+import { targetOfRoom } from '../../../src/core/bot/room.ts'
 import { policyFor } from '../../../src/chat/policy/rules/group.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { CommandInfo } from '../../../src/types/plugin/pipeline.ts'
@@ -68,11 +70,21 @@ export async function runBuiltin(name: string, arg: string, chat: ChatRef, env: 
   const cfg = getConfig()
   const inGroup = chat.kind === 'group'
   const here = inGroup ? '这个群' : '这里'
-  const setGroup = (patch) => {
-    const overrides = { ...(cfg.group.overrides || {}) }
-    if (patch === null) delete overrides[chat.groupId]
-    else overrides[chat.groupId] = { ...(overrides[chat.groupId] || {}), ...patch }
-    setConfig({ ...cfg, group: { ...cfg.group, overrides } })
+  const target = targetOfRoom(chat.chatId)
+  const key = target ? chatSettingsKey(target) : ''
+  const setGroup = (patch: Record<string, unknown> | null) => {
+    if (!key) throw new Error('无法定位当前会话')
+    const rooms = { ...cfg.chatRooms }
+    const settings = { ...rooms[key] }
+    const group = { ...settings.group, ...patch }
+    if (!patch) {
+      for (const field of ['interjectChance', 'minRelevance', 'proactiveEnabled', 'engagedEnabled']) delete group[field]
+    }
+    if (Object.keys(group).length) settings.group = group
+    else delete settings.group
+    if (Object.keys(settings).length) rooms[key] = settings
+    else delete rooms[key]
+    setConfig({ ...cfg, chatRooms: rooms })
   }
   const deps = { ...env, getConfig, setConfig, bot: env.bot, extraCommands: env.commands(),
     hub: env.chat, ownerStillCurrent: env.ownerStillCurrent }
@@ -132,7 +144,8 @@ export async function runBuiltin(name: string, arg: string, chat: ChatRef, env: 
         `${here}：${until === undefined ? '正常说话' : until === 0 ? '闭嘴中' : '闭嘴到 ' + new Date(until).toLocaleTimeString().slice(0, 5)}`,
       ]
       if (inGroup) {
-        const policy = policyFor(cfg.group, cfg.group.overrides, chat.groupId)
+        const group = roomSettings(cfg, key).group
+        const policy = policyFor(group, group.overrides, chat.groupId)
         const proactive = policy.proactiveEnabled !== false && policy.interjectChance > 0
         const engaged = typeof policy.engagedEnabled === 'boolean' ? policy.engagedEnabled : policy.interjectChance > 0
         lines.push(`主动加入话题：${proactive ? '开' : '关'}；窗口内接话：${engaged ? '开' : '关'}`)

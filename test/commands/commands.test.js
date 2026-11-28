@@ -16,6 +16,7 @@ before(async () => {
   ;({ normalize } = await import('../../src/core/config/index.ts'))
 })
 
+const PROFILE = JSON.stringify(['alpha', 'group', '555'])
 const G = 'group:555#alpha/bot-a'
 const P = 'private:u1#alpha/bot-a'
 const grp = { kind: 'group', chatId: G, groupId: '555', userId: 'u1', platform: 'alpha', botId: 'bot-a' }
@@ -58,11 +59,13 @@ test('silent / active：按房间闭嘴，带分钟数会自己解除', async ()
 test('quiet / chatty / normal 改这个群的插话频率', async () => {
   const { e, cfg } = env()
   await runBuiltin('quiet', '', grp, e)
-  assert.equal(cfg().group.overrides['555'].interjectChance, 0)
+  assert.equal(cfg().chatRooms[PROFILE].group.interjectChance, 0)
+  const other = { ...grp, platform: 'beta', chatId: 'group:555#beta/bot-b' }
+  assert.match(await runBuiltin('status', '', other, e), /主动加入话题：开；窗口内接话：开/)
   await runBuiltin('chatty', '', grp, e)
-  assert.equal(cfg().group.overrides['555'].interjectChance, 0.4)
+  assert.equal(cfg().chatRooms[PROFILE].group.interjectChance, 0.4)
   await runBuiltin('normal', '', grp, e)
-  assert.equal(cfg().group.overrides['555'], undefined)
+  assert.equal(cfg().chatRooms[PROFILE], undefined)
   assert.match(await runBuiltin('quiet', '', priv, e), /要在群里用/)
 })
 
@@ -97,7 +100,8 @@ test('群命令覆盖新开关，normal 恢复继承，status 显示实际策略
   await runBuiltin('quiet', '', grp, e)
   assert.match(await runBuiltin('status', '', grp, e), /主动加入话题：关；窗口内接话：关/)
   await runBuiltin('chatty', '', grp, e)
-  assert.equal(cfg().group.overrides['555'].proactiveEnabled, true)
+  assert.equal(cfg().chatRooms[PROFILE].group.proactiveEnabled, true)
   await runBuiltin('normal', '', grp, e)
-  assert.equal(cfg().group.overrides['555'], undefined)
+  assert.equal(cfg().chatRooms[PROFILE], undefined)
+  assert.match(await runBuiltin('status', '', grp, e), /主动加入话题：关；窗口内接话：开/)
 })

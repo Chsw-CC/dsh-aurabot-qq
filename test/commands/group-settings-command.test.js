@@ -31,8 +31,8 @@ test('仅主人私聊；总开关只控制新指令，不控制自然语言权�
   x.patch({ group: { ...x.cfg().group, privateCommandsEnabled: false } })
   for (const cmd of ['查看 全部', `修改 ${G} 窗口 关`, '确认 123456', '帮助']) assert.match(await x.run(cmd), /指令已关闭/)
   assert.equal(x.calls(), 0); assert.equal(x.saves(), 1)
-  await runBuiltin('quiet', '', { ...owner, kind: 'group', groupId: G }, { ...x.deps, commands: () => [] })
-  assert.equal(x.cfg().group.overrides[G].engagedEnabled, false)
+  await runBuiltin('quiet', '', { ...owner, kind: 'group', groupId: G, chatId: `group:${G}#qq/test-bot`, platform: 'qq', botId: 'test-bot' }, { ...x.deps, commands: () => [] })
+  assert.equal(x.cfg().chatRooms[JSON.stringify(['qq', 'group', G])].group.engagedEnabled, false)
 })
 test('完整解析后才执行：错误群号、额外词、重复项、不明开关均整次拒绝', async () => {
   const x = setup(), before = structuredClone(x.cfg())

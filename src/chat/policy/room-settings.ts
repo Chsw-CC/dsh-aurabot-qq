@@ -60,5 +60,13 @@ export function roomSettings<T extends Settings>(base: T, key?: string): T {
   if (!object(patch)) return base
   const result: Settings = { ...base }
   for (const key of sections) if (object(patch[key])) result[key] = apply(base[key] || {}, patch[key])
+  if (object(patch.group) && key && object(base.group?.overrides)) {
+    const [, , id] = JSON.parse(key)
+    if (Object.hasOwn(base.group.overrides, id)) {
+      const inherited = { ...base.group.overrides[id] }
+      for (const field of Object.keys(patch.group)) delete inherited[field]
+      result.group = { ...result.group, overrides: { ...base.group.overrides, [id]: inherited } }
+    }
+  }
   return result as T
 }

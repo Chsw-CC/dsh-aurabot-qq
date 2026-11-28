@@ -19,10 +19,9 @@ export const Config = Schema.object({
 
 function chatOf(session: SessionLike): ChatRef {
   const kind = session.isPrivate ? 'private' : 'group'
-  const id = session.isPrivate ? session.userId : session.channelId
   return {
     kind,
-    chatId: roomKey({ platform: session.platform, botId: session.bot.id, type: kind, id }),
+    chatId: roomKey(session.target),
     groupId: session.isPrivate ? '' : session.channelId,
     userId: session.userId,
     platform: session.platform,
