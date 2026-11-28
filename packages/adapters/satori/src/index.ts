@@ -47,7 +47,6 @@ class SatoriBot extends Bot {
   readonly platform: string
   private readonly client: SatoriClient
   private readonly log: (message: string) => void
-  /** 私聊没有独立「发给用户」的 API，得先记住用户对应的直聊频道。 */
   private readonly directChannels = new Map<string, string>()
   private self = ''
   private state: BotStatus = 'registered'
@@ -77,7 +76,9 @@ class SatoriBot extends Bot {
   }
 
   setLogin(login: SatoriLogin | undefined): void {
-    this.self = String(login?.user?.id ?? '')
+    const next = String(login?.user?.id ?? '')
+    if (this.self !== next) this.directChannels.clear()
+    this.self = next
   }
 
   markOnline(): void {
@@ -105,12 +106,19 @@ class SatoriBot extends Bot {
 
   async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendPrivateMessage')
-    const channelId = this.directChannels.get(String(userId))
+    const user = String(userId)
+    const self = this.self
+    let channelId = this.directChannels.get(user)
     if (!channelId) {
-      // 没收到过这个人的私聊就没有直聊频道 id；Satori 的 message.create 只认 channel_id
-      throw new Error(`还没收到过 ${userId} 的私聊，拿不到直聊频道 id，发不出去`)
+      const channel = await this.api('user.channel.create', { user_id: user })
+      if (self !== this.self) throw new Error('创建私聊期间机器人账号已切换')
+      if (channel?.type !== CHANNEL_DIRECT || typeof channel.id !== 'string' || !channel.id) {
+        throw new Error('平台未返回有效的直聊频道')
+      }
+      channelId = channel.id
+      this.rememberDirect(user, channelId)
     }
-    return this.client.call('message.create', { channel_id: channelId, content: render(content) })
+    return this.sendMessage(channelId, content, _options)
   }
 
   private assertOnline(action: string): void {

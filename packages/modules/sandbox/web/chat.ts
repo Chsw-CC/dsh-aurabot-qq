@@ -89,7 +89,7 @@ function renderMessage(bubble: HTMLElement, message: SandboxMessage) {
 
 function append(message: SandboxMessage) {
   const row = document.createElement('div')
-  row.dataset.kind = message.channelId.startsWith('dm-') ? 'private' : 'group'
+  row.dataset.kind = message.kind
   row.hidden = row.dataset.kind !== kind.value
   row.className = 'row ' + (message.direction === 'out' ? 'out' : 'me')
   const who = document.createElement('span')

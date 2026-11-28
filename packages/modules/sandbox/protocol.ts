@@ -3,6 +3,7 @@ export interface SandboxMessage {
   at: number
   channelId: string
   channelName: string
+  kind: 'private' | 'group'
   userId: string
   userName: string
   content: string

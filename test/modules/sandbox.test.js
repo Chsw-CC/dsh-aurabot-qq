@@ -69,6 +69,13 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
   assert.equal(dm.channelId, 'dm-u9')
   assert.equal(dm.content, '私聊你')
 
+  await postJson(server.url + '/_sandbox/send', { kind: 'group', channelId: 'dm-new', userId: 'u1', text: '这是群' })
+  await handle.bot.sendPrivateMessage('new', '首次联系')
+  const snapshot = await (await fetch(server.url + '/_sandbox/state')).json()
+  const first = snapshot.messages.find(m => m.content.includes('首次联系'))
+  assert.equal(first.kind, 'private')
+  assert.notEqual(first.channelId, 'dm-new')
+  assert.equal(snapshot.messages.find(m => m.content === '这是群').kind, 'group')
   await handle.bot.sendPrivateMessage('u9', '私聊回复')
   await waitFor(async () => {
     const data = await fetch(`${server.url}/_sandbox/state`).then((r) => r.json())

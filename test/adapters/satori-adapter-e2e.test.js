@@ -69,6 +69,7 @@ async function startSatoriServer() {
     socket: null,
     token: '',
     identifySn: undefined,
+    directs: [],
     posts: [],
     closed: false,
   }
@@ -82,6 +83,12 @@ async function startSatoriServer() {
         body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
       } catch {
         body = {}
+      }
+      if (req.method === 'POST' && req.url === '/v1/user.channel.create') {
+        state.directs.push(body.user_id)
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(body.user_id === 'fresh' ? { id: 'opaque-7', type: 1 } : { id: 'public', type: 0 }))
+        return
       }
       if (req.method === 'POST' && req.url === '/v1/message.create') {
         state.posts.push({ headers: req.headers, body })
@@ -220,7 +227,6 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   assert.equal(post.body.channel_id, 'chan-1')
   assert.match(post.body.content, /<text>收到啦<\/text>/)
 
-  // 没收到过这个人的私聊就拿不到直聊频道 id，必须明确报错而不是静默丢消息
   await assert.rejects(() => handle.bot.sendPrivateMessage('nobody', '在吗'), /直聊频道/)
 
   server.pushEvent({
@@ -234,6 +240,10 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   await handle.bot.sendPrivateMessage('u9', '收到')
   const dm = await waitFor(() => server.state.posts[1])
   assert.equal(dm.body.channel_id, 'dm-9')
+  await handle.bot.sendPrivateMessage('fresh', '首次联系')
+  await handle.bot.sendPrivateMessage('fresh', '再次联系')
+  assert.deepEqual(server.state.directs, ['nobody', 'fresh'])
+  assert.deepEqual(server.state.posts.slice(2).map(p => p.body.channel_id), ['opaque-7', 'opaque-7'])
 
   await handle.dispose()
   await waitFor(() => server.state.closed)

@@ -150,6 +150,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const channels = new Map<string, { id: string; name: string; type: number }>([
     ['sandbox-1', { id: 'sandbox-1', name: '沙盒群', type: 0 }],
   ])
+  const directByUser = new Map<string, string>()
   const members = new Set<string>()
   const sockets = new Set<SocketConn>()
   const streams = new Set<http.ServerResponse>()
@@ -200,6 +201,18 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     return user
   }
 
+  function directChannel(user: { id: string; name: string }) {
+    let id = directByUser.get(user.id)
+    if (!id) {
+      id = 'dm-' + user.id
+      while (channels.has(id)) id = crypto.randomUUID()
+      directByUser.set(user.id, id)
+    }
+    const channel = { id, name: '与 ' + user.name + ' 的私聊', type: 1 }
+    channels.set(id, channel)
+    return channel
+  }
+
   const apiResult = (method: string, body: Record<string, any>) => {
     switch (method) {
       case 'message.create': {
@@ -210,7 +223,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
           id: `out-${++sequence}`,
           at: Date.now(),
           channelId,
-          channelName: channel.name,
+          channelName: channel.name, kind: channel.type === 1 ? 'private' : 'group',
           userId: selfId,
           userName: selfName,
           content: String(body.content ?? ''),
@@ -219,6 +232,8 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         remember(message)
         return [resource(message)]
       }
+      case 'user.channel.create':
+        return typeof body.user_id === 'string' && body.user_id ? directChannel(userOf(body.user_id, undefined)) : null
       case 'user.get':
         return String(body.user_id) === selfId ? botUser : userOf(String(body.user_id || ''), undefined)
       case 'friend.list':
@@ -337,17 +352,16 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       const content = parts.map(part => part ? '<text>' + escapeXml(part) + '</text>' : '').join('<at id="' + escapeXml(selfId).replaceAll('"','&quot;') + '"/>')
       const kind = body.kind === 'private' ? 'private' : 'group'
       const user = userOf(String(body.userId || defaultUserId), String(body.userName || defaultUserName))
-      const channelId = kind === 'private' ? `dm-${user.id}` : String(body.channelId || 'sandbox-1')
-      if (!channels.has(channelId)) {
-        channels.set(channelId, { id: channelId, name: kind === 'private' ? `与 ${user.name} 的私聊` : channelId, type: kind === 'private' ? 1 : 0 })
-      }
+      const channelId = kind === 'private' ? directChannel(user).id : String(body.channelId || 'sandbox-1')
+      if (kind === 'group' && channels.get(channelId)?.type === 1) return json(res, 400, { ok: false, message: '此标识用于沙盒私聊，请另选群标识' })
+      if (!channels.has(channelId)) channels.set(channelId, { id: channelId, name: channelId, type: 0 })
       const quoted = body.quoteId && messages.find(m => m.id === body.quoteId && m.channelId === channelId)
       if (body.quoteId && !quoted) return json(res, 400, { ok: false, message: '引用消息不在当前会话中' })
       const message: SandboxMessage = {
         id: `in-${++sequence}`,
         at: Date.now(),
         channelId,
-        channelName: channels.get(channelId)!.name,
+        channelName: channels.get(channelId)!.name, kind,
         userId: user.id,
         userName: user.name,
         rich: Boolean(media.length || mention), content: media.length || mention ? content + media.map(part => part.preview).join('') : text,
