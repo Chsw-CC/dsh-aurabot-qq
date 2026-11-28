@@ -1,26 +1,28 @@
-// 面板首屏提速：三条轻量 GET（/panel/bootstrap|pulse|config）+ /save 保存回执 回归测试
+// 面板首屏读取与 /save 保存回执回归测试。
 //
 // 被测改动（feat/panel-firstscreen）：
 //   · src/core/config.js：configRevision() / commitConfig(cfg, previous)（值不变不递增）
 //   · src/core/modules.js：summarizeModules()（纯内存摘要）与 navigationRevision()（启停/失败递增）
-//   · src/host.js：bootId、三条轻量 GET（未就绪 503 BOOTSTRAPPING、connections 只读缓存无探测）、
+//   · src/host.js：bootId、轻量 GET（未就绪 503 BOOTSTRAPPING、connections 只读缓存无探测）、
 //     /save 回执新增 bootId / configRevision / committedPaths / unchangedPaths（RFC6901 路径）
 //
 // 启动方式对齐 test/panel-access-gate.test.js：AURABOT_DATA_DIR 隔离 + createFakeDsh。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createFakeDsh } from './helpers/fake-dsh.js'
 
 const OWNER = '10000001'
 const BOT = '20000002'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const FIRSTSCREEN_GETS = ['/panel/bootstrap', '/panel/pulse', '/panel/config', '/panel/overview']
 
 let fake
 let api
 let dataDir
+let tickWatchdog
 
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'aurabot-panel-firstscreen-'))
@@ -48,6 +50,12 @@ before(async () => {
   writeFileSync(join(broken, 'index.mjs'), "export default { id: 'broken-mod', name: '坏模块', setup() { throw new Error('boom-测试炸') } }\n")
   fake = createFakeDsh({ brain: async () => '嗯' })
   fake.ctx.webServer.port = 5123
+  const interval = fake.ctx.interval
+  fake.ctx.interval = (fn, ms) => {
+    if (ms !== 30_000) return interval(fn, ms)
+    tickWatchdog = fn
+    return () => { tickWatchdog = null }
+  }
   const host = await import('../src/host.js')
   api = host.apply(fake.ctx)
   await api.ready.catch(() => {})
@@ -147,8 +155,8 @@ test('/panel/config 走 publicConfig 脱敏：密钥不回原文，只回 *Set �
   assert.deepEqual(config, publicConfig(api.getConfig()))
 })
 
-test('三条 GET 都带 no-store（首屏轮询绝不能被缓存）', async () => {
-  for (const p of ['/panel/bootstrap', '/panel/pulse', '/panel/config']) {
+test('首屏 GET 都带 no-store（面板状态绝不能被缓存）', async () => {
+  for (const p of FIRSTSCREEN_GETS) {
     const r = await callRaw(p)
     assert.equal(r.status, 200)
     assert.equal(r.headers['cache-control'], 'no-store', `${p} 必须带 cache-control: no-store`)
@@ -157,18 +165,16 @@ test('三条 GET 都带 no-store（首屏轮询绝不能被缓存）', async () 
 
 // ================= 2. 503 BOOTSTRAPPING =================
 
-test('503 闸：三条路由都先过 bootstrapping 闸（静态契约），就绪后 200（动态）', async () => {
+test('首屏路由都先过 bootstrapping 闸（静态契约），就绪后 200（动态）', async () => {
   const src = hostSource()
   // 闸本体：未就绪 → 503 + { ok:false, code:'BOOTSTRAPPING', bootId }
   assert.match(src, /const bootstrapping = \(res\) => \{[\s\S]{0,200}?panelCoreReady[\s\S]{0,200}?send\(res, 503, \{ ok: false, code: 'BOOTSTRAPPING', bootId \}\)/, '要有 503 BOOTSTRAPPING 闸')
-  // 三条路由都在第一行过闸
-  for (const p of ['/panel/bootstrap', '/panel/pulse', '/panel/config']) {
+  for (const p of FIRSTSCREEN_GETS) {
     assert.match(src, new RegExp(`route\\('${p.replace(/\//g, '\\/')}', async \\(req, res\\) => \\{\\s*if \\(bootstrapping\\(res\\)\\) return`), `${p} 必须先过 503 闸`)
   }
-  // panelCoreReady 在三条路由注册完才放开
   assert.match(src, /panelCoreReady = true/, '要有就绪开关')
   // 动态：宿主就绪后绝不回 503
-  for (const p of ['/panel/bootstrap', '/panel/pulse', '/panel/config']) {
+  for (const p of FIRSTSCREEN_GETS) {
     const r = await get(p)
     assert.equal(r.status, 200, `${p} 就绪后应是 200`)
     assert.notEqual(r.json().code, 'BOOTSTRAPPING')
@@ -177,22 +183,179 @@ test('503 闸：三条路由都先过 bootstrapping 闸（静态契约），就�
 
 // ================= 3. 无探测隔离 =================
 
-test('无探测隔离：三条 GET 期间全局 fetch 0 次调用（不打 SnowLuma/OneBot）', async () => {
-  const realFetch = globalThis.fetch
-  let calls = 0
-  globalThis.fetch = (...args) => { calls++; return realFetch(...args) }
-  try {
-    await get('/panel/bootstrap')
-    await get('/panel/pulse')
-    await get('/panel/config')
-  } finally {
-    globalThis.fetch = realFetch
+test('首屏 GET 不触发 SnowLuma 或 OneBot 网络探测', async (t) => {
+  const network = t.mock.method(globalThis, 'fetch', () => { throw new Error('隔离测试不访问网络') })
+  for (const path of FIRSTSCREEN_GETS) {
+    const response = await get(path)
+    assert.equal(response.status, 200, path)
+    assert.equal(response.json().ok, true, path)
   }
-  assert.equal(calls, 0, `三条轻量 GET 打了 ${calls} 次网络探测（首屏铁规矩：只读内存）`)
+  assert.equal(network.mock.callCount(), 0)
   // 顺手确认没把网关带起来：连接快照仍是非连接态
   const { connections } = await jsonOf('/panel/pulse')
   const qq = connections.find((c) => c.platform === 'qq')
   assert.ok(['unconfigured', 'disconnected', 'connecting'].includes(qq.stage), '轻量 GET 不允许触发网关连接')
+})
+
+test('会话索引为空或损坏时，概览仍返回其他摘要并能读取恢复后的会话', async (t) => {
+  const { personaDataDir, personaNow } = await import('../src/persona/personas.js')
+  const cfg = api.getConfig()
+  const file = personaDataDir(cfg, personaNow(cfg), 'sessions.json')
+  const original = existsSync(file) ? readFileSync(file) : null
+  t.after(() => {
+    if (original) writeFileSync(file, original)
+    else if (existsSync(file)) unlinkSync(file)
+  })
+  mkdirSync(dirname(file), { recursive: true })
+  for (const content of ['', '{"chats":', '[]']) {
+    writeFileSync(file, content, 'utf8')
+    const summary = await jsonOf('/panel/overview')
+    assert.equal(summary.ok, true, summary.message)
+    assert.equal(summary.sessionCount, 0)
+    assert.deepEqual(summary.sessionTitles, {})
+    assert.equal(typeof summary.stats.received, 'number')
+    assert.equal(typeof summary.mood.value, 'number')
+    assert.equal(typeof summary.stickers.count, 'number')
+    assert.equal(readFileSync(file, 'utf8'), content, '摘要读取不修写会话文件')
+  }
+  writeFileSync(file, JSON.stringify({ chats: { 'private:10000001': { title: '恢复后的会话' } } }))
+  const recovered = await jsonOf('/panel/overview')
+  assert.equal(recovered.sessionCount, 1)
+  assert.deepEqual(recovered.sessionTitles, { 'private:10000001': { title: '恢复后的会话' } })
+})
+
+test('详细状态的 SnowLuma 探测挂起时，概览摘要仍可独立返回', { timeout: 10000 }, async (t) => {
+  const { bootId, overviewSummary } = await jsonOf('/panel/bootstrap')
+  assert.equal(overviewSummary, true)
+  const entered = Promise.withResolvers()
+  const probe = Promise.withResolvers()
+  t.mock.method(api.snowluma, 'detect', () => ({ installed: true }))
+  t.mock.method(api.snowluma, 'running', () => {
+    entered.resolve()
+    return probe.promise
+  })
+  const legacySessions = t.mock.method(api.hub, 'sessions')
+  t.mock.method(api.hub, 'panelSessionSummary', async () => ({
+    sessionCount: 1,
+    sessionTitles: { 'private:10000001': { title: '私聊会话' } },
+  }))
+  let detailDone = false
+  const detail = jsonOf('/state').finally(() => { detailDone = true })
+  try {
+    await entered.promise
+    const result = await jsonOf('/panel/overview')
+    assert.equal(result.ok, true)
+    assert.equal(result.bootId, bootId)
+    assert.equal(result.sessionCount, 1)
+    assert.deepEqual(result.sessionTitles, { 'private:10000001': { title: '私聊会话' } })
+    assert.equal(typeof result.stats.received, 'number')
+    assert.equal(typeof result.mood.value, 'number')
+    assert.equal(typeof result.stickers.count, 'number')
+    assert.equal(typeof result.outbox.count, 'number')
+    for (const key of ['config', 'sessions', 'snowluma', 'onebot', 'modules']) assert.equal(Object.hasOwn(result, key), false)
+    assert.equal(legacySessions.mock.callCount(), 0, '概览不应同步读取完整会话表')
+    assert.equal(detailDone, false)
+  } finally {
+    probe.resolve(false)
+    await detail
+  }
+})
+
+test('概览会话摘要读取期间配置变更，不会把旧摘要标记成新版本', { timeout: 10000 }, async (t) => {
+  const started = Promise.withResolvers()
+  const pending = Promise.withResolvers()
+  const original = api.getConfig()
+  let calls = 0
+  t.mock.method(api.hub, 'panelSessionSummary', async () => {
+    if (++calls === 1) {
+      started.resolve()
+      return pending.promise
+    }
+    return { sessionCount: 1, sessionTitles: { 'private:10000001': { title: '新快照' } } }
+  })
+  t.after(() => { pending.resolve({ sessionCount: 0, sessionTitles: {} }); api.setConfig(original) })
+  const overview = jsonOf('/panel/overview')
+  await started.promise
+  api.setConfig({ ...original, ownerName: '概览切换测试' })
+  const { configRevision } = await jsonOf('/panel/config')
+  pending.resolve({ sessionCount: 0, sessionTitles: {} })
+  const result = await overview
+  assert.equal(result.ok, true)
+  assert.equal(result.configRevision, configRevision)
+  assert.equal(result.sessionCount, 1)
+  assert.equal(result.sessionTitles['private:10000001'].title, '新快照')
+  assert.equal(calls, 2)
+})
+
+test('轻量首屏复用 SnowLuma 缓存，未知时返回空状态', async (t) => {
+  const original = api.getConfig()
+  api.setConfig({ ...original, gateway: 'snowluma', legacyQqEnabled: true, enabled: false })
+  t.after(() => api.setConfig(original))
+  let snapshot = { installed: true, running: true }
+  t.mock.method(api.snowluma, 'statusSnapshot', () => snapshot)
+  const detect = t.mock.method(api.snowluma, 'detect')
+  const running = t.mock.method(api.snowluma, 'running')
+  assert.deepEqual((await jsonOf('/panel/bootstrap')).snowluma, snapshot)
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, snapshot)
+  snapshot = null
+  assert.equal((await jsonOf('/panel/pulse')).snowluma, null)
+  assert.equal(detect.mock.callCount(), 0)
+  assert.equal(running.mock.callCount(), 0)
+})
+
+test('面板活跃时看门狗续期 SnowLuma 缓存，关闭总开关或自动启动均可', async (t) => {
+  const original = api.getConfig()
+  const dir = join(dataDir, 'watchdog-snowluma')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.mjs'), '// test fixture')
+  api.setConfig({ ...original, gateway: 'snowluma', enabled: false,
+    snowluma: { ...original.snowluma, dir, autoStart: false, autoAttach: false } })
+  t.after(() => api.setConfig(original))
+
+  const openedAt = Date.now()
+  let now = openedAt
+  t.mock.method(Date, 'now', () => now)
+  const checked = { installed: true, running: true }
+  const firstProbe = Promise.withResolvers()
+  let calls = 0
+  const fetch = t.mock.method(globalThis, 'fetch', (url) => {
+    assert.match(String(url), /^http:\/\/127\.0\.0\.1:\d+\/api\/status$/)
+    return ++calls === 1 ? firstProbe.promise : Promise.resolve({ status: 200 })
+  })
+  const tick = async () => {
+    tickWatchdog()
+    await new Promise(setImmediate)
+  }
+
+  assert.equal((await jsonOf('/panel/bootstrap')).snowluma, null)
+  assert.equal(fetch.mock.callCount(), 0)
+  await tick()
+  await tick()
+  assert.equal(fetch.mock.callCount(), 1, '后台单飞，重复 tick 不会并发探测')
+  assert.equal((await jsonOf('/panel/pulse')).snowluma, null)
+  firstProbe.resolve({ status: 200 })
+  await new Promise(setImmediate)
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, checked)
+
+  now = openedAt + 30_000
+  await tick()
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, checked)
+  now = openedAt + 65_000
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, checked)
+  assert.equal(fetch.mock.callCount(), 2, '总开关关闭时后台仍会续期')
+
+  api.setConfig({ ...api.getConfig(), enabled: true })
+  await tick()
+  now = openedAt + 98_000
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, checked)
+  await tick()
+  now = openedAt + 131_000
+  assert.deepEqual((await jsonOf('/panel/pulse')).snowluma, checked)
+  assert.equal(fetch.mock.callCount(), 4, '自动启动关闭时也由后台续期')
+
+  now += 65_000
+  await tick()
+  assert.equal(fetch.mock.callCount(), 4, '面板离开后停止额外的后台探测')
 })
 
 // ================= 4. 保存回执 =================

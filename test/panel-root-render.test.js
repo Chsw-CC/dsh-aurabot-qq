@@ -21,10 +21,14 @@ const CLIENT = () => readFileSync(new URL('../client/client.js', import.meta.url
 // ---- 假 React：state 跨渲染保留（驱动 ready 用），hook 序号每次渲染归零 ----
 function makeReact() {
   let hook = 0
+  let miscHook = 0
   const state = []
+  const slots = []
+  const sameDeps = (before, after) => before && after && before.length === after.length
+    && before.every((value, i) => Object.is(value, after[i]))
   return {
     state,
-    reset() { hook = 0 },
+    reset() { hook = 0; miscHook = 0 },
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     Fragment: 'fragment',
     Component: class {},
@@ -33,9 +37,18 @@ function makeReact() {
       if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial
       return [state[i], (value) => { state[i] = typeof value === 'function' ? value(state[i]) : value }]
     },
-    useEffect(fn) { try { fn() } catch (e) {} }, // 真跑副作用（首轮加载/轮询都从这里出发）
-    useRef: (v) => ({ current: v === undefined ? null : v }),
-    useCallback: (fn) => fn,
+    useEffect(fn, deps) {
+      const i = miscHook++
+      const prev = slots[i]
+      if (sameDeps(prev?.deps, deps)) return
+      try { prev?.cleanup?.(); slots[i] = { deps, cleanup: fn() } } catch (e) {}
+    },
+    useRef(v) { return slots[miscHook++] ||= { current: v === undefined ? null : v } },
+    useCallback(fn, deps) {
+      const i = miscHook++
+      if (!sameDeps(slots[i]?.deps, deps)) slots[i] = { fn, deps }
+      return slots[i].fn
+    },
     useMemo: (fn) => fn(),
   }
 }
@@ -45,12 +58,13 @@ function loadPanel() {
   const source = CLIENT()
   const marker = '    exports.apply = apply'
   assert.ok(source.includes(marker), 'client.js 的导出锚点变了，测试要跟着改')
-  const inject = '    exports.panelTest = { AurabotPage, TABS, pollPanel }\n' + marker
+  const inject = '    exports.panelTest = { AurabotPage, Overview, TABS, pollPanel }\n' + marker
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
   const intervals = []
   const timeouts = []
+  const visibilityListeners = new Set()
   const React = makeReact()
   const env = {
     localStorage: {
@@ -63,7 +77,12 @@ function loadPanel() {
       return { json: async () => ({ ok: true }) }
     },
     window: { __ModuleLoader__: { load(value) { env.loader = value } } },
-    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} } },
+    document: {
+      visibilityState: 'visible',
+      addEventListener(event, fn) { if (event === 'visibilitychange') visibilityListeners.add(fn) },
+      removeEventListener(event, fn) { if (event === 'visibilitychange') visibilityListeners.delete(fn) },
+      createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} },
+    },
     AbortController: class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} } } abort() { this.signal.aborted = true } },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
     clearInterval: () => {},
@@ -94,7 +113,10 @@ function loadPanel() {
     const raw = comp ? panelTest[comp](props || {}) : panelTest.AurabotPage()
     return { raw, tree: expand(raw) }
   }
-  return { panelTest, React, state: React.state, render, calls, store, intervals, timeouts, env }
+  return {
+    panelTest, React, state: React.state, render, expand, calls, store, intervals, timeouts, env,
+    refreshVisible() { for (const fn of visibilityListeners) fn() },
+  }
 }
 
 const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
@@ -135,7 +157,7 @@ const minimalDraft = {
 }
 const minimalBoot = {
   ok: true, bootId: '00000000-0000-4000-8000-000000000000', version: 'test',
-  configRevision: 1, navigationRevision: 1, setupDone: true, modulesReady: true,
+  configRevision: 1, navigationRevision: 1, setupDone: true, modulesReady: true, overviewSummary: true,
   controls: { enabled: true, dryRun: true, debug: false, safeMode: false },
   connections: [{ platform: 'qq', instanceId: 'onebot', enabled: true, stage: 'unconfigured', verified: false, reason: 'gateway_unconfigured', login: null, warmupSeconds: 0 }],
   modules: minimalSt.modules,
@@ -203,44 +225,247 @@ test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在�
   }
 })
 
-async function renderWithPendingDetails(setupDone, check) {
-  const p = loadPanel()
-  let resolveState
-  const pending = new Promise(resolve => { resolveState = resolve })
-  let overviewRequested = false
-  p.env.fetch = async url => {
-    if (url.endsWith('/panel/bootstrap')) return { ok: true, json: async () => ({ ...minimalBoot, setupDone }) }
-    if (url.endsWith('/panel/config')) return { ok: true, json: async () => ({
-      ok: true, bootId: minimalBoot.bootId, configRevision: 1, config: { ...minimalSt.config, setupDone },
-    }) }
-    if (url.endsWith('/state')) {
-      overviewRequested = true
-      return pending
+function findNode(node, type) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const match = findNode(child, type)
+      if (match) return match
     }
-    return { ok: true, json: async () => ({ ok: true }) }
-  }
-  p.render()
-  try {
-    await new Promise(setImmediate)
-    assert.equal(overviewRequested, true)
-    assert.equal(p.state[11], true)
-    assert.equal(p.state[0].partial, true)
-    assert.equal(p.state[2].persona.current, 'dafeiyu')
-    check(text(p.render().tree))
-  } finally {
-    resolveState({ ok: true, json: async () => ({ ...minimalSt, config: { ...minimalSt.config, setupDone } }) })
+  } else if (node && typeof node === 'object') {
+    if (node.type === type) return node
+    return findNode(node.children, type)
   }
 }
 
-test('完整状态未返回时核心面板已可操作，配置已经就绪', async () => {
-  await renderWithPendingDetails(true, tree => assert.match(tree, /详情状态/))
+async function panelWithPendingDetails(setupDone = true, overviewSummary = true, snowluma) {
+  const p = loadPanel()
+  const details = Promise.withResolvers()
+  const summary = Promise.withResolvers()
+  const requests = []
+  p.env.fetch = async url => {
+    requests.push(url)
+    if (url.endsWith('/panel/bootstrap')) return { ok: true, json: async () => ({ ...minimalBoot, setupDone, overviewSummary, snowluma }) }
+    if (url.endsWith('/panel/config')) return { ok: true, json: async () => ({
+      ok: true, bootId: minimalBoot.bootId, configRevision: 1, config: { ...minimalSt.config, setupDone },
+    }) }
+    if (url.endsWith('/state')) return details.promise
+    if (url.includes('/panel/overview?')) return summary.promise
+    return { ok: true, json: async () => ({ ok: true }) }
+  }
+  p.render()
+  await new Promise(setImmediate)
+  assert.equal(p.state[11], true)
+  assert.equal(p.state[0].partial, true)
+  assert.equal(p.state[2].persona.current, 'dafeiyu')
+  return {
+    p, requests,
+    finishDetails: () => details.resolve({ ok: true, json: async () => ({ ...minimalSt, config: { ...minimalSt.config, setupDone } }) }),
+    finishSummary: (value = {}) => summary.resolve({ ok: true, json: async () => ({
+      ok: true, bootId: minimalBoot.bootId, configRevision: 1,
+      stats: { received: 19, sent: 0 }, mood: { label: '放松', value: 72 }, stickers: { count: 7 }, sessionCount: 5,
+      personas: PERSONAS, ...value,
+    }) }),
+  }
+}
+
+test('默认概览先显示快捷操作和独立卡片，再填充摘要；打开详情才读取 /state', async t => {
+  const { p, requests, finishDetails, finishSummary } = await panelWithPendingDetails()
+  t.after(() => { finishDetails(); finishSummary() })
+  const readOverview = () => {
+    const view = findNode(p.render().raw, p.panelTest.Overview)
+    assert.ok(view, '默认概览不会被详情等待占位替换')
+    return text(p.expand(view))
+  }
+  const first = readOverview()
+  assert.match(first, /快捷操作/)
+  assert.match(first, /正在读取概览数据/)
+  assert.match(first, /—今天收到/)
+  assert.doesNotMatch(first, /0今天收到|NaN/)
+  assert.ok(requests.some(url => url.includes('/panel/overview?')))
+  await new Promise(setImmediate)
+  assert.ok(requests.some(url => url.includes('/logs?limit=8')), '概览中的日志请求不等待摘要')
+  assert.ok(!requests.some(url => url.endsWith('/state')))
+
+  finishSummary()
+  await new Promise(setImmediate)
+  const hydrated = readOverview()
+  assert.match(hydrated, /19今天收到/)
+  assert.match(hydrated, /0今天发出/)
+  assert.match(hydrated, /放松72 \/ 100/)
+  assert.match(hydrated, /7 张/)
+  assert.ok(!requests.some(url => url.endsWith('/state')))
+
+  p.state[3] = 'access'
+  assert.match(text(p.render().tree), /详情状态/)
+  assert.equal(requests.filter(url => url.endsWith('/state')).length, 1)
 })
 
-test('首次安装等待完整状态时安全显示向导占位', async () => {
-  await renderWithPendingDetails(false, tree => {
-    assert.match(tree, /设置向导.*正在读取向导所需状态/)
-    assert.doesNotMatch(tree, /关闭向导/)
-  })
+const reply = data => ({ ok: true, json: async () => data })
+
+test('概览发现更新的配置版本时只用配置端点对齐，保留本地草稿', async t => {
+  const { p, requests, finishSummary } = await panelWithPendingDetails()
+  t.after(finishSummary)
+  const fetch = p.env.fetch
+  p.env.fetch = async (url, opts) => {
+    if (url.endsWith('/panel/config')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 2, config: { ...minimalSt.config, ownerName: '外部配置' } })
+    }
+    if (url.endsWith('/panel/overview?revision=2')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 2, stats: { received: 25 } })
+    }
+    return fetch(url, opts)
+  }
+  p.state[2] = { ...p.state[2], ownerName: '本地草稿' }
+  p.render()
+  finishSummary({ configRevision: 2, stats: { received: 99 }, config: { ownerName: '摘要不负责配置' } })
+  await new Promise(setImmediate)
+  assert.equal(p.state[0].config.ownerName, '外部配置')
+  assert.equal(p.state[2].ownerName, '本地草稿')
+  assert.equal(p.state[0].overviewReady, undefined)
+  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 2)
+
+  p.render()
+  await new Promise(setImmediate)
+  const view = findNode(p.render().raw, p.panelTest.Overview)
+  const rendered = text(p.expand(view))
+  assert.match(rendered, /25今天收到/)
+  assert.doesNotMatch(rendered, /99今天收到|正在读取概览数据/)
+  assert.ok(!requests.some(url => url.endsWith('/state')))
+})
+
+test('连续的概览版本错位只自动核对一次并显示重试', async t => {
+  const { p, requests, finishSummary } = await panelWithPendingDetails()
+  t.after(finishSummary)
+  const fetch = p.env.fetch
+  p.env.fetch = async (url, opts) => {
+    if (url.endsWith('/panel/config')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 2, config: minimalSt.config })
+    }
+    if (url.endsWith('/panel/overview?revision=2')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 3 })
+    }
+    return fetch(url, opts)
+  }
+  p.render()
+  finishSummary({ configRevision: 2 })
+  await new Promise(setImmediate)
+  p.render()
+  await new Promise(setImmediate)
+  const view = findNode(p.render().raw, p.panelTest.Overview)
+  assert.match(text(p.expand(view)), /配置与概览的数据版本未对齐.*重试/)
+  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 2)
+  assert.equal(requests.filter(url => url.includes('/panel/overview?')).length, 2)
+})
+
+test('概览刷新失败保留已有摘要，提示重试并可重新读取', async t => {
+  const { p, requests, finishSummary } = await panelWithPendingDetails()
+  t.after(finishSummary)
+  p.render()
+  finishSummary()
+  await new Promise(setImmediate)
+  assert.equal(p.state[0].overviewReady, true)
+
+  const fetch = p.env.fetch
+  let refreshed = 0
+  p.env.fetch = async (url, opts) => {
+    if (url.endsWith('/panel/pulse')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 2, navigationRevision: 1 })
+    }
+    if (url.endsWith('/panel/config')) {
+      requests.push(url)
+      return reply({ ok: true, bootId: minimalBoot.bootId, configRevision: 2, config: minimalSt.config })
+    }
+    if (url.endsWith('/panel/overview?revision=2')) {
+      requests.push(url)
+      return reply(++refreshed === 1
+        ? { ok: false, message: '摘要暂不可用' }
+        : { ok: true, bootId: minimalBoot.bootId, configRevision: 2, stats: { received: 46 } })
+    }
+    return fetch(url, opts)
+  }
+  p.refreshVisible()
+  await new Promise(setImmediate)
+  p.render()
+  await new Promise(setImmediate)
+  const stale = findNode(p.render().raw, p.panelTest.Overview)
+  assert.match(text(p.panelTest.Overview(stale.props)), /概览刷新失败，仍显示上次数据。摘要暂不可用.*重试.*19今天收到/)
+  await stale.props.retryOverview()
+  const hydrated = findNode(p.render().raw, p.panelTest.Overview)
+  const rendered = text(p.panelTest.Overview(hydrated.props))
+  assert.match(rendered, /46今天收到/)
+  assert.doesNotMatch(rendered, /概览刷新失败|摘要暂不可用/)
+  assert.ok(!requests.some(url => url.endsWith('/state')))
+})
+
+test('概览发现宿主已重启时重新初始化并忽略旧摘要', async t => {
+  const { p, requests, finishSummary } = await panelWithPendingDetails()
+  t.after(finishSummary)
+  const bootId = '00000000-0000-4000-8000-000000000001'
+  const fetch = p.env.fetch
+  p.env.fetch = async (url, opts) => {
+    if (url.endsWith('/panel/bootstrap')) {
+      requests.push(url)
+      return reply({ ...minimalBoot, bootId })
+    }
+    if (url.endsWith('/panel/config')) {
+      requests.push(url)
+      return reply({ ok: true, bootId, configRevision: 1, config: minimalSt.config })
+    }
+    return fetch(url, opts)
+  }
+  p.render()
+  finishSummary({ bootId, configRevision: 1 })
+  await new Promise(setImmediate)
+  assert.equal(p.state[9].bootId, bootId)
+  assert.equal(p.state[11], true)
+  assert.equal(p.state[0].overviewReady, undefined)
+  assert.equal(requests.filter(url => url.endsWith('/panel/bootstrap')).length, 2)
+})
+
+test('其它轻量页签无需读取完整状态或概览摘要', async () => {
+  const { p, requests } = await panelWithPendingDetails()
+  for (const tab of ['manage', 'platforms', 'tools', 'group', 'model', 'logs', 'market']) {
+    p.state[3] = tab
+    assert.doesNotMatch(text(p.render().tree), /正在读取详情/)
+  }
+  assert.ok(!requests.some(url => url.endsWith('/state') || url.includes('/panel/overview?')))
+})
+
+test('轻量页签显示已知 SnowLuma 缓存状态，缓存失效时隐藏', async () => {
+  const { p, requests } = await panelWithPendingDetails(true, true, { installed: true, running: true })
+  p.state[3] = 'logs'
+  assert.match(text(p.render().tree), /SnowLuma 运行中/)
+  await new Promise(setImmediate)
+  const fetch = p.env.fetch
+  p.env.fetch = async (url, opts) => url.endsWith('/panel/pulse')
+    ? reply({ ...minimalBoot, snowluma: null })
+    : fetch(url, opts)
+  p.refreshVisible()
+  await new Promise(setImmediate)
+  assert.doesNotMatch(text(p.render().tree), /SnowLuma (运行中|未安装|没启动)/)
+  assert.ok(!requests.some(url => url.endsWith('/state')))
+})
+
+test('首次安装等待完整状态时安全显示向导占位', async t => {
+  const { p, requests, finishDetails } = await panelWithPendingDetails(false)
+  t.after(finishDetails)
+  const tree = text(p.render().tree)
+  assert.match(tree, /设置向导.*正在读取向导所需状态/)
+  assert.doesNotMatch(tree, /关闭向导/)
+  assert.equal(requests.filter(url => url.endsWith('/state')).length, 1)
+})
+
+test('旧宿主没有概览摘要时，继续在后台读取 /state', async t => {
+  const { p, requests, finishDetails } = await panelWithPendingDetails(true, false)
+  t.after(finishDetails)
+  assert.ok(findNode(p.render().raw, p.panelTest.Overview))
+  assert.equal(requests.filter(url => url.endsWith('/state')).length, 1)
+  assert.ok(!requests.some(url => url.includes('/panel/overview?')))
 })
 
 test('子页轮询在同步异常后继续，避免并发并取消卸载时的请求', async () => {

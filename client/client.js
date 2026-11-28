@@ -134,7 +134,7 @@ window.__ModuleLoader__.load({
     // ---------------- 面板轻量读取层（首屏提速，2026-11-16） ----------------
     // 同 URL 在途合并：相同地址只放行一个在途请求，周期轮询重叠时复用同一个 Promise，防止连环打。
     const inflight = new Map()
-    // 轻量 GET（/panel/bootstrap、/panel/pulse、/panel/config）：3 秒截止（AbortController），
+    // 轻量 GET（/panel/bootstrap、/panel/pulse、/panel/config、/panel/overview）：3 秒截止（AbortController），
     // 失败按可识别原因归类（超时/启动中/连不上/权限受限），退避节奏由调用方（根组件）控制。
     // 完整状态同样有截止时间，允许在轻量入口就绪后独立重试。
     const PANEL_READ_TIMEOUT = 3000
@@ -1129,6 +1129,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
     const navIcon = (d) => h('svg', { viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d }))
     // connections 是平台连接快照数组（平台/实例/连接阶段）；推不出 QQ 网关状态时返回 null、保留旧值不动。
     // 字段按契约语义取 platform/stage；契约未细化的字段形状不猜，推不出来就不改界面状态。
+    const isLegacyConnection = (row) => row?.platform === 'qq' && row.instanceId === 'onebot'
+    const LIGHT_PANEL_TABS = new Set(['overview', 'manage', 'platforms', 'tools', 'group', 'model', 'logs', 'market'])
+    const connectionStage = (stage) => stage === 'verifying' ? 'connecting' : stage === 'disabled' ? 'stopped' : stage
+    const panelPlatforms = (rows) => rows.map(row => {
+      const legacy = isLegacyConnection(row)
+      return { ...row, legacy, instance: legacy ? 'qq' : row.instanceId, state: connectionStage(row.stage) }
+    })
     const connectionsToOnebot = (connections, fallback) => {
       if (!Array.isArray(connections)) return null
       const qq = connections.find((c) => c && (c.instanceId === 'onebot' || c.id === 'onebot' || c.platform === 'onebot'))
@@ -1402,14 +1409,20 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               report?.startedAt ? ' 后台用量自 ' + new Date(report.startedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) + ' 起记录。' : ''))) : null)
     }
 
-    function Overview({ st, toast, go }) {
+    function Overview({ st, toast, go, overviewError, retryOverview }) {
       const cfg = st.config
       const s = st.stats || {}
       const { qqDirectEnabled, qqConnected, mainConnected } = platformConnectionSummary(st)
+      const currentPersona = (st.personas || []).find(p => p.id === cfg.persona?.current)
+      const moodValue = st.mood?.value
+      const sessionCount = st.sessionCount ?? (st.sessions ? Object.keys(st.sessions).filter(k => !k.startsWith('system:')).length : null)
       const quick = (p, body) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
       return h('div', { className: 'ab-grid' },
         h(UpdateNotes, { st, toast }),
-        h(ClaimBanner, { st, toast }),
+        st.persona?.claimPending && st.personas?.length ? h(ClaimBanner, { st, toast }) : null,
+        st.partial && (!st.overviewReady || overviewError) ? h('div', { className: 'ab-note', role: overviewError ? 'alert' : 'status' },
+          overviewError && st.overviewReady ? '概览刷新失败，仍显示上次数据。' + overviewError : overviewError || '正在读取概览数据…',
+          overviewError ? h(Btn, { small: true, onClick: retryOverview }, '重试') : null) : null,
         !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何 QQ 消息。准备好了就在右上角打开。') : null,
         cfg.enabled && cfg.debug ? h('div', { className: 'ab-note warn' },
           '现在是调试：她会照常思考回复，但既不发到 QQ，也不写任何记忆和聊天流水 —— 只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。',
@@ -1423,18 +1436,19 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         cfg.enabled && !qqDirectEnabled && !mainConnected ? h('div', { className: 'ab-note err' }, '还没有已连接的通讯平台，当前无法收发消息。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
         h('div', { className: 'ab-grid ab-g4' },
-          [['今天收到', s.received, '📥'], ['今天发出', s.sent, '📤'], ['语音条', s.voice, '🎙️'], ['表情包', s.stickers, '😺']].map(([l, n, ic]) => h('div', { key: l, className: 'ab-card ab-stat' }, h('span', { className: 'ic', 'aria-hidden': true }, ic), h('div', { className: 'n' }, n || 0), h('div', { className: 'l' }, l))),
+          [['今天收到', s.received, '📥'], ['今天发出', s.sent, '📤'], ['语音条', s.voice, '🎙️'], ['表情包', s.stickers, '😺']].map(([l, n, ic]) => h('div', { key: l, className: 'ab-card ab-stat' }, h('span', { className: 'ic', 'aria-hidden': true }, ic), h('div', { className: 'n' }, n ?? '—'), h('div', { className: 'l' }, l))),
         ),
-        h(UsageSummary, { sessions: st.sessions }),
+        h(UsageSummary, { sessions: st.sessions || st.sessionTitles }),
         h('div', { className: 'ab-grid ab-g2' },
           h(Card, { title: 'ta现在', desc: '心情会随聊天起伏，过一阵子慢慢回到平常。' },
-            h('div', { className: 'ab-flex', style: { marginBottom: 8 } }, h('b', null, st.mood.label), h('span', { className: 'ab-muted' }, st.mood.value + ' / 100')),
-            h('div', { className: 'ab-mood' }, h('i', { style: { width: Math.max(4, st.mood.value) + '%' } })),
+            h('div', { className: 'ab-flex', style: { marginBottom: 8 } }, h('b', null, st.mood?.label || '—'),
+              Number.isFinite(moodValue) ? h('span', { className: 'ab-muted' }, moodValue + ' / 100') : null),
+            Number.isFinite(moodValue) ? h('div', { className: 'ab-mood' }, h('i', { style: { width: Math.max(4, moodValue) + '%' } })) : null,
             h('div', { className: 'ab-kv', style: { marginTop: 14 } },
-              h('span', null, '表情库'), h('span', null, st.stickers.count + ' 张'),
-              h('span', null, '下一篇日记'), h('span', null, cfg.diary.enabled ? (st.diary.next || '今天写完了') : '没开'),
-              h('span', null, '人格'), h('span', null, (st.personas.find((p) => p.id === cfg.persona.current) || {}).name || cfg.persona.current),
-              h('span', null, 'QQ 会话'), h('span', null, Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length + ' 个（在侧栏「Aurabot · QQ」工作区里）'),
+              h('span', null, '表情库'), h('span', null, st.stickers?.count == null ? '—' : st.stickers.count + ' 张'),
+              h('span', null, '下一篇日记'), h('span', null, cfg.diary?.enabled ? (st.diary ? (st.diary.next || '今天写完了') : '—') : '没开'),
+              h('span', null, '人格'), h('span', null, currentPersona?.name || cfg.persona?.current || '—'),
+              h('span', null, 'QQ 会话'), h('span', null, sessionCount == null ? '—' : sessionCount + ' 个（在侧栏「Aurabot · QQ」工作区里）'),
             ),
           ),
           h(Card, { title: '快捷操作', desc: '试一试ta是不是活着。这些操作会真的发到 QQ（试运行时只写日志）。' },
@@ -13164,6 +13178,20 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const readEpoch = useRef(0)
       const configReadEpoch = useRef(0)
       const retryRef = useRef(null)
+      const [overviewError, setOverviewError] = useState('')
+      const overviewReconciled = useRef(false)
+      const recoverPanel = useCallback(() => {
+        // 宿主重启后作废旧请求。初始化仍通过配置读取保留未保存的草稿。
+        toast('插件刚刚重启过：界面正在切换到新实例，未保存的草稿已保留，请重新核对后再保存。', 'err')
+        setReady(false)
+        setBoot(null)
+        bootRef.current = null
+        configRevRef.current = null
+        overviewReconciled.current = false
+        jobsRef.current.clear()
+        for (const ctl of readRegistry.current) ctl.abort()
+        retryRef.current?.()
+      }, [])
       const loadState = useCallback(async () => {
         const epoch = readEpoch.current
         const startBoot = bootRef.current?.bootId
@@ -13213,6 +13241,40 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         })
         return r
       }, [reads])
+      const loadOverview = useCallback(async () => {
+        const epoch = readEpoch.current
+        const bootId = bootRef.current?.bootId
+        const revision = configRevRef.current
+        const current = () => epoch === readEpoch.current && bootId === bootRef.current?.bootId && revision === configRevRef.current
+        setOverviewError('')
+        const r = await reads('/panel/overview' + (revision == null ? '' : '?revision=' + revision))
+        if (!current()) return
+        if (r?.bootId && r.bootId !== bootId) { recoverPanel(); return }
+        if (!r || r.ok === false) {
+          setOverviewError(r?.message || '读不到概览数据')
+          return
+        }
+        if (r.configRevision != null && revision != null && r.configRevision !== revision) {
+          // 摘要携带的版本只用于发现变更。由配置端点核对一次，读到新基线后 effect 会重取摘要。
+          if (r.configRevision > revision && !overviewReconciled.current) {
+            overviewReconciled.current = true
+            await loadConfigDraft()
+            if (!current()) return
+          }
+          setOverviewError('配置与概览的数据版本未对齐，请重试。')
+          return
+        }
+        overviewReconciled.current = false
+        const { stats, mood, stickers, diary, personas, persona, outbox, avatar, sessionCount, sessionTitles } = r
+        setSt(prev => prev?.partial ? {
+          ...prev, stats, ...(mood ? { mood } : {}), stickers, diary,
+          personas: personas || [], persona, outbox, avatar, sessionCount, sessionTitles, overviewReady: true, overviewRevision: revision,
+        } : prev)
+      }, [reads, loadConfigDraft, recoverPanel])
+      const retryOverview = useCallback(() => {
+        overviewReconciled.current = false
+        return loadOverview()
+      }, [loadOverview])
       const reload = useCallback(async () => {
         const [r] = await Promise.all([loadState(), loadConfigDraft()])
         return r
@@ -13252,16 +13314,15 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             version: r.version,
             connections: summary,
             onebot: connectionsToOnebot(summary, {}) || {},
-            platforms: summary.map((row) => ({
-              ...row, instance: row.instanceId, state: row.stage === 'verifying' ? 'connecting' : row.stage,
-            })),
+            platforms: panelPlatforms(summary),
+            snowluma: r.snowluma,
             personas: [],
             mood: { label: '状态正在读取' },
             modules: r.modules || [],
           })
+          setOverviewError('')
           setBootErr(null)
           setReady(true)
-          void loadState()
         }
         retryRef.current = () => { clear(); delay = 2000; attempt() }
         attempt()
@@ -13299,15 +13360,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           setLastSyncAt(Date.now())
           const prevBoot = bootRef.current
           if (prevBoot && r.bootId && r.bootId !== prevBoot.bootId) {
-            // 宿主重启：旧在途响应全部失效；保留草稿并提示重新核对；重新走一遍 bootstrap+水合
-            toast('插件刚刚重启过：界面正在切换到新实例，未保存的草稿已保留，请重新核对后再保存。', 'err')
-            setReady(false)
-            setBoot(null)
-            bootRef.current = null
-            configRevRef.current = null
-            jobsRef.current.clear()
-            for (const ctl of readRegistry.current) ctl.abort()
-            if (retryRef.current) retryRef.current()
+            recoverPanel()
             return
           }
           if (r.configRevision != null && configRevRef.current != null && r.configRevision < configRevRef.current) {
@@ -13328,10 +13381,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             setSt((prev) => {
               if (!prev) return prev
               const onebot = connectionsToOnebot(r.connections, prev.onebot)
+              if (prev.partial) return { ...prev, platforms: panelPlatforms(r.connections), connections: r.connections, onebot: onebot || {}, snowluma: r.snowluma }
               const platforms = (prev.platforms || []).map((item) => {
-                const live = r.connections.find((row) => row.platform === item.platform && row.instanceId === item.instance)
+                const live = r.connections.find((row) => row.platform === item.platform
+                  && (row.instanceId === (item.instanceId || item.instance) || (item.legacy && isLegacyConnection(row))))
                 if (!live) return item
-                const state = live.stage === 'verifying' ? 'connecting' : live.stage === 'disabled' ? 'stopped' : live.stage
+                const state = connectionStage(live.stage)
                 return { ...item, ...(state ? { state } : {}), ...(live.enabled != null ? { enabled: live.enabled } : {}) }
               })
               return { ...prev, platforms, connections: r.connections, ...(onebot ? { onebot } : {}) }
@@ -13344,7 +13399,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           // 导航版本变化：合并一次 bootstrap 刷新
           if (r.navigationRevision != null && bootRef.current && bootRef.current.navigationRevision != null && r.navigationRevision !== bootRef.current.navigationRevision) {
             reads('/panel/bootstrap').then((b) => {
-              if (!stopped && b && b.ok !== false) { setBoot(b); bootRef.current = b }
+              if (!stopped && b && b.ok !== false && b.bootId === prevBoot?.bootId && bootRef.current?.bootId === prevBoot?.bootId) {
+                setBoot(b)
+                bootRef.current = b
+              }
             })
           }
           schedule(Date.now() - mountedAt < 10000 ? 2000 : 12000)
@@ -13357,7 +13415,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         document.addEventListener('visibilitychange', onVis)
         tick()
         return () => { stopped = true; clear(); document.removeEventListener('visibilitychange', onVis) }
-      }, [ready])
+      }, [ready, recoverPanel])
       const go = (id) => {
         setTab(id)
         try {
@@ -13519,6 +13577,23 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         return () => window.removeEventListener('keydown', onKey)
       }, [])
 
+      const wantsWizard = Boolean(st?.config && (!st.config.setupDone || wizardOpen))
+      const currentRevision = configRevRef.current
+      const embeddedPanel = boot?.modules?.some(m => m.running && (m.hasSettings || m.hasPanel)
+        && (m.tab === tab || (m.tab === 'persona' && tab === 'character')))
+      useEffect(() => {
+        if (!ready || !st?.partial) return
+        if (!boot?.overviewSummary || wantsWizard || !LIGHT_PANEL_TABS.has(tab)) {
+          void loadState()
+          return
+        }
+        if (tab === 'overview' && (!st.overviewReady || st.overviewRevision !== currentRevision)) {
+          void loadOverview()
+        }
+        // 轻量页仍需补齐当前可见的第三方嵌入面板。
+        if (embeddedPanel) void loadState()
+      }, [ready, st?.partial, st?.overviewReady, st?.overviewRevision, currentRevision, boot?.overviewSummary, wantsWizard, tab, embeddedPanel, loadState, loadOverview])
+
       // 外壳先渲染：挂载即显示标题、基础导航、加载/失败提示与重试入口；bootstrap 返回前内容区只画中性骨架。
       // 向导与上次页面（aurabot.navlast）都只在收到有效 setupDone 并完成水合后才挂载/恢复。
       if (!ready || !st || !draft) {
@@ -13578,13 +13653,15 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const backendPill = !qqDirectEnabled
         ? null
         : qqBackend === 'snowluma'
-          ? h('span', { className: 'ab-pill' }, 'SnowLuma ' + (sl.installed ? (sl.running ? '运行中' : '没启动') : '未安装'))
+          ? (st.snowluma ? h('span', { className: 'ab-pill' }, 'SnowLuma ' + (sl.installed ? (sl.running ? '运行中' : '没启动') : '未安装')) : null)
           : qqBackend === 'onebot'
             ? h('span', { className: 'ab-pill' }, 'OneBot ' + (qqConnected ? '已连接' : '未连接'))
             : null
       const persona = (st.personas || []).find((p) => p.id === cfg.persona?.current)
-      const props = { st, boot, draft, setDraft: setD, toast, reload, go, openWizard: () => setWizardOpen(true), voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView, contentView, setContentView: pickContentView }
-      const showWizard = !cfg.setupDone || wizardOpen
+      const props = { st, boot, draft, setDraft: setD, toast, reload, go, openWizard: () => setWizardOpen(true),
+        overviewError: boot?.overviewSummary ? overviewError : err, retryOverview: boot?.overviewSummary ? retryOverview : loadState,
+        voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView, contentView, setContentView: pickContentView }
+      const showWizard = wantsWizard
       // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
       const mods = st.partial ? (boot?.modules || []) : (st.modules || [])
       const running = (id) => { const m = mods.find((x) => x.id === id); return Boolean(m && m.running) }
@@ -13627,7 +13704,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         stickers: Stickers, imagegen: ImageGen, video: Video, diary: Diary, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, content: ContentTab, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, about: About, backup: Backup,
       }[curTab.id] || Overview
       // 依赖完整状态的页面独立显示等待提示，导航与配置型页面保持可用。
-      const needsDetails = st.partial && !['manage', 'platforms', 'tools', 'group', 'model', 'logs', 'market'].includes(curTab.id)
+      const needsDetails = st.partial && !LIGHT_PANEL_TABS.has(curTab.id)
       const waitingForDetails = (title, message, onClose) => h(Card, { title },
         h('span', { className: 'ab-muted', role: err ? 'alert' : 'status' }, err || message),
         err ? h(Btn, { small: true, onClick: () => { setErr(''); void loadState() } }, '重试') : null,

@@ -3472,6 +3472,13 @@ export function apply(ctx, opts = {}) {
     debug: Boolean(cfg.debug),
     safeMode: Boolean(cfg.safeMode),
   })
+  let panelSnowlumaReadAt = -Infinity
+  const hasPanelSnowluma = () => cfg.gateway === 'snowluma' && legacyQqOwnsConnection()
+  const panelSnowluma = () => {
+    if (!hasPanelSnowluma()) return null
+    panelSnowlumaReadAt = Date.now()
+    return snowluma.statusSnapshot()
+  }
   // 连接快照：QQ 直连只用事件状态（onebotState）+ 已核验登录快照（checkLogin 顺带缓存），
   // 原因码只给可公开的机器值（reason），不给内部细节。
   const connectionsView = () => {
@@ -3526,9 +3533,11 @@ export function apply(ctx, opts = {}) {
       setupDone: Boolean(cfg.setupDone),
       controls: controlsView(),
       connections: connectionsView(),
+      snowluma: panelSnowluma(),
       modulesReady: modsReady,
       navigationRevision: nav.navigationRevision,
       modules: nav.modules,
+      overviewSummary: true,
     }
   })
   route('/panel/pulse', async (req, res) => {
@@ -3541,6 +3550,7 @@ export function apply(ctx, opts = {}) {
       setupDone: Boolean(cfg.setupDone),
       controls: controlsView(),
       connections: connectionsView(),
+      snowluma: panelSnowluma(),
     }
   })
   route('/panel/config', async (req, res) => {
@@ -3965,6 +3975,11 @@ export function apply(ctx, opts = {}) {
       return
     }
     if (qqOwnershipTransfer) return
+    const inst = cfg.enabled ? snowluma.detect() : null
+    // 轻量路由只读快照。面板活跃时由看门狗续期，即使关闭总开关或自动启动。
+    if (hasPanelSnowluma() && Date.now() - panelSnowlumaReadAt < 60_000) {
+      void snowluma.refreshStatusSnapshot().catch((error) => log.warn('SnowLuma 状态刷新失败：', error.message))
+    }
     if (!cfg.enabled) {
       if (onebot.state !== 'stopped') onebot.stop()
       return
@@ -3972,7 +3987,6 @@ export function apply(ctx, opts = {}) {
     const qq = cfg.platforms?.[defaultPlatform]
     const own = cfg.gateway === 'snowluma' && (legacyQqOwnsConnection()
       || (qq?.enabled && qq.backend === 'snowluma' && qq.snowlumaManaged !== true))
-    const inst = snowluma.detect()
     if (own && inst.installed && cfg.snowluma.autoStart && !(await snowluma.running()) && !unloaded && !qqOwnershipTransfer && cfg.enabled) {
       const r = await snowluma.start()
       log.info('SnowLuma：', r.message)
@@ -4292,6 +4306,12 @@ export function apply(ctx, opts = {}) {
     return list
   }
 
+  function overviewMood() {
+    const { history: _history, ...summary } = use('mood')?.state?.() ?? { value: 0, label: '心情模块关着', reason: '' }
+    return summary
+  }
+  const overviewPersona = () => ({ current: cfg.persona.current, dataOwner: dataOwner(cfg), claimPending: claimPending(cfg) })
+
   async function overview() {
     const inst = snowluma.detect()
     const running = inst.installed ? await snowluma.running() : false
@@ -4304,8 +4324,6 @@ export function apply(ctx, opts = {}) {
     }
     const diary = use('diary')
     const memory = use('memory')
-    const moodState = use('mood')?.state?.() ?? { value: 0, label: '心情模块关着', reason: '', history: [] }
-    const { history: _moodHistory, ...moodSummary } = moodState
     return {
       ok: true,
       version: VERSION,
@@ -4319,7 +4337,7 @@ export function apply(ctx, opts = {}) {
       snowluma: { ...inst, compat: snowluma.compat(), running, consented: await consented(running), owns: snowluma.ownsProcess, lastAttach: snowluma.lastAttach, downloadPage: DOWNLOAD_PAGE, webui: snowluma.webuiUrl() },
       stats: hub.stats(),
       // 模块关着时给个空壳，面板照常显示
-      mood: moodSummary,
+      mood: overviewMood(),
       stickers: { count: stickers.library().items.length, canQqSync: core.stickerSync.ready() },
       diary: diary ? { next: diary.nextTime(), last: diary.history()[0] || null } : { next: 0, last: null },
       qzoneSocial: use('qzone-social')?.state?.() ?? null,
@@ -4336,7 +4354,7 @@ export function apply(ctx, opts = {}) {
       workspaceDir: workspaceDirOf(cfg),
       workspaceReal: realWorkspace(workspaceDirOf(cfg)),
       personas: listPersonas(),
-      persona: { current: cfg.persona.current, dataOwner: dataOwner(cfg), claimPending: claimPending(cfg) },
+      persona: overviewPersona(),
       modules: mods.status(),
       bridge: { dshTools: cfg.bridge.dshTools, http: cfg.bridge.http, hasToken: Boolean(cfg.bridge.token), tools: bridge.deniedTools(), toolsService: Boolean(ctx.get?.('tools')) },
     }
@@ -4382,6 +4400,34 @@ export function apply(ctx, opts = {}) {
     }
   }
   const petStatus = () => redactTokens(use('pet')?.status?.() ?? null)
+
+  // 默认概览只取卡片需要的本地数据。连接快照沿用 bootstrap/pulse 的缓存。
+  route('/panel/overview', async (req, res) => {
+    if (bootstrapping(res)) return
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const revision = configRevision()
+      let sessions
+      try { sessions = await hub.panelSessionSummary() }
+      catch (error) {
+        if (revision !== configRevision()) continue
+        throw error
+      }
+      if (revision !== configRevision()) continue
+      return {
+        ok: true, bootId, configRevision: revision, startedAt: STARTED_AT,
+        stats: hub.stats(),
+        mood: overviewMood(),
+        stickers: { count: stickers.library().items.length },
+        diary: { next: use('diary')?.nextTime() ?? 0 },
+        personas: listPersonas(),
+        persona: overviewPersona(),
+        outbox: { count: outbox.status().count },
+        avatar: avatarInfo(),
+        ...sessions,
+      }
+    }
+    return { ok: false, message: '配置正在变更，请重新读取概览' }
+  })
 
   let pendingOverview = null
   route('/state', async () => {

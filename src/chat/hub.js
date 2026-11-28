@@ -61,6 +61,7 @@ import { createDedupe } from '../gateway/dedupe.js'
 import { createSharedPrivateSessions, selectSharedBase, sharedQuietHistory, sharedRetiredAuditPage, SHARED_MODES } from './shared-private-sessions.js'
 import { isSharedHostContext, registerSharedTurnGuard } from './shared-turn-guard.js'
 import { chatMessageOrigin } from './receipts.js'
+import { createPanelSessionSummary } from './panel-session-summary.js'
 
 // QQ 会话的工作区目录，第一次收到消息时自动创建。面板「连接」页能改（config.workspaceDir，#32）；
 // 没填就用环境变量 AURABOT_WORKSPACE，再没有：老安装沿用 C:\Aurabot\qq-chats，新安装放在用户目录下（不用往 C 盘根目录写）
@@ -330,6 +331,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   const pnow = () => personaNow(getConfig())
   const mapFile = (pid = pnow()) => personaDataDir(getConfig(), pid, 'sessions.json')
   const map = (pid) => readJson(mapFile(pid), () => ({ chats: {} }))
+  const panelSessions = createPanelSessionSummary({ log })
   let storedSessionIndex = null
   let storedSessionIndexAt = 0
   const SESSION_INDEX_REFRESH_MS = 5_000
@@ -337,6 +339,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   const saveMap = (m, pid, { mappingChanged = true } = {}) => {
     const file = mapFile(pid)
     writeJson(file, m)
+    panelSessions.invalidate(file)
     if (mappingChanged) storedSessionIndex = null
     if (sharedMapSnapshot?.file === file) sharedMapSnapshot = null
   }
@@ -7943,6 +7946,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     storedSessionIndex = null
     cutoffCache.clear()
     sharedMapSnapshot = null
+    panelSessions.clear()
     if (resolveSharedPrimary) {
       const data = readSharedMap()
       if (data) indexSharedOwnership(data)
@@ -8300,6 +8304,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     historySeeded.clear()
     storedSessionIndex = null
     sharedMapSnapshot = null
+    panelSessions.clear()
     turnState.clear()
     outputSources.clear()
     systemTurns.clear()
@@ -8527,6 +8532,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     chatLogDays,
     deleteChatLog,
     sessions: () => map().chats,
+    panelSessionSummary: () => disposed ? Promise.reject(disposedError()) : panelSessions.read(mapFile()),
     migrateLegacyTitles,
     groupName,
     stats: () => ({ ...stats }),
