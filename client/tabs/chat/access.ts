@@ -504,17 +504,18 @@ function ChatSettingsForm({ draft, setDraft }) {
     // 组行 ① 被叫到时怎么回：6 项流式排一行
     h(Card, { title: '被叫到时怎么回', desc: '群模式为「允许 AI 聊天」时，被 @、引用回复或叫名字会触发回复，仍受总开关、暂停和次数限制。' },
       h('div', { className: 'ab-grp-row' },
-        h(Row, { label: '@ 了别人不算叫ta', hint: '有人 @ 别人时顺口提到ta的名字，不算在叫ta；ta还是可以按平时的频率插话。默认关' }, f.sw('group.ignoreAtOthers')),
+        h(Row, { label: '@ 了别人时忽略名字唤醒', hint: '消息里既 @ 了其他人又提到机器人的名字时，只按普通群消息判断是否插话。' }, f.sw('group.ignoreAtOthers')),
         h(Row, { label: '每小时必回上限', hint: '一个群里一小时内因被 @、引用、叫名字而必回的次数最多这么多，超过就不回（主人说话不受限，也不计入）；小时一过自动恢复。0 = 不限' }, f.range('group.mustMaxPerHour', 0, 100, 5, (v) => (v === 0 ? '不限' : v + ' 次'))),
-        h(Row, { label: '免打扰', hint: '这段时间内只有主人的消息能进；群里其他人 @、引用、唤醒词、追问都不起轮次。清空 = 不启用' },
-          h('div', { className: 'ab-flex', style: { alignItems: 'center', gap: 8 } },
-            h('input', { className: 'ab-input', type: 'time', style: { width: '118px' }, 'aria-label': '免打扰开始时间', value: String(draft.group.guestQuietFrom || ''), onChange: (e) => setDraft(setPath(draft, 'group.guestQuietFrom', e.target.value)) }),
-            h('span', { className: 'ab-muted ab-small' }, '到'),
-            h('input', { className: 'ab-input', type: 'time', style: { width: '118px' }, 'aria-label': '免打扰结束时间', value: String(draft.group.guestQuietTo || ''), onChange: (e) => setDraft(setPath(draft, 'group.guestQuietTo', e.target.value)) }),
-            h(Btn, { small: true, onClick: () => { setDraft(setPath(setPath(draft, 'group.guestQuietFrom', ''), 'group.guestQuietTo', '')) } }, '清空=关'),
-            draft.group.guestQuietFrom && draft.group.guestQuietTo
-              ? h('span', { className: 'ab-muted ab-small' }, '这段时间只有主人叫得醒她')
-              : h('span', { className: 'ab-muted ab-small' }, '未启用')))
+        h(Row, { label: '免打扰', hint: '开启时段内，群里只有主人的消息能触发回复。' },
+          h('div', { className: 'ab-quiet-period' },
+            h('div', { className: 'ab-time-pair' },
+              h('input', { className: 'ab-input', type: 'time', 'aria-label': '免打扰开始时间', value: draft.group.guestQuietFrom || '', onChange: e => setDraft(setPath(draft, 'group.guestQuietFrom', e.target.value)) }),
+              h('span', { className: 'ab-muted ab-small' }, '至'),
+              h('input', { className: 'ab-input', type: 'time', 'aria-label': '免打扰结束时间', value: draft.group.guestQuietTo || '', onChange: e => setDraft(setPath(draft, 'group.guestQuietTo', e.target.value)) })),
+            h('div', { className: 'ab-quiet-status' },
+              h('span', { className: 'ab-muted ab-small' }, draft.group.guestQuietFrom && draft.group.guestQuietTo ? '已启用' : '未启用'),
+              h(Btn, { small: true, disabled: !draft.group.guestQuietFrom && !draft.group.guestQuietTo,
+                onClick: () => setDraft(setPath(setPath(draft, 'group.guestQuietFrom', ''), 'group.guestQuietTo', '')) }, '清空时段'))))
       )),
 
     // 组行 ② 一条消息怎么变成回复：3 个总开关排一行

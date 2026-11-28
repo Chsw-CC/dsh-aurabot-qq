@@ -22,6 +22,7 @@ export const DEFAULT_GROUP_POLICY = {
   engagedMax: 6, // 没人再叫她时最多连着接几次。该不该停由她自己判断，这里只防失控
   burstMax: 8, // 安全刹车：burstWindowSec 秒内她最多说这么多次，超了就歇着（明确被叫到除外），只防失控
   burstWindowSec: 120,
+  ignoreAtOthers: false,
   mustMaxPerHour: 100, // 每群每小时 @/唤醒词必回次数上限，超过就不回（主人说话不受限，也不计入）；0 = 不限制
 }
 
