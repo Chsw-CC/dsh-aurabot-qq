@@ -311,8 +311,8 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
       h('div', { className: 'ab-flex', style: { marginTop: 10 } }, h(Btn, { kind: 'primary', disabled: !changed, onClick: save }, '保存'))) :
     h('div', { className: 'ab-pm-traits' }, traits.map(([key, label]) => h('div', { key, className: 'ab-pm-trait' },
       h('div', { className: 'k' }, label), h('div', { className: cx('v', !p[key] && 'empty') }, p[key] || '还不了解')))),
-    data.shortTerm ? h(Card, { title: '刚才聊到哪' }, h('div', null, data.shortTerm.text)) : null,
     (data.reflections || []).map(room => h(Card, { key: room.key, title: '私聊里的相处经验', desc: room.platform + ' · ' + room.botId },
+      room.shortTerm && h('p', null, '刚才聊到 · ' + room.shortTerm.text),
       h(InsightCard, { p: room, style: room.styles, toast, onSaved: () => load(true, Math.max(20, (data.notes || []).length)) }))),
     (data.relations || []).length ? h(Card, { title: '人物关系' }, data.relations.map((r) => h('div', { key: r.id, className: 'ab-pm-fact' },
       h('span', { className: 'ab-pm-dot', 'aria-hidden': 'true' }),

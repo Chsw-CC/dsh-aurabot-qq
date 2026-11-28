@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
 import { createHub } from '../helpers/hub.js'
-import memoryModule from '../../packages/modules/memory/index.ts'
+import { apply } from '../../packages/modules/memory/index.ts'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { readClientSource } from '../helpers/client-source.js'
@@ -79,10 +79,10 @@ function oldState() {
       { id: 'alias', subj: '甲甲', pred: '是同学', obj: '别的人' },
       { id: 'other', subj: '阿乙', subjQq: B, pred: '是朋友', obj: '主人', objQq: OWNER },
     ],
-    insights: { [`qq:${A}`]: [{ text: '耐心听阿甲说话' }], [`qq:${B}`]: [{ text: '和阿乙聊画画' }] },
-    insightNames: { [`qq:${A}`]: '阿甲', [`qq:${B}`]: '阿乙' },
-    styles: { [`qq:${A}`]: ['爱用叠字'], [`qq:${B}`]: ['爱用短句'] },
-    shortTerm: { [A]: { text: '聊面试', through: now }, [B]: { text: '聊画画', through: now } },
+    insights: { [privateChat(A).chatId]: [{ text: '耐心听阿甲说话' }], [privateChat(B).chatId]: [{ text: '和阿乙聊画画' }] },
+    insightNames: { [privateChat(A).chatId]: '阿甲', [privateChat(B).chatId]: '阿乙' },
+    styles: { [privateChat(A).chatId]: ['爱用叠字'], [privateChat(B).chatId]: ['爱用短句'] },
+    shortTerm: { [privateChat(A).chatId]: { text: '聊面试', through: now }, [privateChat(B).chatId]: { text: '聊画画', through: now } },
     gists: [{ id: 'ga', kind: 'gist', about: A, chatId: `private:${A}#qq/adapter-qq-onebot-v11`, text: '聊面试' }, { id: 'gb', kind: 'gist', about: B, text: '聊画画' }],
     gistParts: { yesterday: { 'group:777#qq/adapter-qq-onebot-v11': { parts: ['阿甲聊过面试'] } } },
   }
@@ -93,8 +93,8 @@ test('删除一个人清理整套记忆及引用，别人的事实只提名字�
   f.rows.push(row(A), row(B), row(A, { chatId: `private:${A}#qq/adapter-qq-onebot-v11` }))
   assert.equal(f.memory.deletePerson(A).ok, true)
   const s = f.state()
-  for (const key of ['profiles', 'dirtyProfiles', 'shortTerm']) assert.equal(s[key]?.[A], undefined, key)
-  for (const key of ['insights', 'insightNames', 'styles']) assert.equal(s[key]?.[`qq:${A}`], undefined, key)
+  for (const key of ['profiles', 'dirtyProfiles']) assert.equal(s[key]?.[A], undefined, key)
+  for (const key of ['shortTerm', 'insights', 'insightNames', 'styles']) assert.equal(s[key]?.[privateChat(A).chatId], undefined, key)
   assert.deepEqual(s.items.map((m) => m.id), ['b'])
   assert.match(s.items[0].text, /阿甲/)
   assert.deepEqual(s.items[0].related, [])
@@ -145,16 +145,16 @@ test('不再记住保留旧数据但不提炼、不注入、不召回、不生�
   const old = f.state().profiles[A]
   assert.equal(old.noMemory, true)
   assert.equal(old.text, '画画朋友')
-  assert.equal(f.memory.noteVia({ via: 'test-chat', qq: A, who: 'user', text: '我还喜欢画画' }).ok, true)
+  assert.equal(f.memory.noteVia({ via: 'test-chat', chatId: privateChat(A).chatId, who: 'user', text: '我还喜欢画画' }).ok, true)
   assert.ok(f.rows.some((r) => r.uid === A && r.text === '我还喜欢画画' && !r.forgottenAt))
   assert.equal(f.memory.add({ about: A, text: '不应该写入' }).ok, false)
   assert.equal(f.memory.setProfile(A, '不应该写入'), false)
-  f.memory.setInsights(`qq:${A}`, ['不应该写入'])
-  f.memory.setStyle(`qq:${A}`, ['不应该写入'])
+  f.memory.setInsights(privateChat(A).chatId, ['不应该写入'])
+  f.memory.setStyle(privateChat(A).chatId, ['不应该写入'])
   assert.equal(f.memory.saveRelation({ subj: '阿甲', pred: '是朋友', obj: '阿乙', speaker: B }).ok, false, '关系只有名字也不能绕过停止记忆')
   assert.equal(f.memory.savePersonaPerson(A, { text: '不应该写入' }).ok, false)
   assert.equal(f.memory.contextFor(privateChat(A), ''), '')
-  assert.equal(f.memory.contextVia({ qq: A, query: '画画面试' }), '')
+  assert.equal(f.memory.contextVia({ chatId: privateChat(A).chatId, query: '画画面试' }), '')
   assert.equal(f.memory.dueFollowUp(A), null)
   assert.equal(f.memory.recall('面试', { limit: 20 }).some((h) => h.it.about === A), false)
   assert.equal(f.memory.lookupPerson(privateChat(OWNER), A).message.includes('画画朋友'), false)
@@ -164,9 +164,9 @@ test('不再记住保留旧数据但不提炼、不注入、不召回、不生�
   assert.equal(s.items.some((m) => m.text === '不应该写入'), false)
   assert.equal(s.profiles[A].alias, '甲甲')
   assert.equal(s.profiles[A].noMemory, true)
-  assert.deepEqual(s.insights[`qq:${A}`], [{ text: '耐心听阿甲说话' }])
-  assert.deepEqual(s.styles[`qq:${A}`], ['爱用叠字'])
-  assert.equal(s.shortTerm?.[A], undefined)
+  assert.deepEqual(s.insights[privateChat(A).chatId], [{ text: '耐心听阿甲说话' }])
+  assert.deepEqual(s.styles[privateChat(A).chatId], ['爱用叠字'])
+  assert.equal(s.shortTerm?.[privateChat(A).chatId], undefined)
   assert.equal(s.items.find((m) => m.id === 'a').followUp, undefined)
   assert.equal(f.calls.some((c) => c.text.includes('我还喜欢画画')), false)
 })
@@ -224,10 +224,10 @@ test('路过群友不形成人物记忆，群公共事实保留；旧画像不�
   assert.equal(s.items.some((m) => m.about === A), false)
   assert.ok(s.items.some((m) => m.scope === 'group' && /绘画活动/.test(m.text)))
   assert.equal(s.relations?.length || 0, 0)
-  f.memory.setInsights(`qq:${A}`, ['不该记录'])
-  f.memory.setStyle(`qq:${A}`, ['不该记录'])
-  assert.equal(f.state().insights?.[`qq:${A}`], undefined)
-  assert.equal(f.state().styles?.[`qq:${A}`], undefined)
+  f.memory.setInsights(privateChat(A).chatId, ['不该记录'])
+  f.memory.setStyle(privateChat(A).chatId, ['不该记录'])
+  assert.equal(f.state().insights?.[privateChat(A).chatId], undefined)
+  assert.equal(f.state().styles?.[privateChat(A).chatId], undefined)
   for (const text of ['喜欢猫', '喜欢茶', '喜欢围棋']) f.memory.add({ about: A, text })
   assert.equal(await f.memory.buildProfile(A), false)
 })
@@ -275,7 +275,7 @@ test('真实 hub 在静默路径也记录 @ 和回复证据，QQ 好友使用同
   const f = fixture(t)
   const fake = createFakeDsh({ brain: async () => '好' })
   f.cfg.stickers.enabled = false
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => f.cfg, log, isMuted: () => true, onebot: { connected: true, call: async (action) => action === 'get_friend_list' ? [{ user_id: Number(B) }] : action === 'get_msg' ? { sender: { user_id: Number(BOT) }, message: [] } : {} } })
+  const hub = createHub({ dsh: fake.ctx, selfId: BOT, getConfig: () => f.cfg, log, isMuted: () => true, onebot: { connected: true, call: async (action) => action === 'get_friend_list' ? [{ user_id: Number(B) }] : action === 'get_msg' ? { message_type: 'group', group_id: 777, message_id: 42, sender: { user_id: Number(BOT) }, message: [] } : {} } })
   t.after(() => { hub.dispose(); fake.dispose() })
   const memory = createMemoryStore({ getConfig: () => f.cfg, hub, log })
   memory.setNoMemory(A, true)
@@ -302,7 +302,14 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
   const f = fixture(t, oldState())
   const routes = new Map()
   let toolFactory
-  memoryModule.setup({ core: { hub: f.hub, http: { body: async (req) => req, query: (req) => req } }, dsh: null, config: () => f.cfg, log, context() {}, on() {}, every() {}, tool(fn) { toolFactory = fn }, route: (path, fn) => routes.set(path, fn) })
+  const command = { alias() { return this }, description() { return this }, action() {} }
+  const register = (path, handler) => routes.set(path, handler)
+  const effects = []
+  t.after(() => effects.reverse().forEach(dispose => dispose()))
+  apply({ chat: f.hub, http: { body: async req => req, query: req => req }, config: {}, logger: log,
+    root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
+    private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},
+    effect: dispose => effects.push(dispose), server: { get: register, post: register }, tool(fn) { toolFactory = fn } }, {})
   const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-qq-onebot-v11' }, sessionId: '' }).find((tool) => tool.name === 'remember')
   assert.equal((await remember.execute({ text: '路过的阿甲喜欢茶' })).ok, false, '模型的记事工具也不能给路过群友建人物记忆')
   assert.equal((await routes.get('/persona/person/no-memory')({ qq: A, enabled: true })).ok, true)

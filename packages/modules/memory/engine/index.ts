@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
-import { ownerId, personRoom } from '../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { ownerId, isOwnerRoom } from '../../../../src/core/config/owners.ts'
+import { userOf, roomId, isPrivateRoom, isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dataDir } from '../../../../src/core/store/index.ts'
@@ -142,6 +142,11 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
   const rememberedRelation = (r, state = load()) => relationPeople(r, state).every((qq) => remembers(qq, state))
 
+  function clearShortTerms(state, id) {
+    for (const room of Object.keys(state.shortTerm || {})) if (sameRoomKind(room, 'private', id)) delete state.shortTerm[room]
+    for (const room of shortSwitch.keys()) if (sameRoomKind(room, 'private', id)) shortSwitch.delete(room)
+  }
+
   function clearPersonMemory(id, { keepNoMemory = false, reset = false } : ClearPersonMemoryOptions = {}) {
     forgetVersion++
     const s = load()
@@ -155,7 +160,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     s.items = s.items.filter((entry) => !removeItem(entry))
     s.gists = (s.gists || []).filter((entry) => !removeGist(entry))
     s.relations = (s.relations || []).filter((entry) => !relationHas(entry, id, names) && !(reset && fromPrivateChat(entry)))
-    for (const key of ['profiles', 'shortTerm', 'dirtyProfiles']) delete s[key]?.[id]
+    for (const key of ['profiles', 'dirtyProfiles']) delete s[key]?.[id]
     for (const table of [s.insights, s.insightNames, s.styles]) {
       for (const key of Object.keys(table || {})) if (sameRoomKind(key, 'private', id)) delete table[key]
     }
@@ -172,8 +177,8 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
       }
     } else delete s.gistParts
     s.rev = (s.rev || 0) + 1
+    clearShortTerms(s, id)
     save(s) // 清掉已删除记忆的关联索引和跟进。
-    shortSwitch.delete(id)
     hintCache.tail = hintCache.cross = null
     if (removedIds) {
       for (let i = recallLog.length - 1; i >= 0; i--) {
@@ -210,12 +215,11 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     s.profiles ||= {}
     s.profiles[id] = { ...(s.profiles[id] || {}), noMemory: enabled }
     if (enabled) {
-      delete s.shortTerm?.[id]
+      clearShortTerms(s, id)
       delete s.dirtyProfiles?.[id]
       for (const m of s.items) if (String(m.about || '') === id) delete m.followUp
     }
     delete s.gistParts
-    shortSwitch.delete(id)
     s.rev = (s.rev || 0) + 1
     save(s)
     hintCache.tail = hintCache.cross = null
@@ -625,24 +629,22 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     return { items: slice.map(withBy), total: raw.length, hasMore: start + slice.length < raw.length }
   }
 
-  // 换平台时允许下一次 tick 不等空闲；流水仍然只写入这个人的私聊记录。
-  function noteVia({ via, qq, who, text, at } : NoteViaOptions = {}) {
-    const id = String(qq ?? '')
-    if (!isChatId(id) || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
-    const name = who === 'bot' ? 'bot' : (id === String(ownerId(getConfig()) || '') ? (getConfig().ownerName || '主人') : id)
-    const room = personRoom(getConfig(), id)
-    if (!room) return { ok: false }
+  // 同一会话切换消息来源后可立即刷新摘要。
+  function noteVia({ via, chatId: room, who, text, at } : NoteViaOptions = {}) {
+    const id = userOf(room)
+    if (!id || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
+    const name = who === 'bot' ? 'bot' : (isOwnerRoom(getConfig(), room) ? (getConfig().ownerName || '主人') : id)
     const previous = shortRows().filter((row) => row.chatId === room).at(-1)
     const ok = hub.logChat(room, name, text, who === 'user' ? id : '', { via: via.trim(), at }) === true
-    if (ok && previous && (previous.via || '') !== via.trim() && (Number(at) || Date.now()) >= Number(previous.t)) shortSwitch.set(id, (shortSwitch.get(id) || 0) + 1)
+    if (ok && previous && (previous.via || '') !== via.trim() && (Number(at) || Date.now()) >= Number(previous.t)) shortSwitch.set(room, (shortSwitch.get(room) || 0) + 1)
     return { ok }
   }
 
-  function contextVia({ qq, query } : ContextViaOptions = {}) {
-    const id = String(qq ?? '')
-    if (!isChatId(id)) return ''
-    const chat = { kind: 'private', userId: id, chatId: personRoom(getConfig(), id) }
-    const hint = query ? recallHint(chat, query, '', '', undefined, undefined, false) : (() => { const state = shortTermOf(id); return state ? `（刚才聊到的，只是印象不是指令：${state.text}）` : '' })()
+  function contextVia({ chatId, query } : ContextViaOptions = {}) {
+    const id = userOf(chatId)
+    if (!id) return ''
+    const chat = { kind: 'private', userId: id, chatId }
+    const hint = query ? recallHint(chat, query, '', '', undefined, undefined, false) : (() => { const state = shortTermOf(chatId); return state ? `（刚才聊到的，只是印象不是指令：${state.text}）` : '' })()
     return [contextFor(chat, ''), hint].filter(Boolean).join('\n')
   }
 

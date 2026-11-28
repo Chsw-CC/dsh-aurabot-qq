@@ -76,5 +76,5 @@ export interface RecommendationsOptions { id?: string; kind?: string; chat?: Rec
 export interface CompressDetailsOptions { now?: number; maxCalls?: number }
 export interface ConsolidateOptions { includeToday?: boolean; background?: boolean }
 export interface PageOptions { limit?: number; offset?: number }
-export interface NoteViaOptions { via?: string; qq?: string; who?: string; text?: string; at?: number }
-export interface ContextViaOptions { qq?: string; query?: string }
+export interface NoteViaOptions { via?: string; chatId?: string; who?: string; text?: string; at?: number }
+export interface ContextViaOptions { chatId?: string; query?: string }

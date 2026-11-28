@@ -27,7 +27,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       return people.get(id)
     }
     for (const qq of Object.keys(s.profiles || {})) ensure(qq)
-    for (const qq of Object.keys(s.shortTerm || {})) if (shortTermOf(qq)) ensure(qq)
+    for (const room of Object.keys(s.shortTerm || {})) if (shortTermOf(room, s)) ensure(userOf(room))
     for (const r of s.relations || []) {
       for (const [qq, name] of [[r.subjQq, r.subj], [r.objQq, r.obj]]) {
         const p = ensure(qq)
@@ -98,17 +98,16 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (!person) return null
     const state = load()
     const keys = new Set<string>([...Object.keys(state.insights || {}), ...Object.keys(state.styles || {}),
-      ...Object.keys(state.chats || {}), ...Object.keys(hub?.sessions?.() || {}), ...state.items.map(item => item.chatId)])
+      ...Object.keys(state.shortTerm || {}), ...Object.keys(state.chats || {}), ...Object.keys(hub?.sessions?.() || {}), ...state.items.map(item => item.chatId)])
     const reflections = [...keys].filter(key => sameRoomKind(key, 'private', id)).map(key => {
       const room = roomOf(key)
-      return { key, platform: room.platform, botId: room.botId, list: insightsOf(key, state), styles: styleOf(key, state) }
+      return { key, platform: room.platform, botId: room.botId, shortTerm: shortTermOf(key, state), list: insightsOf(key, state), styles: styleOf(key, state) }
     })
     const allNotes = list('').filter((m) => String(m.about || '') === id)
     const notes = allNotes.slice(0, Math.max(0, Math.min(500, Math.trunc(Number(notesLimit) || 20))))
     return {
       person,
       factTiers: factTiers(getConfig().memory.tierDays),
-      shortTerm: shortTermOf(id),
       notes,
       notesTotal: allNotes.length,
       notesLive: allNotes.filter((m) => isCurrent(m)).length,

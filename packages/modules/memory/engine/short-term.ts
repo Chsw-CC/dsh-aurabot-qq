@@ -10,10 +10,10 @@ export function createShortTerm(deps: Record<string, any>) {
   let shortDay = ''
   let shortCalls = 0
   const shortTermFresh = (state, now = Date.now()) => Boolean(state?.text && Number(state.through) > 0 && now - Number(state.through) <= (getConfig().memory.shortTermHours ?? 2) * 3600_000)
-  function shortTermOf(qq, state = load()) {
+  function shortTermOf(room, state = load()) {
     const cfg = getConfig().memory
-    if (!cfg.enabled || cfg.shortTerm === false || !remembers(qq)) return null
-    const term = state.shortTerm?.[String(qq)]
+    if (!cfg.enabled || cfg.shortTerm === false || !isPrivateRoom(room) || !remembers(roomId(room))) return null
+    const term = state.shortTerm?.[room]
     return shortTermFresh(term) ? term : null
   }
   function shortRows(now = Date.now()) {
@@ -31,20 +31,20 @@ export function createShortTerm(deps: Record<string, any>) {
     const now = Date.now()
     const groups = new Map()
     for (const row of shortRows(now)) {
-      const qq = roomId(row.chatId)
-      if (!groups.has(qq)) groups.set(qq, [])
-      groups.get(qq).push(row)
+      const room = row.chatId
+      if (!groups.has(room)) groups.set(room, [])
+      groups.get(room).push(row)
     }
     let calls = 0
-    for (const [qq, rows] of groups) {
-      if (!canProfile(qq)) continue
+    for (const [room, rows] of groups) {
+      if (!canProfile(roomId(room))) continue
       if (calls >= EXTRACT_LIMIT || consolidationBusy()) break
       // 短期印象也是模型调用，同样不能跟交互回合抢。
       if (turnInProgress()) { noteTurnYield(); break }
       const last = Number(rows.at(-1).t)
-      const old = shortTermOf(qq)
-      const switched = shortSwitch.has(qq) || rows.some((row, i) => i > 0 && Number(row.t) > (old?.through || 0) && (row.via || '') !== (rows[i - 1].via || ''))
-      if (old && last <= old.through) { shortSwitch.delete(qq); continue }
+      const old = shortTermOf(room)
+      const switched = shortSwitch.has(room) || rows.some((row, i) => i > 0 && Number(row.t) > (old?.through || 0) && (row.via || '') !== (rows[i - 1].via || ''))
+      if (old && last <= old.through) { shortSwitch.delete(room); continue }
       if (!switched && now - last < (getConfig().memory.shortTermIdleMinutes ?? 3) * 60_000) continue
       const today = dayKey(new Date(now))
       if (shortDay !== today) { shortDay = today; shortCalls = 0 }
@@ -52,7 +52,7 @@ export function createShortTerm(deps: Record<string, any>) {
       shortCalls++
       calls++
       const version = currentForgetVersion()
-      const switchVersion = shortSwitch.get(qq)
+      const switchVersion = shortSwitch.get(room)
       try {
         const out = await generate({
           module: 'memory', usageTask: '更新近期印象',
@@ -65,9 +65,9 @@ export function createShortTerm(deps: Record<string, any>) {
         if (!text || looksLikeRuleMemory(text) || version !== currentForgetVersion() || !getConfig().memory.enabled || getConfig().memory.shortTerm === false) continue
         const s = load()
         s.shortTerm = s.shortTerm || {}
-        s.shortTerm[qq] = { text, at: Date.now(), through: last }
+        s.shortTerm[room] = { text, at: Date.now(), through: last }
         save(s)
-        if (shortSwitch.get(qq) === switchVersion) shortSwitch.delete(qq)
+        if (shortSwitch.get(room) === switchVersion) shortSwitch.delete(room)
       } catch (error) { log.warn('更新短期状态失败：', error.message) }
     }
   }

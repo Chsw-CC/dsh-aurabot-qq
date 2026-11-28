@@ -18,8 +18,8 @@ export function createCommands(deps: Record<string, any>) {
     }
     bumpForgetVersion()
     const s = load()
-    delete s.shortTerm?.[qq]
-    shortSwitch.delete(qq)
+    delete s.shortTerm?.[chat.chatId]
+    shortSwitch.delete(chat.chatId)
     let count = 0
     for (const m of s.items) {
       if ((validUntilOf(m) == null || validUntilOf(m) > (validFromOf(m) || 0)) && m.scope !== 'group' && String(m.about || '') === qq && matchesMemoryKeyword(m.text, cmd.text)) {

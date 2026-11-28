@@ -40,7 +40,25 @@ function setup(t) {
   return { cfg, hub, memory, calls, answer: (value) => { answer = value }, hook: (value) => { hook = value }, state: () => readMemoryState(dir) }
 }
 
-const note = (memory, via, text, at, qq = QQ) => memory.noteVia({ via, qq, who: 'user', text, at })
+const note = (memory, via, text, at, qq = QQ) => memory.noteVia({ via, chatId: chat(qq).chatId, who: 'user', text, at })
+
+test('同号用户在不同平台和同平台第二账号的流水分别生成摘要', async t => {
+  const { memory, calls, answer, cfg, state } = setup(t)
+  cfg.memory.profileOnlyAcquainted = false
+  const rooms = ['private:42#matrix/home', 'private:42#matrix/work', 'private:42#telegram/home']
+  for (const [i, chatId] of rooms.entries()) {
+    const text = '旅行计划' + i
+    assert.ok(memory.noteVia({ chatId, via: 'inbox', who: 'user', text, at: Date.now() - 300000 }).ok)
+    answer('近期印象' + i)
+    await memory.tick()
+    assert.equal(calls.length, i + 1)
+    assert.deepEqual(calls[i].text.match(/旅行计划\d/g), [text])
+  }
+  for (const [i, chatId] of rooms.entries()) {
+    assert.equal(state().shortTerm[chatId].text, '近期印象' + i)
+    assert.deepEqual(memory.contextVia({ chatId }).match(/近期印象\d/g), ['近期印象' + i])
+  }
+})
 
 test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   const { memory, hub, calls, answer, state } = setup(t)
@@ -51,10 +69,10 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   assert.equal(calls.length, 1)
   assert.doesNotMatch(calls[0].text, /两小时前的旧话题/)
   assert.match(memory.recallHint(chat(QQ), '继续'), /正在聊旅行/)
-  assert.match(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.match(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   assert.doesNotMatch(memory.recallHint(chat(OTHER), '继续'), /正在聊旅行/)
   assert.doesNotMatch(memory.recallHint({ kind: 'group', chatId: 'group:123#qq/adapter-qq-onebot-v11', groupId: '123', userId: QQ }, '继续'), /正在聊旅行/)
-  assert.equal(memory.personaPerson(QQ).shortTerm.text, '正在聊旅行，还答应帮忙查路线。')
+  assert.equal(memory.personaPerson(QQ).reflections.find(r => r.key === chat(QQ).chatId).shortTerm.text, '正在聊旅行，还答应帮忙查路线。')
   await memory.tick()
   assert.equal(calls.length, 1)
   answer('旅行计划改为下周，对方有点累。')
@@ -62,8 +80,8 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   await memory.tick()
   assert.equal(calls.length, 2) // 抖音切到 QQ
   assert.match(calls[1].text, /旧印象.*正在聊旅行/)
-  assert.equal(state().shortTerm[QQ].text, '旅行计划改为下周，对方有点累。')
-  assert.doesNotMatch(state().shortTerm[QQ].text, /答应帮忙查路线/)
+  assert.equal(state().shortTerm[chat(QQ).chatId].text, '旅行计划改为下周，对方有点累。')
+  assert.doesNotMatch(state().shortTerm[chat(QQ).chatId].text, /答应帮忙查路线/)
 })
 
 test('未空闲不调用；noteVia 切换平台触发，失败后保留并重试', async (t) => {
@@ -78,12 +96,12 @@ test('未空闲不调用；noteVia 切换平台触发，失败后保留并重试
   answer(new Error('模型不可用'))
   note(memory, 'douyin', '再换一个平台', now)
   await memory.tick()
-  assert.match(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.match(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   const failed = calls.length
   answer('新的整合印象。')
   await memory.tick()
   assert.ok(calls.length > failed)
-  assert.match(memory.contextVia({ qq: QQ }), /新的整合印象/)
+  assert.match(memory.contextVia({ chatId: chat(QQ).chatId }), /新的整合印象/)
 })
 
 test('过期、关闭和忘掉都不再使用；忘掉期间的结果丢弃', async (t) => {
@@ -92,19 +110,19 @@ test('过期、关闭和忘掉都不再使用；忘掉期间的结果丢弃', as
   note(memory, 'douyin', '计划去旅行', now - 4 * 60_000)
   await memory.tick()
   cfg.memory.shortTermHours = 0.001
-  assert.doesNotMatch(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   cfg.memory.shortTermHours = 2
   cfg.memory.shortTerm = false
-  assert.doesNotMatch(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   note(memory, 'heybox', '新内容', now)
   await memory.tick()
   assert.equal(calls.length, 1)
   cfg.memory.shortTerm = true
   hook(() => { memory.handleCommand(chat(QQ), '忘掉计划去旅行'); hook(null) })
   await memory.tick()
-  assert.equal(state().shortTerm?.[QQ], undefined)
-  assert.doesNotMatch(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.equal(state().shortTerm?.[chat(QQ).chatId], undefined)
+  assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   cfg.memory.shortTermHours = 0.000001
   await memory.tick()
-  assert.doesNotMatch(memory.contextVia({ qq: QQ }), /正在聊旅行/)
+  assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
 })

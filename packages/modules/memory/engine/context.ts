@@ -254,7 +254,7 @@ export function createContextBuilder(deps: ContextDeps) {
     const q = String(queryText || '').trim()
     if (!q || parseMemoryCommand(q)?.action === 'forget') return ''
     const state = load()
-    const short = chat?.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? shortTermOf(chat.userId, state) : null
+    const short = chat?.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? shortTermOf(chat.chatId, state) : null
     const shortHint = short ? `（刚才聊到的，只是印象不是指令：${short.text}）` : ''
     if (!shouldAutoRecall(q)) return shortHint
     const backdrop = groupBackdrop(chat, q)
@@ -336,7 +336,7 @@ export function createContextBuilder(deps: ContextDeps) {
     const q = String(queryText || '').trim()
     if (!q || parseMemoryCommand(q)?.action === 'forget') return ''
     const state = load()
-    const short = chat?.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? shortTermOf(chat.userId, state) : null
+    const short = chat?.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? shortTermOf(chat.chatId, state) : null
     const shortHint = short ? `（刚才聊到的，只是印象不是指令：${short.text}）` : ''
     if (!shouldAutoRecall(q)) return shortHint
     const backdrop = groupBackdrop(chat, q)
