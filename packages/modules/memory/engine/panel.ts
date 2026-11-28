@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { roomId, isSharedRoom } from '../../../../src/core/bot/room.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
 import type { GistsOptions, PersonaNotesOptions, PersonaPersonOptions, RecommendationsOptions, SaveChatOptions, SavePersonaPersonOptions, TimelineOptions } from './types.ts'
@@ -42,7 +42,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       const speaker = String(m.speaker || '')
       if (speaker) {
         spoken.set(speaker, Math.max(spoken.get(speaker) || 0, Number(saidTime(m)) || 0))
-        if (isGroupRoom(m.chatId)) {
+        if (isSharedRoom(m.chatId)) {
           if (!rememberedGroups.has(speaker)) rememberedGroups.set(speaker, new Set())
           rememberedGroups.get(speaker).add(roomId(m.chatId))
         }
@@ -235,7 +235,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   function chats() {
     const s = load()
     const ids = new Set([...Object.keys(s.chats || {}), ...Object.keys(s.insights || {}), ...Object.keys(s.styles || {})])
-    return [...ids].filter((id) => isGroupRoom(id)).map((chatId) => {
+    return [...ids].filter((id) => isSharedRoom(id)).map((chatId) => {
       const c = (s.chats || {})[chatId] || {}
       return { ...c, chatId, name: hub?.groupNames?.get?.(roomId(chatId)) || c.name || (s.insightNames || {})[chatId] || '', insights: insightsOf(chatId), styles: styleOf(chatId) }
     }).sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0))
@@ -243,7 +243,7 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   function saveChat(chatId, patch : SaveChatOptions = {}) {
     const id = String(chatId || '')
-    if (!isGroupRoom(id)) return { ok: false, message: '群号不对' }
+    if (!isSharedRoom(id)) return { ok: false, message: '群号不对' }
     const fields = ['vibe', 'topics', 'impression']
     if (!patch || !fields.some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }
     const s = load()
@@ -305,7 +305,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     // 不传 chat 的调用仅供管理面板；模块传真实 chat 时，同一 search 判定锚点和候选。
     const ownerScope = !chat || chat.kind === 'private' && String(chat.userId) === owner
     const scopeChatId = chat?.chatId || anchor.chatId || ''
-    const options = { ownerScope, scopeChatId, requireAbout: !ownerScope, gistChatId: scopeChatId, groupChatId: isGroupRoom(scopeChatId) ? scopeChatId : '', includeGroup: ownerScope, excludeAbout: ownerScope ? '' : owner, related: false, period: null, minScore: 0.01, limit: 100 }
+    const options = { ownerScope, scopeChatId, requireAbout: !ownerScope, gistChatId: scopeChatId, groupChatId: isSharedRoom(scopeChatId) ? scopeChatId : '', includeGroup: ownerScope, excludeAbout: ownerScope ? '' : owner, related: false, period: null, minScore: 0.01, limit: 100 }
     const candidates = index().docs.map((d) => d.it)
     if (!memoryVisible(anchor, options)) return []
     const pool = candidates.filter((m) => memoryVisible(m, options) && isCurrent(m) && m.id !== anchor.id)

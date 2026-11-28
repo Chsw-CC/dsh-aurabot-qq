@@ -1,3 +1,4 @@
+import { isChannelId } from '../../../src/core/bot/id.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField } from '../system/schema-field.ts'
 import { GlobalModel } from './model.ts'
@@ -225,7 +226,7 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
         h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
           h('input', { className: 'ab-input', 'aria-label': '群 ID', placeholder: '输入群 ID', value: input, onChange: (e) => setInput(e.target.value) }),
-          h(Btn, { disabled: busy || !isChatId(id) || groups.includes(id), onClick: async () => { if (await apply(id, 'group', { chat: true })) setInput('') } }, '添加群聊')),
+          h(Btn, { disabled: busy || !isChannelId(id) || groups.includes(id), onClick: async () => { if (await apply(id, 'group', { chat: true })) setInput('') } }, '添加群聊')),
         groups.map((qq) => h(Row, { key: qq, label: qq, hint: (st.config.group.moduleOnlyGroups || []).includes(qq) ? '仅模块' : '允许 AI 聊天' }, h(Btn, { small: true, disabled: busy, onClick: () => apply(qq, 'group', { chat: false }) }, '移除')))),
     ),
   )
@@ -377,7 +378,7 @@ function GroupOverrides({ draft, setDraft, setSection }) {
   const [selected, setSelected] = useState('')
   const selectedId = groupIds.includes(selected) ? selected : groupIds[0]
   const groupId = newGid.trim()
-  const validGroupId = isChatId(groupId)
+  const validGroupId = isChannelId(groupId)
   const modeLabel = id => !draft.allow.groups.includes(id) ? '不响应' : (draft.group.moduleOnlyGroups || []).includes(id) ? '仅模块' : 'AI 聊天'
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '选择群', desc: '选一个群，设置它能做什么；改好后点「保存设置」。' },

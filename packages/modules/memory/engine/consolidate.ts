@@ -1,4 +1,4 @@
-import { isPrivateRoom, isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { selfName } from '../../../../src/persona/personas.ts'
@@ -384,7 +384,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         for (let i = 0; i < all.length; i++) {
           const l = all[i]
           const chatId = String(l.chatId || '')
-          if (!isPrivateRoom(chatId) && !isGroupRoom(chatId)) continue
+          if (!isPrivateRoom(chatId) && !isSharedRoom(chatId)) continue
           if (!l.forgottenAt && Number(l.t) > (latest.get(chatId) || 0)) latest.set(chatId, Number(l.t))
           if (i < (progress.offset || 0)) continue
           const position = seen[chatId] || 0
@@ -419,7 +419,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         latest.clear()
         for (const d of hub.chatLogDays()) for (const l of hub.chatLogOf(d)) {
           const id = String(l.chatId || '')
-          if (!(isPrivateRoom(id) || isGroupRoom(id)) || l.forgottenAt) continue
+          if (!(isPrivateRoom(id) || isSharedRoom(id)) || l.forgottenAt) continue
           const t = Number(l.t) || 0
           if (t > (latest.get(id) || 0)) latest.set(id, t)
         }

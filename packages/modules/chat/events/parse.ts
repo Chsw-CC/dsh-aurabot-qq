@@ -27,7 +27,7 @@ export interface ParsedMessage {
   wakeText: string
   mentioned: boolean
   atOthers: boolean
-  atTargets: Array<{ qq: string; name: string }>
+  atTargets: Array<{ id: string; name: string }>
   replyId: string
   media: Element[]
   images: Element[]
@@ -72,7 +72,7 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
   const allAt = new Set<number>()
   const out: ParsedMessage = {
     kind, userId, groupId, platform: input.bot.platform, botId: input.bot.id,
-    chatId: roomKey({ platform: input.bot.platform, botId: input.bot.id, type: kind, id: kind === 'group' ? groupId : userId }),
+    chatId: roomKey({ platform: input.bot.platform, botId: input.bot.id, type: input.type, id: kind === 'group' ? groupId : userId }),
     nickname: String(input.userName || userId), messageId: String(input.messageId ?? ''),
     text: '', wakeText: '', mentioned: false, atOthers: false, atTargets: [], replyId: '',
     media: [], images: [], stickers: [], records: [], files: [],
@@ -89,7 +89,7 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
           else if (self && id === self) out.mentioned = true
           else {
             out.atOthers = true
-            out.atTargets.push({ qq: id, name: String(attrs.name || id) })
+            out.atTargets.push({ id, name: String(attrs.name || id) })
             texts.push(`@${attrs.name || id} `)
           }
           break

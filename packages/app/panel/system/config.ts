@@ -1,6 +1,6 @@
 import { resetModuleBase } from './module-defaults.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
-import { isChatId } from '../../../../src/core/bot/id.ts'
+import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-filter.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -57,7 +57,7 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
         : typeof raw === 'string'
           ? raw.split(/[\s,，;；]+/).filter(Boolean)
           : null
-      if (!ids || ids.some((id) => !isChatId(String(id).trim())))
+      if (!ids || ids.some((id) => !isChannelId(String(id).trim())))
         return saveEnvelope({
           ok: false,
           code: 'invalid_passive_groups',
@@ -68,7 +68,7 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
       body?.group?.moduleOnlyGroups,
       ...(body?._groupSettingsBase?.groups ? [body?.allow?.groups] : []),
     ]) {
-      if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => !isChatId(String(id)))))
+      if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => !isChannelId(String(id)))))
         return saveEnvelope({
           ok: false,
           code: 'invalid_group_ids',

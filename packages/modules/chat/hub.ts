@@ -17,7 +17,7 @@ import { ignoredGroupMember } from '../../../src/chat/inbound/filter/member-filt
 
 import { createDeliverySources } from './delivery/sources.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
-import { groupOf, isGroupRoom } from '../../../src/core/bot/room.ts'
+import { isSharedRoom, targetForAccount } from '../../../src/core/bot/room.ts'
 import { parseReply, bubbleDelay, itemsToLine, cleanOutboundText, cleanOutboundSegments,
   tidyPunctuation, hasSuspectTagShape } from '../../../src/chat/reply/index.ts'
 import { checkAllowed, groupResponseMode, isOwner, privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
@@ -263,9 +263,7 @@ export function createHub({
 
   const turnContext = (where) => {
     const chat = where?.chat
-    const id = chat?.kind === 'private' ? chat.userId : chat?.kind === 'group' ? chat.groupId : ''
-    const account = botOf()
-    const target = id && account ? { platform: account.platform, botId: account.id, type: chat.kind, id: String(id) } : undefined
+    const target = targetForAccount(chat?.chatId, botOf())
     return {
       ...where, target,
       actors: () => turnSenders(where.sessionId),
@@ -678,12 +676,12 @@ export function createHub({
     filterHistory,
     recallQuote(chatId: string, messageId: string) {
       media.quotes.recall(chatId, messageId)
-      if (isGroupRoom(chatId)) {
-        for (const row of groupBuf.get(groupOf(chatId)) || []) if (row.replyId === messageId) row.quote = null
+      if (isSharedRoom(chatId)) {
+        for (const row of groupBuf.get(chatId) || []) if (row.replyId === messageId) row.quote = null
       }
     },
-    joinTopic: (room) => { const gid = groupOf(room); if (gid) groupEngaged.set(gid, Date.now() + ENGAGE_MS) },
-    leaveTopic: (room) => { const gid = groupOf(room); if (gid) groupEngaged.delete(gid) },
+    joinTopic: (room) => { if (isSharedRoom(room)) groupEngaged.set(room, Date.now() + ENGAGE_MS) },
+    leaveTopic: (room) => { if (isSharedRoom(room)) groupEngaged.delete(room) },
     chatOfSession,
     personaOf,
     busy: hubBusy,

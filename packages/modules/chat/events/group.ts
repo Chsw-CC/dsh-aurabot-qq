@@ -22,12 +22,12 @@ export function createGroupEvents (deps: GroupEventDeps) {
   }
   const chatOf = (ev) => {
     const self = account()
-    return { kind: ev.type, chatId: roomKey({ platform: self.platform, botId: self.id, type: ev.type, id: ev.channelId }),
-      groupId: ev.type === 'group' ? String(ev.channelId) : '', userId: String(ev.userId), platform: self.platform, botId: self.id }
+    return { kind: ev.type === 'private' ? 'private' : 'group', chatId: roomKey({ platform: self.platform, botId: self.id, type: ev.type, id: ev.channelId }),
+      groupId: ev.type === 'private' ? '' : String(ev.channelId), userId: String(ev.userId), platform: self.platform, botId: self.id }
   }
 
   async function onGroupFile(ev) {
-    if (deps.isDisposed() || !ev.file?.name || ev.type !== 'group') return
+    if (deps.isDisposed() || !ev.file?.name || ev.type === 'private') return
     const chat = chatOf(ev)
     if (deps.ignoredGroupMember(deps.getConfig(), chat)) return
     let nickname = chat.userId
@@ -35,7 +35,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
       nickname = await deps.userName(chat.userId, chat.groupId) || nickname
     } catch (error) {}
     await deps.onMessage({
-      bot: account(), type: 'group', channelId: chat.groupId, userId: chat.userId, userName: nickname, messageId: '0',
+      bot: account(), type: ev.type, channelId: chat.groupId, userId: chat.userId, userName: nickname, messageId: '0',
       elements: [{ type: 'file', attrs: { ...ev.file } }],
     })
   }

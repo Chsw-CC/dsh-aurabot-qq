@@ -1,5 +1,5 @@
 import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { roomId, isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { selfName } from '../../../../src/persona/personas.ts'
@@ -75,7 +75,7 @@ export function createCompression(deps: Record<string, any>) {
     const groups = new Map()
     for (const line of all) {
       const id = String(line.chatId || '')
-      if (!isPrivateRoom(id) && !isGroupRoom(id)) continue
+      if (!isPrivateRoom(id) && !isSharedRoom(id)) continue
       if (!groups.has(id)) groups.set(id, [])
       groups.get(id).push(line)
     }
@@ -83,7 +83,7 @@ export function createCompression(deps: Record<string, any>) {
       const signature = chatSignature(rows)
       if (load().gistDone?.[day]?.[chatId] === signature) continue
       const owner = String(ownerId(getConfig()) || '')
-      const ownerNames = isGroupRoom(chatId) && owner ? rows.filter((l) => String(l.uid || '') === owner).map((l) => String(l.who || '')).filter((name) => name && name !== owner) : []
+      const ownerNames = isSharedRoom(chatId) && owner ? rows.filter((l) => String(l.uid || '') === owner).map((l) => String(l.who || '')).filter((name) => name && name !== owner) : []
       const talk = rows.filter((l) => l.kind !== 'seen' && !l.forgottenAt && rememberedRow(l) && l.text && !parseMemoryCommand(l.text) && !String(l.text).startsWith('【系统'))
         .filter((l) => l.who === 'bot' || !isPrivateRoom(chatId) || !l.uid || String(l.uid) === roomId(chatId))
         .map((l) => ({ ...l, text: stripMemoryHints(l.text) }))
@@ -94,7 +94,7 @@ export function createCompression(deps: Record<string, any>) {
       const state = load()
       state.gists = (state.gists || []).filter((g) => !(g.origin === 'chatlog' && g.day === day && g.chatId === chatId))
       if (text) {
-        const group = isGroupRoom(chatId)
+        const group = isSharedRoom(chatId)
         const at = talk.reduce((latest, l) => Math.max(latest, Number(l.t) || 0), 0) || new Date(`${day}T12:00:00`).getTime()
         state.gists.push(makeGist(chatId, group ? '' : roomId(chatId), group ? 'group' : '', 1, text, at, { origin: 'chatlog', day, ...viaOf(talk) }))
       }
@@ -129,9 +129,9 @@ export function createCompression(deps: Record<string, any>) {
     const id = String(item.chatId || '')
     const about = String(item.about || '')
     const group = item.scope === 'group'
-    if ((!isPrivateRoom(id) && !isGroupRoom(id)) || (group && (!isGroupRoom(id) || about))) return false
+    if ((!isPrivateRoom(id) && !isSharedRoom(id)) || (group && (!isSharedRoom(id) || about))) return false
     if (isPrivateRoom(id) && !isOwnerRoom(getConfig(), id) && about !== roomId(id)) return false
-    if (isGroupRoom(id) && ((!group && !about) || about === String(ownerId(getConfig()) || ''))) return false
+    if (isSharedRoom(id) && ((!group && !about) || about === String(ownerId(getConfig()) || ''))) return false
     return safeGistText(item.text, id)
   }
   async function compressGroup(key, items, collection, level) {

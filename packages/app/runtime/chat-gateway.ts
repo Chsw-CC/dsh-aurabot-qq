@@ -1,4 +1,4 @@
-import { groupOf, isGroupRoom, isPrivateRoom, roomKey } from '../../../src/core/bot/room.ts'
+import { sharedRoomId, isSharedRoom, isPrivateRoom, roomKey } from '../../../src/core/bot/room.ts'
 import { Session } from '../../../src/core/pipeline/session.ts'
 import { groupResponseMode } from '../../../src/chat/policy/rules/access.ts'
 import { toText } from '../../../src/core/message/element/element.ts'
@@ -29,7 +29,7 @@ export function createChatGateway({ ctx, directory, logger, getConfig, engines, 
     if (bot?.status !== 'online') return
     try {
       const r = await hub.flushOutbox(
-        item => !item.incomingReply || !isGroupRoom(item.chatId) || groupResponseMode(getConfig(), groupOf(item.chatId), { chatId: item.chatId }) === 'chat',
+        item => !item.incomingReply || !isSharedRoom(item.chatId) || groupResponseMode(getConfig(), sharedRoomId(item.chatId), { chatId: item.chatId }) === 'chat',
         (item, result) => {
           if (item.proactive) {
             try { hub.noteProactive(item.chatId, item.message || [], { proactiveCause: item.proactive }) }
@@ -67,13 +67,13 @@ export function createChatGateway({ ctx, directory, logger, getConfig, engines, 
     beforeMessage: (bot: BotLike, message: InboundMessage) => claimPrivateReply(bot, message),
     beforeEvent: (event: string, payload: unknown, bot: BotLike) => {
       if (event === 'chat-notice') {
-        const notice = payload as { type: 'private' | 'group'; channelId: string; userId: string; action: string }
+        const notice = payload as { type: InboundMessage['type']; channelId: string; userId: string; action: string }
         if ((notice.action === 'poke' || notice.action === 'file') && !directory.authority({ platform: bot.platform, botId: bot.id },
           { userId: String(notice.userId), type: notice.type, channelId: String(notice.channelId) })) return false
         engines().hubFor(bot)?.onNotice(notice)?.catch?.(error => log.debug('处理通知出错：', error.message))
       }
       if (event === 'message-deleted') {
-        const row = payload as { type: 'private' | 'group'; channelId: string; messageId: string }
+        const row = payload as { type: InboundMessage['type']; channelId: string; messageId: string }
         engines().hubFor(bot)?.recallQuote(roomKey({ platform: bot.platform, botId: bot.id, type: row.type, id: row.channelId }), row.messageId)
       }
     },

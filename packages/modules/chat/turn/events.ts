@@ -1,6 +1,6 @@
 import { withChatSettings } from '../context/settings.ts'
 import { ownerId } from '../../../../src/core/config/owners.ts'
-import { isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { sessionKey, assistantReplyText, SOURCE_KIND } from '../context/context.ts'
 import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
 import { personaScope } from '../../../../src/persona/personas.ts'
@@ -189,7 +189,7 @@ export function createTurnEvents({
                   kind: SOURCE_KIND,
                   speaker: {
                     role: 'system',
-                    chat: isGroupRoom(chatId) ? 'group' : 'private',
+                    chat: isSharedRoom(chatId) ? 'group' : 'private',
                   },
                 },
               }

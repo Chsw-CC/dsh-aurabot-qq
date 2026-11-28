@@ -9,7 +9,7 @@ import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
 import type { OutputScope } from '../context/context.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { fetchImage } from '../../../../src/core/net/index.ts'
-import { groupOf, isGroupRoom, roomOf } from '../../../../src/core/bot/room.ts'
+import { sharedRoomId, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { reallySent } from '../../../../src/core/message/receipt.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 import { acknowledged } from '../../../../src/core/bot/send-events.ts'
@@ -202,7 +202,7 @@ export function createOutbound(deps: OutboundDeps) {
     if (!body.trim()) return settleOutboundFailed(verdict)
     const useFaces = getConfig().stickers.faces && botOf()?.supports('face') !== false
     let parts = useFaces ? textToElements(body, faces.idOf) : [text(stripFaceTags(body))]
-    if (isGroupRoom(chatId) && hasMention(body)) parts = expandMentions(parts, await membersOf(groupOf(chatId)), missed)
+    if (isSharedRoom(chatId) && hasMention(body)) parts = expandMentions(parts, await membersOf(sharedRoomId(chatId)), missed)
     if (!parts.length || (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())) return settleOutboundFailed(verdict)
     return sendSegments(chatId, [...quote(replyId), ...mention(userId, parts), ...parts], (replyId ? '[引用] ' : '') + body.slice(0, 60), verdict ? { ...opts, outboundVerdict: verdict } : opts)
   }
@@ -432,11 +432,10 @@ export function createOutbound(deps: OutboundDeps) {
 
   function silenceTurn(chatId, reason = '她选择不说话') {
     log.info(`${chatId}：${reason}`)
-    if (isGroupRoom(chatId)) {
-      const gid = groupOf(chatId)
-      groupEngaged.delete(gid)
-      groupEngagedRun.delete(gid)
-      groupInterjects.set(gid, [...(groupInterjects.get(gid) || []), Date.now()].slice(-60))
+    if (isSharedRoom(chatId)) {
+      groupEngaged.delete(chatId)
+      groupEngagedRun.delete(chatId)
+      groupInterjects.set(chatId, [...(groupInterjects.get(chatId) || []), Date.now()].slice(-60))
     }
     return { silent: true }
   }

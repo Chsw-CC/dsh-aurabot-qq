@@ -1,6 +1,6 @@
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
-import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
+import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts'
 
 export function createChatHub({
   scope,
@@ -53,8 +53,7 @@ export function createChatHub({
       send: (message, info) => modules().filter('chat/before-send', message, info),
       model: (sel, chat) => {
         const account: BotLike = bot()
-        const id = chat?.kind === 'private' ? chat.userId : chat?.kind === 'group' ? chat.groupId : ''
-        const target = id && account ? { platform: account.platform, botId: account.id, type: chat.kind, id: String(id) } : undefined
+        const target = targetForAccount(chat?.chatId, account)
         const self = account?.selfId
         const choice = target && self && modules().services.get('llm')?.config?.model.get(target, self)
         return modules().filterSync('model', choice || sel, chat)
@@ -82,7 +81,7 @@ const BY_SESSION = new Set([
   'isOwnedSession', 'lastTextOf', 'prevTextOf', 'speakersOf', 'subagentFor',
 ])
 const BY_CHAT = new Set(['referenceImage', 'pushToSession', 'modelFor'])
-const ANY = ['ensureDebugSession', 'debugSay', 'capture', 'simulateTurn', 'maybeReact', 'checkSendableFile', 'receiveOwnerMessage',
+const ANY = ['ensureDebugSession', 'debugSay', 'capture', 'simulateTurn', 'maybeReact', 'checkSendableFile',
   'memoryResetAt', 'filterHistory', 'chatLogRevision', 'isFriend', 'localTranscribe', 'ensureWorkspace',
   'forgetChatLog', 'deleteChatLog', 'groupName', 'lastChatAt', 'selfId', 'groupNames']
 const BROADCAST = new Set(['remountAll', 'resetPersonChat', 'resetSessions', 'refreshFriends', 'setOutboundGuard', 'setOutboundEngineResolver'])
@@ -117,7 +116,7 @@ export function createChatEngines({ registry, create, log }) {
     return hub ? hub[name](key, ...rest) : undefined
   }
   const VALUES = new Set(['lastOwnerChatAt', 'lastBotToOwner', 'scope', 'lastChatAt', 'selfId', 'groupNames'])
-  const SPECIAL = ['onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
+  const SPECIAL = ['receiveOwnerMessage', 'onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
     'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'chatLogOf', 'chatLogDays']
   const names = () => [...new Set([...BY_ROOM, ...BY_SESSION, ...BY_CHAT, ...BROADCAST, ...SPECIAL, ...VALUES, ...ANY, ...Object.keys(any() ?? {})])]
   const router = new Proxy({}, {
@@ -130,6 +129,11 @@ export function createChatEngines({ registry, create, log }) {
     },
     get(_target, prop) {
       const name = String(prop)
+      if (name === 'receiveOwnerMessage') return async (room, options) => {
+        const hub = ofRoom(room)
+        if (!hub) throw Object.assign(new Error('会话不存在'), { status: 404, code: 'chat_not_found' })
+        return withChatSettings(room, () => hub.receiveOwnerMessage(room, options))
+      }
       if (BY_ROOM.has(name)) return (room, ...args) => withChatSettings(room, () => ofRoom(room)?.[name](room, ...args))
       if (name === 'chatOfSession') return (sessionId) => ofSession(sessionId)?.chatOfSession(sessionId) ?? ''
       if (BY_SESSION.has(name)) return routed(ofSession, name)

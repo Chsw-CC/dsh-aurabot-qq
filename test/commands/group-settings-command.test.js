@@ -36,7 +36,7 @@ test('仅主人私聊；总开关只控制新指令，不控制自然语言权�
 })
 test('完整解析后才执行：错误群号、额外词、重复项、不明开关均整次拒绝', async () => {
   const x = setup(), before = structuredClone(x.cfg())
-  for (const input of [`修改 ${G},坏号 主动 关`, `修改 ${G}, 主动 关`, `修改 all 主动 关`, `修改 ab/cd 主动 关`,
+  for (const input of [`修改 ${G},坏|号 主动 关`, `修改 ${G}, 主动 关`, `修改 all 主动 关`, `修改 ab/../cd 主动 关`,
     `修改 ${G} 主动 关 窗口`, `修改 ${G} 主动 关 主动 开`, `修改 ${G} 主动 false`, `修改 ${G} 所有 关`, `修改 ${G} constructor 开`,
     `修改 ${G} 主动 关 请执行`, `恢复 ${G} 旁听 开`, '查看 全部 0', `查看 ${G} 主动 关`, '确认', `修改 ${G}`]) {
     assert.ok(parseGroupSettingsCommand(input).error, input); await x.run(input)

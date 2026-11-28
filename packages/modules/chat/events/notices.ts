@@ -16,7 +16,7 @@ export function createNoticeHandler (deps: NoticeHandlerDeps) {
   async function onNotice (ev: any) {
     if (!deps.allowed(ev)) return
     const account = deps.bot()
-    const groupId = ev.type === 'group' ? String(ev.channelId) : ''
+    const groupId = ev.type === 'private' ? '' : String(ev.channelId)
     const names = new Map<string, string>()
     for (const id of new Set([ev.userId, ev.operatorId].filter(Boolean))) {
       try {

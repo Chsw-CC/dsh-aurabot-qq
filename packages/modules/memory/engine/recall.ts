@@ -1,5 +1,5 @@
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
-import { isPrivateRoom, isGroupRoom, roomOf } from '../../../../src/core/bot/room.ts'
+import { isPrivateRoom, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { readJson, writeJson } from '../../../../src/core/store/index.ts'
 import type { RecallAsyncOptions, RecallOptions, VectorHitsOptions } from './types.ts'
@@ -195,7 +195,7 @@ export function createRecall(deps: Record<string, any>) {
     const memoryCfg = getConfig().memory
     const assocOn = memoryCfg.assoc?.enabled !== false && memoryCfg.vector?.enabled !== false && memoryCfg.enabled !== false
     // beta 侧新增：minRelevance 门槛、preferPersonal 偏好、显式 period（工具/面板定点查时不再猜时间）
-    const options = { minRelevance: getConfig().memory.recallMinRelevance ?? 0, allowAboutOnly: agreementQuery, preferPersonal: prefer, period: period ?? pastWindow(query, Date.now(), memoryCfg.recallTriggers), about, onlyAbout, requireAbout, gistChatId: (isPrivateRoom(id) || isGroupRoom(id)) && (!isGroupRoom(id) || getConfig().memory.groupMemory !== false) ? id : '', accountRoom: room ? id : '', ownerScope: !socialScope, scopeChatId: socialScope ? id : '', groupChatId: getConfig().memory.groupMemory !== false && id === groupChatId && isGroupRoom(id) ? id : '', includeGroup: getConfig().memory.groupMemory !== false && includeGroup && ownerPrivate, excludeAbout: excluded, rrf: getConfig().memory.searchRrf !== false, assoc: assocOn, assocLimit: memoryCfg.assoc?.recall ?? ASSOC_RECALL_LIMIT, assocHops: memoryCfg.assoc?.hops ?? ASSOC_HOPS, assocHopDecay: memoryCfg.assoc?.hopDecay ?? ASSOC_HOP_DECAY, assocMap: assocOn ? (load().assoc || null) : null }
+    const options = { minRelevance: getConfig().memory.recallMinRelevance ?? 0, allowAboutOnly: agreementQuery, preferPersonal: prefer, period: period ?? pastWindow(query, Date.now(), memoryCfg.recallTriggers), about, onlyAbout, requireAbout, gistChatId: (isPrivateRoom(id) || isSharedRoom(id)) && (!isSharedRoom(id) || getConfig().memory.groupMemory !== false) ? id : '', accountRoom: room ? id : '', ownerScope: !socialScope, scopeChatId: socialScope ? id : '', groupChatId: getConfig().memory.groupMemory !== false && id === groupChatId && isSharedRoom(id) ? id : '', includeGroup: getConfig().memory.groupMemory !== false && includeGroup && ownerPrivate, excludeAbout: excluded, rrf: getConfig().memory.searchRrf !== false, assoc: assocOn, assocLimit: memoryCfg.assoc?.recall ?? ASSOC_RECALL_LIMIT, assocHops: memoryCfg.assoc?.hops ?? ASSOC_HOPS, assocHopDecay: memoryCfg.assoc?.hopDecay ?? ASSOC_HOP_DECAY, assocMap: assocOn ? (load().assoc || null) : null }
     const idx = index()
     // 查询结束到真正回忆之间，记忆可能刚被改写、忘掉或关闭向量检索。
     const valid = Array.isArray(vectorHits) && vectorHits.length && vector && typeof vector.validIds === 'function' ? new Set(vector.validIds(idx.docs.map((d) => d.it))) : null

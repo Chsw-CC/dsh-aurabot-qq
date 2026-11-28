@@ -1,4 +1,4 @@
-import { roomOf, isGroupRoom, groupOf } from '../../../../src/core/bot/room.ts'
+import { roomOf, isSharedRoom, sharedRoomId } from '../../../../src/core/bot/room.ts'
 // 轮次共享状态与守卫：谁在忙、这一轮还作不作数、卡住多久算超时。
 // 队列内容本身留在 hub/index.ts，这里只提供状态与判定。
 
@@ -19,26 +19,28 @@ export function createTurnState(deps: TurnStateDeps) {
   const busySessions = new Map() // chatId → 正在计算 / 投递的 sessionKey
   const busyTurns = new Map() // chatId → 本次提交的占位 token
   const running = new Map() // chatId → 仍在模型 / 工具阶段的 sessionKey
+  function policyLevel(cfg, chatId) {
+    const room = roomOf(chatId)
+    const direct = room?.kind === 'private'
+    return levelFor(cfg, { chatId, kind: direct ? 'private' : 'group', userId: direct ? room.id : '', groupId: direct ? '' : room?.id })
+  }
   function turnSignature(chatId) {
     const cfg = getConfig()
-    const { kind, id } = roomOf(chatId) ?? { kind: '', id: '' }
-    const level = levelFor(cfg, { kind, chatId, userId: kind === 'private' ? id : '', groupId: kind === 'group' ? id : '' })
+    const level = policyLevel(cfg, chatId)
     return `${cfg.debug ? 'debug' : 'live'}:${level}:${presetFor(level, cfg)}`
   }
   function isCurrentSession(chatId, key) {
     const cfg = getConfig()
     const cur = map().chats[chatId]
     if (!cur || sessionKey(cur.sessionId) !== key || (cur.mode || 'live') !== (cfg.debug ? 'debug' : 'live')) return false
-    const { kind, id } = roomOf(chatId) ?? { kind: '', id: '' }
-    if (kind === 'private' || kind === 'group') {
-      const chat = { kind, chatId, userId: kind === 'private' ? id : '', groupId: kind === 'group' ? id : '' }
-      const level = levelFor(cfg, chat)
+    if (roomOf(chatId)) {
+      const level = policyLevel(cfg, chatId)
       if (cur.level !== level || cur.preset !== presetFor(level, cfg)) return false
     }
     return true
   }
   function groupChatAllowed(chatId) {
-    return !isGroupRoom(chatId) || groupResponseMode(getConfig(), groupOf(chatId), { chatId }) === 'chat'
+    return !isSharedRoom(chatId) || groupResponseMode(getConfig(), sharedRoomId(chatId), { chatId }) === 'chat'
   }
   function checkTurn(chatId, token) {
     assertActive()

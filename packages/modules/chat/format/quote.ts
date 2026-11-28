@@ -25,7 +25,7 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
 
   const parse = (account, room, message) => parseInbound({
     bot: { platform: account.platform, id: account.id, selfId: account.selfId },
-    type: room.kind === 'private' ? 'private' : 'group',
+    type: room.kind,
     channelId: room.id,
     userId: String(message.userId ?? ''),
     userName: message.userName,

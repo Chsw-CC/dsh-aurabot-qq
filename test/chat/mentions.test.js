@@ -10,6 +10,11 @@ const members = [
 ]
 const text = (t) => [{ type: 'text', attrs: { content: t } }]
 
+test('显式提及保留平台用户 ID 自带的 @ 和域名', () => {
+  const id = '@alice:engineering.example.org'
+  assert.deepEqual(expandMentions(text('<at:' + id + '>'), [{ user: { id } }]), [{ type: 'at', attrs: { id } }])
+})
+
 test('顺手打的 @名字 对上群名片（括号备注去掉也认）就变成真 @', () => {
   assert.deepEqual(expandMentions(text('@张小明 刚爬完楼'), members), [
     { type: 'at', attrs: { id: '10001' } },

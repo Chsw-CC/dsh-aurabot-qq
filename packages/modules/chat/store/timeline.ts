@@ -1,5 +1,5 @@
 import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { isGroupRoom, isPrivateRoom, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom, isPrivateRoom, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
 import { existsSync, readFileSync } from 'node:fs'
@@ -42,7 +42,7 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
       (r) =>
         (message.contextAt ?? message.at) <= r.at &&
         (sameRoomKind(chatId, 'private', r.qq) ||
-          (isGroupRoom(chatId) && message.role === 'user' && message.speakerId === r.qq)) &&
+          (isSharedRoom(chatId) && message.role === 'user' && message.speakerId === r.qq)) &&
         (!r.query || matchesMemoryKeyword(message.text, r.query)),
     )
 
@@ -125,7 +125,7 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
         marked += store.mutate(day, (row) => {
           const own =
             sameRoomKind(row.chatId, 'private', qq) ||
-            (isGroupRoom(row.chatId) && String(row.uid || '') === String(qq))
+            (isSharedRoom(row.chatId) && String(row.uid || '') === String(qq))
           if (!own || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
           return { ...row, forgottenAt: Date.now() }
         })

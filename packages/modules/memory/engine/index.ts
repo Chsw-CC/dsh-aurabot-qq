@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { ownerId, personRoom } from '../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { roomId, isPrivateRoom, isSharedRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dataDir } from '../../../../src/core/store/index.ts'
@@ -115,7 +115,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
       if (row.who !== 'bot' && uid) {
         const p = ensure(uid)
         p.at = Math.max(p.at, at)
-        if (isGroupRoom(String(row.chatId || ''))) p.groups.add(roomId(row.chatId))
+        if (isSharedRoom(String(row.chatId || ''))) p.groups.add(roomId(row.chatId))
       }
       const ids = new Set([...(Array.isArray(row.interaction) ? row.interaction.map(String) : []), ...(privateId ? [privateId] : [])])
       for (const qq of ids) {
@@ -271,7 +271,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     if (acquaintedOnly && !canProfile(about)) return { ok: false, message: '还没有和这个人直接互动，暂不建立人物记忆' }
     const t = String(text || (kind === 'seen' ? meta?.title : '') || '').trim().slice(0, 200)
     if (!t) return { ok: false, message: '内容是空的' }
-    if (scope === 'group' && (!isGroupRoom(String(chatId)) || about)) return { ok: false, message: '群公共记忆必须属于一个群' }
+    if (scope === 'group' && (!isSharedRoom(String(chatId)) || about)) return { ok: false, message: '群公共记忆必须属于一个群' }
     const s = load()
     const spokenAt = Number(saidAt) || Date.now()
     const start = parseValidityDate(validFrom, spokenAt)
@@ -308,7 +308,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     if (speaker && kind !== 'seen') item.speaker = String(speaker)
     if (status) item.status = status
     if (isFactTier(tier)) item.tier = tier
-    if (scope === 'group' && isGroupRoom(String(chatId))) item.scope = 'group'
+    if (scope === 'group' && isSharedRoom(String(chatId))) item.scope = 'group'
     setFollowUp(item, followUp, undefined, spokenAt)
     s.items.push(item)
     linkRelated(s, item)

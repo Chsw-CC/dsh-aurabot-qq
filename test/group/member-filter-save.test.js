@@ -15,7 +15,7 @@ after(() => { fake?.dispose(); cleanupDir(dir) })
 const save = async body => (await fake.call('/save', body)).json()
 test('错填不保存任何项目；多个面板同时改名单会提示冲突', async () => {
   const before = structuredClone(app.getConfig()), next = { enabled: true, rules: [{ userId: '50000005', scope: 'groups', groups: ['room-general'] }] }
-  const bad = await save({ memberFilter: { ...next, rules: [{ ...next.rules[0], groups: ['bad/id'] }] }, enabled: true })
+  const bad = await save({ memberFilter: { ...next, rules: [{ ...next.rules[0], groups: ['bad/../id'] }] }, enabled: true })
   assert.equal(bad.code, 'invalid_member_filter'); assert.deepEqual(app.getConfig(), before)
   const ok = await save({ memberFilter: next, _groupSettingsBase: { memberFilter: before.memberFilter } }); assert.notEqual(ok.ok, false)
   const saved = structuredClone(app.getConfig())

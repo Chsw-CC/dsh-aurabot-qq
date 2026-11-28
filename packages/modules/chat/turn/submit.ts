@@ -74,7 +74,7 @@ export function createTurnSubmission({
       }).slice(-count)
       if (!lines.length) return content
       log.info(`${chat.chatId}：新会话，补看最近 ${lines.length} 条历史`)
-      const block = `【你刚上线，先补看最近 ${lines.length} 条${tgt.kind === 'group' ? '群' : '私聊'}记录】\n${lines.join('\n')}\n【补看结束，接着回下面这条】`
+      const block = `【你刚上线，先补看最近 ${lines.length} 条${tgt.kind === 'private' ? '私聊' : tgt.kind === 'channel' ? '频道' : '群'}记录】\n${lines.join('\n')}\n【补看结束，接着回下面这条】`
       return [{ type: 'text', text: block }, ...content]
     } catch (error) {
       log.debug?.('补历史失败（不影响正常回复）：', error.message)

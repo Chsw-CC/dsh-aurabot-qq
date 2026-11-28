@@ -1,4 +1,4 @@
-import { isChatId as id } from '../../../core/bot/id.ts'
+import { isChatId as id, isChannelId } from '../../../core/bot/id.ts'
 import type { Owner } from '../../../core/config/owners.ts'
 import { isOwnerOf } from '../../../core/config/owners.ts'
 // 群消息入口过滤；纯配置判断，不联网、不创建计时器。
@@ -46,7 +46,7 @@ export function validMemberFilter (value: unknown): boolean {
     new Set(v.rules.map((r: MemberFilterRule) => r?.userId)).size === v.rules.length &&
     v.rules.every((r: MemberFilterRule) => r && typeof r === 'object' && !Array.isArray(r) &&
       Object.keys(r).every(k => ['userId', 'scope', 'groups'].includes(k)) && id(r.userId) &&
-      ['all', 'groups'].includes(r.scope) && Array.isArray(r.groups) && r.groups.length <= 100 && r.groups.every(id))
+      ['all', 'groups'].includes(r.scope) && Array.isArray(r.groups) && r.groups.length <= 100 && r.groups.every(isChannelId))
 }
 
 export function normalizeMemberFilter (value: RawMemberFilter | null | undefined): MemberFilterConfig {
@@ -54,7 +54,7 @@ export function normalizeMemberFilter (value: RawMemberFilter | null | undefined
   const seen = new Set<string>()
   const rules: MemberFilterRule[] = []
   for (const r of Array.isArray(value?.rules) ? value.rules as MemberFilterRule[] : []) {
-    if (!r || !id(r.userId) || seen.has(r.userId) || !['all', 'groups'].includes(r.scope) || !Array.isArray(r.groups) || !r.groups.every(id)) continue
+    if (!r || !id(r.userId) || seen.has(r.userId) || !['all', 'groups'].includes(r.scope) || !Array.isArray(r.groups) || !r.groups.every(isChannelId)) continue
     seen.add(r.userId)
     rules.push({ userId: r.userId, scope: r.scope, groups: [...new Set(r.groups)].slice(0, 100) })
     if (rules.length === 100) break
@@ -66,7 +66,7 @@ export function ignoredGroupMember (cfg: FilterConfig, msg: FilterMessage | null
   if (msg?.kind !== 'group' || cfg.memberFilter?.enabled !== true) return false
   const user = String(msg.userId || '')
   const group = String(msg.groupId || '')
-  if (!id(user) || !id(group) || isOwnerOf(cfg, user, msg.platform, msg.botId)) return false
+  if (!id(user) || !isChannelId(group) || isOwnerOf(cfg, user, msg.platform, msg.botId)) return false
   return (cfg.memberFilter.rules || []).some(r => r.userId === user &&
     (r.scope === 'all' || (r.scope === 'groups' && r.groups.includes(group))))
 }

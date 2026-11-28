@@ -73,7 +73,7 @@ export function createTurnQueue({
       p.retryArchiveMessages = p.archiveMessages
       p.retryQuery = p.query
       p.retrySpeakers = p.speakers
-      p.retryRefs = groupRefs.get(p.chat.groupId) || {}
+      p.retryRefs = groupRefs.get(p.chat.chatId) || {}
       p.images = [] // 已在 retryContent 里，下次只追加新来的图片
     }
     const next = pending.get(chatId)
@@ -139,18 +139,17 @@ export function createTurnQueue({
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
     let content
     if (p.chat.kind === 'group') {
-      const gid = p.chat.groupId
-      groupEngagedRun.set(gid, p.mode === 'engaged' ? (groupEngagedRun.get(gid) || 0) + 1 : 0)
+      groupEngagedRun.set(chatId, p.mode === 'engaged' ? (groupEngagedRun.get(chatId) || 0) + 1 : 0)
       if (p.mode === 'interject') {
-        const arr = (groupInterjects.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
+        const arr = (groupInterjects.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
         arr.push(Date.now())
-        groupInterjects.set(gid, arr)
+        groupInterjects.set(chatId, arr)
       }
 
       if (p.mode === 'must' && ![...p.senders].some((id) => isOwner(getConfig(), id, p.chat))) {
-        const arr = (groupMusts.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
+        const arr = (groupMusts.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
         arr.push(Date.now())
-        groupMusts.set(gid, arr)
+        groupMusts.set(chatId, arr)
       }
       const refOffset = Math.max(0, ...Object.keys(p.retryRefs || {}).map(Number))
       const gp = await groupPrompt(p.chat, p.mode, Math.max(0, mediaLimits(getConfig().media).maxImages - p.images.length), refOffset)
@@ -158,7 +157,7 @@ export function createTurnQueue({
       if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
       const freshContent = [{ type: 'text', text: gp.text + hint }, ...p.images, ...(gp.images || [])]
 
-      if (p.retryRefs) groupRefs.set(p.chat.groupId, { ...p.retryRefs, ...groupRefs.get(p.chat.groupId) })
+      if (p.retryRefs) groupRefs.set(p.chat.chatId, { ...p.retryRefs, ...groupRefs.get(p.chat.chatId) })
       const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
       content = p.retryContent ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])] : freshContent
       p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
@@ -188,7 +187,7 @@ export function createTurnQueue({
         speakers: p.speakers,
         autoReply: p.autoReply,
         quoteIds: p.chat.kind === 'group'
-          ? Object.values<{ mid: string }>(groupRefs.get(p.chat.groupId) || {}).map(row => row.mid)
+          ? Object.values<{ mid: string }>(groupRefs.get(p.chat.chatId) || {}).map(row => row.mid)
           : [...p.messageIds],
         turnToken,
         archiveMessages: p.archiveMessages,

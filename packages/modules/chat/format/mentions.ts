@@ -1,4 +1,4 @@
-const AT_TAG = /<at:\s*([^>]{1,30}?)\s*>/g
+const AT_TAG = /<at:\s*([^>\r\n]{1,256}?)\s*>/g
 
 export function memberNames(members) {
   const byName: Map<string, Set<string>> & { ids?: Set<string> } = new Map()
@@ -21,7 +21,9 @@ export function memberNames(members) {
 }
 
 export function resolveMember(who, byName) {
-  const w = String(who || '').replace(/^@/, '').trim()
+  const id = String(who || '').trim()
+  if (byName.ids?.has(id)) return id
+  const w = id.replace(/^@/, '')
   const hit = byName.get(w)
   if (hit) return hit.size === 1 ? [...hit][0] : ''
   return /^\d{5,}$/.test(w) || byName.ids?.has(w) ? w : ''

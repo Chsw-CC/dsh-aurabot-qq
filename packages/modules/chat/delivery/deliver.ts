@@ -1,4 +1,4 @@
-import { isGroupRoom, groupOf } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 // 一条回复的落地：清洗、污染闸、拆条、语音/表情概率、逐条发送、回执与流水。
 // 发送原语在 outbound.ts；这里只决定「发什么、怎么拆、哪些真发出去了」。
 
@@ -196,7 +196,7 @@ export function createDeliver(deps: DeliverDeps) {
       if (all.length <= cfg.voice.autoMaxChars && Math.random() < cfg.voice.autoChance * mood().voice) items = [{ kind: 'voice', value: all }]
     }
     items = limitReplyStickers(items)
-    const inGroup = isGroupRoom(chatId)
+    const inGroup = isSharedRoom(chatId)
     // 群里别刷屏：一段最多 3 条。超了不静默截断——整段并成一条发出去，条数照样不涨
     if (inGroup && items.length > 3) {
       const mergedText = items.filter((i) => i.kind === 'text').map((i) => i.value.trim()).filter(Boolean).join('\n')
@@ -238,7 +238,7 @@ export function createDeliver(deps: DeliverDeps) {
     if (!items.length) return silenceTurn(chatId, stickersFiltered ? '本轮表情被概率过滤，没有消息可发' : '回复清理后为空，没有消息可发')
     // 一段只有一个人明确 @ / 引用她时，第一条回复引用并 @ 那个人；多人同时叫她不猜。
     // 模型明确选了引用编号时尊重它，不再自动引用另一条。
-    const refs = inGroup ? groupRefs.get(groupOf(chatId)) || {} : {}
+    const refs = inGroup ? groupRefs.get(chatId) || {} : {}
     const turnRefs = new Map<string, { mid: string; uid?: string; direct?: boolean }>((opts.quoteIds || []).map(id => [String(id), { mid: String(id) }]))
     for (const ref of Object.values(refs) as { mid: string }[]) {
       if (turnRefs.has(String(ref.mid))) turnRefs.set(String(ref.mid), ref)
@@ -297,11 +297,10 @@ export function createDeliver(deps: DeliverDeps) {
     const receipt = { sentTypes: [...outputScope.getStore().sentTypes], queuedTypes: [...outputScope.getStore().queuedTypes] }
     if (failures.length && failures.length >= items.filter((i) => i.kind !== 'poke').length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
     if (inGroup) {
-      const gid = groupOf(chatId)
-      const said = (groupSaid.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
+      const said = (groupSaid.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
       said.push(Date.now())
-      groupSaid.set(gid, said)
-      groupEngaged.set(gid, Date.now() + ENGAGE_MS) // 在群里说了话 = 加入了话题
+      groupSaid.set(chatId, said)
+      groupEngaged.set(chatId, Date.now() + ENGAGE_MS) // 在群里说了话 = 加入了话题
     }
     if (sentTexts.length && typeof opts.onDelivered === 'function') {
       try { opts.onDelivered() } catch (error) { log.warn('发送回执处理出错：', error.message) }

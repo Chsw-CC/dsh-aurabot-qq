@@ -77,7 +77,7 @@ export function createIncomingMessages({
 
     let groupEntry = null
     if (msg.kind === 'group') {
-      const buf = groupBuf.get(msg.groupId) || []
+      const buf = groupBuf.get(msg.chatId) || []
       const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
       groupEntry = {
         t: now,
@@ -97,7 +97,7 @@ export function createIncomingMessages({
       }
       buf.push(groupEntry)
       while (buf.length > 40) buf.shift()
-      groupBuf.set(msg.groupId, buf)
+      groupBuf.set(msg.chatId, buf)
     }
 
     const allowed = checkAllowed(cfg, msg)
@@ -254,7 +254,7 @@ export function createIncomingMessages({
         if (groupEntry.voiceText) msg.wakeText = groupEntry.voiceText
       }
 
-      const recentTexts = (groupBuf.get(msg.groupId) || [])
+      const recentTexts = (groupBuf.get(msg.chatId) || [])
         .filter((x) => now - x.t < pol.activeWindowSec * 1000)
         .slice(-6)
         .map((x) => x.text)
@@ -263,14 +263,14 @@ export function createIncomingMessages({
         memScore = typeof memoryScore === 'function' ? memoryScore(recentTexts.join(' ')) : 0
       } catch (error) {}
 
-      const gbuf = groupBuf.get(msg.groupId) || []
+      const gbuf = groupBuf.get(msg.chatId) || []
       const priorMsg = gbuf.length >= 2 ? gbuf[gbuf.length - 2] : null
-      const lastBotAt = (groupSaid.get(msg.groupId) || []).at(-1) || 0
+      const lastBotAt = (groupSaid.get(msg.chatId) || []).at(-1) || 0
       const decision = decideGroupReply({
         policy: pol,
         relevance: topicRelevance(recentTexts, pol.interests, memScore),
-        engagedUntil: groupEngaged.get(msg.groupId) || 0,
-        engagedRun: groupEngagedRun.get(msg.groupId) || 0,
+        engagedUntil: groupEngaged.get(msg.chatId) || 0,
+        engagedRun: groupEngagedRun.get(msg.chatId) || 0,
         mentioned: msg.mentioned,
         atOthers: cfg.group?.ignoreAtOthers ? msg.atOthers : false,
         atOthersAny: msg.atOthers,
@@ -280,10 +280,10 @@ export function createIncomingMessages({
         text: msg.wakeText,
         now,
         hour: new Date().getHours(),
-        recentTimes: (groupBuf.get(msg.groupId) || []).map((x) => x.t),
-        interjectTimes: groupInterjects.get(msg.groupId) || [],
-        botReplyTimes: groupSaid.get(msg.groupId) || [],
-        mustTimes: groupMusts.get(msg.groupId) || [],
+        recentTimes: (groupBuf.get(msg.chatId) || []).map((x) => x.t),
+        interjectTimes: groupInterjects.get(msg.chatId) || [],
+        botReplyTimes: groupSaid.get(msg.chatId) || [],
+        mustTimes: groupMusts.get(msg.chatId) || [],
       })
       if (hooks?.groupDecide) {
         try {
@@ -320,7 +320,7 @@ export function createIncomingMessages({
     if (isDisposed() || wasCleared()) return
     if (voiceText) text = (text ? text + ' ' : '') + voiceText
     if (voiceText && msg.kind === 'group') {
-      const last = (groupBuf.get(msg.groupId) || []).findLast?.((x) => x.uid === msg.userId)
+      const last = (groupBuf.get(msg.chatId) || []).findLast?.((x) => x.uid === msg.userId)
       if (last) last.text = text
     }
 

@@ -26,6 +26,11 @@ export function roomOf(key: unknown): Room | null {
 
 export const roomId = (key: unknown) => roomOf(key)?.id ?? ''
 export const isGroupRoom = (key: unknown) => roomOf(key)?.kind === 'group'
+export function isSharedRoom(key: unknown): boolean {
+  const kind = roomOf(key)?.kind
+  return kind === 'group' || kind === 'channel'
+}
+export const sharedRoomId = (key: unknown) => (isSharedRoom(key) ? roomId(key) : '')
 export const isPrivateRoom = (key: unknown) => roomOf(key)?.kind === 'private'
 export const groupOf = (key: unknown) => (isGroupRoom(key) ? roomId(key) : '')
 export const userOf = (key: unknown) => (isPrivateRoom(key) ? roomId(key) : '')
@@ -33,6 +38,11 @@ export const userOf = (key: unknown) => (isPrivateRoom(key) ? roomId(key) : '')
 export function targetOfRoom(key: unknown): Target | null {
   const room = roomOf(key)
   return room ? { platform: room.platform, botId: room.botId, type: room.kind, id: room.id } : null
+}
+
+export function targetForAccount(key: unknown, bot: { platform: string; id: string } | undefined) {
+  const target = targetOfRoom(key)
+  return target && bot && target.platform === bot.platform && target.botId === bot.id ? target : undefined
 }
 
 export function scopeOfRoom(key: unknown) {

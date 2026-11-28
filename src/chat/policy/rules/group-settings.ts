@@ -1,10 +1,10 @@
-import { isChatId } from '../../../core/bot/id.ts'
+import { isChannelId } from '../../../core/bot/id.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { groupResponseMode, GROUP_RESPONSE_LABELS } from './access.ts'
 import { DEFAULT_GROUP_POLICY, policyFor, inQuietHours } from './group.ts'
 
 const switches = ['proactive', 'engaged', 'passive_memory']
-export const isGroupSettingsId = (id: unknown): id is string => isChatId(id) && id !== 'all'
+export const isGroupSettingsId = (id: unknown): id is string => isChannelId(id) && id !== 'all'
 
 const keys = new Set(['action', 'group_id', ...switches, 'mode'])
 

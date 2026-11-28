@@ -1,4 +1,4 @@
-import { isChatId } from '../../../core/bot/id.ts'
+import { isChannelId, isChatId } from '../../../core/bot/id.ts'
 import { ownerId } from '../../../core/config/owners.ts'
 import { delegatedCommandCatalog, isDelegatedCommandKey } from './delegation.ts'
 
@@ -28,7 +28,7 @@ function permissionLocation(key, kind) {
 
 /** 只更新指定对象、指定权限，保留同时来自 QQ 或设置页的其他改动。 */
 export function changePermissions(cfg, { id, kind = 'private', changes } : ChangePermissionsOptions = {}, commands?) {
-  if (!['private', 'group'].includes(kind) || !isChatId(id)) {
+  if (!['private', 'group'].includes(kind) || !(kind === 'group' ? isChannelId(id) : isChatId(id))) {
     return { ok: false, message: '请输入用户 ID 或群 ID' }
   }
   if (kind === 'private' && String(ownerId(cfg)) === id) return { ok: false, message: '主人权限请在主人设置中管理' }

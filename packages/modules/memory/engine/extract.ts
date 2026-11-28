@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
-import { roomId, roomOf, sameRoomAccount, isPrivateRoom, isGroupRoom } from '../../../../src/core/bot/room.ts'
+import { roomId, roomOf, sameRoomAccount, isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { lastEmptyInfo } from '../../../../src/core/llm/index.ts'
 import { clipText } from '../../../../src/core/support/util/text.ts'
@@ -57,7 +57,7 @@ export function createExtraction(deps: Record<string, any>) {
       if (!relation) continue
       if (putRelation(state, relation)) changed = true
     }
-    if (isGroupRoom(chatId) && cfg.memory.chatImpression !== false && result.chat && typeof result.chat === 'object') {
+    if (isSharedRoom(chatId) && cfg.memory.chatImpression !== false && result.chat && typeof result.chat === 'object') {
       const updates: Record<string, any> = {}
       for (const key of ['vibe', 'topics', 'impression']) {
         const value = typeof result.chat[key] === 'string' ? result.chat[key].trim() : ''
@@ -84,7 +84,7 @@ export function createExtraction(deps: Record<string, any>) {
     const human = talk.filter((l) => l.who !== 'bot' && !isSelf(l.uid))
     const speakers = new Set<string>(human.map((l) => String(l.uid || (isPrivateRoom(chatId) ? roomId(chatId) : ''))).filter(Boolean))
     const owners = new Set(ownersForRoom(getConfig(), chatId))
-    const ownerNames = isGroupRoom(chatId) ? human.filter((l) => owners.has(String(l.uid || ''))).map((l) => String(l.who || '')).filter((name) => name && !owners.has(name)) : []
+    const ownerNames = isSharedRoom(chatId) ? human.filter((l) => owners.has(String(l.uid || ''))).map((l) => String(l.who || '')).filter((name) => name && !owners.has(name)) : []
     // 自己说的话只供理解对话，不能作为事实来源。
     const line = (l) => (l.t ? `[${stamp(l.t)}] ` : '') + (l.via ? `[${Object.hasOwn(VIA_NAMES, l.via) ? VIA_NAMES[l.via] : l.via}] ` : '') + (l.who === 'bot' ? '我（仅上下文，不是事实来源）' : l.uid ? `${l.who}(${l.uid})` : l.who) + '：' + l.text
     const times = talk.map((l) => Number(l.t) || 0).filter(Boolean)
@@ -104,7 +104,9 @@ export function createExtraction(deps: Record<string, any>) {
         const room = roomOf(chatId)
         const kind = room?.kind
         const id = room?.id ?? ''
-        const chat = kind === 'group' ? { kind, groupId: id, nickname: '' } : { kind: 'private', userId: id, nickname: talk.filter((l) => l.who !== 'bot').at(-1)?.who || '' }
+        const chat = kind === 'private'
+          ? { kind, chatId, userId: id, nickname: talk.filter(l => l.who !== 'bot').at(-1)?.who || '' }
+          : { kind: 'group', chatId, groupId: id, nickname: '' }
         const eligible = talk.filter((l) => l.who === 'bot' || canProfile(l.uid || (kind === 'private' ? id : '')))
         if (eligible.some((l) => l.who !== 'bot')) ins = await reflect(chat, eligible.slice(-120).map((l) => `${l.who === 'bot' ? '我' : l.who}：${l.text}`).join('\n'))
       } catch (error) {
@@ -122,16 +124,16 @@ export function createExtraction(deps: Record<string, any>) {
     const ownerScope = isOwnerRoom(getConfig(), chatId)
     // 群聊/非主人私聊不把主人相关的旧记忆塞进整理候选，避免被模型看到并可改写
     const privateQQ = isPrivateRoom(chatId) ? roomId(chatId) : ''
-    const allowed = (m) => (!m.chatId || sameRoomAccount(m.chatId, chatId)) && rememberedItem(m) && isCurrent(m) && m.kind !== 'seen' && m.source !== 'event' && m.source !== 'diary' && (m.scope !== 'group' || m.chatId === chatId || ownerScope) && (ownerScope || (!owners.has(String(m.about || '')) && (!privateQQ || !m.about || String(m.about) === privateQQ) && (!isGroupRoom(chatId) || !m.about || ppl.has(String(m.about)))))
+    const allowed = (m) => (!m.chatId || sameRoomAccount(m.chatId, chatId)) && rememberedItem(m) && isCurrent(m) && m.kind !== 'seen' && m.source !== 'event' && m.source !== 'diary' && (m.scope !== 'group' || m.chatId === chatId || ownerScope) && (ownerScope || (!owners.has(String(m.about || '')) && (!privateQQ || !m.about || String(m.about) === privateQQ) && (!isSharedRoom(chatId) || !m.about || ppl.has(String(m.about)))))
     const items = load().items.filter((m) => allowed(m) && (getConfig().memory.groupMemory !== false || m.scope !== 'group'))
     const own = items.filter((m) => m.about && ppl.has(String(m.about)))
     const out = own.sort((a, b) => Number(Boolean(b.followUp)) - Number(Boolean(a.followUp)) || b.at - a.at).slice(0, 10)
     if (privateQQ) {
-      const groupFacts = own.filter((m) => String(m.about) === privateQQ && isGroupRoom(String(m.chatId || '')) && m.scope !== 'group')
+      const groupFacts = own.filter((m) => String(m.about) === privateQQ && isSharedRoom(String(m.chatId || '')) && m.scope !== 'group')
       for (const h of search(buildIndex(groupFacts), String(transcript).slice(-1500), { limit: 5, minScore: 0.01 })) if (!out.some((m) => m.id === h.it.id)) out.push(h.it)
     }
     // 主人提及的第三人未必在场；少量关键词命中的旧事实也应进入候选，修订权限仍由 canRevise 校验。
-    for (const h of search(buildIndex(items), String(transcript).slice(-1500), { limit: 8, minScore: ownerScope ? 0.01 : 0.5, groupChatId: isGroupRoom(chatId) ? chatId : '', includeGroup: ownerScope })) {
+    for (const h of search(buildIndex(items), String(transcript).slice(-1500), { limit: 8, minScore: ownerScope ? 0.01 : 0.5, groupChatId: isSharedRoom(chatId) ? chatId : '', includeGroup: ownerScope })) {
       if (out.length >= 15) break
       if (!out.some((m) => m.id === h.it.id)) out.push(h.it)
     }
@@ -149,7 +151,7 @@ export function createExtraction(deps: Record<string, any>) {
       if (target.source === 'abstract') return false // 长期印象由压缩生成，不被自动整理改写/作废
       const about = String(target.about || '')
       if (owners.has(about) && !ownerScope) return false
-      const ownGroupFact = isPrivateRoom(chatId) && about === roomId(chatId) && sameRoomAccount(target.chatId, chatId) && isGroupRoom(String(target.chatId || '')) && target.scope !== 'group'
+      const ownGroupFact = isPrivateRoom(chatId) && about === roomId(chatId) && sameRoomAccount(target.chatId, chatId) && isSharedRoom(String(target.chatId || '')) && target.scope !== 'group'
       if (target.chatId && String(target.chatId) !== String(chatId) && !ownGroupFact) return false
       if (!ownerScope && !about && !(target.scope === 'group' && target.chatId === chatId)) return false
       if (!ownerScope && about && !ppl.has(about)) return false
@@ -207,7 +209,7 @@ export function createExtraction(deps: Record<string, any>) {
         if (rawSpeaker && (isSelf(rawSpeaker) || !speakers.has(rawSpeaker))) continue
         if (!rawSpeaker && speakers.size > 1) continue
         const speaker = rawSpeaker || (isPrivateRoom(chatId) ? roomId(chatId) : speakers.size === 1 ? String([...speakers][0]) : '')
-        const scope = x.scope === 'group' && isGroupRoom(chatId) && cfg.memory.groupMemory !== false ? 'group' : ''
+        const scope = x.scope === 'group' && isSharedRoom(chatId) && cfg.memory.groupMemory !== false ? 'group' : ''
         if (x.scope === 'group' && (!scope || x.about_qq || x.about || /主人/.test(String(x.text)) || [...owners].some(id => String(x.text).includes(id)) || (cfg.ownerName && String(x.text).includes(cfg.ownerName)) || ownerNames.some((name) => String(x.text).includes(name)))) continue
         const qq = String(x.about_qq ?? '').trim()
         if (qq && !isChatId(qq)) continue
