@@ -119,19 +119,14 @@ function Overview({ st, toast, go }) {
   )
 }
 
-/**
- * 「管理功能」页：把散在各页的可选功能收在一处，按四类状态展示。
- * 判定来源 = 阶段一 bootstrap 摘要（boot.modules：enabled/running/availability/error）+ 对应配置键。
- * 四类：ready（正常可用）→ 去设置；blocked（启用但平台受限/启动失败）→ 原因 + 排障入口；
- *       off（用户停用）→ 启用入口；absent（未安装）→ 安装入口。
- */
-
 function Manage({ st, toast, go, onModuleChange }) {
   const mods = st.modules || []
   const scripts = useLocalScripts(true, st.config.local)
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
   const [pending, setPending] = useState({})
-  const setEnabled = async (id, on, from) => {
-    setPending(p => ({ ...p, [id]: { on, from } }))
+  const setEnabled = async (id, on, from, needsAttention) => {
+    setPending(p => ({ ...p, [id]: { on, from, needsAttention } }))
     try {
       const result = await post('/save', togglePlugin(mods.find(m => m.id === id), on))
       if (result.ok === false) throw new Error(result.message || '没改成')
@@ -151,33 +146,41 @@ function Manage({ st, toast, go, onModuleChange }) {
       badge[0] = 'warn'
       badge[1] = mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
     }
-    if (!wait && enabled && mod.kind === 'adapter' && !st.config.enabled) badge[1] = '机器人总开关已关闭'
-    return { mod, enabled, script, kind, badge, wait }
+    if (!wait && enabled && mod.kind === 'adapter' && !st.config.enabled) {
+      badge[0] = 'warn'
+      badge[1] = '机器人总开关已关闭'
+    }
+    return { mod, enabled, script, kind, badge, wait, needsAttention: wait?.needsAttention ?? (badge[0] === 'warn') }
   })
-  const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ mod, enabled, kind, script, badge, wait }) => h('div', {
-    key: mod.id,
-    className: cx('ab-manage-card', kind === 'blocked' && 'is-blocked', kind === 'off' && 'is-off', wait && 'is-pending'),
-  },
-  h('div', { className: 'ab-manage-head' },
-    h('span', { className: 'ab-manage-name' }, mod.name, h('span', { className: cx('ab-badge', badge[0], wait && 'ab-badge-pulse') }, wait ? h('span', { className: 'ab-spin' }) : null, badge[1])),
-    h('span', { style: { flexShrink: 0 } }, h(Switch, {
-      on: wait ? wait.on : enabled,
-      disabled: Boolean(wait),
-      onChange: (v) => setEnabled(mod.id, v, kind),
-      title: '启用 / 停用这个功能',
-    }))),
-  h(ScriptTakeover, { script }),
-  h('div', { className: 'ab-manage-desc' }, mod.description),
-  mod.error ? h('div', { className: 'ab-note warn ab-manage-reason' }, mod.error) : null,
-  h('div', { className: 'ab-manage-acts' },
-    h(Btn, { small: true, kind: kind === 'ok' ? 'primary' : undefined, onClick: () => go(pluginTab(mod.id)) }, kind === 'ok' ? '去设置' : '打开设置'),
-    kind === 'blocked' ? h(Btn, { small: true, onClick: () => go('logs') }, '看日志排障') : null))))) : null)
-  return h('div', { className: 'ab-grid' },
-    h('div', { className: 'ab-note' }, '这里汇总所有可选功能，按状态分组。想更细地调参数，点「去设置」进各自页面。'),
-    section('正常可用', '已启用并在运行的功能。', rows.filter((r) => r.kind === 'ok')),
-    section('需要处理', '已启用但没跑起来：可能是启动失败，或当前连接的平台不支持。', rows.filter((r) => r.kind === 'blocked')),
-    section('已停用', '你手动关掉的功能，点开关就能重新启用。', rows.filter((r) => r.kind === 'off')),
-  )
+  const groups = [
+    { id: 'all', label: '全部', items: rows },
+    { id: 'on', label: '已启用', items: rows.filter(row => row.enabled) },
+    { id: 'attention', label: '需关注', items: rows.filter(row => row.needsAttention) },
+    { id: 'off', label: '已停用', items: rows.filter(row => !row.enabled) },
+  ]
+  const needle = query.trim().toLowerCase()
+  const visible = groups.find(group => group.id === filter).items.filter(({ mod }) =>
+    !needle || [mod.name, mod.id, mod.description].some(value => value?.toLowerCase().includes(needle)))
+  return h('section', { className: 'ab-manager', 'aria-label': '插件管理' },
+    h('div', { className: 'ab-manager-bar' },
+      h('div', { className: 'ab-manager-filters', role: 'group', 'aria-label': '按状态筛选' }, groups.map(group =>
+        h('button', { key: group.id, type: 'button', 'aria-pressed': filter === group.id, onClick: () => setFilter(group.id) },
+          group.label, h('small', null, group.items.length)))),
+      h('input', { type: 'search', className: 'ab-input', 'aria-label': '搜索插件', placeholder: '搜索插件…', value: query, onChange: e => setQuery(e.target.value) })),
+    h('div', { className: 'ab-manager-heading', 'aria-hidden': true },
+      h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '启用')),
+    h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, enabled, kind, script, badge, wait, needsAttention }) =>
+      h('li', { key: mod.id, className: 'ab-manager-row' },
+        h('button', { type: 'button', className: 'ab-manager-name', title: '打开' + mod.name + '设置',
+          onClick: () => go(pluginTab(mod.id)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
+        h('div', { className: 'ab-manager-description' }, mod.description && h('p', null, mod.description),
+          h(ScriptTakeover, { script }), mod.error && h('p', { className: 'ab-manager-error' }, mod.error),
+          kind === 'blocked' && h(Btn, { small: true, onClick: () => go('logs') }, '查看日志')),
+        h('span', { className: 'ab-manager-status', role: 'status' },
+          h('i', { className: wait ? 'ab-spin' : cx('ab-dot', badge[0]), 'aria-hidden': true }), badge[1]),
+        h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
+          title: (enabled ? '停用' : '启用') + mod.name })))),
+    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }
 
 /** 「关于」页：三张通栏大卡（这是谁 / 加入我们 / 核心开发者），贡献者与许可默认折叠。

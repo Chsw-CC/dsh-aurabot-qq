@@ -503,26 +503,45 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-mod .what{color:var(--ab-dim);font-size:11.5px;margin-top:4px;word-break:break-word}
 .ab-mod .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ab-mod .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-/* 管理功能页：模块项卡片网格（替代原行式布局，提高横向空间利用率）。
-   列宽取 180px：DSH 面板内容区偏窄（约 380~450px，还要扣掉所在 Card 的内边距），
-   180px 能稳定排出 2 列；容器更窄时由 auto-fill 自动降为单列，无需媒体查询。 */
-.ab-manage-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;align-items:stretch}
-.ab-manage-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1px solid var(--ab-line);border-radius:12px;background:var(--ab-card);min-width:0}
-/* 受限/失败：告警色边框 + 卡底，提示需要处理（色值沿用 .ab-badge.warn 的告警色，不引入新颜色） */
-.ab-manage-card.is-blocked{border-color:rgba(191,135,0,.35);background:var(--ab-card-2)}
-.ab-manage-card.is-off,.ab-manage-card.is-absent{background:var(--ab-card-2)}
-.ab-manage-card.is-pending{border-color:var(--ab-accent,#4a7dff);box-shadow:0 0 0 3px rgba(74,125,255,.12);transition:box-shadow .3s,border-color .3s}
-.ab-manage-card.is-pending .ab-badge .ab-spin{width:10px;height:10px;margin-right:4px}
-/* 卡片头部：名称+徽标左对齐，启用开关右对齐（两端对齐）。
-   width:100% / align-self:stretch 显式撑满卡宽——space-between 只有在头部占满可用宽时
-   才会把开关顶到右缘；名称是 auto 宽度的 flex item，靠它撑不满整行。 */
-.ab-manage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;align-self:stretch;box-sizing:border-box}
-/* 模块名字号：比面板正文(12.5px)/卡片标题(15px)之间取 15.5px，作为卡片内的主标题更醒目 */
-.ab-manage-name{font-weight:620;font-size:15.5px;min-width:0;overflow-wrap:anywhere}
-.ab-manage-desc{color:var(--ab-sub);font-size:12.5px;line-height:1.55;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.ab-manage-reason{margin:0;font-size:12.5px}
-/* 操作区固定在卡片底部，保证同排卡片按钮对齐 */
-.ab-manage-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:auto;padding-top:2px}
+.ab-manager{--manage-cols:minmax(10rem,1fr) minmax(0,2.35fr) minmax(9rem,.62fr) 48px;background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:15px;overflow:hidden;color:var(--ab-ink)}
+.ab-manager-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 20px}
+.ab-manager-filters{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
+.ab-manager-filters button,.ab-manager-name{font:inherit;border:0;background:transparent;cursor:pointer;color:inherit}
+.ab-manager-filters button{min-height:34px;display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:8px;color:var(--ab-sub);font-size:13px}
+.ab-manager-filters button[aria-pressed=true]{background:var(--ab-accent-wash);color:var(--ab-deep);font-weight:650}
+.ab-manager-filters small{font-size:11px;font-variant-numeric:tabular-nums}
+.ab-manager-bar .ab-input[type=search]{box-sizing:border-box;width:min(100%,15rem);min-width:0}
+.ab-manager-heading,.ab-manager-row{display:grid;grid-template-columns:var(--manage-cols);align-items:center;gap:18px;padding:12px 22px}
+.ab-manager-heading{background:var(--ab-card-2);color:var(--ab-sub);font-size:12px;font-weight:600;border-block:1px solid var(--ab-hair)}
+.ab-manager-heading span:last-child{justify-self:center}
+.ab-manager-list{list-style:none;margin:0;padding:0}
+.ab-manager-row{min-height:54px;box-sizing:border-box}
+.ab-manager-row+.ab-manager-row{border-top:1px solid var(--ab-hair)}
+.ab-manager-row:focus-within{background:var(--ab-card-2)}
+.ab-manager-name{display:inline-flex;align-items:center;justify-self:start;gap:8px;max-width:100%;min-height:32px;padding:0;text-align:left;font-size:15px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.ab-manager-name i{width:6px;height:6px;border:solid var(--ab-dim);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
+.ab-manager-name:hover,.ab-manager-name:focus-visible{color:var(--ab-deep);text-decoration:underline;text-underline-offset:3px}
+.ab-manager-description{color:var(--ab-sub);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.ab-manager-description p{margin:0}
+.ab-manager-description .ab-manager-error{color:var(--ab-err)}
+.ab-manager-status{justify-self:start;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;color:var(--ab-sub);font-size:12px}
+.ab-manager-row>.ab-switch{justify-self:center}
+.ab-manager-empty{padding:28px 16px;text-align:center;color:var(--ab-sub)}
+@container ab-content (max-width:800px){
+  .ab-manager-bar{padding:12px;gap:9px}
+  .ab-manager-filters button{padding-inline:8px}
+  .ab-manager-heading{display:none}
+  .ab-manager-list{border-top:1px solid var(--ab-hair)}
+  .ab-manager-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name toggle" "desc desc" "status status";gap:5px 12px;padding:12px 16px}
+  .ab-manager-name{grid-area:name}
+  .ab-manager-description{grid-area:desc}
+  .ab-manager-description:empty{display:none}
+  .ab-manager-row>.ab-switch{grid-area:toggle;justify-self:end}
+  .ab-manager-status{grid-area:status}
+}
+@container ab-content (max-width:540px){
+  .ab-manager-bar .ab-input[type=search]{width:100%}
+}
 /* 卡片内「更多设置（N 项）」子折叠卡：视觉上弱化一层，避免与父卡重复的实底边框 */
 .ab-fold-sub{background:transparent;border-style:dashed;box-shadow:none}
 /* 组行：一行放一组设置，行内项自由流式排版（按类型与宽度自然排，窄窗自动降列） */
