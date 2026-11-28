@@ -80,7 +80,7 @@ export function useNavMenu({ select, rename, add, toast }) {
       action(menu.plugin ? '跳转到插件配置项' : '打开全局设置', () => select({ id: menu.plugin?.tab || 'global' })),
     ] : [
       renameButton,
-      menu.plugin?.reusable && menu.plugin.kind !== 'adapter' && action('复制配置', () => { select({ id: menu.plugin.tab }); add(menu.plugin) }),
+      menu.plugin?.reusable && action('复制配置', () => { select({ id: menu.plugin.tab }); add(menu.plugin) }),
     ]))
   return { events, content }
 }

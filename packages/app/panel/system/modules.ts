@@ -38,9 +38,10 @@ export function registerModuleRoutes({
     return { ...result, modules: mods.status() }
   })
   route('/modules/instance/copy', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { id, instance } = await readBody(req)
     const mod = mods.status().find(m => m.id === id)
-    if (req.method !== 'POST' || !mod?.reusable || mod.kind === 'adapter') return { ok: false, message: '请选择可复用插件，机器人请从平台页添加。' }
+    if (!mod?.reusable) return { ok: false, message: '该插件不支持复制配置。' }
     const cfg = getConfig()
     const old = cfg.ext[id] || {}
     const rows = old.instances || []

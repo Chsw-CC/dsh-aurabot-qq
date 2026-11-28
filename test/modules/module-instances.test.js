@@ -1,3 +1,4 @@
+import { registerModuleRoutes } from '../../packages/app/panel/system/modules.ts'
 import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
 // S8：一份插件多份配置。主实例仍是模块 id，额外实例是 `id@名字`，
 // 配置在 ext.<id>.instances，每个实例各跑一遍 apply、各有自己的设置/路由/数据目录。
@@ -308,4 +309,29 @@ test('必需服务按实例启停，冲突插件等待原提供者退出', async
   await f.modules.sync()
   assert.equal(f.modules.services.has('translator'), false)
   assert.equal(f.modules.has('consumer'), false)
+})
+
+test('复用适配器复制所选账号的参数；新实例停用且不返回连接凭据', async () => {
+  const routes = new Map()
+  const id = 'adapter-test'
+  const source = { endpoint: 'local-second', token: 'fixture-second' }
+  const def = { id, kind: 'adapter', reusable: true, defaults: {},
+    settings: [{ key: 'endpoint', type: 'string' }, { key: 'token', type: 'password' }] }
+  let cfg = { ext: { [id]: { endpoint: 'local-first', token: 'fixture-first', instances: [
+    { id: 'second', enabled: true, config: source },
+  ] } } }
+  registerModuleRoutes({ http: { route: (key, fn) => routes.set(key, fn), readBody: req => req.body },
+    mods: { status: () => [def] }, getConfig: () => cfg, setConfig: value => { cfg = value } })
+  const copy = instance => routes.get('/modules/instance/copy')({ method: 'POST', body: { id, instance } })
+  const result = await copy('second')
+  assert.deepEqual(Object.keys(result).sort(), ['instance', 'ok'])
+  const row = cfg.ext[id].instances.find(item => item.id === result.instance)
+  assert.equal(row.enabled, false)
+  assert.deepEqual(row.config, source)
+  row.config.endpoint = 'changed'
+  assert.equal(source.endpoint, 'local-second')
+  assert.equal((await copy('missing')).ok, false)
+  def.reusable = false
+  assert.equal((await copy('second')).ok, false)
+  assert.equal(cfg.ext[id].instances.length, 2)
 })
