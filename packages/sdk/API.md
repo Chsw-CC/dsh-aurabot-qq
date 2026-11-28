@@ -38,7 +38,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | `reusable = true` | 允许多份配置（适配器默认开） |
 | `reloadOnConfig = true` | 改配置后整个插件重载；默认只更新 `ctx.config` |
 
-`Schema` 字段用 `title()` 设标签、`description()` 设提示、`role('textarea' | 'secret')` 改控件。
+`Schema` 字段用 `title()` 设标签、`description()` 设提示、`role('secret')` 遮盖凭据。字符串使用 `Schema.string().role('textarea', { rows: [2, 4] })` 后按内容从两行增至四行。对象数组使用 `Schema.array(Schema.object({ prefix: Schema.string() })).role('table')` 后可在表格里编辑、增删整行。
 
 ## 指令与工具
 

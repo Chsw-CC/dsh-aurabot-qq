@@ -3,6 +3,7 @@ import { API, get, post } from '../../core/api/api.ts'
 import { fmtBytes, fmtDur, setPath, timeAgo } from '../../core/ui/format.ts'
 import { LogLine } from '../../core/log.ts'
 import { Btn, Card, Empty, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
+import { ScriptTakeover } from '../../core/ui/script-takeover.ts'
 import { Song } from '../../../packages/modules/song/web/panel.ts'
 
 function LocalApi({ draft, setDraft, toast }) {
@@ -22,7 +23,7 @@ function LocalApi({ draft, setDraft, toast }) {
     !st ? h(Empty, { icon: '⏳', text: '加载中…' }) : st.list.map((x) => h(Card, { key: x.slot, title: x.title + '（' + x.file + '）', right: f.sw('local.' + x.slot) },
       h('div', { className: 'ab-flex', style: { marginBottom: 8 } },
         h('span', { className: 'ab-small', style: { color: x.active ? 'var(--ab-ok)' : 'var(--ab-muted)' } },
-          x.active && !x.exists ? '等待配置本地脚本' : x.active ? '● 正在由本地脚本接管' : !x.exists ? '还没有这个脚本' : !x.enabled ? '脚本已经有了，开关没开（用内置方式）' : '用内置方式'),
+          x.active && !x.exists ? '等待配置本地脚本' : x.active ? h(ScriptTakeover, { script: x }) : !x.exists ? '还没有这个脚本' : !x.enabled ? '脚本已经有了，开关没开（用内置方式）' : '用内置方式'),
         x.last ? h('span', { className: 'ab-small', style: { color: x.last.ok ? 'var(--ab-ok)' : 'var(--ab-err)' } }, ' · 上次' + (x.last.ok ? '成功，' + x.last.message : '出错：' + x.last.message)) : null),
       h('div', { className: 'ab-flex' },
         x.exists ? null : h(Btn, { small: true, kind: 'primary', disabled: !!busy, onClick: () => act('/local/template', x.slot, 't') }, '生成模板'),

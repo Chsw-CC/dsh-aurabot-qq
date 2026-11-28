@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig, saveConfig, mergeFromPanel, normalize, ownerAuthorizationRevision, publicConfig } from '../../src/core/config/index.ts'
-import { isOwnerOf, ownerId } from '../../src/core/config/owners.ts'
+import { isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('主人按平台与实例区分，面板换主人保留其他平台与限实例条目', t => {
@@ -45,6 +45,13 @@ test('主人按平台与实例区分，面板换主人保留其他平台与限�
   saveConfig(mergeFromPanel(changed, { owners: [] }), changed)
   assert.deepEqual(loadConfig().owners, [])
   assert.equal(ownerId(loadConfig()), '')
+})
+
+test('只有宿主登记的沙盒机器人给所有参与者主人权限', t => {
+  t.after(setOwnerBots(() => [], (platform, bot) => platform === 'sandbox' && bot === 'local'))
+  assert.equal(isOwnerOf({}, 'visitor', 'sandbox', 'local'), true)
+  assert.equal(isOwnerOf({}, 'visitor', 'external', 'local'), false)
+  assert.equal(isOwnerOf({}, 'visitor', 'sandbox', 'other'), false)
 })
 
 test('凭据按插件实例遮罩与回填，离线未知插件配置只留在服务端', () => {

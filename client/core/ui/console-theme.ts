@@ -33,7 +33,7 @@ export const consoleTheme = `
   .ab-content>*{flex-shrink:0}
 }
 .ab-grid>*{min-width:0}.ab-root .ab-ruletable{border-collapse:collapse;width:100%;min-width:570px;table-layout:fixed;font-size:13px;color:var(--ab-ink);margin:10px 0}.ab-ruletable th{text-align:left;padding:7px 6px;color:var(--ab-sub);background:var(--ab-canvas);font-size:12px;font-weight:550;white-space:nowrap}.ab-ruletable td{padding:6px 5px;border-bottom:1px solid var(--ab-hair)}.ab-ruletable :is(.ab-input,.ab-sel){width:100%!important;min-width:0!important;max-width:100%;box-sizing:border-box}.ab-ruletable th:first-child{width:12%}.ab-ruletable th:nth-child(2){width:23%}.ab-ruletable th:nth-child(4){width:13%;text-align:center}.ab-ruletable td:nth-child(4){text-align:center}.ab-ruletable th:last-child{width:15%}.ab-ruletable td:last-child button{padding-inline:3px}.ab-rule-panel{display:grid;gap:12px;min-width:0}.ab-rule-panel>.ab-card{min-width:0}.ab-rule-composer{display:flex;align-items:center;gap:8px;border:1px solid var(--ab-hair-2);border-radius:20px;padding:5px 6px 5px 14px;background:var(--ab-card)}
-.ab-rule-composer:focus-within{border-color:var(--ab-sea)}.ab-rule-composer .ab-input{border:0;flex:1;min-width:0;background:transparent;width:auto}.ab-rule-composer .ab-btn{border-radius:16px}.ab-rule-example{background:none;border:0;color:var(--ab-sea);font:inherit;font-size:12px;padding:6px;cursor:pointer}
+.ab-rule-composer:focus-within{border-color:var(--ab-sea)}.ab-rule-composer .ab-textarea{border:0;flex:1;min-width:0;background:transparent;width:auto}.ab-rule-composer .ab-btn{border-radius:16px}.ab-rule-example{background:none;border:0;color:var(--ab-sea);font:inherit;font-size:12px;padding:6px;cursor:pointer}
 .ab-about-foot:not(:empty){border-top:1px solid var(--ab-hair);padding-top:5px}
 .ab-about-foot:empty,.ab-pinned:empty{display:none}
 .ab-pinned{padding-bottom:7px;margin-bottom:6px;border-bottom:1px solid var(--ab-hair)}
@@ -110,11 +110,12 @@ export const consoleTheme = `
 .ab-chat-settings .ab-grp-row{gap:6px 12px}
 .ab-chat-settings .ab-grp-row>.ab-row{gap:5px}
 .ab-bind-canvas{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,10vw,150px);padding:18px 12px;background-color:var(--ab-card-2);background-image:radial-gradient(var(--ab-hair-2) 1px,transparent 1px);background-size:14px 14px;border-radius:12px}
-.ab-workflow-scroll{overflow:auto;max-height:65vh;border:1px solid var(--ab-hair);border-radius:14px}
+.ab-view-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.ab-view-heading .ab-view-title{margin:0}.ab-schema-table{max-width:100%;overflow:auto}.ab-about-foot{display:grid}.ab-workflow-scroll{overflow:auto;max-height:65vh;border:1px solid var(--ab-hair);border-radius:14px}
 .ab-workflow-scroll .ab-bind-canvas{display:block;box-sizing:border-box;padding:0}
-.ab-workflow-node{position:absolute;width:170px;touch-action:none;user-select:none}
+.ab-bind-canvas .ab-workflow-node{position:absolute;box-sizing:border-box;width:170px;height:60px;margin:0;touch-action:none}.ab-workflow-scroll,.ab-workflow-node *{user-select:none;-webkit-user-select:none}.ab-workflow-node .ab-bind-node{position:static!important;box-sizing:border-box;width:100%;height:100%;min-height:0;margin:0;transform:none!important}.ab-workflow-node .ab-link-handle,.ab-workflow-node .ab-inlet{position:absolute;box-sizing:border-box;width:16px;height:16px;min-width:0;min-height:0;top:50%;transform:translateY(-50%);margin:0;padding:0;border:3px solid var(--ab-card);border-radius:50%;background:var(--ab-sea);box-shadow:0 0 0 1px var(--ab-hair-2)}.ab-workflow-node .ab-inlet{left:-8px;pointer-events:none}.ab-workflow-node .ab-link-handle{right:-8px}.ab-bind-canvas>svg.ab-bind-lines{display:block;position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0}
 .ab-workflow-node .ab-bind-node{height:60px;cursor:grab;overflow:hidden}
 .ab-link-handle{position:absolute;right:-8px;top:22px;width:16px;height:16px;border-radius:50%;border:3px solid var(--ab-card);background:var(--ab-sea);box-shadow:0 0 0 1px var(--ab-hair-2);cursor:crosshair;padding:0}
+.ab-workflow-node:has(.ab-unlink) .ab-bind-node{padding-right:28px}.ab-workflow-node .ab-bind-node b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ab-workflow-node:active .ab-bind-node{cursor:grabbing}
 .ab-workflow-node b,.ab-workflow-node small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ab-bind-col{position:relative;display:grid;align-content:start;gap:14px}

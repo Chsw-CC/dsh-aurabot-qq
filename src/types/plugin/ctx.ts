@@ -1,7 +1,7 @@
 /**
  * 插件上下文（`ctx`）契约：AuraBot 插件能碰到的全部能力都写在这里。
  *
- * 口径与 Koishi / Cordis 一致：插件只写 `apply(ctx, config)`，
+ * 插件只写 `apply(ctx, config)`，
  * 能力从 ctx 上取，注册的东西随模块卸载自动回收。
  */
 
@@ -75,7 +75,7 @@ export interface CommandActionContext {
 /**
  * `ctx.command('名字 <参数>')` 返回的构造器。
  *
- * 和 Koishi 一个写法：先描述，最后 `.action()` 真正注册；
+ * 先描述，最后 `.action()` 真正注册；
  * `.action()` 的返回值是卸载函数（模块卸载时宿主也会自动撤）。
  */
 export interface CommandBuilder {
@@ -260,7 +260,7 @@ export interface PipelineLike {
 /**
  * 按平台 / 会话类型收窄的上下文。
  *
- * 写法和 Koishi 一致：`ctx.platform('qq').middleware(...)`、`ctx.guild().on(...)`。
+ * 作用域示例：`ctx.platform('qq').middleware(...)`、`ctx.guild().on(...)`。
  * 返回的是**同一份 ctx 的视图**，注册的东西仍然挂在当前模块上，模块卸载时一起撤。
  */
 export interface ScopeFactory {

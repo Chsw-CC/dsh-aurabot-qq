@@ -1,6 +1,7 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
 export { Config } from './config.ts'
+export { withChatSettings } from './context/settings.ts'
 export { createHub } from './hub.ts'
 
 export const name = '对话引擎'

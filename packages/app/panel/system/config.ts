@@ -1,3 +1,4 @@
+import { resetModuleBase } from './module-defaults.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
@@ -5,7 +6,7 @@ import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-fi
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview }) {
+export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
 
   // JSON Pointer（RFC 6901）小工具：保存回执按 /voice/enabled 这类路径逐字段确认（方案 §2.2）。
@@ -34,6 +35,15 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
 
   route('/save', async (req) => {
     const body = await readBody(req)
+    if (Array.isArray(body?.owners)) {
+      const known = getConfig().owners
+      for (const row of body.owners) {
+        if (!row?.userId?.trim?.() || !row.platform) return saveEnvelope({ ok: false, message: '请选择机器人并填写主人 ID' })
+        if (known.some(old => old.platform === row.platform && old.botId === row.botId && old.userId === row.userId)) continue
+        if (row.platform === 'sandbox' || !connections().some(bot => bot.platform === row.platform && (!row.botId || row.botId === bot.id) && bot.status === 'online' && bot.instance?.split('@')[0] !== 'sandbox'))
+          return saveEnvelope({ ok: false, message: '添加主人需要一个在线的平台机器人' })
+      }
+    }
     if (body?.consoleNetwork) {
       try { consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork }) }
       catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
@@ -92,11 +102,22 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
     const before = getConfig()
     // ---- 保存回执（方案 §2.2）：按提交前后（归一化后）的实际结果逐字段确认。 ----
     // 提交字段路径先收集，分类在下面 setConfig 之后做（提交前 cfg===before，分类会全落 unchanged）。
+    let base = before
+    if (body._resetModules !== undefined) {
+      if (!Array.isArray(body._resetModules)) return saveEnvelope({ ok: false, message: '插件列表无效' })
+      const modules = mods.status()
+      for (const id of body._resetModules) {
+        const mod = modules.find(m => m.id === id)
+        if (!mod) return saveEnvelope({ ok: false, message: '找不到要恢复的插件' })
+        base = resetModuleBase(base, mod)
+      }
+      delete body._resetModules
+    }
     const submittedPaths = pointerPaths(body).filter(p => !p.startsWith('/chatRooms/'))
     if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms')) submittedPaths.push('/chatRooms')
-    const next = mergeFromPanel(before, body, mods?.fields)
+    const next = mergeFromPanel(base, body, mods?.fields)
     try {
-      mods.normalizeSettings?.(before.ext, next.ext, body?.ext)
+      mods.normalizeSettings?.(base.ext, next.ext, body?.ext)
     } catch (error) {
       return saveEnvelope({ ok: false, code: 'invalid_plugin_settings', message: String(error.message || error) })
     }

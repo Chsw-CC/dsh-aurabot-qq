@@ -39,7 +39,9 @@ test('指令走管线、绕过模型：单群、批量确认、面板同步、�
   assert.equal(await command(`/群设置 修改 ${G} 白名单 关`, OWNER, true), '', '群里不认这条私聊指令')
   assert.deepEqual((await fake.call('/state')).json().config.allow.groups, [G])
   const second = { platform: 'alpha', userId: 'second' }
-  const setOwners = async owners => assert.notEqual((await fake.call('/save', { owners })).json().ok, false)
+  const offline = (await fake.call('/save', { owners: [...current.owners, second] })).json()
+  assert.equal(offline.ok, false, '离线时面板不能新增主人')
+  const setOwners = owners => app.setConfig({ ...app.getConfig(), owners })
   await setOwners([...current.owners, second])
   const preview = await command('/群设置 修改 ' + groups.join(',') + ' 主动 开', second.userId)
   assert.match(preview, /尚未修改/)

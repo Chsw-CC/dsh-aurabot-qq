@@ -161,6 +161,10 @@ export class AdapterRegistry {
     }))
   }
 
+  instanceOf(platform: string, botId: string): string | undefined {
+    return this.entries.get(botKey(platform, botId))?.instance
+  }
+
   connections(): ConnectionInfo[] {
     const online = [...this.entries.values()].map(({ instance, platform, bot, reason, profile }) => ({
       ...profile, instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),

@@ -1,4 +1,4 @@
-// Satori Client：连 Satori 协议实现（koishi 的 satori 适配器、satori 服务端……）。
+// Satori Client：连 Satori 协议实现（兼容的聊天服务端）。
 //
 // 传输分两块（见 satori 协议文档）：
 //   - 事件：WebSocket `/v1/events`，先发 IDENTIFY(op=3) 带 token，收到 READY(op=4) 才算连上；

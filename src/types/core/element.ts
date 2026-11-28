@@ -23,7 +23,7 @@ export type ElementSource = string | Element | Element[] | null | undefined
 export type Selector = string | ((element: Element) => boolean)
 
 /**
- * 宿主注入的全局 `h`（和 Koishi 一样，不用 import）。
+ * 宿主注入的全局 `h`（无需导入）。
  *
  * 既能当构造函数用，也带一批快捷方法与解析/序列化工具。
  */

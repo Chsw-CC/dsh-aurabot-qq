@@ -80,6 +80,9 @@ test('isSchema 只认自家节点', () => {
 })
 
 test('表格字段描述元素类型，复合密码组不暴露默认凭据', () => {
+  const area = Schema.string().role('textarea', { rows: [2, 4] }).toField('prompt')
+  assert.deepEqual(area.rows, [2, 4]); assert.equal(area.type, 'textarea')
+  assert.equal(Schema.array(Schema.object({})).role('table').toField('rules').role, 'table')
   const table = Schema.array(Schema.object({
     platform: Schema.union(['qq', 'sandbox']),
     age: Schema.natural().min(1).max(5),

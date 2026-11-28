@@ -572,7 +572,7 @@ export interface Ctx {
   readonly database: any
   readonly ffmpeg: any
 
-  /** 宿主注入的消息元素工厂，和 Koishi 一样不用 import。 */
+  /** 宿主注入的消息元素工厂，无需导入。 */
   readonly h: ElementFactory
   readonly llm: LlmFacade
   /** 宿主注入；未装语音模块时为空。 */
@@ -621,7 +621,7 @@ export interface Ctx {
   dataDir(...parts: string[]): string
 }
 
-/** 插件入口：和 Koishi 一样只有具名导出。 */
+/** 插件入口：使用具名导出。 */
 export interface PluginModule<C = any> {
   name?: string
   version?: string
@@ -642,7 +642,7 @@ interface SchemaField<T> {
   description(value: string): this
   min(value: number): this
   max(value: number): this
-  role(value: string): this
+  role(value: string, options?: { rows?: [number, number] }): this
   required(value?: boolean): this
   visibleWhen(key: string): this
   hidden(value?: boolean): this
@@ -669,6 +669,6 @@ export interface SchemaFactory {
 
 declare global {
   const Schema: SchemaFactory
-  /** 宿主注入的消息元素工厂，和 Koishi 一样不用 import。 */
+  /** 宿主注入的消息元素工厂，无需导入。 */
   const h: ElementFactory
 }

@@ -1,5 +1,4 @@
-import { withChatSettings } from '../../modules/chat/context/settings.ts'
-import { createHub } from '../../modules/chat/index.ts'
+import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
 

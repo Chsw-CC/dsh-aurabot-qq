@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
+import { PluginControls } from '../core/ui/reset-settings.ts'
 import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
-import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
+import { pluginEnabled, pluginTab, pagePlugin, NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
@@ -288,6 +289,10 @@ function AurabotPage() {
     // 「有改动还没保存」一直显示。基线用本次完整草稿，但已提交字段以服务端归一化快照为准，
     // 并清空 secret 原文（保留 *Set 标志），避免明文留在草稿里、后续保存覆盖新密钥。
     let savedDraft = maskSecretFields(clone(override || draft))
+    if (savedDraft._resetModules) {
+      for (const id of savedDraft._resetModules) savedDraft.ext[id] = clone(snap.ext?.[id] || {})
+      delete savedDraft._resetModules
+    }
     for (const dots of committed) savedDraft = setPath(savedDraft, dots, getPath(snap, dots))
     maskSecretFields(savedDraft)
     copySecretFlags(savedDraft, snap)
@@ -297,6 +302,7 @@ function AurabotPage() {
     setDraft((current) => {
       if (current === draft) return clone(savedDraft)
       const next = clone(current)
+      if (next._resetModules && JSON.stringify(next._resetModules) === JSON.stringify(draft._resetModules)) delete next._resetModules
       maskSecretFields(next, draft)
       copySecretFlags(next, snap)
       return next
@@ -379,19 +385,18 @@ function AurabotPage() {
     )
   }
   const cfg = st.config
-  const rows = st.connections || []
-  const online = rows.filter((row) => row.stage === 'connected')
+  const rows = (st.connections || []).filter(row => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox')
+  const online = rows.filter(row => row.stage === 'connected')
   const conn = online.length > 0
   const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: '没有机器人在线' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
   const onModuleChange = result => {
-    if (result.modules) setSt(current => ({ ...current, modules: result.modules }))
+    if (result.modules) setSt(current => ({ ...current, modules: result.modules, config: result.config || current.config }))
     if (result.navigation) setBoot(current => current && current.bootId === result.bootId && result.navigation.navigationRevision >= current.navigationRevision
       ? { ...current, ...result.navigation } : current)
   }
   const props = { st, boot, onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
-  const running = (id) => { const m = mods.find((x) => x.id === id); return Boolean(m && m.running) }
   // 哪些模块的界面已经有内置页：标签页自己的 id，或者在 TAB_MODS 里给某个内置页供内容的模块
   // （memory 的界面就在「心情与记忆」「人物记忆」里，purpose 在「主动搭话」里）。
   // 这些模块不再单独占一页，免得同一个东西出现两个标签。
@@ -407,8 +412,7 @@ function AurabotPage() {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
     return m.tab
   }
-  const intoTab = (m) => Boolean(tabOf(m) && TABS.some((t) => t.id === tabOf(m)))
-  const extTabs = mods.filter((m) => hasUi(m) && !intoTab(m)).map((m) => ({
+  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:')).map((m) => ({
     id: 'ext:' + m.id,
     label: m.name,
     ext: m.id,
@@ -416,11 +420,12 @@ function AurabotPage() {
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
-  const tabs = TABS.filter((t) => !TAB_MODS[t.id] || TAB_MODS[t.id].some(running))
+  const tabs = TABS.filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs)
   const pageTabs = (boot.pages || []).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: p.group || 'market' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
+  const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || pagePlugin(curTab.id)))
   const group = navGroupOf(curTab)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
@@ -445,9 +450,11 @@ function AurabotPage() {
     h(PanelLayout, { navigation: h(NavBar, {
         tabs, cur: curTab, go,
         footer: h('button', { type: 'button', className: 'ab-nav-status', onClick: () => go('bots') },
-          h('i', { className: cx('ab-dot', status.cls) }), h('span', null, conn ? `${online.length} 个机器人在线` : '没有机器人在线'), h('b', null, 'v' + st.version)),
+          h('i', { className: cx('ab-dot', status.cls) }), h('span', null, `${online.length} 个机器人在线`), h('b', null, 'v' + st.version)),
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
+          const mod = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
+          if (mod) return h('i', { className: cx('ab-dot', pluginEnabled(mod,cfg) && mod.running && 'ok'), title: pluginEnabled(mod,cfg) && mod.running ? '运行中' : '已停用' })
           if (!t.flag && !t.flagFn) return null
           const flag = t.flagFn ? t.flagFn(cfg) : t.flag === 'group' ? cfg.allow.groups.length > 0 : getPath(cfg, t.flag) ?? t.flagDefault
           return h('i', { className: cx('ab-dot', flag && 'ok'), title: flag ? '开着' : '关着' })
@@ -465,7 +472,7 @@ function AurabotPage() {
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
-        h('h2', { className: 'ab-view-title' }, curTab.label),
+        h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { mod: pageMod, ...props })),
         h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions }))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),

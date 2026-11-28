@@ -147,10 +147,7 @@ function BotList({ rows, owners, toast, reload }) {
         row.reason ? h('span', { className: 'ab-small', style: { color: 'var(--ab-err)' } }, row.reason) : null),
       h('span', { className: 'ab-small' }, STATUS_TEXT[row.status] || row.status),
       row.status === 'online' && row.instance !== 'sandbox' ? h(BindOwner, { row, owners, toast, reload }) : null,
-      row.status !== 'online' && row.instance ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instance) }, '重连') : null)),
-    h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-      h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect() }, '全部重连'),
-      h(Btn, { small: true, kind: 'ghost', onClick: async () => { const r = await get('/diagnose'); toast((r.items || []).map((i) => (i.ok ? '✓ ' : '✗ ') + i.label).join('　') || '诊断完成') } }, '诊断')))
+      row.status !== 'online' && row.instance ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instance) }, '重连') : null)))
 }
 
 export function Bots({ toast }) {
@@ -158,7 +155,7 @@ export function Bots({ toast }) {
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '机器人账号', right: h(Btn, { kind: 'primary', onClick: () => setAdding(!adding) }, adding ? '收起' : '添加机器人') },
-      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections, owners: data.owners, toast, reload: load })),
+      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: load })),
     adding ? h(Card, { title: '添加平台账号', desc: '选择已安装的适配器，填写登录参数。机器人上线后即可绑定主人。' },
       data ? h(ConnectForm, { adapters: data.adapters, owners: data.owners, toast, onDone: load }) : null) : null)
 }

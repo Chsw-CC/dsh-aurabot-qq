@@ -22,7 +22,7 @@ import { personaDataDir, personaNow, currentPersonaText } from '../../../src/per
 
 type PythonEnvOptions = Partial<Record<'force', any>>
 
-export const name = '自驱引擎（实验性）'
+export const name = '自驱引擎'
 
 export const version = '0.5.0'
 

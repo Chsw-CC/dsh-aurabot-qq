@@ -13,6 +13,8 @@ export interface SettingsField {
   key: string
   label?: string
   type: FieldType
+  role?: 'table'
+  rows?: [number, number]
   default?: unknown
   hint?: string
   min?: number
@@ -43,6 +45,8 @@ export class SchemaNode<T = unknown> {
   private desc = ''
   private label = ''
   private multiline = false
+  private table = false
+  private rows?: [number, number]
   private visibilityKey?: string
   private isHidden = false
   private isDeprecated = false
@@ -101,7 +105,13 @@ export class SchemaNode<T = unknown> {
     return this
   }
 
-  role(name: string): this {
+  role(name: string, options?: { rows?: [number, number] }): this {
+    if (name === 'table' && this.kind === 'array') this.table = true
+    if (name === 'textarea' && options?.rows) {
+      const [min, max] = options.rows
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) throw Error('textarea 的行数范围无效')
+      this.rows = [min, max]
+    }
     if (name === 'secret') this.isSecret = true
     if (name === 'textarea' && this.kind === 'string') this.multiline = true
     return this
@@ -238,6 +248,8 @@ export class SchemaNode<T = unknown> {
     }
     if (this.hasDefault && !this.containsSecret()) field.default = this.fallback
     if (this.kind === 'object') field.fields = this.toSettings()
+    if (this.table) field.role = 'table'
+    if (this.rows) field.rows = [...this.rows]
     if (this.item) field.item = this.item.toField('')
     if (this.intOnly) field.step = 1
     if (this.desc) field.hint = this.desc

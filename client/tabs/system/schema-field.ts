@@ -4,6 +4,8 @@ interface Field {
   key: string
   type: string
   label?: string
+  role?: string
+  rows?: [number, number]
   hint?: string
   placeholder?: string
   min?: number
@@ -46,6 +48,25 @@ export function SchemaField({ field, value, onChange, saved = false }: Props) {
   if (field.item) {
     const item = field.item
     const rows = Array.isArray(value) ? value : []
+    if (field.role === 'table' && item.fields) {
+      const columns = item.fields.filter(column => !column.hidden)
+      const renderRow = (row, index) => {
+        const data = row && typeof row === 'object' ? row : {}
+        const cells = columns.map(column => {
+          const update = next => onChange(rows.map((value, i) => i === index ? { ...data, [column.key]: next } : value))
+          return h('td', { key: column.key }, fieldVisible(column, data) && h(SchemaField, {
+            field: column, value: data[column.key], onChange: update,
+          }))
+        })
+        return h('tr', { key: index }, cells, h('td', null,
+          h(Btn, { small: true, onClick: () => onChange(rows.filter((_, i) => i !== index)) }, '移除')))
+      }
+      return h('div', { className: 'ab-schema-table' },
+        h('table', { className: 'ab-table' },
+          h('thead', null, h('tr', null, columns.map(column => h('th', { key: column.key }, column.label || column.key)), h('th', null, '操作'))),
+          h('tbody', null, rows.map(renderRow))),
+        h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '添加一项'))
+    }
     input = h(
       'div',
       { className: 'ab-grid' },
@@ -96,6 +117,8 @@ export function SchemaField({ field, value, onChange, saved = false }: Props) {
     const tag = field.type === 'textarea' ? 'textarea' : 'input'
     input = h(tag, {
       className: tag === 'textarea' ? 'ab-textarea' : 'ab-input',
+      rows: tag === 'textarea' ? field.rows?.[0] : undefined,
+      style: tag === 'textarea' && field.rows ? { fieldSizing: 'content', lineHeight: '1.5em', minHeight: field.rows[0]*1.5+'em', maxHeight: field.rows[1]*1.5+'em', overflowY: 'auto', resize: 'none', boxSizing: 'content-box' } : undefined,
       'aria-label': label,
       type: number ? 'number' : secret ? 'password' : 'text',
       value: value ?? '',

@@ -1,0 +1,38 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { cleanupDir } from '../helpers/cleanup.js'
+
+test('读取插件默认配置不落盘，保存接受后续编辑并保留其他插件及实例', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-defaults-'))
+  process.env.AURABOT_DATA_DIR = root
+  process.env.AURABOT_WORKSPACE = join(root, 'ws')
+  const file = join(root, 'config.json')
+  const instances = [{ id: 'second', config: { custom: 'keep' } }]
+  writeFileSync(file, JSON.stringify({
+    voice: { enabled: false, engine: 'windows', autoChance: 0 },
+    modules: { sandbox: { enabled: false } },
+    ext: { voice: { obsolete: true, instances }, other: { token: 'fixture' } },
+  }))
+  const fake = createFakeDsh({ brain: async () => '' })
+  t.after(() => { fake.dispose(); cleanupDir(root) })
+  const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
+  await app.ready
+  const before = readFileSync(file, 'utf8')
+  const defaults = (await fake.call('/modules/default-settings', { id: 'voice' })).json()
+  assert.equal(defaults.ok, true)
+  assert.equal(defaults.sections.voice.enabled, false)
+  assert.equal(readFileSync(file, 'utf8'), before)
+  const saved = (await fake.call('/save', { _resetModules: ['voice'], voice: { ...defaults.sections.voice, autoChance: 0.18 } })).json()
+  assert.notEqual(saved.ok, false)
+  const cfg = app.getConfig()
+  assert.equal(cfg.voice.autoChance, 0.18)
+  assert.equal(cfg.voice.engine, defaults.sections.voice.engine)
+  assert.deepEqual(cfg.ext.voice.instances, instances)
+  assert.equal(cfg.ext.voice.obsolete, undefined)
+  assert.equal(cfg.ext.other.token, 'fixture')
+  assert.equal(cfg._resetModules, undefined)
+})

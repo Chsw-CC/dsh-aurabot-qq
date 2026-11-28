@@ -3,7 +3,7 @@ import type { Owner } from './owners.ts'
 export interface GlobalConfig {
   /** 指令前缀；null = 不带前缀。默认 [null, '/']。 */
   commandPrefixes: Array<string | null>
-  /** 指令消费消息后是否继续走中间件（默认 false，和 Koishi 一致）。 */
+  /** 指令消费消息后是否继续走中间件（默认 false）。 */
   middlewareAfterCommand: boolean
   wakeWords: string[]
   owners: Owner[]

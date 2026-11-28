@@ -19,6 +19,7 @@ export function PersonaBindings({ st, toast, reload }) {
   const [positions, setPositions] = useState(() => {
     try { return JSON.parse(localStorage.getItem('aurabot.persona.layout') || '{}') || {} } catch { return {} }
   })
+  const plane = useRef(null)
   const drag = useRef(null)
   const suppressClick = useRef(false)
   const [channels, setChannels] = useState([])
@@ -52,26 +53,38 @@ export function PersonaBindings({ st, toast, reload }) {
     const id = target ? boundPersona(st.config, target as any) : config.current
     return { key: String(key), target, id, pos: point('t:' + key, i, 1) }
   })
+  const pointAt = event => {
+    const svg = plane.current
+    const transform = svg?.getScreenCTM()
+    return transform ? new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse()) : null
+  }
   const place = (key, pos) => ({ style: { left: pos.x, top: pos.y }, className: 'ab-workflow-node',
     onPointerDown: e => {
-      if (e.button !== 0 || e.target.closest('.ab-unlink,.ab-link-handle')) return
+      if (!e.isPrimary || e.button !== 0 || e.target.closest('.ab-unlink,.ab-link-handle')) return
+      const start = pointAt(e)
+      if (!start) return
       suppressClick.current = false
-      drag.current = { key, startX: e.clientX, startY: e.clientY, pos, moved: false }
+      e.target.closest('.ab-bind-node')?.setPointerCapture(e.pointerId)
+      drag.current = { key, pointer: e.pointerId, start, pos, moved: false }
     },
     onPointerMove: e => {
       const d = drag.current
-      if (d?.key !== key || !(e.buttons & 1)) return
-      const dx = e.clientX - d.startX, dy = e.clientY - d.startY
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) < 5) return
+      if (d?.key !== key || d.pointer !== e.pointerId) return
+      const pt = pointAt(e)
+      if (!pt) return
+      const dx = pt.x - d.start.x, dy = pt.y - d.start.y
+      if (!d.moved && Math.hypot(dx,dy) < 3) return
+      e.preventDefault()
       d.moved = true
-      e.currentTarget.setPointerCapture(e.pointerId)
-      d.next = { x: Math.max(0, Math.round(d.pos.x + dx)), y: Math.max(0, Math.round(d.pos.y + dy)) }
-      setPositions(prev => ({ ...prev, [key]: d.next }))
+      const next = { x: Math.max(9, Math.round(d.pos.x + dx)), y: Math.max(0, Math.round(d.pos.y + dy)) }
+      d.next = next
+      setPositions(prev => ({ ...prev, [key]: next }))
     },
-    onPointerUp: () => {
+    onPointerUp: e => {
       const d = drag.current
+      if (d?.pointer !== e.pointerId) return
       drag.current = null
-      if (!d?.moved) return
+      if (!d.moved) return
       suppressClick.current = true
       try { localStorage.setItem('aurabot.persona.layout', JSON.stringify({ ...positions, [key]: d.next })) } catch {}
     },
@@ -94,15 +107,15 @@ export function PersonaBindings({ st, toast, reload }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '角色卡与使用范围', desc: '拖动卡片整理画布。点选角色卡，再点一个平台、机器人或会话即可绑定。虚线表示继承。' },
       h('div', { className: 'ab-workflow-scroll' }, h('div', { className: 'ab-bind-canvas', style: { minWidth: Math.max(528, ...all.map(n => n.pos.x + 194)), height: Math.max(230, ...all.map(n => n.pos.y + 84)) } },
-        h('svg', { className: 'ab-bind-lines', 'aria-hidden': true }, sinks.map(s => {
+        h('svg', { ref: plane, className: 'ab-bind-lines', 'aria-hidden': true }, sinks.map(s => {
           const p = sources.find(p => p.card.id === s.id)?.pos
           if (!p) return null
           const x = p.x + 170, y = p.y + 30, end = s.pos.x, ey = s.pos.y + 30, mid = (x + end) / 2
           return h('path', { key: s.key, strokeDasharray: links.has(s.key) ? undefined : '5 4', d: 'M'+x+','+y+' C'+mid+','+y+' '+mid+','+ey+' '+end+','+ey })
         })),
         sources.map(({key,card,pos}) => h('div', { key, ...place(key,pos) }, h('button', { type: 'button', className: 'ab-bind-node', 'data-persona': card.id, 'aria-pressed': card.id === selected, onClick: () => select(card.id) }, h('b', null, card.name), h('small', null, (card.tags || []).join(' · ') || card.id)), h('button', { className: 'ab-link-handle', type: 'button', draggable: true, 'aria-label': '连接角色卡 ' + card.name, title: '拖到目标建立绑定', onClick: () => select(card.id), onDragStart: e => { select(card.id); e.dataTransfer.setData('application/x-aurabot-persona', card.id) } }))),
-        sinks.map(({key,target,id,pos}) => h('div', { key, ...place('t:'+key,pos) }, h('button', { type: 'button', className: 'ab-bind-node', 'data-target': key, onDragOver: e => e.preventDefault(), onDrop: e => { e.preventDefault(); const id = e.dataTransfer.getData('application/x-aurabot-persona'); if (cards.some(c => c.id === id)) bind(target, id) }, disabled: busy || !selected, onClick: () => bind(target, selected) }, h('b', null, target ? targetLabel(target) : '默认人格'), h('small', null, (links.has(key) ? '' : '继承 · ') + (cards.find(c => c.id === id)?.name || '默认人格'))),
-          target && links.has(key) && h('button', { type: 'button', className: 'ab-unlink', 'aria-label': '解除绑定', onClick: () => bind(target,null) }, '×')))))),
+        sinks.map(({key,target,id,pos}) => h('div', { key, ...place('t:'+key,pos) }, h('button', { type: 'button', className: 'ab-bind-node', 'data-target': key, title: target ? targetLabel(target) : '默认人格', onDragOver: e => e.preventDefault(), onDrop: e => { e.preventDefault(); const id = e.dataTransfer.getData('application/x-aurabot-persona'); if (cards.some(c => c.id === id)) bind(target, id) }, disabled: busy || !selected, onClick: () => bind(target, selected) }, h('b', null, target ? targetLabel(target) : '默认人格'), h('small', null, (links.has(key) ? '' : '继承 · ') + (cards.find(c => c.id === id)?.name || '默认人格'))),
+          h('i', { className: 'ab-inlet', 'aria-hidden': true }), target && links.has(key) && h('button', { type: 'button', className: 'ab-unlink', 'aria-label': '解除绑定', onClick: () => bind(target,null) }, '×')))))),
     h(Card, { title: '绑定到指定会话' },
       h('form', { className: 'ab-binding-form', onSubmit: e => { e.preventDefault(); if (fieldsReady && selected) bind(scope, selected) } },
         h('label', null, '平台', h('select', { className: 'ab-input', value: chosenPlatform, onChange: e => { setPlatform(e.target.value); setBot(''); setChannel('') } }, platforms.length ? platforms.map(p => h('option', { key: p, value: p }, p)) : h('option', { value: '' }, '请先接入机器人'))),

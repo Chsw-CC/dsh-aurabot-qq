@@ -1,11 +1,10 @@
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { targetKey } from '../../../src/core/pipeline/target.ts'
-import { ResetSettings } from '../../core/ui/reset-settings.ts'
+import { pluginTab, pluginEnabled, togglePlugin } from '../../core/nav.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { getPath } from '../../core/ui/format.ts'
+import { ScriptTakeover, scriptSlots, useLocalScripts } from '../../core/ui/script-takeover.ts'
 import { LogLine } from '../../core/log.ts'
-import { navIcon } from '../../core/ui/icons.ts'
 import { Btn, Card, Empty, Select, Switch, cx, h } from '../../core/ui/ui.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
@@ -127,24 +126,14 @@ function Overview({ st, toast, go }) {
  *       off（用户停用）→ 启用入口；absent（未安装）→ 安装入口。
  */
 
-const MANAGE_FEATURES = [
-  { key: 'voice', label: '语音', desc: '让她用语音条说话：<voice> 标出来的部分会变成语音。', tab: 'voice', flag: 'voice.enabled', cli: 'voice' },
-  { key: 'stickers', label: '表情包', desc: '会挑合适的表情一起发，也能认出你发的表情。', tab: 'stickers', flag: 'stickers.enabled', cli: 'stickers' },
-  { key: 'imagegen', label: '生图', desc: '按描述画图发给你。', tab: 'imagegen', flag: 'imageGen.enabled', cli: 'imagegen' },
-  { key: 'song', label: '翻唱', desc: '用 RVC 翻唱一段发给你。', tab: 'song', flag: 'song.enabled', cli: 'song' },
-  { key: 'pet', label: '桌宠', desc: '桌面上的悬浮窗形象，和聊天里是同一个她。', tab: 'pet', cli: 'pet' },
-  { key: 'purpose', label: '目的引擎', desc: '像人一样主动找你说话：攒素材 → 立目标 → 到点来找你。', tab: 'speakup', flag: 'ext.purpose.enabled', cli: 'purpose' },
-  { key: 'autotelic', label: '自驱引擎（实验）', desc: '观察→回味→决策→行动→沉淀，v5 重写，实验性功能。', tab: 'autotelic', flag: 'ext.autotelic.enabled', cli: 'autotelic' },
-]
-
-function Manage({ st, boot, toast, go, onModuleChange, reload }) {
-  const mods = (boot && boot.modules) || st.modules || []
-  // 启用/停用沿用现有保存流程：成功才用回执里的模块表刷新导航，失败就地提示
+function Manage({ st, toast, go, onModuleChange }) {
+  const mods = st.modules || []
+  const scripts = useLocalScripts(true, st.config.local)
   const [pending, setPending] = useState({})
   const setEnabled = async (id, on, from) => {
     setPending(p => ({ ...p, [id]: { on, from } }))
     try {
-      const result = await post('/save', { modules: { [id]: { enabled: on } } })
+      const result = await post('/save', togglePlugin(mods.find(m => m.id === id), on))
       if (result.ok === false) throw new Error(result.message || '没改成')
       onModuleChange(result)
       const updated = result.modules?.find(m => m.id === id)
@@ -152,59 +141,37 @@ function Manage({ st, boot, toast, go, onModuleChange, reload }) {
     } catch (error) { toast(error.message, 'err') }
     finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
   }
-  const find = (id) => mods.find((m) => m && m.id === id)
-  const rows = MANAGE_FEATURES.map((f) => {
-    const ids = Array.isArray(f.cli) ? f.cli : [f.cli]
-    const ms = ids.map(find).filter(Boolean)
-    const cfgOn = !f.flag || getPath(st.config, f.flag) !== false
-    const anyRunning = ms.some((m) => m.running)
-    const anyError = ms.find((m) => m.availability === 'error')
-    const userOff = ms.length ? ms.every((m) => m.enabled === false) : false
-    const absent = !ms.length || ms.every((m) => m.availability === 'unloaded')
-    // 平台受限：模块声明了 platforms，但当前连接里没有它支持的平台
-    const plats = ms.flatMap((m) => m.platforms || []).map((p) => String(p).toLowerCase())
-    const conns = ((boot && boot.connections) || []).map((c) => String(c.platform || '').toLowerCase())
-    const limited = plats.length > 0 && !plats.includes('*') && conns.length > 0 && !plats.some((p) => conns.includes(p))
-    let kind = 'ok'
-    let reason = ''
-    if (absent) { kind = 'absent' }
-    else if (anyError) { kind = 'blocked'; reason = anyError.error || '启动时出错了' }
-    else if (ms.some((m) => m.enabled !== false) && !anyRunning) { kind = 'blocked'; reason = '已启用，但没在运行' }
-    else if (limited && anyRunning) { kind = 'blocked'; reason = '已启用，但当前连接的平台不支持（需要 ' + plats.join(' / ') + '）' }
-    else if (userOff || !cfgOn) { kind = 'off' }
-    const wait = ms.map((m) => pending[m.id]).find(Boolean)
-    if (wait) { kind = wait.from; reason = '' }
-    const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok', '可用'], blocked: ['warn', '受限'], off: ['', '已停用'], absent: ['', '未安装'] }[kind]
-    return { f, kind, reason, badge, ms, userOff, wait }
+  const rows = mods.map(mod => {
+    const enabled = pluginEnabled(mod, st.config)
+    const wait = pending[mod.id]
+    const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
+    const script = scripts.find(s => s.slot === scriptSlots[mod.id])
+    const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok','运行中'], off: ['','已停用'], blocked: ['warn','待处理'] }[kind]
+    return { mod, enabled, script, kind, badge, wait }
   })
-  // 卡片网格：每项一张卡（头部=名称+状态徽标 / 正文=说明与原因 / 底部=操作区）。
-  // 行为与行式布局时完全一致：kind 判定、按钮文案、/save 流程都没动，只换 DOM 结构与样式。
-  const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ f, kind, reason, badge, ms, wait }) => h('div', {
-    key: f.key,
-    className: cx('ab-manage-card', kind === 'blocked' && 'is-blocked', kind === 'off' && 'is-off', kind === 'absent' && 'is-absent', wait && 'is-pending'),
+  const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ mod, enabled, kind, script, badge, wait }) => h('div', {
+    key: mod.id,
+    className: cx('ab-manage-card', kind === 'blocked' && 'is-blocked', kind === 'off' && 'is-off', wait && 'is-pending'),
   },
-  // 头部两端对齐：左=名称+徽标，右=启用开关（开关逻辑与之前完全一致，只是位置从操作区挪上来）
   h('div', { className: 'ab-manage-head' },
-    h('span', { className: 'ab-manage-name' }, f.label, h('span', { className: cx('ab-badge', badge[0], wait && 'ab-badge-pulse') }, wait ? h('span', { className: 'ab-spin' }) : null, badge[1])),
-    ms.length ? h('span', { style: { flexShrink: 0 } }, h(Switch, {
-      on: wait ? wait.on : ms.some((m) => m.enabled !== false),
+    h('span', { className: 'ab-manage-name' }, mod.name, h('span', { className: cx('ab-badge', badge[0], wait && 'ab-badge-pulse') }, wait ? h('span', { className: 'ab-spin' }) : null, badge[1])),
+    h('span', { style: { flexShrink: 0 } }, h(Switch, {
+      on: wait ? wait.on : enabled,
       disabled: Boolean(wait),
-      onChange: (v) => setEnabled(ms[0].id, v, kind),
+      onChange: (v) => setEnabled(mod.id, v, kind),
       title: '启用 / 停用这个功能',
-    })) : null),
-  ms.length ? h(ResetSettings, { id: ms[0].id, toast, reload }) : null,
-  h('div', { className: 'ab-manage-desc' }, f.desc),
-  reason ? h('div', { className: 'ab-note warn ab-manage-reason' }, reason) : null,
+    }))),
+  h(ScriptTakeover, { script }),
+  h('div', { className: 'ab-manage-desc' }, mod.description),
+  mod.error ? h('div', { className: 'ab-note warn ab-manage-reason' }, mod.error) : null,
   h('div', { className: 'ab-manage-acts' },
-    h(Btn, { small: true, kind: kind === 'ok' ? 'primary' : undefined, onClick: () => go(f.tab) }, kind === 'ok' ? '去设置' : '打开设置'),
-    kind === 'blocked' ? h(Btn, { small: true, onClick: () => go('logs') }, '看日志排障') : null,
-    kind === 'absent' ? h(Btn, { small: true, onClick: () => go('market') }, '去安装') : null))))) : null)
+    h(Btn, { small: true, kind: kind === 'ok' ? 'primary' : undefined, onClick: () => go(pluginTab(mod.id)) }, kind === 'ok' ? '去设置' : '打开设置'),
+    kind === 'blocked' ? h(Btn, { small: true, onClick: () => go('logs') }, '看日志排障') : null))))) : null)
   return h('div', { className: 'ab-grid' },
     h('div', { className: 'ab-note' }, '这里汇总所有可选功能，按状态分组。想更细地调参数，点「去设置」进各自页面。'),
     section('正常可用', '已启用并在运行的功能。', rows.filter((r) => r.kind === 'ok')),
     section('需要处理', '已启用但没跑起来：可能是启动失败，或当前连接的平台不支持。', rows.filter((r) => r.kind === 'blocked')),
     section('已停用', '你手动关掉的功能，点开关就能重新启用。', rows.filter((r) => r.kind === 'off')),
-    section('未安装', '还没装上的功能，去模块市场装，或在内置页里打开。', rows.filter((r) => r.kind === 'absent')),
   )
 }
 
@@ -306,4 +273,4 @@ function RecentLogs({ go }) {
       h('div', { className: 'ab-logs', style: { maxHeight: 240 } }, items.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
 }
 
-export { UpdateNotes, ClaimBanner, UsageSummary, Overview, MANAGE_FEATURES, Manage, About, RecentLogs }
+export { UpdateNotes, ClaimBanner, UsageSummary, Overview, Manage, About, RecentLogs }

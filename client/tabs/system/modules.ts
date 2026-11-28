@@ -1,4 +1,4 @@
-import { ResetSettings } from '../../core/ui/reset-settings.ts'
+import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
@@ -69,7 +69,6 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
     h('div', { className: 'side' },
       saving && h('span', { role: 'status', className: 'ab-muted ab-small' }, saving),
       h(Switch, { disabled: Boolean(saving), on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
-      h(ResetSettings, { id: m.id, toast, reload }),
       m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { disabled: Boolean(saving), on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
 }
 
@@ -142,7 +141,7 @@ function ModuleTutorial({ toast }) {
 
 const CAP_LABEL = { network: '联网', filesystem: '读写本机文件', process: '启动其他程序', 'dynamic-code': '动态执行代码', 'plugin-config': '读写插件配置（含账号 Cookie）', 'plugin-internals': '使用插件内部接口' }
 
-const CATEGORY_LABEL = { platform: '逛平台', social: '聊天互动', creative: '创作', desktop: '桌面', manage: '管理', tool: '工具' }
+const CATEGORY_LABEL = { adapter: '适配器', platform: '逛平台', social: '聊天互动', creative: '创作', desktop: '桌面', manage: '管理', tool: '工具' }
 
 const capText = (m) => (m.capabilities || []).map((c) => CAP_LABEL[c] || c)
 /**
@@ -275,7 +274,7 @@ function Market({ st, toast, reload, go }) {
   const stats = (data && data.downloads) || {}
   const counts = { all: list.length, installed: list.filter((m) => m.installed).length, update: list.filter((m) => m.update).length }
   const word = q.trim().toLowerCase()
-  const cats = [...new Set(list.map((m) => m.category).filter(Boolean))]
+  const cats = [...new Set(['adapter', ...list.map((m) => m.category).filter(Boolean)])]
   // 安装量只能从 GitHub 读，读不到时热度排序不可用；最新发布/最近更新不受影响
   const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
@@ -335,7 +334,7 @@ function Market({ st, toast, reload, go }) {
         canHot ? h('button', { type: 'button', className: cx('ab-chip', effectiveSort === 'hot' && 'on'), onClick: () => setSort((v) => (v === 'hot' ? 'default' : 'hot')), title: '按模块安装包在 GitHub 上的下载次数排序' }, '按热度') : null,
         h('button', { type: 'button', className: cx('ab-chip', effectiveSort === 'latest' && 'on'), onClick: () => setSort((v) => (v === 'latest' ? 'default' : 'latest')), title: '按模块当前版本的发布时间排序（索引 publishedAt，缺失时用 GitHub Release 时间）' }, '最新发布'),
         h('button', { type: 'button', className: cx('ab-chip', effectiveSort === 'updated' && 'on'), onClick: () => setSort((v) => (v === 'updated' ? 'default' : 'updated')), title: '按模块最近更新时间排序（索引 updatedAt，缺失时用发布时间）' }, '最近更新')),
-      cats.length > 1 ? h('div', { className: 'ab-flex', style: { marginTop: 10 } }, ([''] as any[]).concat(cats as any[]).map((c) => h('button', { key: c || 'any', type: 'button', className: cx('ab-chip', cat === c && 'on'), onClick: () => setCat(c) }, c ? CATEGORY_LABEL[c] || c : '全部分类'))) : null,
+      cats.length ? h('div', { className: 'ab-flex', style: { marginTop: 10 } }, ([''] as any[]).concat(cats as any[]).map((c) => h('button', { key: c || 'any', type: 'button', className: cx('ab-chip', cat === c && 'on'), onClick: () => setCat(c) }, c ? CATEGORY_LABEL[c] || c : '全部分类'))) : null,
       stats.failed && list.length ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '这次没读到下载次数（GitHub 接口连不上或额度用完了），按热度排不了，可以改用「最新发布 / 最近更新」。') : null,
       missingTimes ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。') : null,
       ((data && data.revoked) || []).map((r) => h('div', { key: r.id, className: 'ab-note err', style: { marginTop: 10 } }, '「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'))),
@@ -375,7 +374,7 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
     h(Card, { title: '插件运行方式', desc: 'v2 插件（export function apply(ctx)）怎么跑。改完点下面的「保存设置」生效。' },
       h(Row, {
         label: '指令处理完，还继续走中间件',
-        hint: '开发中：默认关（和 Koishi 一致）——指令回完这条就结束，不再进中间件和模型。'
+        hint: '开发中：默认关——指令回完这条就结束，不再进中间件和模型。'
           + '打开后指令也照样往下传，适合「指令只做副作用、回复交给中间件」的写法；'
           + '副作用是有人发了正好和指令同名的内容时，指令会把消息「抢走」。',
       }, f.sw('middlewareAfterCommand'))),
@@ -420,7 +419,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
       // 按老写法一律拼 /ext/<id>，内置模块面板里的 call('/x') 会去请求 /ext/<id>/x，直接 404。
       const base = m.routesAtRoot ? '' : '/ext/' + m.id
       const call = (p, body) => (body === undefined ? get(base + p) : post(base + p, body))
-      const ui = { Card, Btn, Switch, Row, Empty, Select, Seg, Range }
+      const ui = { Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
       const C = new Function('React', 'h', 'ui', 'call', src)(React, h, ui, call)
       if (typeof C !== 'function') throw new Error('panel.js 最后要 return 一个组件（函数）')
       if (alive) setComp(() => C)
@@ -457,7 +456,7 @@ function InstanceEditor({ m, settings: parent, instances, setInstances, toast, r
         h('div', { className: 'ab-flex' },
           h('strong', null, '实例 · ' + item.id),
           h(Switch, { on: item.enabled !== false, onChange: (v) => setOne(index, { enabled: v }) }),
-          h(ResetSettings, { id: m.id, instance: item.id, toast, reload }),
+          h(Btn, { small: true, onClick: () => setOne(index, { config: {} }) }, '恢复实例默认值'),
           h(Btn, { small: true, kind: 'danger', onClick: () => setInstances(instances.filter((_, i) => i !== index)) }, '删除')),
         settings.filter(s => fieldVisible(s, { ...parent, ...item.config })).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(item, index, s))),
         settings.length ? h('div', { className: 'ab-small ab-muted' }, '普通字段沿用主配置，凭据由各实例单独保存。') : null))
@@ -485,8 +484,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
       (m.settings || []).length ? h('div', { className: 'ab-small ab-muted' }, '改完点下面的「保存设置」。') : null,
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast, reload }) : null,
-    h(ResetSettings, { id: m.id, toast, reload }),
-    m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
+    m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }
 
 export { MOD_STATE, ModuleRow, Simulate, TUTORIAL_URL, ModuleTutorial, CAP_LABEL, CATEGORY_LABEL, capText, marketTimeOf, sortMarketModules, Market, Modules, ExtPanel, ExtPage }

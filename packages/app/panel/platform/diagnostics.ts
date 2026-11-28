@@ -18,31 +18,15 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
     return failed ? `${failed.platform || failed.instance}：${failed.reason}` : '机器人还在连接中'
   }
 
-  route('/diagnose', async () => {
-    const items = connections().map((row) => ({
-      id: row.instance || `${row.platform}:${row.id}`,
-      label: `${row.platform || '未知平台'}${row.selfId ? ' · ' + row.selfId : ''}`,
-      ok: READY.has(row.status),
-      detail: row.reason || row.status,
-      hint: READY.has(row.status) ? '' : '检查适配器配置，或点「重新连接」',
-    }))
-    const problem = connectionProblem()
-    return { ok: !problem && items.every((item) => item.ok), items, problem }
-  })
-
   route('/bots/reconnect', async (req) => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     if (!getConfig().enabled) return { ok: false, message: connectionProblem() }
     const { instance } = await readBody(req)
-    const known = instance ? [instance] : connections().map((row) => row.instance)
-    const adapters = mods.adapterCatalog.list().map((row) => row.id).filter((id) => getConfig().modules?.[id]?.enabled !== false)
-    const ids = [...new Set<string>((known.length ? known : adapters).map((value) => moduleOf(String(value))).filter(Boolean))]
-    if (!ids.length) return { ok: false, message: connectionProblem() }
-    for (const id of ids) {
-      if (getConfig().modules?.[id]?.enabled === false) continue
-      await mods.reload(id)
-    }
-    const ready = () => connections().some((row) => ids.includes(moduleOf(row.instance)) && READY.has(row.status))
+    if (!instance || !connections().some(row => row.instance === instance)) return { ok: false, message: '请选择要重连的机器人' }
+    const id = moduleOf(instance)
+    if (getConfig().modules?.[id]?.enabled === false) return { ok: false, message: '该适配器已停用' }
+    await mods.reload(instance)
+    const ready = () => connections().some(row => row.instance === instance && READY.has(row.status))
     for (let i = 0; i < 16 && !ready(); i++) await new Promise((resolve) => setTimeout(resolve, 500))
     return ready() ? { ok: true, message: '连上了' } : { ok: false, message: '没连上：' + (connectionProblem() || '机器人还在连接中') }
   })

@@ -244,7 +244,7 @@ export function apply(ctx) {
   }
 
   const generate = (options: AskModelOptions): Promise<string> => mods.services.require('llm').generate(options)
-  ctx.effect(() => setOwnerBots(() => botRegistry.list()))
+  ctx.effect(() => setOwnerBots(() => botRegistry.list(), (platform, id) => adapterRegistry.instanceOf(platform, id)?.split('@')[0] === 'sandbox'))
   const engines = createChatEngines({
     registry: botRegistry, log: logger.child('chat'),
     create: (bot, scope) => createChatHub({
@@ -561,7 +561,7 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview })
+  registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {

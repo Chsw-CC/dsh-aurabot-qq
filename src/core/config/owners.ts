@@ -40,15 +40,19 @@ export function isOwnerOf(cfg: { owners?: Owner[] }, source: OwnerSession | stri
   const origin = session?.platform ?? platform
   const user = identifier(session?.userId ?? source)
   const bot = session?.bot?.id ?? botId
-  return Boolean(origin && user && cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
+  if (!origin || !user) return false
+  return Boolean((bot && sandboxAccount(origin, bot)) || cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
 }
 
 type OwnerBot = { platform: string; id: string; status?: string }
 let ownerBots: () => OwnerBot[] = () => []
 
-export function setOwnerBots(list: () => OwnerBot[]) {
+let sandboxAccount: (platform: string, botId: string) => boolean = () => false
+
+export function setOwnerBots(list: () => OwnerBot[], sandbox = (_platform: string, _id: string) => false) {
   ownerBots = list
-  return () => { if (ownerBots === list) ownerBots = () => [] }
+  sandboxAccount = sandbox
+  return () => { if (ownerBots === list) { ownerBots = () => []; sandboxAccount = () => false } }
 }
 
 function botFor(owner: Owner): string {

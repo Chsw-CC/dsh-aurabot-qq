@@ -1,8 +1,10 @@
+import { Schema } from '../../../src/core/config/shape/schema.ts'
+import { SchemaField } from '../system/schema-field.ts'
 import { GlobalModel } from './model.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { clone, get, post } from '../../core/api/api.ts'
 import { getPath, isChatId, ownerIds, pct, setPath } from '../../core/ui/format.ts'
-import { modOn } from '../../core/nav.ts'
+import { modOn, pluginTab } from '../../core/nav.ts'
 import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 import { PersonMemoryReset } from '../persona/persona-graph.ts'
 import { NoticeWorkspaces } from '../persona/persona.ts'
@@ -10,17 +12,23 @@ import { NoticeWorkspaces } from '../persona/persona.ts'
 import { chatSettingsKey, roomSettings, roomSettingsDiff } from '../../../src/chat/policy/room-settings.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'
 
-function OwnersField({ draft, setDraft }) {
+const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') })).role('table').toField('commandPrefixes')
+
+function OwnersField({ st, draft, setDraft }) {
+  const accounts = (st.connections || []).filter(r => r.status === 'online' && r.platform !== 'sandbox' && r.instanceId?.split('@')[0] !== 'sandbox' && r.id)
+  const options = accounts.map(r => ({ value: JSON.stringify([r.platform, r.id]), label: r.platform + ' · ' + (r.nickname || r.id) }))
   const rows = draft.owners || []
-  const update = (next) => setDraft(setPath(draft, 'owners', next))
-  const edit = (index, patch) => update(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
-  return h('div', { style: { width: '100%', display: 'grid', gap: 6 } },
-    rows.map((row, index) => h('div', { key: index, className: 'ab-flex' },
-      h('input', { className: 'ab-input sm', 'aria-label': '平台', placeholder: 'telegram', value: row.platform || '', onChange: (e) => edit(index, { platform: e.target.value.trim() }) }),
-      h('input', { className: 'ab-input', 'aria-label': '用户 ID', placeholder: '平台上的用户 ID', value: row.userId || '', onChange: (e) => edit(index, { userId: e.target.value.trim() }) }),
-      row.botId ? h('span', { className: 'ab-pill' }, '机器人 · ' + row.botId) : null,
-      h(Btn, { small: true, onClick: () => update(rows.filter((_, i) => i !== index)) }, '移除'))),
-    h('div', null, h(Btn, { small: true, onClick: () => update([...rows, { platform: '', userId: '' }]) }, '添加主人')))
+  const update = next => setDraft(setPath(draft, 'owners', next))
+  const edit = (i, patch) => update(rows.map((row,j) => j === i ? { ...row,...patch } : row))
+  return h('div', { className: 'ab-grid' }, rows.map((row,i) => {
+    const key = JSON.stringify([row.platform, row.botId])
+    return h('div', { key: i, className: 'ab-flex' },
+      h(Select, { ariaLabel: '主人所属机器人', value: key, options: options.some(o=>o.value===key) ? options : [{value:key,label:[row.platform,row.botId || '全平台账号'].join(' · ')},...options],
+        onChange: value => { const [platform, botId] = JSON.parse(value); edit(i,{ platform,botId }) } }),
+      h('input', { className:'ab-input', 'aria-label':'主人 ID', placeholder:'平台上的用户 ID', value:row.userId, onChange:e=>edit(i,{userId:e.target.value.trim()}) }),
+      h(Btn,{small:true,onClick:()=>update(rows.filter((_,j)=>j!==i))},'移除'))
+  }), accounts.length ? h(Btn,{small:true,onClick:()=>update([...rows,{ platform:accounts[0].platform,botId:accounts[0].id,userId:'' }])},'添加主人') :
+    h('span',{className:'ab-muted'},'请先连接一个平台机器人，再添加主人。沙盒用户默认拥有主人权限。'))
 }
 
 function Access(props) {
@@ -229,11 +237,15 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
-    h(Card, { title: '主人', desc: '每个平台上的主人账号。群管、点歌、电脑上的操作只听主人的；第一个是默认主人。' },
-      h(Row, { label: '主人' }, h(OwnersField, { draft, setDraft })),
-      h(Row, { label: '指令前缀', hint: '每行一个前缀，无前缀匹配可单独开启。' },
-        h('label', { className: 'ab-flex' }, h('input', { type: 'checkbox', checked: draft.commandPrefixes.includes(null), onChange: e => setDraft(setPath(draft, 'commandPrefixes', [...(e.target.checked ? [null] : []), ...draft.commandPrefixes.filter(v => v !== null)])) }), '允许无前缀'),
-        h('textarea', { className: 'ab-input', rows: 2, 'aria-label': '指令前缀列表', defaultValue: draft.commandPrefixes.filter(v => v !== null).join('\n'), onChange: e => setDraft(setPath(draft, 'commandPrefixes', [...(draft.commandPrefixes.includes(null) ? [null] : []), ...new Set(e.target.value.split(/\s+/).filter(Boolean))])) })),
+    h(Card, { title: '监听地址与端口', desc: '使用本项目的 dev 或 start 命令启动时生效。DSH 桌面端管理自己启动的控制台。' },
+        h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),
+        h(Row, { label: '控制台监听地址' }, netInput('host', '127.0.0.1')),
+        h(Row, { label: '控制台端口范围', hint: '起止均包含在内，至少保留 10 个端口。' },
+          h('div', { className: 'ab-flex' }, netInput('portStart', 8787), '至', netInput('portEnd', 8796)))),
+    h(Card, { title: '主人', desc: '绑定平台机器人与主人账号。' },
+      h(Row, { label: '主人' }, h(OwnersField, { st, draft, setDraft })),
+      h(Row, { label: '指令前缀' }, h(SchemaField, { field: prefixField, value: draft.commandPrefixes.map(prefix => ({ prefix: prefix ?? '' })),
+        onChange: rows => setDraft(setPath(draft, 'commandPrefixes', rows.map(row => row.prefix || null))) })),
       h(Row, { label: '群聊唤醒词', hint: '每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。' }, f.list('wakeWords', { placeholder: '主人' })),
       h(Row, { label: 'ta怎么称呼你' }, f.text('ownerName', { placeholder: '主人' })),
       h(Row, { label: '主人私聊的权限', hint: '群聊永远没有电脑操作权限，这里管不到群。' },
@@ -271,13 +283,8 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
           { value: 'on', label: '开', desc: '后台任务也可以派子智能体' },
         ] })),
     ),
-    h(Card, { title: '监听地址与端口', desc: '使用本项目的 dev 或 start 命令启动时生效。DSH 桌面端管理自己启动的控制台。' },
-        h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),
-        h(Row, { label: '控制台监听地址' }, netInput('host', '127.0.0.1')),
-        h(Row, { label: '控制台端口范围', hint: '起止均包含在内，至少保留 10 个端口。' },
-          h('div', { className: 'ab-flex' }, netInput('portStart', 8787), '至', netInput('portEnd', 8796)))),
     h(WhitelistLevel, { draft, setDraft }),
-    h(CommandList, null),
+    h(CommandList, { st, go }),
   )
 }
 
@@ -293,13 +300,13 @@ function WhitelistLevel({ draft, setDraft }) {
 
 /** 聊天里的主人命令一览。 */
 
-function CommandList() {
+function CommandList({ st, go }) {
   const [list, setList] = useState([])
   useEffect(() => { get('/commands').then((r) => setList(r.list || [])) }, [])
   return h(Card, { title: '聊天命令', desc: '主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
     h('table', { className: 'ab-table' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
-      h('td', { style: { whiteSpace: 'nowrap' } }, h('code', null, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),
-      h('td', null, c.desc))))))
+      h('td', { style: { whiteSpace: 'nowrap' } }, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),
+      h('td', null, c.description), h('td', null, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, (st.modules || []).find(m => m.id === c.module)?.name || c.module)))))))
 }
 
 /** 主人私聊里问起群里的事：把最近群聊流水补进当轮上下文（默认关）。 */

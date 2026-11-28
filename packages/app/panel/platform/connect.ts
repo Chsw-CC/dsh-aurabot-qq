@@ -57,7 +57,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
   http.route('/panel/connect/owner', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const { instance, platform, botId, ownerId } = record(await http.readBody(req))
-    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.id === botId && row.status === 'online')
+    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
     if (!bot) return fail('请等待机器人上线后再绑定主人')
     if (typeof ownerId !== 'string' || !ownerId.trim() || ownerId.length > 256 || /[\p{Cc}]/u.test(ownerId)) return fail('请输入有效的主人 ID')
     const userId = ownerId.trim()
@@ -69,7 +69,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
   http.route('/panel/connect', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const body = record(await http.readBody(req))
-    const { adapterId, ownerId, platform } = body
+    const { adapterId, platform } = body
     if (body.instance !== undefined && typeof body.instance !== 'string') return fail('实例名无效')
     let instance = typeof body.instance === 'string' ? body.instance : ''
     const adapter = await mods.adapterCatalog.resolve(adapterId)
@@ -80,8 +80,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       (!adapter.platforms.includes('*') && !adapter.platforms.includes(platform))
     )
       return fail('平台与适配器不匹配')
-    if (ownerId !== undefined && (typeof ownerId !== 'string' || !ownerId.trim() || ownerId.length > 256 || /[\p{Cc}]/u.test(ownerId)))
-      return fail('请输入有效的主人 ID')
+    if (body.ownerId !== undefined) return fail('请在机器人上线后绑定主人')
     if (instance && (!adapter.reusable || !INSTANCE_RE.test(instance)))
       return fail('此适配器不支持该实例名')
     const cfg = getConfig()
@@ -107,10 +106,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const settings = instance
       ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
       : input
-    const owners = typeof ownerId !== 'string' || cfg.owners.some((o) => o.platform === platform && o.userId === ownerId.trim() && !o.botId)
-      ? cfg.owners
-      : [...cfg.owners, { platform, userId: ownerId.trim() }]
-    const patch = { owners, enabled: true, modules: { [id]: { enabled: true } }, ext: { [id]: settings } }
+    const patch = { enabled: true, modules: { [id]: { enabled: true } }, ext: { [id]: settings } }
     const next = mergeFromPanel(cfg, patch, new Map(mods.fields).set(id, adapter.fields))
     const result = adapter.validate(instanceSettings(next.ext[id], adapter.fields, instance))
     if (result && !result.ok) return fail(result.error || '适配器配置无效')

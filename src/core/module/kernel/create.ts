@@ -5,7 +5,7 @@ import { createPluginContext } from '../context/plugin-context.ts'
 import { isSchema, Schema } from '../../config/shape/schema.ts'
 import { h } from '../../message/element/element.ts'
 
-// 和 Koishi 一样把 h 挂到全局：插件里直接写 `h('text', { content })`，不用 import。
+// 宿主把 h 挂到全局：插件里直接写 `h('text', { content })`，不用 import。
 ;(globalThis as { h?: typeof h }).h ??= h
 ;(globalThis as { Schema?: typeof Schema }).Schema ??= Schema
 import { readManifest, entryOf as entryOfManifest } from '../manifest.ts'
@@ -512,6 +512,13 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   /** 强制重新加载一个模块（面板「重新加载」）。 */
   async function reload(id) {
+    if (id.includes('@')) {
+      stop(id, { quiet: true })
+      instanceSeen.delete(id)
+      errors.delete(id)
+      await sync()
+      return status().find(m => m.id === id.split('@')[0]) || null
+    }
     stopModule(id, { quiet: true })
     clearInstanceSeen(id)
     errors.delete(id)

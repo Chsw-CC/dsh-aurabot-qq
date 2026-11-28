@@ -9,7 +9,7 @@ import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
 import type { OutputScope } from '../context/context.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { fetchImage } from '../../../../src/core/net/index.ts'
-import { groupOf, isGroupRoom, roomOf, userOf } from '../../../../src/core/bot/room.ts'
+import { groupOf, isGroupRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { reallySent } from '../../../../src/core/message/receipt.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 import { acknowledged } from '../../../../src/core/bot/send-events.ts'
@@ -36,7 +36,7 @@ export function createOutbound(deps: OutboundDeps) {
 
   function targetOf(chatId) {
     const room = roomOf(chatId)
-    return room && (room.kind === 'group' || room.kind === 'private') ? { kind: room.kind, id: room.id } : null
+    return room ? { kind: room.kind, id: room.id } : null
   }
 
   const text = (content) => ({ type: 'text', attrs: { content: String(content ?? '') } })
@@ -46,7 +46,7 @@ export function createOutbound(deps: OutboundDeps) {
     const bot = botOf()
     if (!bot) throw Object.assign(new Error('机器人不在线'), { code: 'AURABOT_DELIVERY', outcome: 'rejected' })
     const options = timeoutMs ? { timeoutMs } : undefined
-    return tgt.kind === 'group' ? bot.sendMessage(tgt.id, message, options) : bot.sendPrivateMessage(tgt.id, message, options)
+    return tgt.kind === 'private' ? bot.sendPrivateMessage(tgt.id, message, options) : bot.sendMessage(tgt.id, message, options)
   }
 
   function recordDeliveryTypes(chatId, message, queued = false) {
@@ -257,15 +257,16 @@ export function createOutbound(deps: OutboundDeps) {
 
   async function pokeBack(chatId, userId?: string) {
     const cfg = getConfig()
-    const group = groupOf(chatId)
-    const target = userId || (group ? lastPoker.get(chatId) || lastSpeaker.get(chatId) : userOf(chatId))
+    const room = targetOf(chatId)
+    if (!room) return
+    const target = userId || (room.kind === 'private' ? room.id : lastPoker.get(chatId) || lastSpeaker.get(chatId))
     if (!target) return
     if (!cfg.enabled) return log.info(`总开关关着（没真戳）→ ${chatId}：戳了戳 ${target}`)
     try {
       const bot = botOf()
       if (!bot?.supports('poke')) return
       const content = h.poke(target)
-      const receipt = await (group ? bot.sendMessage(group, content) : bot.sendPrivateMessage(userOf(chatId), content))
+      const receipt = await transmit(room, content, 0)
       if (!acknowledged(receipt)) return
       recordDeliveryTypes(chatId, [{ type: 'poke' }])
       log.info(`${chatId}：她戳了戳 ${target}`)

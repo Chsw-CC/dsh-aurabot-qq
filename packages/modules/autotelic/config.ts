@@ -1,7 +1,7 @@
 import { Schema, SchemaNode } from '../../../src/core/config/shape/schema.ts'
 
 export const config = Schema.object({
-  enabled: Schema.boolean().default(false).title('启用自驱引擎（实验性）')
+  enabled: Schema.boolean().default(false).title('启用自驱引擎')
     .description('按醒着时段回顾经历，决定是否行动。'),
   awakeFrom: Schema.natural().max(24).default(8).title('醒着窗口 从（点）')
     .description('回味只排在醒着窗口内；安静时段连点火都只攒不触发'),

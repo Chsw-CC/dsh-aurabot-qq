@@ -194,7 +194,7 @@ export function checkDef(def, id) {
   return ''
 }
 
-/** 具名导出 → 模块定义。和 Koishi 一样：name / Config / apply，id 取文件夹名。 */
+/** 具名导出 → 模块定义。name / Config / apply，id 取文件夹名。 */
 export function namedModuleDef(mod) {
   if (!mod) return undefined
   const apply = typeof mod.apply === 'function' ? mod.apply : null

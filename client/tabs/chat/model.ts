@@ -109,13 +109,6 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
       h('div', { className: 'ab-flex' }, h(Btn, { kind: 'primary', onClick: async () => {
         if (await save({ ...draft, modelConfirmed: true })) go('bots')
       } }, '保存模型并接入机器人')) : null,
-    h(Card, { title: '可用的模型', desc: '点「测速」会真的问一次模型（花一点点额度），看它回一句话要多久。' },
-      list === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : list.length === 0 ? h(Empty, { text: 'DSH 没有列出模型' }) :
-        h('table', { className: 'ab-table' }, h('tbody', null, list.map((m) => h('tr', { key: key(m) },
-          h('td', null, m.name), h('td', { className: 'ab-muted' }, m.provider),
-          h('td', null, ping[key(m)] || ''),
-          h('td', { style: { textAlign: 'right' } }, h(Btn, { small: true, kind: 'ghost', onClick: () => test(m) }, '测速'), h(Btn, { small: true, kind: 'ghost', onClick: () => { setDraft(setPath(setPath(draft, 'model.provider', m.provider), 'model.model', m.model)); toast('选好了，记得保存') } }, '用这个')))))),
-    ),
   )
 }
 
