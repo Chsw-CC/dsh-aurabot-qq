@@ -13,8 +13,9 @@ function panel() {
   let loader, cursor = 0, slots = [], draft = normalize({ allow: { groups: [G, H] }, group: { overrides: { [G]: { proactiveEnabled: false } } }, memory: { passiveGroups: [P] } })
   const React = { Component: class {}, createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: init => { const i = cursor++; if (!(i in slots)) slots[i] = typeof init === 'function' ? init() : init; return [slots[i], v => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }] },
+    createContext: value => ({ value }), useContext: context => context.value,
     useRef: v => ({ current: v }), useEffect: () => {}, useMemo: fn => (typeof fn === 'function' ? fn() : fn), useCallback: fn => fn, Fragment: 'fragment' }
-  new Script(injectExports(source, '{ GroupOverrides, Group }')).runInNewContext({ window: { __ModuleLoader__: { load: v => { loader = v } } } })
+  new Script(injectExports(source, '{ GroupOverrides, Group }')).runInNewContext({ structuredClone, window: { __ModuleLoader__: { load: v => { loader = v } } } })
   const { GroupOverrides, Group } = loader.factory(() => React)
   return { get draft() { return draft }, render(component = GroupOverrides) { cursor = 0; return component({ draft, setDraft: v => { draft = JSON.parse(JSON.stringify(v)) }, setSection() {}, st: { modules: [] }, go() {} }) }, Group }
 }
