@@ -6,7 +6,6 @@ import { navIcon } from '../../core/ui/icons.ts'
 import { Btn, Card, Empty, Switch, cx, h } from '../../core/ui/ui.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
-import { ConnectBot } from './bots.ts'
 
 function UpdateNotes({ st }) {
   const [upd, setUpd] = useState(null)
@@ -53,9 +52,15 @@ function ClaimBanner({ st, toast }) {
 function Overview({ st, toast, go }) {
   const cfg = st.config
   const s = st.stats || {}
-  const conn = (st.connections || []).some((row) => row.stage === 'connected')
+  const accounts = (st.connections || []).filter(row => row.instanceId !== 'sandbox')
+  const connected = accounts.filter(row => row.stage === 'connected')
+  const hasOwner = connected.some(row => cfg.owners?.some(owner => owner.platform === row.platform && (!owner.botId || owner.botId === row.id)))
+  const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
+  const setup = !modelReady ? { label: '选择聊天模型', tab: 'model' } : !connected.length ? { label: '添加或连接机器人', tab: 'bots' } : { label: '绑定主人 ID', tab: 'bots' }
   const quick = (p, body = {}) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
   return h('div', { className: 'ab-grid' },
+    (!modelReady || !hasOwner) && h(Card, { title: '开始使用', desc: '先选择聊天模型，再登录机器人，最后绑定主人 ID。',
+      right: h(Btn, { kind: 'primary', onClick: () => go(setup.tab) }, setup.label) }),
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),
     !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何消息。准备好了就在右上角打开。') : null,
@@ -65,8 +70,6 @@ function Overview({ st, toast, go }) {
         h(Btn, { small: true, kind: 'primary', onClick: async () => { const r = await post('/debug/session'); toast(r.message || (r.ok ? '好了' : '没建好'), r.ok ? 'ok' : 'err') } }, '新建 / 打开调试会话'),
         h('span', { className: 'ab-muted ab-small' }, '去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话'))) : null,
     cfg.enabled && cfg.debug ? h(Card, { title: '调试对话', desc: '在这里直接跟她说话：走她的人格和工具，但不经过聊天平台、不写记忆。和左侧栏那个调试会话是同一个会话。' }, h(DebugChat, { toast })) : null,
-    st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
-    !conn ? h(ConnectBot, { toast }) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
     h('div', { className: 'ab-grid ab-g4' },
       [
@@ -88,8 +91,10 @@ function Overview({ st, toast, go }) {
           h('span', null, '聊天会话'), h('span', null, Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length + ' 个（在侧栏「Aurabot」工作区里）'),
         ),
       ),
-      h(Card, { title: '快捷操作', desc: '试一试ta是不是活着。这些操作会真的发出去（调试模式时只写日志）。' },
-        h('div', { className: 'ab-flex' },
+      h(Card, { title: '快捷操作' },
+        !hasOwner ? h('div', { className: 'ab-grid' },
+          h('p', { className: 'ab-muted' }, !accounts.length ? '暂未接入任何平台。先添加适配器并登录机器人。' : !connected.length ? '机器人当前离线。连接后即可发送。' : '在机器人页面绑定主人后，即可发送自测消息。'),
+          h(Btn, { small: true, onClick: () => go('bots') }, '前往机器人页面')) : h('div', { className: 'ab-flex' },
           h(Btn, { kind: 'primary', onClick: quick('/test-send') }, '给主人发一条自测'),
           h(Btn, { onClick: quick('/purpose/fire') }, '让ta现在来找你'),
         ),

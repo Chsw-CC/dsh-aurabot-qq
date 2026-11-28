@@ -16,6 +16,7 @@ function OwnersField({ draft, setDraft }) {
     rows.map((row, index) => h('div', { key: index, className: 'ab-flex' },
       h('input', { className: 'ab-input sm', 'aria-label': '平台', placeholder: 'telegram', value: row.platform || '', onChange: (e) => edit(index, { platform: e.target.value.trim() }) }),
       h('input', { className: 'ab-input', 'aria-label': '用户 ID', placeholder: '平台上的用户 ID', value: row.userId || '', onChange: (e) => edit(index, { userId: e.target.value.trim() }) }),
+      row.botId ? h('span', { className: 'ab-pill' }, '机器人 · ' + row.botId) : null,
       h(Btn, { small: true, onClick: () => update(rows.filter((_, i) => i !== index)) }, '移除'))),
     h('div', null, h(Btn, { small: true, onClick: () => update([...rows, { platform: '', userId: '' }]) }, '添加主人')))
 }

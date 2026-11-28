@@ -79,7 +79,7 @@ function ChatModels({ draft, setDraft, list }) {
         h(Btn, { small: true, disabled: !add.id || !add.sel, onClick: addRow }, '添加'))) : null)
 }
 
-function Model({ draft, setDraft, toast }) {
+function Model({ st, draft, setDraft, toast, save, go }) {
   const [list, setList] = useState(null)
   const [ping, setPing] = useState({})
   useEffect(() => { getCached('/models').then((r) => setList(r.list || [])) }, [])
@@ -105,6 +105,10 @@ function Model({ draft, setDraft, toast }) {
         cur ? h(Btn, { small: true, onClick: () => test({ provider: draft.model.provider, model: draft.model.model }) }, '测速') : null,
         cur && ping[cur] ? h('span', { className: 'ab-muted ab-small' }, ping[cur]) : null),
     ),
+    !st?.config?.modelConfirmed && !(st?.connections || []).some(row => row.instanceId !== 'sandbox' && row.stage === 'connected') ?
+      h('div', { className: 'ab-flex' }, h(Btn, { kind: 'primary', onClick: async () => {
+        if (await save({ ...draft, modelConfirmed: true })) go('bots')
+      } }, '保存模型并接入机器人')) : null,
     h(ChatModels, { draft, setDraft, list }),
     h(Card, { title: '可用的模型', desc: '点「测速」会真的问一次模型（花一点点额度），看它回一句话要多久。' },
       list === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : list.length === 0 ? h(Empty, { text: 'DSH 没有列出模型' }) :
