@@ -97,7 +97,7 @@ export function createModuleCatalog({
         error: err ? err.message : '',
         errors: rec ? rec.errors : [],
         tools: rec ? toolNames(rec) : [],
-        commands: rec ? commandsOf(id) : [],
+        commands: commandsOf(id),
         routes: [...routes].filter(([, r]) => r.id === id).map(([p]) => p.replace('/aurabot/api', '')),
         settings: (def.settings || []).map((field) =>
           field.type === 'password' ? { ...field, default: '' } : field,

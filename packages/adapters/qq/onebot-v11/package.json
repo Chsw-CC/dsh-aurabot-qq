@@ -7,6 +7,7 @@
   "main": "./src/plugin.ts",
   "aurabot": {
     "kind": "adapter",
+    "reusable": true,
     "category": "platform",
     "platforms": [
       "qq"

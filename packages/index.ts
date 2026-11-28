@@ -3,8 +3,8 @@
 import { fileURLToPath } from 'node:url'
 import { readManifest } from '../src/core/module/manifest.ts'
 import { namedModuleDef, type ModuleDef } from '../src/core/module/loader.ts'
+import * as satoriPlugin from './adapters/satori/src/plugin.ts'
 import * as outboundFilter from './modules/outbound-filter/index.ts'
-import * as modelSwitch from './modules/model-switch/index.ts'
 import * as llm from './modules/llm/index.ts'
 import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
@@ -29,7 +29,6 @@ const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
   ['outbound-filter', outboundFilter],
   ['llm', llm],
-  ['model-switch', modelSwitch],
   ['persona', persona],
   ['chat', chat],
   ['stickers', stickers],
@@ -56,7 +55,10 @@ const ONEBOT: ModuleDef = {
   platforms: ['qq'],
 }
 
-export const BUILTINS: ModuleDef[] = [ONEBOT, ...entries.map(([id, mod]) => {
+const SATORI: ModuleDef = { ...namedModuleDef(satoriPlugin)!, id: 'adapter-satori', version: '0.1.0', platforms: ['*'],
+  packageDir: fileURLToPath(new URL('./adapters/satori/', import.meta.url)) }
+
+export const BUILTINS: ModuleDef[] = [ONEBOT, SATORI, ...entries.map(([id, mod]) => {
   const def = namedModuleDef(mod)
   if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
   const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))

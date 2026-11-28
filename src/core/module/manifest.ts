@@ -117,7 +117,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       description: str(pkg.description),
       category: str(aurabot.category, 'other'),
       kind: str(aurabot.kind) === 'adapter' ? 'adapter' : 'plugin',
-      reusable: aurabot.reusable === undefined ? str(aurabot.kind) === 'adapter' : aurabot.reusable === true,
+      reusable: aurabot.reusable === true,
       platforms: strings(aurabot.platforms, ['*']),
       capabilities: strings(aurabot.capabilities),
       minPluginVersion: str(aurabot.minPluginVersion),

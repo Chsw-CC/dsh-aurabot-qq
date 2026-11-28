@@ -5,7 +5,7 @@ import { Btn, Switch, h } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
 
-export function PluginControls({ mod, st, setDraft, toast, onModuleChange, alias, rename, reload, go }) {
+export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reload, go }) {
   const [busy, setBusy] = useState(false)
   const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
   const [query, setQuery] = useState('')
@@ -91,8 +91,5 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, alias
         fields.filter(f => (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase())).map(field =>
           h('button', { key: JSON.stringify(field.path), type: 'button', onClick: () => resetField(field), title: field.path.join('.') }, field.label)),
         !fields.length && h('small', null, '插件没有声明配置项'))),
-    h('label', null, '重命名插件', h(Switch, { on: alias !== undefined, title: '重命名插件', onChange: on => rename(mod.id, on ? mod.name : null) })),
-    alias !== undefined && h('input', { className: 'ab-input', 'aria-label': '侧栏显示名称', placeholder: mod.name, maxLength: 64,
-      value: alias, onChange: e => rename(mod.id, e.target.value) }),
     mod.hasUser && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, navIcon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), mod.builtin ? '卸载副本' : '卸载'))
 }

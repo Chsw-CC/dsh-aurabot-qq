@@ -34,7 +34,7 @@ function AurabotPage() {
   const [st, setSt] = useState(null)
   const [err, setErr] = useState('')
   const [draft, setDraft] = useState(null)
-  const [tab, setTab] = useState(() => { try { return localStorage.getItem('aurabot.tab') || 'overview' } catch (e) { return 'overview' } })
+  const [tab, setTab] = useState(() => { try { return new URLSearchParams(location.search).get('aurabotTab') || localStorage.getItem('aurabot.tab') || 'overview' } catch (e) { return 'overview' } })
   const [aliases, setAliases] = useState((): Record<string, string> => {
     try {
       const saved = JSON.parse(localStorage.getItem('aurabot.plugin-aliases') || '{}')
@@ -469,7 +469,8 @@ function AurabotPage() {
   }
   return h('div', { className: 'ab-root' },
     h(PanelLayout, { navigation: h(NavBar, {
-        tabs: navTabs, cur: selected, go,
+        tabs: navTabs, cur: selected, go, mods, rename, toast,
+        add: m => setDraft(prev => { const own = prev.ext?.[m.id] || {}; return { ...prev, ext: { ...prev.ext, [m.id]: { ...own, instances: [...(own.instances || []), { id: 'bot-' + crypto.randomUUID().slice(0,8), enabled: false, config: {} }] } } } }),
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
           const mod = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
@@ -491,10 +492,8 @@ function AurabotPage() {
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
-        h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && (curTab.page
-          ? h(Btn, { small: true, kind: 'ghost', onClick: () => go(pluginTab(pageMod.id)) }, '插件设置')
-          : h(PluginControls, { key: pageMod.id, mod: pageMod, alias: Object.hasOwn(aliases, pageMod.id) ? aliases[pageMod.id] : undefined, rename, ...props }))),
-        pageMod?.running && !curTab.page && pageMod.commands?.length > 0 && h('div', { className: 'ab-plugin-commands' },
+        !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
+        !curTab.page && pageMod?.commands?.length > 0 && h('div', { className: 'ab-plugin-commands' },
           h('b', null, '已注册指令'), pageMod.commands.map(name => h('code', { key: name }, '/' + name))),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
           h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),

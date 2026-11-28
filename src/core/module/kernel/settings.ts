@@ -12,7 +12,7 @@ function normalized(def: ModuleDef, input: RawConfig): RawConfig {
   const checked = def.config.validate(merged)
   if (!checked.ok || !isObj(checked.value)) throw new TypeError(checked.error || '插件配置应为对象')
   const value = checked.value
-  if (Object.hasOwn(merged, 'registerCommands') && !Object.hasOwn(value, 'registerCommands')) {
+  if (def.settings?.some(field => field.key === 'registerCommands') && !Object.hasOwn(value, 'registerCommands')) {
     const flag = commandFlag.validate(merged.registerCommands)
     if (!flag.ok) throw new TypeError('registerCommands 应为布尔值')
     value.registerCommands = flag.value

@@ -39,7 +39,7 @@ export function RuntimeStatus({ rows }) {
       rows.length ? rows.map(row => {
         const status = row.stage === 'disabled' ? 'disabled' : row.status
         return h('div', { className: 'ab-runtime-bot', key: JSON.stringify([row.platform, row.instanceId, row.id]) },
-          h(AccountIdentity, { row }),
+          h(AccountIdentity, { row, rows }),
           h('span', { className: 'ab-account-status', title: row.reason || undefined },
             h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), STATUS_TEXT[status] || status))
       })

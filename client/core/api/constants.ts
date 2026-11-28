@@ -1,6 +1,6 @@
 
 
-const inject = ['slots']
+const inject = ['slots', 'layout']
 
 const PANEL_ID = 'aurabot'
 

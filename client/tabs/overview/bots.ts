@@ -1,4 +1,4 @@
-import { useEffect, useState } from '../../core/ui/react.ts'
+import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
@@ -45,6 +45,7 @@ function ConnectForm({ adapters, owners, toast, onDone, masterOn, go }) {
   const current = platform.trim()
   const fields = adapter.fields.filter((f) => fieldVisible(f, settings) && f.key !== 'platform')
   const missing = fields.filter((f) => f.required && !String(settings[f.key] ?? '').trim()).map((f) => f.label || f.key)
+  if (!current) missing.unshift('平台标识')
   const submit = async () => {
     if (busy) return
     setBusy(true)
@@ -113,7 +114,7 @@ export function AccountCards({ rows, go, right }) {
     rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
       const status = row.stage === 'disabled' ? 'disabled' : row.status
       return h('button', { type: 'button', className: 'ab-account', key: JSON.stringify([row.instanceId, row.platform, row.id]), onClick: () => go('bots') },
-        h(AccountIdentity, { row }),
+        h(AccountIdentity, { row, rows }),
         h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), STATUS_TEXT[status] || status))
     })) : h(Btn, { small: true, onClick: () => go('bots') }, '添加第一个机器人'))
 }
@@ -133,12 +134,20 @@ function BotList({ rows, owners, toast, reload }) {
       row.status !== 'online' && row.instance ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instance) }, '重连') : null)))
 }
 
+function AddBotDialog({ data, st, go, toast, reload, close }) {
+  const dialog = useRef(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return h('dialog', { className: 'ab-add-bot', ref: dialog, 'aria-labelledby': 'ab-add-bot-title', onClose: close,
+    onClick: e => { if (e.target === dialog.current) { const r = dialog.current.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.current.close() } } },
+    h('header', null, h('h2', { id: 'ab-add-bot-title' }, '请选择对应的适配器'), h(Btn, { small: true, kind: 'ghost', onClick: () => dialog.current.close() }, '关闭')),
+    h(ConnectForm, { masterOn: st.config.enabled, go: id => { dialog.current.close(); go(id) }, adapters: data.adapters, owners: data.owners, toast, onDone: reload }))
+}
+
 export function Bots({ toast, st, go }) {
   const [adding, setAdding] = useState(false)
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '机器人账号', right: h(Btn, { kind: 'primary', onClick: () => setAdding(!adding) }, adding ? '收起' : '添加机器人') },
+    h(Card, { title: '机器人账号', right: h(Btn, { kind: 'primary', disabled: !data, onClick: () => setAdding(true) }, '添加机器人') },
       error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: load })),
-    adding ? h(Card, { title: '添加平台账号', desc: '选择已安装的适配器，填写登录参数。机器人上线后即可绑定主人。' },
-      data ? h(ConnectForm, { masterOn: st.config.enabled, go, adapters: data.adapters, owners: data.owners, toast, onDone: load }) : null) : null)
+    adding && data ? h(AddBotDialog, { data, st, go, toast, reload: load, close: () => setAdding(false) }) : null)
 }

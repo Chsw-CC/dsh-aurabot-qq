@@ -7,15 +7,14 @@ const COMMAND_GRANTS = {
   reset: '归档自己的私聊会话，下一条消息开新会话',
   silent: '暂停自己的私聊回复',
   active: '恢复自己的私聊回复',
-  model: '查看模型列表并切换自己的私聊模型，可能增加用量',
   sing: '在自己的私聊使用翻唱服务',
 }
 
 export const DELEGATED_COMMANDS = Object.keys(COMMAND_GRANTS)
-const OWN = new Set(['commands', 'model-switch', 'song'])
+const OWN = new Set(['commands', 'song'])
 const EXT = /^ext:(?:[a-z][a-z0-9-]{1,39}|[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9-]{0,39}):[A-Za-z0-9一-龥_-]+$/
 
-/** 指令的授权键：内置表与 model/sing 用名字，其他插件用 ext:模块:名字。 */
+/** 指令的授权键：内置表与 sing 用名字，其他插件用 ext:模块:名字。 */
 export function commandKey(info: Pick<CommandInfo, 'name' | 'module'>): string {
   if (OWN.has(info.module)) return DELEGATED_COMMANDS.includes(info.name) ? info.name : ''
   const key = `ext:${info.module}:${info.name}`

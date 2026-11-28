@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from './ui/react.ts'
+import { useNavMenu } from './nav-menu.ts'
 import { WhaleIcon, navIcon } from './ui/icons.ts'
 import { Btn, Card, cx, h } from './ui/ui.ts'
 
@@ -73,7 +74,7 @@ const NAV_ALIAS = {
 
 const readFolded = (): string[] => { try { return JSON.parse(localStorage.getItem('aurabot.nav-folded') || '[]') } catch { return [] } }
 
-function NavBar({ tabs, cur, go, mark }) {
+function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () => {}, toast = () => {} }: any) {
   const drawer = useRef(null)
   const search = useRef(null)
   const [query, setQuery] = useState('')
@@ -111,14 +112,19 @@ function NavBar({ tabs, cur, go, mark }) {
       .sort((first, second) => navOrder(group, first) - navOrder(group, second)),
   })).filter(group => group.pages.length)
   const select = page => { go(page.id); setQuery(''); drawer.current?.close() }
+  const plugin = t => {
+    const m = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
+    return m && { ...m, tab: pluginTab(m.id) }
+  }
+  const menu = useNavMenu({ select, rename, add, toast })
   const item = page => h('button', { key: page.id, type: 'button', className: 'ab-tree-item', 'aria-current': page.id === cur.id ? 'page' : undefined,
-    onClick: () => select(page) }, h('span', null, page.navLabel || page.label), mark(page))
+    ...menu.events(page, plugin(page)), onClick: () => select(page) }, h('span', null, page.navLabel || page.label), mark(page))
   const navigation = h('nav', { className: 'ab-directory', 'aria-label': '功能导航' },
     h('div', { className: 'ab-brand' }, 'AuraBot'),
     h('div', { className: 'ab-pinned' }, pinned.filter(p => p.id === 'global').map(item)),
     h('input', { type: 'search', className: 'ab-input', ref: search, placeholder: '查找功能', 'aria-label': '查找功能', value: query,
       onChange: event => setQuery(event.target.value), onKeyDown: event => {
-        const first = pinned[0] || groups[0]?.pages[0]
+        const first = pinned.find(p => p.id === 'global') || groups[0]?.pages[0] || pinned[0]
         if (event.key === 'Enter' && first) select(first)
       } }),
     h('div', { className: 'ab-tree' },
@@ -132,22 +138,24 @@ function NavBar({ tabs, cur, go, mark }) {
             h('div', { className: 'ab-tree-list' },
               group.pages.map(item))))
       }),
-      groups.length || pinned.length ? null : h('p', { role: 'status' }, '没有匹配的页面')),
-    h('div', { className: 'ab-about-foot' }, pinned.filter(p => p.id !== 'global').map(item)))
+      groups.length || pinned.some(p => p.id === 'global') ? null : h('p', { role: 'status' }, '没有匹配的页面')))
   const rail = h('nav', { className: 'ab-route-rail', 'aria-label': '独立页面' },
-    h('button', { type: 'button', title: '控制台', 'aria-label': '控制台', 'aria-current': !cur.page ? 'page' : undefined,
-      onClick: () => select({ id: 'overview' }) }, h(WhaleIcon, { size: 22 })),
+    h('button', { type: 'button', title: '控制台', 'aria-label': '控制台', 'aria-current': !cur.page && !['logs','about'].includes(cur.id) ? 'page' : undefined,
+      ...menu.events({ id: 'overview' }, null, true), onClick: () => select({ id: 'overview' }) }, h(WhaleIcon, { size: 22 })),
     routes.map(t => h('button', { key: t.id, type: 'button', title: t.label, 'aria-label': t.label,
-      'aria-current': t.id === cur.id ? 'page' : undefined, onClick: () => select(t) },
-      t.page.icon === 'message' ? navIcon('M4 4h16v12H9l-5 4zM8 8h8M8 12h5') : t.page.icon ? h('span', null, t.page.icon) : navIcon('M3 5h18v14H3zM3 9h18M6 7h.01M8 7h.01'))))
-  if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation)
+      'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
+      t.page.icon === 'message' ? navIcon('M4 4h16v12H9l-5 4zM8 8h8M8 12h5') : t.page.icon ? h('span', null, t.page.icon) : navIcon('M3 5h18v14H3zM3 9h18M6 7h.01M8 7h.01'))),
+    tabs.filter(t => t.id === 'logs' || t.id === 'about').sort((a,b) => Number(a.id === 'about') - Number(b.id === 'about')).map(t => h('button', { key: t.id, type: 'button', title: t.label, 'aria-label': t.label, 'data-rail': t.id,
+      'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
+      navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))
+  if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation, menu.content)
   return h('div', { className: 'ab-menu-bar' },
     h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: open }, navIcon('M4 6h16M4 12h11M4 18h16')),
     h('span', null, navGroupOf(cur)?.label || 'AuraBot'),
     h('dialog', { className: 'ab-drawer', ref: drawer, 'aria-label': '功能菜单',
       onClose: () => { setOpened(false); setQuery('') },
       onClick: event => { if (event.target === drawer.current && event.clientX >= drawer.current.getBoundingClientRect().right) drawer.current.close() } },
-      h('button', { type: 'button', className: 'ab-drawer-close', 'aria-label': '关闭菜单', onClick: () => drawer.current.close() }, navIcon('m7 7 10 10M17 7 7 17')), rail, navigation))
+      h('button', { type: 'button', className: 'ab-drawer-close', 'aria-label': '关闭菜单', onClick: () => drawer.current.close() }, navIcon('m7 7 10 10M17 7 7 17')), rail, navigation, menu.content))
 }
 
 function ModOff({ name }) {

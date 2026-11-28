@@ -8,6 +8,7 @@ function apply(ctx) {
   // 写法同 DSH 自带的「自动化任务」（order 10）和「插件」（order 0）：排在它们后面
   slots.inject('main', () => slots.register({ name: 'main', key: PANEL_ID }, AurabotPage))
   slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => 'Aurabot' }, WhaleIcon))
+  if (new URLSearchParams(location.search).has('aurabotTab')) ctx.get('layout')?.selectPanel(PANEL_ID)
 }
 
 export { apply }

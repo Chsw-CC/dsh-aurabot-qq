@@ -87,9 +87,9 @@ function Overview({ st, toast, go }) {
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
     h('div', { className: 'ab-message-stats' },
       h('div', { className: 'ab-message-stat' }, h('span', null, '今天收到'), h('strong', null, (s.received || 0).toLocaleString())),
-      h('details', { className: 'ab-message-stat' },
-        h('summary', null, h('span', null, '今天发出'), h('strong', null, (s.sent || 0).toLocaleString())),
-        h('dl', null, h('dt', null, '语音条'), h('dd', null, s.voice || 0), h('dt', null, '表情包'), h('dd', null, s.stickers || 0)))),
+      h('div', { className: 'ab-message-stat' }, h('span', null, '今天发出'), h('strong', null, (s.sent || 0).toLocaleString()),
+        h('dl', { className: 'ab-media-counts' }, [['语音', s.voice], ['表情包', s.stickers], ['图片', s.images], ['视频', s.videos]].map(([label, count]) =>
+          h('div', { key: label }, h('dt', null, label), h('dd', null, count || 0)))))),
     h(UsageSummary),
     h('div', { className: 'ab-grid ab-g2' },
       h(Card, { title: 'ta现在', desc: '心情会随聊天起伏，过一阵子慢慢回到平常。' },

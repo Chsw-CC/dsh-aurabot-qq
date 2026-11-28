@@ -1,7 +1,10 @@
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { satoriAdapter, type SatoriAdapterConfig } from './index.ts'
 
-declare const Schema: typeof import('../../../../src/core/config/shape/schema.ts').Schema
+import { Schema } from '../../../../src/core/config/shape/schema.ts'
+
+export const kind = 'adapter'
+export const reusable = true
 
 export const name = 'Satori 协议'
 export const config = Schema.object({
