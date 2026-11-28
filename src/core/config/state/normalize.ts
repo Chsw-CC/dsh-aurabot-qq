@@ -120,19 +120,10 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
   c.security.dangerConfirm = bool(c.security.dangerConfirm, true)
   c.security.ssrfMode = c.security.ssrfMode === 'loose' ? 'loose' : 'strict'
-  // 远端管理开关与可信反代：放 security 段（顶层对象，不会被下面「ext 只留对象」的规则删掉）
-  c.security.panelRemoteAccess = bool(c.security.panelRemoteAccess, false)
-  c.security.trustedProxy = String(c.security.trustedProxy || '').trim()
-  c.security.publicHostname = String(c.security.publicHostname || '').trim().toLowerCase()
   // 浏览器后端开关（老配置没有 browser 段也要补出默认值）
   if (!isObj(c.browser)) c.browser = structuredClone(DEFAULTS.browser)
   c.browser.useDshSidebar = bool(c.browser.useDshSidebar, false)
-  // DeepSeek 峰谷省钱模式：默认关；节假日列表去重、只留合法的 'YYYY-MM-DD'（北京时间日期）
-  if (!isObj(c.cost)) c.cost = structuredClone(DEFAULTS.cost)
-  c.cost.offPeak = bool(c.cost.offPeak, false)
-  const rawHolidays = Array.isArray(c.cost.offPeakHolidays) ? c.cost.offPeakHolidays : String(c.cost.offPeakHolidays || '').split(/[\n,，;；\s]+/)
-  c.cost.offPeakHolidays = [...new Set(rawHolidays.map(dateKey).filter(Boolean))].sort().slice(0, 60)
-  c.update = { unstable: typeof c.update?.unstable === 'boolean' ? c.update.unstable : null }
+  c.update = { unstable: c.update?.unstable === true }
   c.files.enabled = bool(c.files.enabled, true)
   c.files.maxMB = num(c.files.maxMB, 50, 1, BIG)
   c.files.imageByPath = bool(c.files.imageByPath, true)

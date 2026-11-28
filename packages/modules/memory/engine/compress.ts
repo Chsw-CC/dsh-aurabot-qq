@@ -2,7 +2,6 @@ import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import { roomId, isPrivateRoom, isGroupRoom } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { shouldDeferBackground } from '../../../../src/core/llm/usage/offpeak.ts'
 import { selfName } from '../../../../src/persona/personas.ts'
 import { tierDays } from './query/rules.ts'
 import type { MemoryItem } from '../../../../src/types/memory.ts'
@@ -11,7 +10,6 @@ import { isCurrent, whenText, saidTime, parseMemoryCommand, stripMemoryHints, CO
 
 export function createCompression(deps: Record<string, any>) {
   const { shared, load, save, rememberedItem, rememberedRow, add, invalidateProfile, gists, viaOf, buildProfile, generate, getConfig, log, EXTRACT_LINES, takeBatch, digest, chatSignature, currentChat } = deps
-  let compressDeferLogged = false
   function safeGistText(text, _chatId?, _ownerNames?) {
     return Boolean(String(text || '').trim())
   }
@@ -211,12 +209,6 @@ export function createCompression(deps: Record<string, any>) {
   async function compressDetails ({ now = Date.now(), maxCalls = COMPRESS.maxCallsPerRun } : CompressDetailsOptions = {}) {
     const memCfg = getConfig().memory || {}
     if (memCfg.compress === false) return { clusters: 0, calls: 0, created: 0 }
-    // 峰谷省钱：峰时不花模型调用做压缩，等谷时整理再补（记忆条目本身不动）
-    if (shouldDeferBackground(getConfig(), new Date(now))) {
-      if (!compressDeferLogged) { log.debug?.('峰时：记忆压缩推迟到谷时再做'); compressDeferLogged = true }
-      return { clusters: 0, calls: 0, created: 0, deferred: true }
-    }
-    compressDeferLogged = false
     const afterDays = Number.isFinite(Number(memCfg.compressAfterDays)) ? Number(memCfg.compressAfterDays) : 14
     const clusters = compressionClusters(load().items.filter((m) => rememberedItem(m)), { now, afterDays })
     let calls = 0

@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { beijingDayKey } from './offpeak.ts'
+import { beijingDayKey } from './day.ts'
 import type { UsageRow, SessionCursor } from './usage.ts'
 
 export const count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : 0

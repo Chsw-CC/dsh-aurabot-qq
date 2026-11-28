@@ -1,5 +1,5 @@
 import { dataDir, ensureDir } from '../../store/index.ts'
-import { beijingDayKey } from './offpeak.ts'
+import { beijingDayKey } from './day.ts'
 import { openUsage, count } from './store.ts'
 
 export const KEEP_DAYS = 90

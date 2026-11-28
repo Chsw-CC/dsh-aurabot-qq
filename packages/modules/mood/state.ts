@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
 import { askModel } from '../../../src/core/llm/index.ts'
 import { cleanText, clipText } from '../../../src/core/support/util/text.ts'
-import { shouldDeferBackground } from '../../../src/core/llm/usage/offpeak.ts'
 import { inHourWindow } from '../../../src/core/support/time/time-window.ts'
 import { moodReason } from './context.ts'
 import {
@@ -82,7 +81,6 @@ export function parseMoodJudge(out) {
 }
 
 export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh), generate = options => askModel(dsh, options), active = () => true }) {
-  let judgeDeferLogged = false
   // 心情是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）；主动搭话的次数是对主人的打扰频率，仍共用
   const file = () => personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json')
   /** 当前配置的基线：衰减、初始值、兜底、判断提示词四处统一读它。 */
@@ -229,8 +227,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
      * chatId = 这句话来自哪个聊天：心情原因只在同一个聊天里展示，避免串聊。
      */
     observe(text, who, { direct = true, owner = false, silent = false, chatId = '' } : ObserveOptions = {}) {
-      // 开了模型判断就不用关键词；但峰时省钱模式会把模型判断推迟到谷时，这时退回关键词，心情照样有起伏
-      const modelJudge = getConfig().mood.judge && available() && !shouldDeferBackground(getConfig())
+      const modelJudge = getConfig().mood.judge && available()
       if (silent ? !modelJudge : modelJudge) return
       const d0 = scoreText(text)
       if (!d0) return
@@ -245,12 +242,6 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
       const cfg = getConfig().mood
       if (getConfig().debug) return null // 调试模式不判心情（省一次模型调用，也不留下状态）
       if (!active() || !cfg.enabled || !cfg.judge || !available()) return null
-      // 峰谷省钱：峰时不跑这次额外模型调用，observe() 已经用关键词兜底；谷时恢复模型判断
-      if (shouldDeferBackground(getConfig())) {
-        if (!judgeDeferLogged) { log?.debug?.('峰时：心情模型判断推迟到谷时（先用关键词）'); judgeDeferLogged = true }
-        return null
-      }
-      judgeDeferLogged = false
       const v = current()
       const scene = origin === 'speak-up' ? `这一轮是她自己想${who}了、主动去找${who}说话（不是被叫来干活）` : `这一轮是${who}在跟她说话`
       try {

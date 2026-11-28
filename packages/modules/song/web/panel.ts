@@ -129,7 +129,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
         acct ? h('span', { className: 'ab-small', style: { color: acct.ok ? 'var(--ab-ok)' : 'var(--ab-warn)' } }, acct.ok ? '已登录：' + acct.nickname + (acct.vip ? '（会员）' : '（不是会员，只能下免费歌）') : acct.message) : null),
     ),
     h(Card, { title: '试唱', desc: '选定接收账号后，制作好的语音会发到主人私聊。' },
-      h(Row, { label: '接收账号' }, h(Select, { value: selected, onChange: setRecipient, options: [{ value: '', label: targets.length ? '选择主人私聊' : '暂无已上线的主人账号' }, ...targets] })),
+      h(Row, { label: '接收账号' }, h(Select, { value: selected, onChange: setRecipient, options: [{ value: '', label: targets.length ? '选择主人私聊' : '暂无已上线的机器人' }, ...targets] })),
       h('div', { className: 'ab-flex' },
         h('input', { className: 'ab-input', style: { flex: '1 1 260px' }, placeholder: '歌名，可以带歌手：小幸运 田馥甄', value: q, onChange: (e) => setQ(e.target.value), onKeyDown: (e) => e.key === 'Enter' && search() }),
         h(Btn, { small: true, onClick: search, disabled: !q.trim() }, '搜索'),

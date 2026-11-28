@@ -1,7 +1,6 @@
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, getCached, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
-import { fmtNextChange, isPeakAt, nextChangeAt } from '../../core/time.ts'
 import { Btn, Card, Empty, Row, Seg, Select, h, useField } from '../../core/ui/ui.ts'
 
 // 和 src/features/companion.js 的 moodEffects 严丝合缝：心情区间 → 贴表情系数
@@ -80,34 +79,6 @@ function ChatModels({ draft, setDraft, list }) {
         h(Btn, { small: true, disabled: !add.id || !add.sel, onClick: addRow }, '添加'))) : null)
 }
 
-/** 模型页：DeepSeek 峰谷省钱模式（默认关，只影响后台模型调用时机，聊天回复不变）。 */
-
-function CostCard({ draft, setDraft }) {
-  const f = useField(draft, setDraft)
-  const [now, setNow] = useState(Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000)
-    return () => clearInterval(timer)
-  }, [])
-  const off = !!getPath(draft, 'cost.offPeak')
-  const holidays = getPath(draft, 'cost.offPeakHolidays') || []
-  const peak = isPeakAt(now, holidays)
-  const next = nextChangeAt(now, holidays)
-  return h(Card, {
-    title: 'DeepSeek 峰谷省钱模式',
-    right: f.sw('cost.offPeak'),
-    desc: '默认为关，现有行为不变。打开后只把「不着急的后台模型调用」尽量放到谷时，聊天回复不受影响。峰时 = 工作日北京时间 09:00–12:00、14:00–18:00；周末和法定节假日全天谷价，谷价约为峰价一半（以 DeepSeek 官网为准）。',
-  },
-    h(Row, { label: '现在的时段', hint: '按北京时间算；周末和下面填的节假日全天都算谷时' },
-      h('span', { className: 'ab-small', style: { color: peak ? 'var(--ab-warn)' : 'var(--ab-ok)' } }, peak ? '峰时 · 省着用' : '谷时 · 可以跑'),
-      next ? h('span', { className: 'ab-small ab-muted', style: { marginLeft: 8 } }, '下次切换 ' + fmtNextChange(next, now) + '（北京时间）') : null),
-    off ? h(Row, { label: '峰时推迟什么', hint: '这些是额外的后台模型调用；聊天、工具、审批、定时任务本身不受影响，到点照常' },
-      h('span', { className: 'ab-small ab-muted' }, '心情模型判断（退回关键词）/ 空闲提炼 / 记忆压缩 / 重复记忆合并 / 人物档案与说话风格整理 / 向量同步')) : null,
-    off ? h(Row, { label: '法定节假日', hint: '一行一个 YYYY-MM-DD（北京时间）。中国法定节假日日期每年不同，这里不硬编码，按官网公布的放假日期自己填；填了当天全天按谷价' },
-      f.list('cost.offPeakHolidays', { placeholder: '2026-10-01\n2026-10-02' })) : null,
-  )
-}
-
 function Model({ draft, setDraft, toast }) {
   const [list, setList] = useState(null)
   const [ping, setPing] = useState({})
@@ -135,7 +106,6 @@ function Model({ draft, setDraft, toast }) {
         cur && ping[cur] ? h('span', { className: 'ab-muted ab-small' }, ping[cur]) : null),
     ),
     h(ChatModels, { draft, setDraft, list }),
-    h(CostCard, { draft, setDraft }),
     h(Card, { title: '可用的模型', desc: '点「测速」会真的问一次模型（花一点点额度），看它回一句话要多久。' },
       list === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : list.length === 0 ? h(Empty, { text: 'DSH 没有列出模型' }) :
         h('table', { className: 'ab-table' }, h('tbody', null, list.map((m) => h('tr', { key: key(m) },
@@ -169,4 +139,4 @@ function VoiceSongModel({ draft, setDraft, flat }) {
 /** 豆包语音（火山）：地址 / 请求头 / 请求体都内置好了，这里只挑音色、填 Key。 */
 /** Breeze 云端音色：点一下拉列表，选中即填 voice id（不用去官网抄）。 */
 
-export { REACT_MOOD_BANDS, pitchNum, pitchText, pitchLabel, ChatModels, CostCard, Model, VoiceSongModel }
+export { REACT_MOOD_BANDS, pitchNum, pitchText, pitchLabel, ChatModels, Model, VoiceSongModel }

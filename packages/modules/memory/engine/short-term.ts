@@ -1,6 +1,5 @@
 import { roomId, isPrivateRoom } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
-import { shouldDeferBackground } from '../../../../src/core/llm/usage/offpeak.ts'
 import { EXTRACT_LIMIT } from './consolidate.ts'
 import { parseMemoryCommand, looksLikeRuleMemory, stripMemoryHints } from './query/query.ts'
 
@@ -39,7 +38,7 @@ export function createShortTerm(deps: Record<string, any>) {
     let calls = 0
     for (const [qq, rows] of groups) {
       if (!canProfile(qq)) continue
-      if (calls >= EXTRACT_LIMIT || consolidationBusy() || shouldDeferBackground(getConfig())) break
+      if (calls >= EXTRACT_LIMIT || consolidationBusy()) break
       // 短期印象也是模型调用，同样不能跟交互回合抢。
       if (turnInProgress()) { noteTurnYield(); break }
       const last = Number(rows.at(-1).t)

@@ -256,7 +256,7 @@ export function apply(ctx) {
   })
   hub = engines.router
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
-  const { send, readBody, readRaw, query, answer, route, panelBlocked, adminHostBlocked, csrfBlocked, isLoopbackAddr, panelNeedsLocal } = http
+  const { send, readBody, readRaw, query, answer, route, panelBlocked, adminHostBlocked, csrfBlocked, isLoopbackAddr } = http
   const { outbound, wirePolicySources, deliverModule } = createOutboundRuntime({ getConfig, logger, hub, use })
 
   // ---------- 模块 ----------

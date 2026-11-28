@@ -519,6 +519,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 /* 受限/失败：告警色边框 + 卡底，提示需要处理（色值沿用 .ab-badge.warn 的告警色，不引入新颜色） */
 .ab-manage-card.is-blocked{border-color:rgba(191,135,0,.35);background:var(--ab-card-2)}
 .ab-manage-card.is-off,.ab-manage-card.is-absent{background:var(--ab-card-2)}
+.ab-manage-card.is-pending{border-color:var(--ab-accent,#4a7dff);box-shadow:0 0 0 3px rgba(74,125,255,.12);transition:box-shadow .3s,border-color .3s}
+.ab-manage-card.is-pending .ab-badge .ab-spin{width:10px;height:10px;margin-right:4px}
 /* 卡片头部：名称+徽标左对齐，启用开关右对齐（两端对齐）。
    width:100% / align-self:stretch 显式撑满卡宽——space-between 只有在头部占满可用宽时
    才会把开关顶到右缘；名称是 auto 宽度的 flex item，靠它撑不满整行。 */

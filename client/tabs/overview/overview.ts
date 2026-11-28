@@ -122,10 +122,26 @@ const MANAGE_FEATURES = [
 function Manage({ st, boot, toast, go, reload, draft }) {
   const mods = (boot && boot.modules) || st.modules || []
   // 启用/停用沿用现有保存流程：成功才用回执里的模块表刷新导航，失败就地提示
+  const [pending, setPending] = useState({})
+  const settled = (id, on) => { const m = mods.find((x) => x && x.id === id); return Boolean(m) && (on ? Boolean(m.running) : !m.running) }
+  useEffect(() => {
+    const ids = Object.keys(pending)
+    if (!ids.length) return
+    const done = ids.filter((id) => settled(id, pending[id].on) || Date.now() - pending[id].at > 60_000)
+    if (done.length) {
+      setPending((p) => { const n = { ...p }; for (const id of done) delete n[id]; return n })
+      return
+    }
+    const timer = setTimeout(() => reload(), 1500)
+    return () => clearTimeout(timer)
+  }, [pending, mods])
   const setEnabled = async (id, on) => {
+    setPending((p) => ({ ...p, [id]: { on, at: Date.now() } }))
     const r = await post('/save', { modules: { [id]: { ...((draft.modules || {})[id] || {}), enabled: on } } })
-    if (r.ok === false) return toast(r.message || '没改成', 'err')
-    toast(on ? '已启用' : '已停用', 'ok')
+    if (r.ok === false) {
+      setPending((p) => { const n = { ...p }; delete n[id]; return n })
+      return toast(r.message || '没改成', 'err')
+    }
     reload()
   }
   const find = (id) => mods.find((m) => m && m.id === id)
@@ -138,9 +154,9 @@ function Manage({ st, boot, toast, go, reload, draft }) {
     const userOff = ms.length ? ms.every((m) => m.enabled === false) : false
     const absent = !ms.length || ms.every((m) => m.availability === 'unloaded')
     // 平台受限：模块声明了 platforms，但当前连接里没有它支持的平台
-    const plats = ms.flatMap((m) => m.platforms || [])
+    const plats = ms.flatMap((m) => m.platforms || []).map((p) => String(p).toLowerCase())
     const conns = ((boot && boot.connections) || []).map((c) => String(c.platform || '').toLowerCase())
-    const limited = plats.length > 0 && conns.length > 0 && !plats.some((p) => conns.includes(String(p).toLowerCase()))
+    const limited = plats.length > 0 && !plats.includes('*') && conns.length > 0 && !plats.some((p) => conns.includes(p))
     let kind = 'ok'
     let reason = ''
     if (absent) { kind = 'absent' }
@@ -148,20 +164,23 @@ function Manage({ st, boot, toast, go, reload, draft }) {
     else if (ms.some((m) => m.enabled !== false) && !anyRunning) { kind = 'blocked'; reason = '已启用，但没在运行' }
     else if (limited && anyRunning) { kind = 'blocked'; reason = '已启用，但当前连接的平台不支持（需要 ' + plats.join(' / ') + '）' }
     else if (userOff || !cfgOn) { kind = 'off' }
-    const badge = { ok: ['ok', '可用'], blocked: ['warn', '受限'], off: ['', '已停用'], absent: ['', '未安装'] }[kind]
-    return { f, kind, reason, badge, ms, userOff }
+    const wait = ms.map((m) => pending[m.id]).find(Boolean)
+    if (wait) { kind = wait.on ? 'ok' : 'off'; reason = '' }
+    const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok', '可用'], blocked: ['warn', '受限'], off: ['', '已停用'], absent: ['', '未安装'] }[kind]
+    return { f, kind, reason, badge, ms, userOff, wait }
   })
   // 卡片网格：每项一张卡（头部=名称+状态徽标 / 正文=说明与原因 / 底部=操作区）。
   // 行为与行式布局时完全一致：kind 判定、按钮文案、/save 流程都没动，只换 DOM 结构与样式。
-  const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ f, kind, reason, badge, ms }) => h('div', {
+  const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ f, kind, reason, badge, ms, wait }) => h('div', {
     key: f.key,
-    className: cx('ab-manage-card', kind === 'blocked' && 'is-blocked', kind === 'off' && 'is-off', kind === 'absent' && 'is-absent'),
+    className: cx('ab-manage-card', kind === 'blocked' && 'is-blocked', kind === 'off' && 'is-off', kind === 'absent' && 'is-absent', wait && 'is-pending'),
   },
   // 头部两端对齐：左=名称+徽标，右=启用开关（开关逻辑与之前完全一致，只是位置从操作区挪上来）
   h('div', { className: 'ab-manage-head' },
-    h('span', { className: 'ab-manage-name' }, f.label, h('span', { className: cx('ab-badge', badge[0]) }, badge[1])),
+    h('span', { className: 'ab-manage-name' }, f.label, h('span', { className: cx('ab-badge', badge[0], wait && 'ab-badge-pulse') }, wait ? h('span', { className: 'ab-spin' }) : null, badge[1])),
     ms.length ? h('span', { style: { flexShrink: 0 } }, h(Switch, {
-      on: ms.some((m) => m.enabled !== false),
+      on: wait ? wait.on : ms.some((m) => m.enabled !== false),
+      disabled: Boolean(wait),
       onChange: (v) => setEnabled(ms[0].id, v),
       title: '启用 / 停用这个功能',
     })) : null),

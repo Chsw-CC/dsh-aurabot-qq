@@ -219,29 +219,32 @@ function Backup({ toast, st }) {
 
 /** 浏览器：需要浏览器的功能（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）走哪个浏览器。 */
 
-function Browser({ st, draft, setDraft }) {
+function Browser({ draft, setDraft }) {
   const on = (draft.browser && draft.browser.useDshSidebar) === true
+  const [found, setFound] = useState(null)
+  useEffect(() => { get('/panel/browser').then(setFound).catch(() => setFound({ found: false, candidates: [], message: '读取失败' })) }, [])
+  const list = (found && found.candidates) || []
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '使用 DSH 侧边浏览器', desc: '打开后，ta 需要浏览器的功能都连 DSH 的共享浏览器（侧边浏览器）：画面在 DSH 右侧「Agent 浏览器」里实时可见、可直接接手点按；不再为逛网页 / 刷抖音 / 小红书 / 小黑盒验证各开一个独立窗口。关掉则回到原来的专用浏览器（每模块独立窗口、独立登录资料）。' },
-      h(Row, { label: '使用 DSH 侧边浏览器', hint: '共享一个浏览器实例；切换过去后各平台要在共享浏览器里重新登录一次' },
-        h(Switch, { on, onChange: (v) => setDraft(setPath(draft, 'browser.useDshSidebar', v)) })),
-      on
-        ? h('div', { className: 'ab-note' }, '已启用：共享浏览器没在跑时会自动拉起；这些功能「关闭浏览器」只断开连接，不会关掉 DSH 的共享窗口。')
-        : h('div', { className: 'ab-note' }, '当前走各模块的专用浏览器：每个模块一个独立窗口、独立登录资料。'),
-    ),
+    h(Card, { title: '本机浏览器', desc: '需要浏览器的功能默认用 puppeteer-finder 找到的本机 Chrome / Edge，每个功能独立窗口、独立登录资料。' },
+      h(Row, { label: '当前使用', hint: '可用环境变量 AURABOT_BROWSER 指定其他可执行文件' },
+        found == null ? h('span', { className: 'ab-small ab-muted' }, '检测中…')
+          : found.found ? h('code', { className: 'ab-small', style: { wordBreak: 'break-all' } }, found.path)
+            : h('span', { className: 'ab-small', style: { color: 'var(--ab-warn)' } }, found.message || '没找到浏览器')),
+      list.length > 1 ? h(Row, { label: '其他候选' }, h('div', { className: 'ab-small ab-muted' }, list.slice(1).map((c) => h('div', { key: c.path }, c.path + '（' + c.source + '）')))) : null),
+    h(Card, { title: '使用 DSH 侧边浏览器（不推荐）', right: h(Switch, { on, onChange: (v) => setDraft(setPath(draft, 'browser.useDshSidebar', v)) }),
+      desc: '改用 DSH 的共享侧边浏览器。它的登录资料和你电脑上的浏览器不共享，各平台都要在里面重新登录；一般保持关闭即可。' }),
   )
 }
 
 /** 安全防护：SSRF 这类内置防护的强度。 */
 
-function Security({ st, draft, setDraft }) {
+function Security({ draft, setDraft }) {
   const f = useField(draft, setDraft)
   const mode = (draft.security && draft.security.ssrfMode) || 'strict'
-  const picked = draft.update && draft.update.unstable
-  const unstable = typeof picked === 'boolean' ? picked : String(st.version).includes('-')
+  const unstable = Boolean(draft.update && draft.update.unstable)
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '更新推送', desc: '插件有新版本时，面板会提示并给出更新命令。' },
-      h(Row, { label: '订阅不稳定版本', hint: '打开后也会收到 beta 和 rc 测试版，能早点用上新功能，但可能有问题；关掉只收正式版' }, h(Switch, { on: unstable, onChange: (v) => setDraft(setPath(draft, 'update.unstable', v)) }))),
+      h(Row, { label: '订阅不稳定版本', hint: '打开后也会收到 beta 和 rc 测试版，能早点用上新功能，但可能有问题；默认关，只收正式版' }, h(Switch, { on: unstable, onChange: (v) => setDraft(setPath(draft, 'update.unstable', v)) }))),
     h(Card, { title: '危险命令确认', right: f.sw('security.dangerConfirm'), desc: '打开后，ta在私聊里要执行终端危险命令（删根目录、格式化、关机、下载后直接执行等）之前，会先私聊问你；你回复「确认」才执行，回复「取消」或 60 秒没回就拦下。默认开；只拦真正致命的命令，普通删除/构建/改文件不受影响。' }),
     h(Card, { title: 'SSRF 防护', desc: '限制 ta 下载图片、语音时能访问哪些地址 —— 防止有人用一条链接诱导 ta 去访问你电脑或内网里的服务（路由器管理页、云服务器的 169.254.169.254、本机端口之类）。' },
       h(Row, { label: '防护强度', hint: '部署在服务器上、或者群里有陌生人时，用「严格」' },
@@ -254,34 +257,6 @@ function Security({ st, draft, setDraft }) {
         ? h('div', { className: 'ab-note' }, '严格：解析结果里只要有一个地址落在内网段（10./127./169.254./172.16-31/192.168./100.64-127/fd00::/8 等）就拒绝。最安全；但如果你的代理 DNS 会给公网域名塞一条 IPv6 假地址，正常图片也会被拦下来。')
         : h('div', { className: 'ab-note warn' }, '宽松：只有解析结果全部是内网才拒绝。适合本机开着 fake-ip 代理、DNS 会给公网域名同时返回公网地址和 IPv6 ULA（fd00::/8）的情况。代价是「公网 + 内网混合返回」的域名会被放行 —— 别在服务器上开。'),
       h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } }, '严格模式下图片老是下不来时，先查一下这个域名是不是解析出了内网地址：nslookup -type=AAAA multimedia.nt.qq.com.cn'),
-    ),
-    h(Card, { title: '远端管理（反代部署）', desc: '默认只有本机能打开面板、调管理接口——能改配置、装模块、取联动密钥、下载桌宠客户端包（里面有令牌），所以默认不外放。要做远端管理必须在这里显式打开，并且务必在反向代理层再加一道认证（Basic Auth / OAuth）。' },
-      h(Row, { label: '允许远端访问管理接口', hint: '⚠ 打开后任何能连到插件端口的人都能改你的配置。只在反代已加认证时才开' },
-        h(Switch, {
-          on: (draft.security && draft.security.panelRemoteAccess) === true,
-          onChange: (v) => setDraft(setPath(draft, 'security.panelRemoteAccess', v)),
-        })),
-      (draft.security && draft.security.panelRemoteAccess) === true
-        ? h('div', { className: 'ab-note warn' }, '已允许远端管理。请确认反向代理上已经加了认证，否则等于把管理权交给任何扫到你端口的人。')
-        : h('div', { className: 'ab-note' }, '只允许本机访问。直接连公网或经反代进来都会被 403 挡下。'),
-      h(Row, { label: '可信反向代理地址', hint: '放在反代后面才需要填。填反代自己的地址（127.0.0.1 = 本机 nginx，172.17.0.1 = 容器网关），多个用逗号分隔' },
-        h('input', {
-          className: 'ab-input',
-          value: (draft.security && draft.security.trustedProxy) || '',
-          placeholder: '127.0.0.1',
-          onChange: (e) => setDraft(setPath(draft, 'security.trustedProxy', e.target.value)),
-        })),
-      h(Row, { label: '面板对外域名（反代部署）', hint: '面板经反代对外时填域名（如 panel.example.com）。跨站防护把这个域名发来的请求也算「同源」，不然从远端打开面板一保存就会被 403。有多个入口（对外域名 + 内网地址）时用逗号分隔' },
-        h('input', {
-          className: 'ab-input',
-          value: (draft.security && draft.security.publicHostname) || '',
-          placeholder: 'panel.example.com, 10.0.0.5',
-          onChange: (e) => setDraft(setPath(draft, 'security.publicHostname', e.target.value)),
-        })),
-      h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } },
-        '插件判断「请求从哪来」只看 TCP 连接的对端地址——X-Forwarded-For 是客户端自己就能写的头，不能信。'
-        + '放在反代后面时连接对端永远是反代自己，所以要把反代地址填进上面，插件才会采信 X-Forwarded-For 的最后一跳。'
-        + '留空 = 从不相信任何转发头（最安全，适合直连暴露或纯同机）。'),
     ),
     h(Card, { title: '其它内置防护', desc: '这些是固定行为，暂时没有开关。' },
       h('div', { className: 'ab-muted ab-small', style: { whiteSpace: 'pre-wrap' } },

@@ -315,7 +315,7 @@ test('Manage：开关走 /save 保存 modules.enabled；失败就地 toast，不
   assert.equal(p.calls[0].method, 'POST')
   assert.match(p.calls[0].url, /\/save$/)
   assert.deepEqual(p.calls[0].body, { modules: { stickers: { enabled: true } } }, '启用要走 /save 的 modules.enabled')
-  assert.deepEqual(toasts.at(-1), { msg: '已启用', kind: 'ok' })
+  assert.equal(toasts.length, 0, '成功不弹 toast，卡片显示「启用中…」直到归类')
   assert.equal(reloads.length, 1, '成功后要刷新导航')
   // 失败路径：错误就地提示（toast err），不 reload
   p.setReply({ ok: false, message: '保存失败：磁盘只读' })

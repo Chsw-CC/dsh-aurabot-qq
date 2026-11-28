@@ -59,7 +59,7 @@ test('面板闸：外网来源被 403 拦下（P1-2 回归：看 socket 不看 X
   // 直连外网：socket 就是外网地址
   const far = await fake.call('/panel/pet/behavior/status', null, {}, '203.0.113.7')
   assert.equal(far.status, 403, '外网直连面板接口必须拒绝')
-  assert.match(String(far.raw() || ''), /只允许本机|panelRemoteAccess/, '错误信息要说明「只允许本机」与开启方式')
+  assert.match(String(far.raw() || ''), /只允许本机/, '错误信息要说明「只允许本机」与开启方式')
 
   // 【核心回归】直连时伪造 X-Forwarded-For: 127.0.0.1 不能绕过（旧实现就是这么被打穿的）
   const spoofed = await fake.call('/panel/pet/behavior/status', null, { 'x-forwarded-for': '127.0.0.1' }, '203.0.113.7')
@@ -82,36 +82,3 @@ test('面板闸：/ext 与 /asset 不受限制（客户端跨机直连的正当�
   assert.ok(!/只允许本机/.test(String(ext.raw() || '')), '/ext 的拒绝理由不能是面板闸')
 })
 
-test('面板闸：可信反代的最后一跳才算真实来源（P1-1 回归）', async () => {
-  // host.js 的 getConfig 返回闭包里的 cfg，热改要走它暴露的 setConfig（改 config.json 不生效）
-  const setCfg = (patch) => api.setConfig({ ...api.getConfig(), ...patch })
-  setCfg({ security: { ...api.getConfig().security, trustedProxy: '127.0.0.1' } })
-
-  // 反代接入（socket 是回环 + 命中 trustedProxy）：真实来源看 XFF 最后一跳
-  const proxied = await fake.call('/panel/pet/behavior/status', null, { 'x-forwarded-for': '203.0.113.7' }, '127.0.0.1')
-  assert.equal(proxied.status, 403, '可信反代 + 真实来源是外网 → 拒绝')
-
-  // 伪造首跳回环也骗不过（只认最后一跳）
-  const spoofed = await fake.call('/panel/pet/behavior/status', null, { 'x-forwarded-for': '127.0.0.1, 203.0.113.7' }, '127.0.0.1')
-  assert.equal(spoofed.status, 403, '客户端伪造首跳回环不能骗过闸（只认最后一跳）')
-
-  // 末跳是回环 → 算本机，放行
-  const local = await fake.call('/panel/pet/behavior/status', null, { 'x-forwarded-for': '127.0.0.1' }, '127.0.0.1')
-  assert.equal(local.status, 200, '可信反代 + 末跳回环 → 本机，放行')
-
-  // 清理
-  setCfg({ security: { ...api.getConfig().security, trustedProxy: '' } })
-})
-
-test('面板闸：panelRemoteAccess 打开后放行远端（配置必须可持久化）', async () => {
-  const setCfg = (patch) => api.setConfig({ ...api.getConfig(), ...patch })
-  setCfg({ security: { ...api.getConfig().security, panelRemoteAccess: true } })
-
-  const open = await fake.call('/panel/pet/behavior/status', null, {}, '203.0.113.7')
-  assert.equal(open.status, 200, 'panelRemoteAccess 打开后远端可管理')
-
-  // 关回去必须立刻恢复拦截
-  setCfg({ security: { ...api.getConfig().security, panelRemoteAccess: false } })
-  const back = await fake.call('/panel/pet/behavior/status', null, {}, '203.0.113.7')
-  assert.equal(back.status, 403, '关掉后立刻恢复拦截')
-})

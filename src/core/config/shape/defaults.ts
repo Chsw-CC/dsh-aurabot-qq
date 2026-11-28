@@ -58,20 +58,12 @@ export const DEFAULTS = {
   media: { ...defaultMediaLimits },
   files: { enabled: true, maxMB: 50, imageByPath: true, dirs: [] as string[] },
   // 危险命令确认（默认开）：她在私聊里执行删根目录/格式化/关机/下载后直接执行等
-  // 终端命令前，先发 QQ 私聊问主人，回复「确认」才执行；超时或「取消」就拦下。
-  // panelRemoteAccess：允许远端（非回环）访问管理接口；默认 false = 只有本机能管。
-  // trustedProxy：可信反向代理地址（逗号分隔）；只有请求确实从这些地址进来，才采信
-  //   X-Forwarded-For 的最后一跳作为真实来源。留空 = 从不相信任何转发头（最安全）。
-  // publicHostname：面板经反代对外时的域名（如 panel.example.com），可填多个、逗号分隔；CSRF 同源校验把
-  //   这个域名的 Origin 也算同源。留空 = 只有回环 Origin 算同源。
-  security: { dangerConfirm: true, ssrfMode: 'strict', panelRemoteAccess: false, trustedProxy: '', publicHostname: '' },
+  // 终端命令前，先私聊问主人，回复「确认」才执行；超时或「取消」就拦下。
+  security: { dangerConfirm: true, ssrfMode: 'strict' },
   // 浏览器（全局）：useDshSidebar = 需要浏览器的模块（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）
   // 连 DSH 侧边浏览器的共享实例（ego，画面在 DSH 右侧实时可见），不为每个模块各开一个独立窗口。
   browser: { useDshSidebar: false },
-  // DeepSeek 峰谷省钱模式（默认关，现有行为不变）：打开后只把「不着急的后台模型调用」尽量挪到谷时，
-  // 聊天回复/工具/审批/定时任务本身不变。offPeakHolidays 是中国法定节假日（北京时间日期 'YYYY-MM-DD'）。
-  cost: { offPeak: false, offPeakHolidays: [] as string[] },
-  update: { unstable: null as string | null }, // 订阅不稳定版本（beta、rc）；null = 没选过，按正在用的版本定
+  update: { unstable: false },
   model: { provider: '', model: '', reasoningEffort: 'low' },
   // 按聊天选模型（主人在面板「模型」页设）：私聊 QQ 号 > 群号 > 所有私聊 / 所有群默认 > 上面的全局模型；没写的一级退到下一级
   chatEfforts: {}, // QQ 聊天单独选择的思考档位
