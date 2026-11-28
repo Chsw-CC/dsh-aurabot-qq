@@ -1,4 +1,4 @@
-import { roomId } from '../../../../../src/core/bot/room.ts'
+import { roomId, roomKey } from '../../../../../src/core/bot/room.ts'
 import {
   DEFAULT_PURPOSE_CONFIG, PURPOSE_NEEDS, NEED_LABELS,
   normalizePurposeConfig, createPurposeState, normalizePurposeState,
@@ -16,7 +16,7 @@ type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId',
 import { SILENCE, purposeConfig, cleanReply } from './config.ts'
 
 export function createBroker(deps: Record<string, any>) {
-  const { moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText } = deps
+  const { moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText, channel } = deps
   // ---------- 代发决断（broker 档：模块经 api.proactive.submit 提交的内容先给引擎过目） ----------
   // 设计稿 §7「提交后由引擎全权决定」（feed 语义）：宿主投递器在发送前调用这里，
   // 引擎开一轮轻量「目的回合」：按当前目的/素材改写这句话，或选 [沉默] 不发。
@@ -33,7 +33,7 @@ export function createBroker(deps: Record<string, any>) {
     // 引擎没开就不过目：保持「门闸已放行即直发」的兜底语义（决断是增强，不是新闸门）
     if (!config.enabled) return { ok: true, send: true, text, reviewed: false }
     const target = String(to || '')
-    const ownerKey = chatIdOf(cfg)
+    const ownerKey = channel ? roomKey(channel.target) : chatIdOf(cfg)
     // 只对发往主人私聊的内容过目；别的接收人（白名单朋友等）各有各的额度，宿主直发
     if (target !== ownerKey) return { ok: true, send: true, text, reviewed: false }
     const srcModule = String(moduleId || '模块')
@@ -73,6 +73,7 @@ export function createBroker(deps: Record<string, any>) {
     // 所以这里必须区分「记下」与「说过」：记忆只说明她知道这件事，
     // 「有没有跟主人说过」一律以聊天流水为准（见下面的「你们最近聊过」与提示词规则）。
     const memLine = (() => {
+      if (channel) return channel.facts().slice(0, 8).map(fact => '· ' + fact.text.slice(0, 90)).join('\n')
       try {
         const mem = memoryOf()
         if (!mem) return ''
@@ -120,6 +121,7 @@ export function createBroker(deps: Record<string, any>) {
     })()
     // 人物档案 + 最近的私聊来往（判断「这条是不是已经说过了」「口吻对不对」）
     const profileLine = (() => {
+      if (channel) return ''
       try {
         const mem = memoryOf()
         const p = mem?.personaPerson?.(roomId(ownerKey))
@@ -132,6 +134,7 @@ export function createBroker(deps: Record<string, any>) {
       } catch { return '' }
     })()
     const recentLine = (() => {
+      if (channel) return '' // review() 随请求附上当前登录账号和人格的聊天记录。
       try {
         const days = hub.chatLogDays?.() || []
         const rows = []
@@ -197,13 +200,7 @@ export function createBroker(deps: Record<string, any>) {
     ].filter(Boolean).join('\n')
     try {
       log.info?.(`目的（代发决断）：模块「${srcModule}」提交了「${String(text || '').slice(0, 30)}」`)
-      // 工作区固定一条会话窗口（不带 key → chatId 恒为 system:purpose-broker）：
-      // 每次代发决断都在这里留下一轮「提交内容 → 她怎么决断」的记录，供主人在 DSH 里翻看。
-      // 不按 moduleId/itemId 分会话，否则每来一个模块就灌一条碎会话进工作区。
-      // 标题按主人定的名字：目的引擎（代发决断）。不带「QQ · 」前缀，titleFor 统一拼。
-      // 仍 noTools：memory 模块的工具对 system 会话本就返回空（memory/index.js L35），
-      // 开了也查不到记忆，反而会挂上别的 QQ 工具；上下文已在上面注入足够的人格/心情/记忆。
-      const raw = await hub.runSystemTurn('purpose-broker', '目的引擎（代发决断）', prompt, { timeoutMs: 120000, noTools: true })
+      const raw = channel ? await channel.review(prompt) : await hub.runSystemTurn('purpose-broker', '目的引擎（代发决断）', prompt, { timeoutMs: 120000, noTools: true })
       const verdict = String(raw ?? '').trim()
       const cleaned = cleanReply(verdict, { warn: (message) => log.warn?.(`目的：${message}`) })
       // 原样代发 / 沉默 / 改写后的文本
@@ -216,6 +213,7 @@ export function createBroker(deps: Record<string, any>) {
       return { ok: true, send: true, text: finalText, reviewed: true }
     } catch (error) {
       // 决断回合出错不能把门闸已放行的消息卡死：按原文放行（与门闸故障放行同一口径）
+      if (channel && !channel.available()) return { ok: true, send: false, reviewed: false }
       log.warn?.('目的（代发决断）出错，按原文放行：', error?.message)
       return { ok: true, send: true, text: String(text || ''), reviewed: false }
     }

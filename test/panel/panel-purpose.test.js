@@ -31,9 +31,10 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
+    modules: { 'adapter-qq-onebot-v11': { enabled: true } },
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-qq-onebot-v11': { httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     bridge: { dshTools: false, http: true, token: 'a'.repeat(32) },
@@ -43,8 +44,11 @@ before(async () => {
   fake.ctx.webServer.port = 5099
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await api.ready.catch(() => {})
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  const until = Date.now() + 5000
+  while (!api.bots.list().some(bot => bot.selfId === BOT && bot.status === 'online') && Date.now() < until) await sleep(25)
+  assert.ok(api.bots.list().some(bot => bot.selfId === BOT && bot.status === 'online'), JSON.stringify((await call('/panel/connections')).connections))
+
 })
 
 after(async () => {

@@ -1,6 +1,6 @@
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
-import { roomOf } from '../../../../../src/core/bot/room.ts'
+import { roomKey, roomOf } from '../../../../../src/core/bot/room.ts'
 import type { OwnerChannel } from '../../owners.ts'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
@@ -28,14 +28,14 @@ import { createReminders } from './reminders.ts'
 
 import { createNudge } from './nudge.ts'
 import { createBroker } from './broker.ts'
-export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, memory, personaText, pet: petOf, use, primaryIdentity = undefined as (() => unknown) | undefined, channel = undefined as OwnerChannel | undefined }) {
+export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, memory, personaText, pet: petOf, use, channel = undefined as OwnerChannel | undefined }) {
   const moodOf = () => { try { return mood?.() || null } catch { return null } }
   // 心情项：用户配的情绪表（心情页可增删改名）。引擎只读，不自己存一份。
   const emotionItems = () => normalizeEmotions(getConfig().mood?.emotions)
   const memoryOf = () => { try { return memory?.() || null } catch { return null } }
   // 下面的 friend 是主动搭话白名单里的 QQ 号，不传就是主人。朋友各有各的状态，素材只看和这个人的私聊、关于这个人的记忆。
   const ownerId = cfg => channel?.target.id || configOwner(cfg)
-  const chatIdOf = (cfg, friend?) => channel?.namespace || (friend ? personRoom(cfg, friend) : ownerRoom(cfg))
+  const chatIdOf = (cfg, friend?) => channel ? roomKey(channel.target) : friend ? personRoom(cfg, friend) : ownerRoom(cfg)
   const lastPrivateAt = (cfg, friend) => channel ? (channel.recent().at(-1)?.at || 0) : friend ? hub.lastPrivateAt(friend) : Math.max(hub.lastOwnerChatAt, hub.lastBotToOwner.at)
   // 内驱力、目标、惦记的事是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）。
   // 人格卡片段做的目标依据也就只留在原人格的状态里，不会被换上的人格读到。出站额度在 outbound-policy，仍共用。
@@ -43,7 +43,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   const stateFile = (friend?) => purposeDir(...(friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
-  const { addReminder, closeReminder, reminderList, tickReminders } = createReminders({ getConfig, log, hub, purposeDir, channel, primaryIdentity, clean: raw => cleanReply(raw, {}, getConfig()) })
+  const { addReminder, closeReminder, reminderList, tickReminders } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanReply(raw, {}, getConfig()) })
 
   // ---------- 状态 ----------
   function loadState(config, now = Date.now(), friend = '') {
@@ -315,7 +315,6 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const cfg = getConfig()
     const roomCooldown = friend || channel ? null : hub.chatCooldown?.(chatIdOf(cfg))
     if (roomCooldown) return { outcome: 'skipped-cooldown', retryAt: roomCooldown.retryAt }
-    const primary = primaryIdentity?.()
     const now = Date.now()
     ensurePurposeDay(state, now)
     const ctx = await prepare(cfg, config, state, now, friend)
@@ -405,7 +404,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       outcome = genError ? 'failed' : 'silent' // 模型有权跳过（【状态】跳过 / [沉默]），silent 不硬发
     } else {
       const live = getConfig()
-      if (!live.enabled || live.debug || (!channel && (primary !== primaryIdentity?.() || (!friend && ownerId(cfg) !== ownerId(live))))) {
+      if (!live.enabled || live.debug || (!channel && !friend && ownerId(cfg) !== ownerId(live))) {
         Object.assign(state, beforeAttempt)
         saveState(state, friend)
         return { outcome: 'unavailable' }
@@ -463,7 +462,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     }
     state.needFeedback = cur
   }
-  const { brokerReview } = createBroker({ moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText })
+  const { brokerReview } = createBroker({ channel, moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText })
   // 心情模块关着时 feel/nudge 自己静默（旧行为：mood 关闭 nudge 自静默）。
   function reportMood(purpose, outcome, memo = null, chatId = '') {
     if (outcome !== 'sent') return
@@ -538,7 +537,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
    *  人格卡的性格覆写（胆量/话多/黏人地板）只作用于主人这条线；朋友的排程沿用基础配置。 */
   async function tick() {
     // 小闹钟优先：到点的闹钟先于目的回合同；闸门（总开关/目的引擎/小闹钟开关）在 tickReminders 内判
-    if (channel && !channel.available()) return false
+    if (channel && (!channel.available() || isMuted?.(roomKey(channel.target)))) return false
     if (await tickReminders()) return true
     const cfg = getConfig()
     const config = purposeConfig(cfg)
@@ -557,7 +556,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const cfg = getConfig()
     const config = applyPersonaOverrides(purposeConfig(cfg), personaOf(cfg))
     if (!config.enabled) return { outcome: 'disabled' }
-    if (!channel && isMuted?.(chatIdOf(cfg))) return { outcome: 'muted' }
+    if (isMuted?.(chatIdOf(cfg))) return { outcome: 'muted' }
     if (!channel && memoryOf()?.dislikes?.(ownerId(cfg))) return { outcome: 'disliked' }
     if (!ownerId(cfg)) return { outcome: 'no-owner' }
     const state = loadState(config)

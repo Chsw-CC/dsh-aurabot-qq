@@ -21,11 +21,11 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     return () => { active = false }
   }, [key, st])
   const current = detail?.key === key ? detail.purpose : targets.length === 1 ? st.purpose : null
-  const reminders = (current?.reminders || []).filter((r) => !closedReminders.has(r.id))
+  const reminders = (current?.reminders || []).filter((r) => !closedReminders.has(JSON.stringify([key, r.id])))
   const closeReminder = async (id) => {
-    const r = await post('/purpose/reminder/close', { id }).catch(() => ({ ok: false, message: '关闭失败' }))
+    const r = await post('/purpose/reminder/close', { id, target }).catch(() => ({ ok: false, message: '关闭失败' }))
     toast(r.message, r.ok === false ? 'err' : 'ok')
-    if (r.ok) setClosedReminders((prev) => new Set(prev).add(id))
+    if (r.ok) setClosedReminders((prev) => new Set(prev).add(JSON.stringify([key, id])))
   }
   return h('div', { className: 'ab-grid' },
     // ===== 可见区 ① 什么时候来找你（4 项核心节奏，纯行式：label 左、控件右）=====

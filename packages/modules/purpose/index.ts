@@ -80,7 +80,9 @@ export function apply(ctx, config) {
   })
   ctx.server.post('/purpose/reminder/close', async (req) => {
     const body = await ctx.http.body(req).catch(() => ({}))
-    return purpose.closeReminder(body?.id)
+    if (!body?.target || body.target.type !== 'private') return { ok: false, message: '请选择提醒所属的主人私聊' }
+    assertTarget(body.target)
+    return purpose.closeReminder(body.id, body.target)
   })
   ctx.server.post('/purpose/fire', async req => {
     if (!ctx.config.enabled) return { ok: false, message: '目的引擎没开（主动搭话页可以打开）' }

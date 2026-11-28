@@ -10,13 +10,12 @@ export interface CreateRemindersOptions {
   getConfig: () => Record<string, any>
   log: { info(message: string): void; warn(message: string, error?: unknown): void }
   hub: Record<string, any>
-  primaryIdentity?: () => unknown
   channel?: OwnerChannel
   clean?: (text: string) => string
   purposeDir: (...parts: string[]) => string
 }
 
-export function createReminders({ getConfig, log, hub, purposeDir, channel, clean, primaryIdentity }: CreateRemindersOptions) {
+export function createReminders({ getConfig, log, hub, purposeDir, channel, clean }: CreateRemindersOptions) {
   const REMINDER_GRACE_MS = 15 * 60_000
   const REMINDER_RETRY_MS = 5 * 60_000
   const REMINDER_WAIT_MS = 4 * 60_000
@@ -121,9 +120,8 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const owner = channel?.target.id || String(ownerId(cfg) || '')
     if (!owner || !remindersOn(cfg)) return
     if (reminder.owner && reminder.owner !== owner) { closeReminder(reminder.id); return }
-    const primary = primaryIdentity?.()
     const stillPending = () => remindersOn() && loadReminders().some(row => row.id === reminder.id) &&
-      (channel ? channel.available() : (primaryIdentity?.() === primary && String(ownerId(getConfig()) || '') === owner))
+      (channel ? channel.available() : String(ownerId(getConfig()) || '') === owner)
     async function dispatch() {
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人')
       const room = personRoom(cfg, owner)

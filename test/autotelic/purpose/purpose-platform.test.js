@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { apply } from '../../../packages/modules/purpose/index.ts'
 import { openOwnerChannel } from '../../../packages/modules/purpose/owners.ts'
 import { normalize } from '../../../src/core/config/index.ts'
+import { personaNow } from '../../../src/persona/personas.ts'
 import { isOwnerOf } from '../../../src/core/config/owners.ts'
 import { hostCtx } from '../../helpers/chat-facade.js'
 
@@ -28,6 +29,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const bots = targets.map(t => ({ platform: t.platform, id: t.botId, selfId: t.botId + '-login', status: 'online' }))
   const services = new Map(), sent = [], prompts = []
   let tools, during, answer = '排练顺利吗？\n【目的】私人备忘'
+  const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
     config: { enabled: true, history: 15 }, root: { config: cfg, read: () => cfg, update() {} },
@@ -76,6 +78,32 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(tools({ ...where, target: { ...bob, id: 'another' } }), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, type: 'group' } }), [])
 
+  const tomorrow = new Date(Date.now() + 86400000)
+  const at = tomorrow.getFullYear() + '-' + String(tomorrow.getMonth() + 1).padStart(2, '0') + '-' + String(tomorrow.getDate()).padStart(2, '0') + ' 12:00'
+  cfg.persona.dataOwner = initialPersona
+  cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
+  const secondCard = { id: 'xiaohui', name: '小绘精灵', body: '你是小绘精灵。' }
+  services.set('persona', { current: () => personaNow(cfg) === secondCard.id ? secondCard : card })
+  timeline.record(bob, bots[0].selfId, secondCard.id, { role: 'user', speaker: '主人', text: '今天是合奏彩排。', at: Date.now() })
+  const engine = purpose.select(bob)
+  const reminder = engine.addReminder(at, '排练')
+  assert.equal(reminder.ok, true)
+  assert.equal(purpose.state(bob).reminders[0].id, reminder.id)
+  assert.equal(purpose.closeReminder(reminder.id, alice).ok, false)
+  cfg.persona.bindings = []
+  assert.deepEqual(purpose.state(bob).reminders, [])
+  cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
+  assert.equal(purpose.closeReminder(reminder.id, bob).ok, true)
+
+  const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
+  answer = '改写后的消息'
+  assert.deepEqual(await review(), { ok: true, send: true, text: answer, reviewed: true })
+  assert.match(prompts.at(-1).system, /小绘精灵/)
+  assert.match(prompts.at(-1).text, /合奏彩排/)
+  assert.doesNotMatch(prompts.at(-1).text, /第一次上台|保密的另一场音乐会/)
+  during = () => { cfg.persona.bindings = [] }
+  assert.equal((await review()).send, false)
+  during = undefined
   answer = '[沉默]'
   assert.equal((await purpose.fire('手动', bob)).outcome, 'silent')
   answer = '过期的草稿'
@@ -88,7 +116,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal(await generateDraft(), false)
   during = () => { cfg.persona.current = 'other-card' }
   assert.equal(await generateDraft(), false)
-  cfg.persona.current = ''
+  cfg.persona.current = initialPersona
   during = () => { bots[0].selfId = 'new-login' }
   assert.equal(await generateDraft(), false)
   assert.deepEqual(timeline.read(bob, 'new-login', card.id).messages, [])
