@@ -4842,7 +4842,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     lastChatAt = Date.now()
     if (parseChatId(chatId)?.kind === 'private') touchPrivateAt(chatId, lastChatAt)
     if (isOwnerPrivateChat(ownerRef(), chatId)) lastBotToOwner = { at: Date.now(), text: sentItems.filter((i) => i.kind === 'text' || i.kind === 'voice').map((i) => i.value).join('\n') }
-    onActivity?.({ kind: 'out', chatId, reply: text, userText: opts.userText || '' })
+    onActivity?.({ kind: 'out', chatId, reply: text, userText: opts.userText || '', final: !opts.interim })
     return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), sentCount, ...receipt, ...(degraded ? { degraded } : {}) }
   }
 
