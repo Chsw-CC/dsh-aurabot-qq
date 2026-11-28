@@ -31,7 +31,6 @@ before(async () => {
     enabled: true,
     setupDone: true,
     gateway: 'onebot',
-    botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
     ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },

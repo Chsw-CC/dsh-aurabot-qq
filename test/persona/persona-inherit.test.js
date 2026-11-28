@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
 const OWNER = '10000001'
-const BOT = '20000002'
 let fake
 let api
 let reply = 'normal' // 假模型这次怎么回

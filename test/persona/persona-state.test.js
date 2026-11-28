@@ -10,7 +10,6 @@ import { createJournal } from '../../packages/modules/autotelic/impl/observe/ref
 import { cleanupDir } from '../helpers/cleanup.js'
 
 const OWNER = '10000001'
-const BOT = '20000002'
 let fake
 let api
 let dataDir

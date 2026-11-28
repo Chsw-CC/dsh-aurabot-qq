@@ -42,13 +42,7 @@ export type {
   AdapterInfo,
   AdapterRuntime,
   AdapterSpec,
-  DiscordCreateMessageParams,
-  DiscordEmbed,
   InboundMessage,
-  OneBotSendMessageParams,
-  QQOfficialMessageParams,
-  TelegramMessageEntity,
-  TelegramSendMessageParams,
 } from './adapter/adapter.ts'
 export type {
   BotAccessor,

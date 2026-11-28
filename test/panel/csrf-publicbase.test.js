@@ -14,7 +14,6 @@ import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
 const OWNER = '10000001'
-const BOT = '20000002'
 
 let fake
 let api
@@ -28,7 +27,6 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
     onebot: {},

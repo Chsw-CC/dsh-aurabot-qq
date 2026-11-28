@@ -19,7 +19,6 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    botQQ: '20000002',
     owners: [{ platform: 'qq', userId: '10000001' }],
     allow: { private: ['10000001'], groups: [] },
     onebot: {},

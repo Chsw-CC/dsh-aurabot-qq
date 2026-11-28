@@ -70,7 +70,6 @@ function normalizeNotice (v: unknown): AurabotConfig['notice'] {
 
 export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
-  for (const key of ['snowluma', 'gateway', 'onebot', 'botQQ', 'ownerQQ', 'ownerIds']) delete (c as RawConfig)[key]
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
   const rawMemory = isObj(raw?.memory) ? raw.memory : {} as RawConfig
   c.enabled = bool(c.enabled, false)

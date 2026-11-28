@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { createFakeDsh } from '../../helpers/fake-dsh.js'
 
 const OWNER = '10000001'
-const BOT = '20000002'
 let fake
 let api
 let dataDir
@@ -41,7 +40,6 @@ test('通知开关只改通知设置，其他配置保持原样', async () => {
   for (const cfg of [saved(), api.getConfig()]) {
     assert.equal(cfg.notice.approval, false)
     assert.equal(cfg.owners[0].userId, OWNER)
-    assert.equal(cfg.botQQ, BOT)
     assert.equal(cfg.setupDone, true)
     assert.deepEqual(cfg.allow, { ...cfg.allow, private: [OWNER], groups: ['555'] })
   }

@@ -13,7 +13,7 @@ import { QQOfficialBot } from './bot.ts'
 
 export { QQOfficialBot }
 export type { QQOfficialBotInit } from './bot.ts'
-export type { QQOfficialMessageParams } from '../../../../../src/types/adapter/adapter.ts'
+export type { QQOfficialMessageParams } from './bot.ts'
 
 export interface QQOfficialBotSpecOptions {
   appId?: string

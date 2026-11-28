@@ -164,7 +164,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
 })
 
 function config(patch = {}) {
-  return normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }], botQQ: BOT,
+  return normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OTHER], groups: [] }, voice: { enabled: false }, merge: { enabled: false },
     stickers: { collect: true, collectMode: 'ask', caption: false, autoChance: 0 },
     onebot: {}, ...patch })

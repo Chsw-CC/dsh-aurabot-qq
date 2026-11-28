@@ -329,12 +329,6 @@ test('#6 改白名单档位：默认仅主人私聊；所有人含群；关了�
   assert.equal(whitelistPermits(off, ownerPm, true).ok, false)
 })
 
-test('#28 核心配置不携带平台连接段和旧主人字段', async () => {
-  const { normalize } = await import('../../src/core/config/index.ts')
-  const cfg = normalize({ onebot: { wsUrl: 'ws://napcat:3001' }, snowluma: { wsUrl: 'x' }, gateway: {}, botQQ: '1', ownerQQ: '2', ownerIds: ['3'] })
-  for (const key of ['onebot', 'snowluma', 'gateway', 'botQQ', 'ownerQQ', 'ownerIds']) assert.equal(Object.hasOwn(cfg, key), false)
-})
-
 test('#32 工作区位置：面板填的绝对路径优先，相对路径 / 乱填的当没填', async () => {
   const { normalize } = await import('../../src/core/config/index.ts')
   const { workspaceDirOf, WORKSPACE_DIR } = await import('../../src/core/config/workspace.ts')

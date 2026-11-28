@@ -56,7 +56,6 @@ before(async () => {
   writeFileSync(join(process.env.AURABOT_DATA_DIR, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    botQQ: BOT,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER, GUEST], groups: [G555, G556] },
     ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
