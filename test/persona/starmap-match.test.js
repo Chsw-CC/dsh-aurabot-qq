@@ -1,14 +1,8 @@
 // #85：记忆星图必须定义 smStarMatches，否则筛选一开就整块 ReferenceError。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { readClientSource } from '../helpers/client-source.js'
+import { smStarMatches } from '../../client/tabs/memory/starmap-data.ts'
 
-const src = readClientSource()
-const start = src.indexOf('const smStarMatches =')
-const end = src.indexOf('const smTintIndexOf', start)
-assert.ok(start > 0 && end > start, 'client 源码里找不到 smStarMatches 定义')
-const smStarMatches = new Function(src.slice(start, end) + '; return smStarMatches')()
 const now = Date.now()
 
 test('查询匹配正文、人物名和标签', () => {
