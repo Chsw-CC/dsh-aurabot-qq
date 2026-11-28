@@ -5,7 +5,7 @@ import {
   changePrivateWhitelist,
 } from '../../../../src/chat/policy/rules/permission.ts'
 
-export function registerPermissionRoutes({ http, logger, pipeline, getConfig, setConfig, bots, defaultBot, directory }) {
+export function registerPermissionRoutes({ http, logger, pipeline, getConfig, setConfig, bots, directory }) {
   registerIdentityRoutes(http, directory)
   const { route, query, readBody } = http
 
@@ -70,8 +70,9 @@ export function registerPermissionRoutes({ http, logger, pipeline, getConfig, se
   route('/permissions/friends', async (req) => {
     try {
       const { platform, botId } = query(req)
-      const bot = botId ? bots.get(String(botId), platform || undefined) : defaultBot()
-      if (!bot || platform && bot.platform !== platform) return { ok: false, message: '未找到对应的机器人实例' }
+      if (!platform || !botId) return { ok: false, message: '请选择要读取好友的机器人账号' }
+      const bot = bots.get(String(botId), String(platform))
+      if (!bot || bot.status !== 'online') return { ok: false, message: '所选机器人当前未上线' }
       const friends = (await bot.getFriendList()).map(user => ({ id: user.id, name: user.name || user.nick || user.id }))
       return { ok: true, platform: bot.platform, botId: bot.id, friends }
     } catch (error) {

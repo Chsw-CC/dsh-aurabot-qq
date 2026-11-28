@@ -59,7 +59,15 @@ function usePermissionSave(toast, reload) {
 
 function PrivatePermissions({ st, toast, reload }) {
   const [catalog, setCatalog] = useState(null)
-  const [friends, setFriends] = useState([])
+  const [friendResult, setFriendResult] = useState({ account: '', rows: [] })
+  const [friendAccount, setFriendAccount] = useState('')
+  const [loadingFriends, setLoadingFriends] = useState(false)
+  const friendRequest = useRef(0)
+  const accounts = (st.connections || []).filter(row => row.status === 'online' && row.id).map(row => ({
+    value: JSON.stringify([row.platform, row.id]), label: row.platform + ' · ' + (row.selfId || row.id),
+  }))
+  const selectedAccount = accounts.some(row => row.value === friendAccount) ? friendAccount : accounts.length === 1 ? accounts[0].value : ''
+  const friends = friendResult.account === selectedAccount ? friendResult.rows : []
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState('')
   const [quickId0, setQuickId] = useState('')
@@ -75,12 +83,20 @@ function PrivatePermissions({ st, toast, reload }) {
     return () => { active = false }
   }, [catalogVersion])
   const loadFriends = async () => {
+    if (!selectedAccount) return
+    const [platform, botId] = JSON.parse(selectedAccount)
+    const request = ++friendRequest.current
+    setLoadingFriends(true)
     try {
-      const r = await get('/permissions/friends')
-      if (r.ok) { setFriends(r.friends); return true }
-      toast(r.message || '读取好友失败', 'err')
-    } catch (error) { toast(error.message || '读取好友失败', 'err') }
-    return false
+      const r = await get('/permissions/friends?' + new URLSearchParams({ platform, botId }))
+      if (request !== friendRequest.current) return
+      if (r.ok) setFriendResult({ account: selectedAccount, rows: r.friends })
+      else toast(r.message || '读取好友失败', 'err')
+    } catch (error) {
+      if (request === friendRequest.current) toast(error.message || '读取好友失败', 'err')
+    } finally {
+      if (request === friendRequest.current) setLoadingFriends(false)
+    }
   }
   const cfg = st.config
   const owners = ownerIds(cfg)
@@ -122,7 +138,13 @@ function PrivatePermissions({ st, toast, reload }) {
   }
   return h('div', { className: 'ab-permission-grid' },
     h(Card, { title: '私聊用户', className: 'ab-permission-card', desc: '按昵称选好友，或输入用户 ID 添加。', right: h('div', { className: 'ab-flex', style: { gap: 6, flexWrap: 'wrap' } },
-      h(Btn, { small: true, kind: 'ghost', onClick: loadFriends }, friends.length ? '刷新好友' : '读取好友'),
+      h(Select, { ariaLabel: '好友所属机器人', options: accounts, value: selectedAccount, placeholder: accounts.length ? '选择机器人' : '暂无在线机器人', onChange: value => {
+        friendRequest.current++
+        setLoadingFriends(false)
+        setSelected('')
+        setFriendAccount(value)
+      } }),
+      h(Btn, { small: true, kind: 'ghost', disabled: !selectedAccount || loadingFriends, onClick: loadFriends }, loadingFriends ? '读取中…' : friends.length ? '刷新好友' : '读取好友'),
       h(Btn, { small: true, kind: 'primary', onClick: () => setBatchOpen(!batchOpen) }, batchOpen ? '收起' : '批量添加')) },
       h('input', { className: 'ab-input wide', value: query, 'aria-label': '搜索已授权用户或好友昵称', placeholder: '搜索已授权用户或好友昵称', onChange: (e) => setQuery(e.target.value) }),
       h('div', { className: 'ab-flex', style: { marginTop: 6, flexWrap: 'wrap' } },

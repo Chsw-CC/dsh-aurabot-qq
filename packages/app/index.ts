@@ -245,10 +245,6 @@ export function apply(ctx) {
 
   const generate = (options: AskModelOptions): Promise<string> => mods.services.require('llm').generate(options)
   ctx.effect(() => setOwnerBots(() => botRegistry.list()))
-  const anyBot = (platform?: string) => {
-    const list = botRegistry.list().filter(b => !platform || b.platform === platform)
-    return list.find(b => b.status === 'online') ?? list[0]
-  }
   const engines = createChatEngines({
     registry: botRegistry, log: logger.child('chat'),
     create: (bot, scope) => createChatHub({
@@ -589,7 +585,7 @@ export function apply(ctx) {
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
   registerPetControls({ http, setConfig, getConfig, log, petStatus, use, redactTokens, publicBaseUrlOf, ctx, PREFIX })
   registerPetBehavior({ http, use, redactTokens, getConfig, setConfig, log })
-  registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry, defaultBot: () => anyBot() })
+  registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({ http, getConfig, connections: () => adapterRegistry.connections(), mods, hub })
   registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log })
