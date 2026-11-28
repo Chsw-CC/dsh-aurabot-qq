@@ -100,6 +100,10 @@ export const consoleTheme = `
 .ab-root .ab-toast{animation:ab-toast .34s var(--ab-spring) both}
 @keyframes ab-toast{from{opacity:0;transform:translate(-50%,10px) scale(.96)}to{opacity:1}}
 .ab-root .ab-savebar{animation:ab-enter .3s var(--ab-ease) both;backdrop-filter:saturate(1.6) blur(14px)}
+.ab-chat-settings .ab-row{padding:7px 0;gap:8px}
+.ab-chat-settings .ab-grp-row>.ab-row>.ab-label{flex:initial;width:auto}
+.ab-chat-settings .ab-grp-row{gap:6px 12px}
+.ab-chat-settings .ab-grp-row>.ab-row{gap:5px}
 .ab-bind-canvas{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,10vw,150px);padding:18px 12px;background-color:var(--ab-card-2);background-image:radial-gradient(var(--ab-hair-2) 1px,transparent 1px);background-size:14px 14px;border-radius:12px}
 .ab-bind-col{position:relative;display:grid;align-content:start;gap:14px}
 .ab-bind-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}

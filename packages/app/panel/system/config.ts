@@ -70,7 +70,8 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
     if (body) delete body._groupSettingsBase
     if (
       expected &&
-      ((Object.hasOwn(expected, 'groups') && !isDeepStrictEqual(expected.groups, getConfig().allow.groups)) ||
+      ((Object.hasOwn(expected, 'chatRooms') && !isDeepStrictEqual(expected.chatRooms, getConfig().chatRooms)) ||
+        (Object.hasOwn(expected, 'groups') && !isDeepStrictEqual(expected.groups, getConfig().allow.groups)) ||
         (Object.hasOwn(expected, 'memberFilter') &&
           !isDeepStrictEqual(expected.memberFilter, getConfig().memberFilter)) ||
         (Object.hasOwn(expected, 'group') && !isDeepStrictEqual(expected.group, getConfig().group)) ||
@@ -85,7 +86,8 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
     const before = getConfig()
     // ---- 保存回执（方案 §2.2）：按提交前后（归一化后）的实际结果逐字段确认。 ----
     // 提交字段路径先收集，分类在下面 setConfig 之后做（提交前 cfg===before，分类会全落 unchanged）。
-    const submittedPaths = pointerPaths(body)
+    const submittedPaths = pointerPaths(body).filter(p => !p.startsWith('/chatRooms/'))
+    if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms')) submittedPaths.push('/chatRooms')
     const next = mergeFromPanel(before, body, mods?.fields)
     try {
       mods.normalizeSettings?.(before.ext, next.ext, body?.ext)

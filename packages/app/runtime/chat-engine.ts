@@ -1,3 +1,4 @@
+import { withChatSettings } from '../../modules/chat/context/settings.ts'
 import { createHub } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
@@ -130,7 +131,7 @@ export function createChatEngines({ registry, create, log }) {
     },
     get(_target, prop) {
       const name = String(prop)
-      if (BY_ROOM.has(name)) return routed(ofRoom, name)
+      if (BY_ROOM.has(name)) return (room, ...args) => withChatSettings(room, () => ofRoom(room)?.[name](room, ...args))
       if (name === 'chatOfSession') return (sessionId) => ofSession(sessionId)?.chatOfSession(sessionId) ?? ''
       if (BY_SESSION.has(name)) return routed(ofSession, name)
       if (BY_CHAT.has(name)) return routed(ofChat, name)

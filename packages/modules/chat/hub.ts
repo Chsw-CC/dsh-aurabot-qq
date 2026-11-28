@@ -1,3 +1,5 @@
+import { chatSettingsScope } from './context/settings.ts'
+import { roomSettings } from '../../../src/chat/policy/room-settings.ts'
 import { faceService } from '../../../src/core/message/media/sticker.ts'
 import { isOwnerRoom, ownerId } from '../../../src/core/config/owners.ts'
 import { createMessageMedia } from './media/context.ts'
@@ -48,7 +50,7 @@ import { captureStore, sessionKey, simulationStore } from './context/context.ts'
 export function createHub({
   scope,
   dsh,
-  getConfig,
+  getConfig: sharedConfig,
   log,
   bot: botOf,
   stickers,
@@ -71,6 +73,7 @@ export function createHub({
   askModel,
   services,
 }: Record<string, any>) {
+  const getConfig = () => roomSettings(sharedConfig(), chatSettingsScope.getStore())
   const mood = () =>
     (typeof moodEffects === 'function' ? moodEffects() : null) || {
       sticker: 1,

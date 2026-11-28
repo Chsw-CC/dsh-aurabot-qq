@@ -77,6 +77,7 @@ export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | nu
   // 联动密钥只由插件生成，面板不能改
   next.bridge.token = current.bridge?.token || ''
   const incomingGroup = isObj(incoming?.group) ? incoming.group : {} as RawConfig
+  if (isObj(incoming?.chatRooms)) next.chatRooms = incoming.chatRooms as AurabotConfig['chatRooms']
   if (incomingGroup.overrides) next.group.overrides = incomingGroup.overrides as AurabotConfig['group']['overrides']
   // 按聊天选模型：两张表整张替换（deepMerge 会让删掉的条目又回来）
   const incomingChatModels = isObj(incoming?.chatModels) ? incoming.chatModels : {} as RawConfig

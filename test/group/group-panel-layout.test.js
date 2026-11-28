@@ -94,12 +94,12 @@ test('开关与概率分别修改，跟随默认与 /quiet 留下的值可见', 
   assert.equal(p.draft.group.overrides[G].interjectChance, 0)
 })
 
-test('页面默认展示按群设置，分区切换不修改配置，旧入口和搜索仍能找到', () => {
+test('页面默认展示共用设置，分区切换不修改配置，旧入口和搜索仍能找到', () => {
   // 融合：Group 页 2026-11-17 重整为两段 Seg（单个群/所有群默认），默认选中「单个群」
   const p = panel(), before = structuredClone(p.draft)
   let tree = p.render(p.Group)
-  assert.equal(find(tree, n => n.type === 'button' && text(n) === '单个群').props.className, 'on')
-  for (const label of ['所有群默认', '单个群']) {
+  assert.equal(find(tree, n => n.type === 'button' && text(n) === '所有群默认').props.className, 'on')
+  for (const label of ['单个会话', '所有群默认']) {
     find(tree, n => n.type === 'button' && text(n) === label).props.onClick(); tree = p.render(p.Group)
   }
   assert.deepEqual(p.draft, before)
@@ -110,17 +110,14 @@ test('页面默认展示按群设置，分区切换不修改配置，旧入口�
 })
 
 
-test('群聊首卡直接显示通用设置，选择群紧随其后；更多默认设置仍能打开', () => {
-  const p = panel(), before = structuredClone(p.draft)
-  let tree = p.render(p.Group)
+test('共用配置直接展示会话行为，单个会话先选择平台和 ID', () => {
+  const p = panel()
+  const tree = p.render(p.Group)
   const headings = nodes(tree).filter(n => n.type === 'h3').map(text)
-  assert.deepEqual(headings.slice(0, 2), ['群聊通用设置', '选择群'])
-  find(p.render(p.Group), n => n.type === 'button' && text(n) === '所有群默认').props.onClick()
-  tree = p.render(p.Group)
-  const defaults = tree.children.find(n => n?.type === 'fragment')
-  assert.ok(defaults.children.some(n => n?.props?.title === '被叫到时怎么回'))
-  assert.ok(defaults.children.some(n => n?.props?.title === '一条消息怎么变成回复'))
-  assert.deepEqual(p.draft, before)
+  for (const label of ['群聊通用设置', '被叫到时怎么回', '一条消息怎么变成回复']) assert.ok(headings.includes(label))
+  find(tree, n => n.type === 'button' && text(n) === '单个会话').props.onClick()
+  const single = p.render(p.Group)
+  assert.ok(find(single, n => n.type === 'button' && text(n) === '配置').props.disabled)
 })
 
 test('通用规则只改通用字段，不覆盖单群选择；回复页不再混入群叫醒规则', () => {

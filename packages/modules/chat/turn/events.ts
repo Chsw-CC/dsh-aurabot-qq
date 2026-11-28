@@ -1,3 +1,4 @@
+import { withChatSettings } from '../context/settings.ts'
 import { ownerId } from '../../../../src/core/config/owners.ts'
 import { isGroupRoom } from '../../../../src/core/bot/room.ts'
 import { sessionKey, assistantReplyText, SOURCE_KIND } from '../context/context.ts'
@@ -60,7 +61,7 @@ export function createTurnEvents({
       recordSessionUsage(key, chatId, event, sessionTarget.get(key))
     } catch {}
     return personaScope.run(sessionPersona.get(key) || pnow(), () =>
-      onPersonaSessionEvent(key, chatId, event),
+      withChatSettings(chatId, () => onPersonaSessionEvent(key, chatId, event)),
     )
   }
 

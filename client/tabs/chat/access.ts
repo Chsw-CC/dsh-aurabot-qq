@@ -6,6 +6,7 @@ import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, u
 import { PersonMemoryReset } from '../persona/persona-graph.ts'
 import { NoticeWorkspaces } from '../persona/persona.ts'
 
+import { chatSettingsKey, roomSettings, roomSettingsDiff } from '../../../src/chat/policy/room-settings.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'
 
 function OwnersField({ draft, setDraft }) {
@@ -179,7 +180,7 @@ function PrivatePermissions({ st, toast, reload }) {
   )
 }
 
-function GroupPermissions({ st, toast, reload, go }) {
+function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   const [input, setInput] = useState('')
   const { busy, apply } = usePermissionSave(toast, reload)
   const id = input.trim()
@@ -187,6 +188,7 @@ function GroupPermissions({ st, toast, reload, go }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。无需另外添加白名单。' },
       h(Btn, { kind: 'primary', onClick: () => go('group') }, '打开群聊设置'),
+      h('details', null, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft, setSection: () => go('group') })),
       h('details', { style: { marginTop: 16 } },
         h('summary', { style: { cursor: 'pointer' } }, '直接编辑群白名单'),
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
@@ -408,15 +410,44 @@ function GroupOverrides({ draft, setDraft, setSection }) {
   )
 }
 
-function Group({ draft, setDraft, st, go }) {
+function Group({ draft, setDraft, st }) {
+  const [section, setSection] = useState('all')
+  const [platform, setPlatform] = useState('')
+  const [channel, setChannel] = useState('')
+  const [editing, setEditing] = useState('')
+  const prefix = /^(group|private|channel):(.*)$/.exec(channel.trim())
+  const kind = prefix?.[1] === 'private' ? 'private' : prefix?.[1] === 'channel' ? 'channel' : 'group'
+  const channelId = prefix ? prefix[2].trim() : channel.trim()
+  const key = platform.trim() && channelId ? chatSettingsKey({ platform: platform.trim(), type: kind, id: channelId }) : ''
+  const profiles = draft.chatRooms || {}
+  const label = key => JSON.parse(key).join(' / ')
+  const update = next => setDraft({ ...draft, chatRooms: { ...profiles, [editing]: roomSettingsDiff(draft, next) } })
+  const remove = () => {
+    const remaining = { ...profiles }
+    delete remaining[editing]
+    setDraft({ ...draft, chatRooms: remaining })
+    setEditing('')
+  }
+  if (editing) return h('div', { className: 'ab-grid ab-chat-settings' },
+    h('div', { className: 'ab-flex' }, h(Btn, { small: true, onClick: () => setEditing('') }, '返回会话列表'),
+      h('strong', null, label(editing)), h('div', { className: 'ab-spacer' }), h(Btn, { small: true, disabled: !profiles[editing], onClick: remove }, '恢复共用配置')),
+    h(ChatSettingsForm, { draft: roomSettings(draft, editing), setDraft: update }))
+  return h('div', { className: 'ab-grid ab-chat-settings' },
+    h(Seg, { value: section, onChange: setSection, options: [{ value: 'all', label: '所有群默认' }, { value: 'single', label: '单个会话' }] }),
+    section === 'all' ? h(ChatSettingsForm, { draft, setDraft }) : h(Card, { title: '单独配置会话', desc: '选择平台并填写群号或频道 ID。可用 group:、channel: 或 private: 指定类型。未改动的配置跟随共用设置。' },
+      h('form', { className: 'ab-binding-form', onSubmit: event => { event.preventDefault(); if (key) setEditing(key) } },
+        h('label', null, '平台', h('input', { className: 'ab-input', list: 'ab-chat-platforms', required: true, value: platform, onChange: e => setPlatform(e.target.value) })),
+        h('datalist', { id: 'ab-chat-platforms' }, [...new Set((st.connections || []).map(row => row.platform).filter(Boolean))].map(p => h('option', { key: p, value: p }))),
+        h('label', null, '会话 ID', h('input', { className: 'ab-input', required: true, value: channel, placeholder: 'channel:general', onChange: e => setChannel(e.target.value) })),
+        h('button', { type: 'submit', className: 'ab-btn primary', disabled: !key }, '配置')),
+      Object.keys(profiles).map(key => h(Row, { key, label: label(key) }, h(Btn, { small: true, onClick: () => setEditing(key) }, '配置')))))
+}
+
+function ChatSettingsForm({ draft, setDraft }) {
   const f = useField(draft, setDraft)
-  // 两段：single = 单个群（沿用 GroupOverrides），all = 所有群默认
-  const [section, setSection] = useState('single')
   // 「更多设置（N 项）」子折叠卡：只直显少量高频项，其余收进来（复用 Card 的折叠不渲染 children）
   const more = (title, items) => (items.length ? h(Card, { title: (title || '更多设置') + '（' + items.length + ' 项）', collapsible: true, defaultOpen: false, className: 'ab-fold-sub' }, items) : null)
   return h('div', { className: 'ab-grid' },
-    h('div', { className: 'ab-flex', style: { marginBottom: 2 } },
-      h(Seg, { value: section, onChange: setSection, options: [{ value: 'single', label: '单个群' }, { value: 'all', label: '所有群默认' }] })),
     h(Card, { title: '群聊通用设置', desc: '允许 AI 聊天的群默认按这些规则接话；单个群另有设置的项目优先。' },
       h('div', { className: 'ab-grp-row' },
         h(Row, { label: '没人叫时主动插话', hint: '没人叫它、也没在聊天时，偶尔加入话题。' }, f.sw('group.proactiveEnabled', { on: draft.group.proactiveEnabled !== false, title: '没人叫时主动插话' })),
@@ -425,17 +456,6 @@ function Group({ draft, setDraft, st, go }) {
         h(Row, { label: '最多连续接话几次', hint: '聊起来后，没有人再次叫它时，最多继续回应几次。0 表示不继续接话。' }, f.range('group.engagedMax', 0, 10, 1, (v) => v + ' 次')),
       ),
       draft.group.interjectChance === 0 ? h('div', { className: 'ab-note warn' }, '概率为 0，不会主动插话；想继续接话，可以单独打开「聊起来后继续回应」。') : null),
-
-    section === 'single' ? h(Fragment, null,
-      h(GroupOverrides, { draft, setDraft, setSection: () => setSection('all') }),
-      h(Card, { title: '相关设置' },
-        h('p', { className: 'ab-desc' }, '群模式控制收到消息后是否回应。定时推送、表情制作等模块仍按各自开关和时段运行。'),
-        h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
-          h(Btn, { small: true, onClick: () => go('memory') }, '记忆总开关与清理'),
-          h(Btn, { small: true, onClick: () => go('modules') }, '管理模块'),
-          (st.modules || []).some(m => m.id === 'meme' && m.running && m.panel) ? h(Btn, { small: true, onClick: () => go('ext:meme') }, '表情制作与休息时段') : null)),
-    ) : null,
-    section === 'all' ? h(Fragment, null,
 
     // 其余通用设置按用途分组。
 
@@ -528,8 +548,6 @@ function Group({ draft, setDraft, st, go }) {
     ]),
 
     h(Card, { title: '群成员规则', collapsible: true, defaultOpen: false }, h(MemberFilter, { draft, setDraft })),
-
-    ) : null,
   )
 }
 

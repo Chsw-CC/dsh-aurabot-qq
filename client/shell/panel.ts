@@ -230,6 +230,7 @@ function AurabotPage() {
       if (changed(rest[k], baseline ? baseline[k] : undefined)) body[k] = rest[k]
     }
     // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销聊天命令。
+    if (changed(rest.chatRooms, baseline.chatRooms)) expected.chatRooms = baseline.chatRooms
     if (changed(rest.memberFilter, baseline.memberFilter)) { body.memberFilter = rest.memberFilter; expected.memberFilter = baseline.memberFilter }
     if (changed(allow?.groups, baseline.allow?.groups)) {
       body.allow = { groups: allow.groups }
@@ -423,7 +424,7 @@ function AurabotPage() {
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['group', 'merge', 'memberFilter', 'chat', 'files', 'forward'], model: ['model', 'modelConfirmed', 'chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['model', 'modelConfirmed', 'chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线

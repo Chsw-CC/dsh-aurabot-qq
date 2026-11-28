@@ -1,3 +1,5 @@
+import { chatSettingsScope } from '../context/settings.ts'
+import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { personaScope } from '../../../../src/persona/personas.ts'
 import { parseInbound } from './parse.ts'
@@ -48,7 +50,8 @@ export function createIncomingMessages({
   const { stats, logChat, refreshFriends, repliedToBot, sendSegments } = conversation
 
   function onMessage(session, quoteDeleted = false) {
-    return personaScope.run(pnow(), () => onPersonaMessage(session, quoteDeleted))
+    const run = () => personaScope.run(pnow(), () => onPersonaMessage(session, quoteDeleted))
+    return session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run()
   }
 
   async function onPersonaMessage(session, quoteDeleted: boolean) {
