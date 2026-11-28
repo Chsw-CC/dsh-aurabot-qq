@@ -3385,7 +3385,7 @@ export function apply(ctx, opts = {}) {
           if (verdict && verdict.ok && verdict.send === false) return false // 引擎决断：这条不说
           if (verdict && verdict.ok && verdict.text) finalText = verdict.text
         }
-        const r = await hub.deliver(String(to), finalText, { userText: '【系统提醒，不是主人说的话】（代发·经目的引擎决断）' })
+        const r = await hub.deliver(String(to), finalText, { userText: '【系统提醒，不是主人说的话】（代发·经目的引擎决断）', proactive: true, origin: 'speak-up' })
         // deliver 契约：一条都没发出去时返回 {failed>0} 或 undefined——都按「没发出」算
         return Boolean(r && (r.failed ?? 0) === 0)
       } finally {

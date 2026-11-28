@@ -216,27 +216,14 @@ test('mood.judge 在普通对话 userText 为空或 reply 为空时直接跳过�
   assert.equal(h.calls.length, 1)
 })
 
-test('interim 分段投递不触发心情判定，真实 hub 终稿与 receiveOwnerMessage 才触发', async (t) => {
-  const h = await createJudgeHarness(t)
-  // 1) mood 模块监听：final === false 直接跳过，final === true 正常判心情
-  h.activity({ kind: 'out', chatId: 'private:10001', reply: '先等我想想……', userText: '帮我看下', final: false })
-  await new Promise((r) => setTimeout(r, 30))
-  assert.equal(h.calls.length, 0)
-
-  h.activity({ kind: 'out', chatId: 'private:10001', reply: '想好啦！', userText: '帮我看下', final: true })
-  assert.equal(await waitUntil(() => h.calls.length === 1), true)
-  assert.ok(h.calls[0].text.includes('【对方（主人）说】\n帮我看下'))
-  assert.ok(h.calls[0].text.includes(`【你（${h.selfName()}）回】\n想好啦！`))
-
-  // 2) 真实 hub.deliver + receiveOwnerMessage 产出 onActivity 负载
+async function createHubMoodHarness(t, h, { brain = async () => '' } = {}) {
   const [{ createHub }, { createFakeDsh }, { makeTestIdentity }, { default: moodMod }] = await Promise.all([
     import('../src/chat/hub.js'),
     import('./helpers/fake-dsh.js'),
     import('./helpers/identity.js'),
     import('../src/modules/mood/index.js'),
   ])
-  h.calls.length = 0
-  const fake = createFakeDsh({ brain: async () => '' })
+  const fake = createFakeDsh({ brain })
   const hubDsh = { ...fake.ctx, llm: h.llm, get: (k) => (k === 'llm' ? h.llm : fake.ctx.get(k)) }
   const identity = makeTestIdentity('10001', 'qq')
   let hubActivityListener = null
@@ -262,10 +249,30 @@ test('interim 分段投递不触发心情判定，真实 hub 终稿与 receiveOw
       hubActivityListener?.(a)
     },
   })
+  const offSession = fake.ctx.on('session/event', (session, event) => hub.onSessionEvent(session, event))
   h.onCleanup(() => {
+    try { offSession?.() } catch {}
     try { hubModHandle?.dispose?.() } catch {}
     try { hub.dispose?.() } finally { fake.dispose() }
   })
+  return { hub, fake, observed }
+}
+
+test('interim 分段投递不触发心情判定，真实 hub 终稿与 receiveOwnerMessage 才触发', async (t) => {
+  const h = await createJudgeHarness(t)
+  // 1) mood 模块监听：final === false 直接跳过，final === true 正常判心情
+  h.activity({ kind: 'out', chatId: 'private:10001', reply: '先等我想想……', userText: '帮我看下', final: false })
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(h.calls.length, 0)
+
+  h.activity({ kind: 'out', chatId: 'private:10001', reply: '想好啦！', userText: '帮我看下', final: true })
+  assert.equal(await waitUntil(() => h.calls.length === 1), true)
+  assert.ok(h.calls[0].text.includes('【对方（主人）说】\n帮我看下'))
+  assert.ok(h.calls[0].text.includes(`【你（${h.selfName()}）回】\n想好啦！`))
+
+  // 2) 真实 hub.deliver + receiveOwnerMessage 产出 onActivity 负载
+  h.calls.length = 0
+  const { hub, observed } = await createHubMoodHarness(t, h)
 
   await hub.pushToSession({ chatId: 'private:10001', kind: 'private', userId: '10001', groupId: '', nickname: '主人' }, [{ type: 'text', text: '准备' }], '10001')
   await hub.receiveOwnerMessage('private:10001', { text: '帮我查一下状态', via: 'cli' })
@@ -333,4 +340,64 @@ test('角色反转反例：自己说的「今天不许找理由往后拖」归�
   assert.ok(selfSection.includes('今天不许找理由往后拖'))
   assert.ok(!selfSection.includes('好困啊，今天先偷懒不写了吧'))
   assert.match(system, /严禁把【你（[^】]+）回】里的/)
+})
+
+test('真实 hub 主动搭话路径无需系统提醒前缀即显式标记 speak-up 并传给 mood.judge', async (t) => {
+  const h = await createJudgeHarness(t)
+  const self = h.selfName()
+  const { hub, observed } = await createHubMoodHarness(t, h, {
+    brain: async ({ text }) => (String(text).includes('小闹钟') ? '小闹钟响啦，该喝水咯~' : '在干嘛呀，记得喝水~'),
+  })
+
+  // 1) hub.deliver 显式 proactive: true（无【系统提醒 前缀）
+  await hub.deliver('private:10001', '主动来找你聊两句', { proactive: true, userText: '自定义主动触发文案' })
+  const deliverEvt = observed.filter((a) => a.kind === 'out').at(-1)
+  assert.equal(deliverEvt.final, true)
+  assert.equal(deliverEvt.proactive, true)
+  assert.equal(deliverEvt.origin, 'speak-up')
+  assert.equal(await waitUntil(() => h.calls.length === 1), true)
+  assert.ok(h.calls[0].text.includes(`【你（${self}）主动对主人说】\n主动来找你聊两句`))
+  assert.ok(!h.calls[0].text.includes('【对方（主人）说】'))
+
+  // 2) hub.runTurnInChat（主动回合：无前缀 userText）走 turn/end -> sendLast -> deliver -> onActivity -> mood.judge
+  await hub.runTurnInChat('private:10001', '定时问候触发词', { noTools: true, userText: '无前缀主动触发' })
+  const turnEvt = observed.filter((a) => a.kind === 'out').at(-1)
+  assert.equal(turnEvt.final, true)
+  assert.equal(turnEvt.proactive, true)
+  assert.equal(turnEvt.origin, 'speak-up')
+  assert.equal(await waitUntil(() => h.calls.length === 2), true)
+  assert.ok(h.calls[1].text.includes(`【你（${self}）主动对主人说】\n在干嘛呀，记得喝水~`))
+  assert.ok(!h.calls[1].text.includes('【对方（主人）说】'))
+
+  // 3) hub.pushProactiveToSession（小闹钟/主动推送）走 turn/end -> deliver -> onActivity -> mood.judge
+  await hub.pushProactiveToSession(
+    { chatId: 'private:10001', kind: 'private', userId: '10001', groupId: '', nickname: '主人' },
+    [{ type: 'text', text: '小闹钟到点啦' }],
+    '',
+    { proactiveCause: 'reminder' },
+  )
+  assert.equal(await waitUntil(() => observed.filter((a) => a.kind === 'out').length >= 3), true)
+  const pushEvt = observed.filter((a) => a.kind === 'out').at(-1)
+  assert.equal(pushEvt.final, true)
+  assert.equal(pushEvt.proactive, true)
+  assert.equal(pushEvt.origin, 'speak-up')
+  assert.equal(await waitUntil(() => h.calls.length === 3), true)
+  assert.ok(h.calls[2].text.includes(`【你（${self}）主动对主人说】\n小闹钟响啦，该喝水咯~`))
+  assert.ok(!h.calls[2].text.includes('【对方（主人）说】'))
+})
+
+test('普通对话即使对方文本以【系统提醒开头，也按显式 user 归因而非 speak-up', async (t) => {
+  const h = await createJudgeHarness(t)
+  const self = h.selfName()
+  const { hub, observed } = await createHubMoodHarness(t, h)
+
+  await hub.deliver('private:10001', '哈哈逗我玩呢', { own: true, userText: '【系统提醒】开个玩笑' })
+  const evt = observed.filter((a) => a.kind === 'out').at(-1)
+  assert.equal(evt.final, true)
+  assert.equal(evt.proactive, false)
+  assert.equal(evt.origin, 'user')
+  assert.equal(await waitUntil(() => h.calls.length === 1), true)
+  assert.ok(h.calls[0].text.includes('【对方（主人）说】\n【系统提醒】开个玩笑'))
+  assert.ok(h.calls[0].text.includes(`【你（${self}）回】\n哈哈逗我玩呢`))
+  assert.ok(!h.calls[0].text.includes('主动对'))
 })

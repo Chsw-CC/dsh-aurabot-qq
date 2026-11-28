@@ -2505,7 +2505,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // Purpose relies on the shared runner to clean its reply and apply the tool restriction.
       if (typeof transformReply === 'function' || noTools === true) return finish(deferredProactive('shared-context-changed'))
       if (!chat?.chatId) return finish({ ok: false, reason: route?.reason || 'no-route', error: '当前没有可用的主动搭话账号' })
-      return withDefaultQqWork(chat.chatId, () => pushToSession(chat, content, senderId, ordinaryOpts), rejectPausedQq)
+      return withDefaultQqWork(chat.chatId, () => pushToSession(chat, content, senderId, { ...ordinaryOpts, proactive: true }), rejectPausedQq)
     }
     const delivery = resolveSharedDelivery(route, scope)
     if (!delivery.ok) return finish(delivery)
@@ -4842,7 +4842,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     lastChatAt = Date.now()
     if (parseChatId(chatId)?.kind === 'private') touchPrivateAt(chatId, lastChatAt)
     if (isOwnerPrivateChat(ownerRef(), chatId)) lastBotToOwner = { at: Date.now(), text: sentItems.filter((i) => i.kind === 'text' || i.kind === 'voice').map((i) => i.value).join('\n') }
-    onActivity?.({ kind: 'out', chatId, reply: text, userText: opts.userText || '', final: !opts.interim })
+    const proactive = opts.origin ? opts.origin === 'speak-up' : Boolean(opts.proactive || opts.proactiveCause)
+    const origin = opts.origin || (proactive ? 'speak-up' : 'user')
+    onActivity?.({ kind: 'out', chatId, reply: text, userText: opts.userText || '', final: !opts.interim, proactive, origin })
     return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), sentCount, ...receipt, ...(degraded ? { degraded } : {}) }
   }
 
@@ -5027,6 +5029,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const suppressDelivery = Boolean(st.suppressDelivery)
       st.suppressDelivery = st.pendingSuppressDelivery || false
       st.pendingSuppressDelivery = false
+      const proactive = Boolean(st.proactive)
+      st.proactive = st.pendingProactive || false
+      st.pendingProactive = false
       const onTurnEnd = st.onTurnEnd
       st.onTurnEnd = st.pendingOnTurnEnd || null
       st.pendingOnTurnEnd = null
@@ -5070,7 +5075,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // 发完再放开：发送期间来的消息也攒到下一段。
       // 没有中间段在发的时候就走原来的路径（同步开始、release 跟着这一条走），时序和以前一模一样；
       // 只有前面真有中间段没发完时才排队，保证最后一段一定是最后一条（#214 review）。
-      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, userText: st.lastText || '', own: true, onDelivered, fromThinking, incomingReply: Boolean(turnToken) })
+      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, userText: st.lastText || '', own: true, onDelivered, fromThinking, incomingReply: Boolean(turnToken), ...(proactive ? { proactive: true, origin: 'speak-up' } : {}) })
         .then((result) => {
           try {
             onTurnEnd?.({
@@ -7457,6 +7462,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // 目的回合必须这么做——它的原始输出末尾带「内部备忘」，直接发出去就泄到聊天里了。
       if (queuedNextTurn) st.pendingSuppressDelivery = Boolean(opts.suppressDelivery)
       else st.suppressDelivery = Boolean(opts.suppressDelivery)
+      if (queuedNextTurn) st.pendingProactive = Boolean(opts.proactive || opts.proactiveCause)
+      else st.proactive = Boolean(opts.proactive || opts.proactiveCause)
     }
     // 给调用方一个「这一轮真的结束了」的回执（小闹钟失败重试用）；不改没有回执的旧路径。
     if (onTurnEnd) {
@@ -7597,7 +7604,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         const cur = map().chats[id]
         const key = cur?.sessionId ? sessionKey(cur.sessionId) : ''
         const st = key ? turnState.get(key) : null
-        if (st) { st.suppressDelivery = false; st.pendingSuppressDelivery = false }
+        if (st) {
+          st.suppressDelivery = false; st.pendingSuppressDelivery = false
+          st.proactive = false; st.pendingProactive = false
+        }
       } catch (error) { log.debug('超时清理 suppress 标记失败：', error.message) }
       settle({ ok: false, reason: 'timeout' })
       if (turnToken) release(id, turnToken)
@@ -7615,6 +7625,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         queryText: userText || '',
         turnToken,
         suppressDelivery,
+        proactive: kind !== 'user',
         // 这一轮不插话、不合并、不改写；只等它结束拿结局
         onTurnEnd: (r) => {
           // suppressDelivery：原文交回调用方，它自己清洗、自己选载体投递。

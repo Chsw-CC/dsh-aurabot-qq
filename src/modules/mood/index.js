@@ -40,9 +40,13 @@ export default {
       const cfg = api.config()
       if (a.kind === 'in' && a.text) mood.observe(a.text, speakerLabel(a, cfg), { direct: a.direct, owner: a.owner, chatId: a.chatId })
       if (a.kind === 'silent' && a.text && cfg.mood.judge) mood.observe(a.text, speakerLabel(a, cfg), { silent: true, chatId: a.chatId })
-      // 模型判心情（开了才判）：系统提醒开头的是她自己主动找人
+      // 模型判心情（开了才判）：优先依据上游显式标记 origin/proactive，仅缺失时兼容「【系统提醒」前缀
       if (a.kind === 'out' && a.final !== false && a.reply && !String(a.chatId).startsWith('system:')) {
-        const speakUp = String(a.userText).startsWith('【系统提醒')
+        const speakUp = a.origin != null
+          ? a.origin === 'speak-up'
+          : typeof a.proactive === 'boolean'
+            ? a.proactive
+            : String(a.userText).startsWith('【系统提醒')
         mood.judge({ userText: a.userText, reply: a.reply, who: parseChatId(a.chatId)?.kind === 'group' ? '群里的人' : isOwnerPrivateChat(api.core.identity, a.chatId) ? cfg.ownerName || '主人' : '对方', origin: speakUp ? 'speak-up' : 'user', chatId: a.chatId }).catch(() => {})
       }
     })

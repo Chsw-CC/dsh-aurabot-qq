@@ -878,7 +878,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
           const cred = friend ? null : engineCredential() // 朋友各有各的账本，仍走引擎自己直投
           // 不带 own:true：这条是别处（目的回合）发的，hub 只把「实际成功发出」的文本记进 saidElsewhere，
           // 主人在 QQ 私聊回复时补进她的上下文（#133 同款桥接；#211 review 后改为按真发出结果记）。
-          const deliverOpts = { userText: MOOD_PREFIX }
+          const deliverOpts = { userText: MOOD_PREFIX, proactive: true, origin: 'speak-up' }
           if (cred) { deliverOpts.enginePolicy = cred; deliverOpts.enginePolicyName = 'purpose' }
           const to = chatIdOf(cfg, friend)
           if (!to) {
@@ -1266,7 +1266,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       // 旧宿主没有这个入口：退回系统会话，但提示词里已经给了真实静默分钟数（见 maybeNudge 的说明）。
       const raw = await hub.runSystemTurn('purpose-nudge', '主动搭话（追问）', prompt, { timeoutMs: 120000, noTools: true })
       const text = cleanReply(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
-      if (text) await hub.deliver(chatId, text, { userText: MOOD_PREFIX }) // 不带 own:true，hub 桥接进下次对话
+      if (text) await hub.deliver(chatId, text, { userText: MOOD_PREFIX, proactive: true, origin: 'speak-up' }) // 不带 own:true，hub 桥接进下次对话
       return text ? 'sent' : 'silent'
     }
     // 在真私聊里生成：回复由 hub 的 turn/end 正常落地（logChat + saidElsewhere + 心情链路全复用），

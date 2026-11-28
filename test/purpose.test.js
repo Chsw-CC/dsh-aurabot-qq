@@ -440,7 +440,7 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
   const { prompt } = hub.turns[0]
   assert.match(prompt, /游泳/)
   assert.doesNotMatch(prompt, /辞职|八卦|日记|主人/)
-  assert.deepEqual(hub.delivered, [{ chatId: `private:${FRIEND}`, text: '游泳学得怎么样啦', opts: { userText: '【系统提醒，不是主人说的话】（她主动找你）' } }])
+  assert.deepEqual(hub.delivered, [{ chatId: `private:${FRIEND}`, text: '游泳学得怎么样啦', opts: { userText: '【系统提醒，不是主人说的话】（她主动找你）', proactive: true, origin: 'speak-up' } }])
 })
 
 test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我是…」人格目标）', async () => {
