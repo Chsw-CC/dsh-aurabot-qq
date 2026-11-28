@@ -657,7 +657,7 @@ export interface PluginModule<C = any> {
   version?: string
   description?: string
   /** adapter = 适配器插件。 */
-  kind?: 'plugin' | 'adapter'
+  kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置（适配器默认 true）。 */
   reusable?: boolean
   reloadOnConfig?: boolean

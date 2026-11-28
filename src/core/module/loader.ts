@@ -22,7 +22,7 @@ export interface ModuleDef {
   api?: number
   /** 插件类型：`plugin` 普通插件 / `adapter` 适配器插件。 */
   packageDir?: string
-  kind?: 'plugin' | 'adapter'
+  kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置；适配器默认 true。 */
   reusable?: boolean
   panel?: string

@@ -304,5 +304,8 @@ export function apply(ctx, config) {
       return out
     },
   }) : []))
-  return { ...gen, listPaintings, paintingPath }
+  return { ...gen, listPaintings, paintingPath, async testService() {
+    const images = await ctx.llm.generateImage('白色背景上的蓝色圆点', { count: 1 })
+    if (!images?.length) throw Error('没有收到生成的图片')
+  } }
 }

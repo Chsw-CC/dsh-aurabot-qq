@@ -18,7 +18,7 @@ export interface ModuleManifest {
   description: string
   category: string
   /** 插件类型：普通插件 `plugin`，适配器插件 `adapter`（市场/面板据此分组）。 */
-  kind: 'plugin' | 'adapter'
+  kind: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置。适配器默认允许（同平台多账号），普通插件默认单实例。 */
   reusable: boolean
   platforms: string[]
@@ -116,7 +116,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       version: str(pkg.version, '0.0.0'),
       description: str(pkg.description),
       category: str(aurabot.category, 'other'),
-      kind: str(aurabot.kind) === 'adapter' ? 'adapter' : 'plugin',
+      kind: aurabot.kind === 'adapter' || aurabot.kind === 'service' ? aurabot.kind : 'plugin',
       reusable: aurabot.reusable === true,
       platforms: strings(aurabot.platforms, ['*']),
       capabilities: strings(aurabot.capabilities),

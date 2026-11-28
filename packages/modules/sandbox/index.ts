@@ -11,8 +11,8 @@ export const description = '通过本地 Satori 连接测试指令、插件与 A
 export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
-  const platform = settings.platform || 'sandbox'
-  const server = createSandboxServer({ ...settings, ...consoleNetwork(ctx.root.config.consoleNetwork), log: message => ctx.logger.info(message) })
+  const platform = 'sandbox'
+  const server = createSandboxServer({ ...settings, platform, ...consoleNetwork(ctx.root.config.consoleNetwork), log: message => ctx.logger.info(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''

@@ -1,3 +1,4 @@
+import { syncOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
@@ -44,6 +45,7 @@ export const description = '长期记忆：记事、想起、每日整理、小�
 
 export const tab = 'memory'
 export const Config = Schema.object({
+  registerCommands: Schema.boolean().default(false).title('注册记忆指令'),
   middlewareEnabled: Schema.boolean().default(true).title('解析私聊中的记忆请求'),
 })
 
@@ -102,6 +104,12 @@ export function apply(ctx, config) {
     has: (_, k) => k !== NATIVE_MEMORY_VIEW && (k in extra || k in current()),
   })
   memory.list('') // 启动时完成旧 JSON 迁移，不必等第一条聊天或打开面板。
+  const syncOwners = () => syncOwnerFacts(ctx, storeOf)
+  syncOwners()
+  ctx.on('bot/online', syncOwners)
+  ctx.on('config', (next, before) => {
+    if (JSON.stringify([next.owners, next.persona, next.memory?.enabled, next.debug]) !== JSON.stringify([before.owners, before.persona, before.memory?.enabled, before.debug])) syncOwners()
+  })
   registerNativePreview?.(({ personaId, chatId }, page) => {
     const cfg = ctx.root.config
     if (!cfg.memory.enabled) return null

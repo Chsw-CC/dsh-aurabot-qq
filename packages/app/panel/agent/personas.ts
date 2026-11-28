@@ -116,7 +116,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const { platform, botId, type, id, persona } = await readBody(req)
     if (typeof platform !== 'string' || !platform.trim() || platform.length > 128 ||
         (botId !== undefined && (typeof botId !== 'string' || botId.length > 256)) ||
-        (type !== undefined && !['private', 'group', 'channel'].includes(type)) ||
+        (type !== undefined && !['private', 'group', 'channel', 'user'].includes(type)) ||
         (type ? typeof id !== 'string' || !id.trim() || id.length > 512 : id !== undefined))
       return { ok: false, message: '请选择平台并填写有效的目标' }
     if (persona !== null && (typeof persona !== 'string' || safeId(persona) !== persona || !readPersona(persona)))

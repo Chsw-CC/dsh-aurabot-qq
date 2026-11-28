@@ -214,5 +214,8 @@ ctx.setInterval(3600_000, () => autoClaimOnce(ctx.root.config, { log: ctx.logger
 
 ctx.provide('voice', { speak, edgeInstalled })
 ctx.provide('tts', { speak: async (text: string) => String((await speak(text))?.file ?? '') })
-return { speak, edgeInstalled }
+  return { speak, edgeInstalled, async testService() {
+  const { file } = await speak('你好，今天晴天。')
+  if (!readFileSync(file).length) throw Error('没有收到合成的语音')
+} }
 }

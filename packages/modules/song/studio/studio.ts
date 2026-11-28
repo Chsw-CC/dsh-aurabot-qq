@@ -459,7 +459,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     if (!existsSync(input)) throw new Error('要变声的音频不存在')
     const p = P()
     const voices = listVoices(p.models)
-    if (!voices.length) throw new Error('翻唱里还没有导入音色模型：面板「翻唱」页导入 .pth / zip')
+    if (!voices.length && !local?.active('song')) throw new Error('翻唱里还没有导入音色模型：面板「翻唱」页导入 .pth / zip')
     const v = (voice ? voices.find((x) => x.id === voice) : voices.find((x) => x.id === cfg().voice)) || voices[0]
     const dir = outDir || join(work(), 'speech-rvc')
     mkdirSync(dir, { recursive: true })

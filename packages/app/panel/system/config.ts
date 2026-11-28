@@ -6,7 +6,7 @@ import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-fi
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview, connections }) {
+export function registerConfigRoutes({ bootId, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
 
   // JSON Pointer（RFC 6901）小工具：保存回执按 /voice/enabled 这类路径逐字段确认（方案 §2.2）。
@@ -145,6 +145,7 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
     log.info(
       `设置已保存｜总开关 ${getConfig().enabled ? '开' : '关'}｜调试 ${getConfig().debug ? '开' : '关'}`,
     )
+    await waitPlugins()
     await mods.sync().catch(() => {})
     if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork) && getConfig().modules.sandbox?.enabled !== false) await mods.reload('sandbox')
     // 模块启停 / 生图开关变化后工具清单可能变了：已挂载的会话重新挂一遍

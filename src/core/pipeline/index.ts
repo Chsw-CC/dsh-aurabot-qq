@@ -85,11 +85,13 @@ export class Pipeline {
   }
 
   /** 已注册指令（按主名去重）；给了会话就只列它能用的。 */
-  list(session?: PipelineSession): CommandInfo[] {
+  list(session?: PipelineSession, instance?: string): CommandInfo[] {
     const out = new Map<string, CommandInfo>()
     for (const [name, entry] of this.commands) {
       const primary = entry.primary || name
       if (out.has(primary)) continue
+      const owner = this.commands.get(primary) ?? entry
+      if (instance && (owner.instance ?? owner.module) !== instance) continue
       const info = this.infoOf(primary)
       if (session && !(this.matches(primary, session) && this.allowed(session, info))) continue
       out.set(primary, info)

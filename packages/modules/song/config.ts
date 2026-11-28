@@ -1,6 +1,7 @@
 import { Schema } from '../../sdk/index.ts'
 
 export const config = Schema.object({
+  registerCommands: Schema.boolean().default(false).title('注册点歌指令'),
   enabled: Schema.boolean().default(false).description('开放点歌'),
   ownerOnly: Schema.boolean().default(true).description('仅主人和已授权用户可以点歌'),
   root: Schema.string().default('').description('制作环境目录'),

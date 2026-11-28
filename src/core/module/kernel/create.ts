@@ -1,3 +1,5 @@
+import { instanceSettings } from '../../config/plugin-settings.ts'
+import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, watch } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -107,8 +109,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
 
-  const { status, summarizeModules } = createModuleCatalog({ live, errors, routes, userSeen, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
-    commandsOf: (id) => (core.pipeline?.list?.() ?? []).filter(c => c.module === id).map(c => c.name) })
+  const probes = serviceHealth(live, getConfig)
+  const { status, summarizeModules } = createModuleCatalog({ serviceState: probes.state, live, errors, routes, userSeen, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+    commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
   const { buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, log, note)
 
@@ -174,17 +177,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     try { Promise.resolve(fn()).catch(failed) } catch (error) { failed(error) }
   }
 
-  /** Config Schema → 面板字段与默认值；官方插件额外挂 registerCommands 开关（默认关）。 */
-  function prepareDef(def, source) {
-    if (isSchema(def.config)) {
-      def = { ...def, settings: def.config.toSettings(), defaults: def.config.defaults() }
-    }
-    if (source !== 'builtin' || def.settings?.some((f) => f?.key === 'registerCommands')) return def
-    return {
-      ...def,
-      defaults: { registerCommands: false, ...(def.defaults || {}) },
-      settings: [...(def.settings || []), { key: 'registerCommands', type: 'boolean', label: '注册指令（默认关，打开后本插件的 ctx.command 才生效）' }],
-    }
+  function prepareDef(def) {
+    return isSchema(def.config)
+      ? { ...def, settings: def.config.toSettings(), defaults: def.config.defaults() }
+      : def
   }
 
   // ---------- 启动 / 停止 ----------
@@ -192,8 +188,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (disposed || !isEnabled(def.id) || (def.kind === 'adapter' && getConfig().enabled === false)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
+    if (!instance && def.kind === 'adapter' && modCfg(id).baseDisabled) return null
     const key = instance ? instanceKey(id, instance) : id
-    def = prepareDef(def, source)
+    def = prepareDef(def)
     const rec: ModuleRecord = {
       key,
       moduleId: id,
@@ -420,6 +417,30 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         for (const key of errors.keys()) if (key === id || key.startsWith(id + '@')) errors.delete(key)
         continue
       }
+      if (modCfg(id).baseDisabled) {
+        let def = want === 'builtin' ? builtinDefs.get(id) : definitions.get(id)
+        if (want === 'user' && u && (!def || userSeen.get(id)?.stamp !== stampOfTarget(u))) {
+          try {
+            const imported = await loadDefinition(importer, u)
+            def = prepareDef(imported.def)
+            definitions.set(id, def)
+            if (isSchema(def.config)) fields.set(id, def.config.toSettings())
+            else if (u.manifest) fields.set(id, u.manifest.settings)
+            userSeen.set(id, { ...u, stamp: imported.stamp })
+            clearInstanceSeen(id)
+          } catch (error) {
+            stopModule(id, { quiet: true })
+            errors.set(id, { source: 'user', at: Date.now(), message: String(error.message || error) })
+            continue
+          }
+        }
+        if (def?.kind === 'adapter') {
+          if (rec) stop(id, { quiet: true })
+          errors.delete(id)
+          await syncInstances(id, users)
+          continue
+        }
+      }
       if (want === 'builtin') {
         if (rec && rec.source === 'builtin') { await syncInstances(id, users); continue }
         if (hasModule(id)) stopModule(id)
@@ -462,11 +483,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   async function syncInstances(id, users) {
     const rec = live.get(id)
-    const def = rec?.def || builtinDefs.get(id)
+    const def = rec?.def || definitions.get(id) || builtinDefs.get(id)
     const u = users.find((x) => x.id === id)
-    const reusable = Boolean(def?.reusable)
-    const source = rec?.source
-    const wanted = reusable && isEnabled(id) && source ? instancesOf(id).filter((item) => item.enabled) : []
+    const source = rec?.source ?? wanted(id, users)
+    const reusable = source === 'user' ? Boolean(def?.reusable ?? u?.manifest?.reusable) : Boolean(def?.reusable)
+    const enabledInstances = reusable && isEnabled(id) && source ? instancesOf(id).filter((item) => item.enabled) : []
     for (const key of errors.keys()) {
       if (key.startsWith(id + '@') && !instancesOf(id).some(item => item.enabled && instanceKey(id, item.id) === key)) {
         errors.delete(key)
@@ -477,17 +498,17 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     for (const key of [...live.keys()]) {
       const running = live.get(key)
       if (!running || key === id || running.moduleId !== id) continue
-      if (wanted.some((item) => instanceKey(id, item.id) === key)) continue
+      if (enabledInstances.some((item) => instanceKey(id, item.id) === key)) continue
       stop(key, { quiet: true })
       instanceSeen.delete(key)
       errors.delete(key)
       log.info(`模块「${id}」实例 ${running.instance} 已按配置移除`)
     }
     // 2) 该有的实例：没跑 / 配置改过（含代码重载后 instanceSeen 被清空）→ 启动
-    for (const item of wanted) {
+    for (const item of enabledInstances) {
       if (disposed || resyncRequested) return
       const key = instanceKey(id, item.id)
-      const snapshot = JSON.stringify(item.config || {})
+      const snapshot = JSON.stringify(instanceSettings(getConfig().ext?.[id], fields.get(id) || def?.settings || [], item.id))
       const running = live.get(key)
       if (running && running.source === source && instanceSeen.get(key) === snapshot) continue
       if (!running && errors.get(key)?.service && !dependencies.ready(key) && instanceSeen.get(key) === snapshot) continue
@@ -552,6 +573,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (!changed && !force.includes(id)) continue
       // 有实例的模块：改配置（改实例、加实例、删实例、改主配置里的 token）必须让实例重连，
       // 否则面板上明明改了、实际还在用旧参数跑。
+      const withoutInstances = value => { const { instances, ...base } = isObj(value) ? value : {}; return base }
+      if (!force.includes(id) && (modCfg(id).baseDisabled || JSON.stringify(withoutInstances(beforeExt[id])) === JSON.stringify(withoutInstances(nextExt[id])))) {
+        await sync()
+        continue
+      }
       const runningInstance = [...live.values()].some((rec) => rec.moduleId === id && rec.key !== id)
       if (runningInstance || instancesOf(id).length) {
         await reload(id).catch(() => {})
@@ -696,7 +722,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
       }
     },
-    adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
+    testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
     stopDisabled,
     stop: (id, options) => stopModule(id, options),

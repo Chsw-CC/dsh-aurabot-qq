@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
 import { moduleDefaults } from './module-defaults.ts'
 import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
 import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
@@ -29,6 +31,25 @@ export function registerModuleRoutes({
     list: mods.status(),
     prompt: mods.promptFor(''),
   }))
+  route('/modules/service-test', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const { id, account } = await readBody(req)
+    const result = await mods.testService(id, account)
+    return { ...result, modules: mods.status() }
+  })
+  route('/modules/instance/copy', async req => {
+    const { id, instance } = await readBody(req)
+    const mod = mods.status().find(m => m.id === id)
+    if (req.method !== 'POST' || !mod?.reusable || mod.kind === 'adapter') return { ok: false, message: '请选择可复用插件，机器人请从平台页添加。' }
+    const cfg = getConfig()
+    const old = cfg.ext[id] || {}
+    const rows = old.instances || []
+    if (instance && !rows.some(row => row.id === instance)) return { ok: false, message: '原实例已移除' }
+    const key = 'copy-' + randomUUID().slice(0, 8)
+    const config = structuredClone({ ...mod.defaults, ...instanceSettings(old, mod.settings, instance) })
+    setConfig({ ...cfg, ext: { ...cfg.ext, [id]: { ...old, instances: [...rows, { id: key, enabled: false, config }] } } })
+    return { ok: true, instance: key }
+  })
   route('/modules/community', async (req) => {
     try {
       return { ok: true, ...(await community.list({ force: query(req).force === '1' })) }

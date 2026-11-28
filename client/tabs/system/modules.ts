@@ -10,6 +10,9 @@ import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h, useField } fr
 const MOD_STATE = (m) => {
   if (m.safeSkipped) return { cls: 'dim', text: '安全模式，没加载' }
   if (!m.enabled) return { cls: 'dim', text: '关着' }
+  if (m.running && m.serviceState) return m.serviceState === 'ready'
+    ? { cls: 'ok', text: '服务测试通过' }
+    : { cls: 'warn', text: m.serviceState === 'failed' ? '服务测试失败' : '服务待验证' }
   if (m.running === 'user' && m.builtin) return { cls: 'mine', text: '用的是你的版本' }
   if (m.running === 'user') return { cls: 'mine', text: '在跑' }
   if (m.running === 'builtin' && m.fallback) return { cls: 'warn', text: '你的版本没加载成功，先用内置的' }
@@ -432,40 +435,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
   return h(PanelBoundary, null, h(Comp, { settings, draftSettings, setSettings, save, toast, reload }))
 }
 
-/**
- * 可复用插件的实例列表（ext.<id>.instances）。
- *
- * 一份代码多份配置：每个实例自己一套参数，宿主按 instances 逐个 apply。
- * 没填的字段沿用主配置——所以这里只在实例上写「和主配置不一样」的值。
- */
-function InstanceEditor({ m, settings: parent, instances, setInstances, toast, reload }) {
-  const settings = m.settings || []
-  const setOne = (index, patch) => setInstances(instances.map((item, i) => (i === index ? { ...item, ...patch } : item)))
-  const patch = (index, key, value) => setOne(index, { config: { ...(instances[index].config || {}), [key]: value } })
-  const add = () => {
-    const id = 'bot-' + crypto.randomUUID().slice(0, 8)
-    setInstances([...instances, { id, enabled: true, config: {} }])
-  }
-  const field = (item, index, s) => h(SchemaField, {
-    field: s, value: item.config?.[s.key] ?? (s.type === 'password' ? '' : parent[s.key]), saved: item.config?.[s.key + 'Set'],
-    onChange: value => patch(index, s.key, value),
-  })
-  return h(Card, { title: '实例', desc: '这份插件可以同时跑多份配置：每个实例一套参数，互不影响（适配器多账号就靠它）' },
-    instances.length
-      ? instances.map((item, index) => h('div', { key: String(item.id), className: 'ab-note', style: { marginBottom: 10 } },
-        h('div', { className: 'ab-flex' },
-          h('strong', null, '实例 · ' + item.id),
-          h(Switch, { on: item.enabled !== false, onChange: (v) => setOne(index, { enabled: v }) }),
-          h(Btn, { small: true, onClick: () => setOne(index, { config: {} }) }, '恢复实例默认值'),
-          h(Btn, { small: true, kind: 'danger', onClick: () => setInstances(instances.filter((_, i) => i !== index)) }, '删除')),
-        settings.filter(s => fieldVisible(s, { ...parent, ...item.config })).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(item, index, s))),
-        settings.length ? h('div', { className: 'ab-small ab-muted' }, '普通字段沿用主配置，凭据由各实例单独保存。') : null))
-      : h('div', { className: 'ab-small ab-muted' }, '还没有额外实例。上面那份是主实例；要同时跑第二个账号，就在下面加一个实例。'),
-    h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-      h(Btn, { small: true, onClick: add }, '添加实例')))
-}
-
-function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
+function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
@@ -474,6 +444,22 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
   // 实例列表整块替换：数组用点路径写会变成 {"0":…} 对象，不能走 setPath
   const instances = Array.isArray((draft.ext || {})[m.id]?.instances) ? draft.ext[m.id].instances : []
   const setInstances = (next) => setDraft((previous) => ({ ...previous, ext: { ...previous.ext, [m.id]: { ...(previous.ext || {})[m.id], instances: next } } }))
+  if (instance) {
+    const item = instances.find(row => row.id === instance)
+    if (!item) return h(Empty, { text: '该实例已移除' })
+    const values = { ...draftSettings, ...item.config }
+    const patch = changes => setInstances(instances.map(row => row.id === instance ? { ...row, ...changes } : row))
+    const runtime = m.instances?.find(row => row.id === instance)
+    const probe = async () => {
+      const result = await post('/modules/service-test', { id: runtime.key })
+      onModuleChange(result)
+      toast(result.message, result.ok ? 'ok' : 'err')
+    }
+    return h(Card, { title: '实例配置', right: m.serviceState && h(Btn, { small: true, disabled: !runtime?.running, onClick: probe }, runtime?.serviceState === 'ready' ? '重新测试服务' : '测试服务') }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
+      (m.settings || []).filter(s => fieldVisible(s, values)).map(s => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined },
+        h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
+          onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }))))
+  }
   const field = (s) => h(SchemaField, {
     field: s, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
     onChange: value => setSettings({ [s.key]: value }),
@@ -482,7 +468,6 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
     ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : '插件配置', desc: m.description, right: embedded && h('code', null, m.id) },
       (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
-    m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast, reload }) : null,
     m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }
 

@@ -89,7 +89,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.persona.bindings = Array.isArray(c.persona.bindings) ? c.persona.bindings.filter(row => row &&
     typeof row.platform === 'string' && row.platform && typeof row.persona === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(row.persona) &&
     (!row.botId || typeof row.botId === 'string') &&
-    (!row.type && !row.id || ['group', 'private', 'channel'].includes(row.type) && typeof row.id === 'string' && row.id)) : []
+    (!row.type && !row.id || ['group', 'private', 'channel', 'user'].includes(row.type) && typeof row.id === 'string' && row.id)) : []
   c.owners = ownersOf(raw || {})
   c.approvalNotify = bool(c.approvalNotify, true)
   c.notice = normalizeNotice(raw?.notice)

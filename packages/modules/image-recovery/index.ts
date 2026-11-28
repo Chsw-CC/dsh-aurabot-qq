@@ -1,3 +1,4 @@
+import { roomOf } from '../../../src/core/bot/room.ts'
 // Recover the NEXT turn after an explicit image-input moderation rejection.
 // Never retry the rejected request, delete attachments, or reset text history.
 export function isImageRejection(event) {
@@ -52,7 +53,7 @@ export function apply(ctx, config) {
   }
   let stopped = false, recovered = 0, omitted = 0
   const pending = new Map()
-  const owned = session => /^(?:private|group):/.test(ctx.chat.chatOfSession(session.id) || '')
+  const owned = session => Boolean(roomOf(ctx.chat.chatOfSession(session.id)))
   async function recover(session, job) {
     const lease = await query.observeSession(session.id, { projectionMode: 'none' })
     try {
@@ -93,7 +94,7 @@ export function apply(ctx, config) {
   const offCreated = ctx.harness.on('session/created', session => schedule(session))
   ctx.effect(() => { stopped = true; off(); offCreated() })
   for (const [chatId, entry] of Object.entries(ctx.chat.sessions()) as Array<[string, any]>) {
-    if (!/^(?:private|group):/.test(chatId)) continue
+    if (!roomOf(chatId)) continue
     const session = ctx.harness.sessions.get(entry.sessionId)
     if (session) schedule(session)
   }

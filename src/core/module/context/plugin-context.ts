@@ -224,10 +224,9 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   })
   const registerCommand = (signature: string, handler: (...args: any[]) => unknown, filter?: SessionFilter, meta: CommandOptions = {}) => {
     if (!pipeline) return () => {}
-    // 官方插件必须显式打开 registerCommands（默认 false）；社区插件不声明就照常注册。
     if (api.settings().registerCommands === false) return () => {}
     const parsed = parseSignature(signature)
-    const off = pipeline.command(parsed.name, handler as any, { authority: 1, ...meta, filter, module: api.id })
+    const off = pipeline.command(parsed.name, handler as any, { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId })
     api.onDispose(off)
     return off
   }

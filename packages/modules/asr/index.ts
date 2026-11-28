@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { resolve as probePath } from 'node:path'
+import { ROOT } from '../../../src/core/support/util/root.ts'
 import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { h } from '../../../src/core/message/element/element.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
+import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { Element } from '../../../src/types/core/element.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { readAudio } from '../../../src/core/message/media/audio-input.ts'
@@ -9,7 +13,10 @@ import { asrConfigured, transcribeAudio } from './cloud.ts'
 import { createRecognizer, type VoiceInput } from './recognize.ts'
 
 export const name = '语音识别'
-export const config = Schema.object({ enabled: Schema.boolean().default(true).description('转写收到的语音消息') })
+export const config = Schema.object({
+  enabled: Schema.boolean().default(true).description('转写收到的语音消息'),
+  registerCommands: Schema.boolean().default(false).title('注册 /asr 语音识别指令'),
+})
 
 interface Draft {
   platform: string
@@ -50,5 +57,32 @@ export function apply(ctx: PluginContext) {
       el.children = [h('translateVoice', {}, [h.text(result.text || '[语音未能识别，内容可能有误]')])]
     }
   })
-  return asr
+  if (ctx.config.registerCommands) {
+    const waiting = new Map<string, ReturnType<typeof setTimeout>>()
+    const keyOf = (s: SessionLike) => JSON.stringify([s.platform, s.bot.id, s.type, s.channelId, s.userId])
+    ctx.effect(() => { for (const timer of waiting.values()) clearTimeout(timer); waiting.clear() })
+    ctx.command('asr').alias('语音转文字').description('识别接下来发送的一条语音').action(async ({ session }) => {
+      if (!service.active()) return session.send('请先开启语音识别。')
+      const key = keyOf(session)
+      clearTimeout(waiting.get(key))
+      waiting.set(key, setTimeout(() => waiting.delete(key), 60000))
+      await session.send('请在一分钟内发送一条语音。')
+    })
+    ctx.middleware(async (incoming, next) => {
+      const session = incoming as unknown as SessionLike
+      const key = keyOf(session)
+      const timer = waiting.get(key)
+      const voice = timer && session.elements.find(el => el.type === 'voice')
+      if (!voice) return next()
+      clearTimeout(timer)
+      waiting.delete(key)
+      const transcript = voice.children.find(el => el.type === 'translateVoice')?.children
+        .filter(el => el.type === 'text').map(el => el.attrs.content).join('')
+      await session.send(transcript && !transcript.startsWith('[语音未能识别') ? '你是不是在说“' + transcript + '”？' : '这条语音没有识别出文字。')
+    })
+  }
+  return { ...asr, async testService() {
+    const result = await service.recognize({ read: async () => readFileSync(probePath(ROOT, 'assets/service-probe.wav')) })
+    if (!result.text.trim()) throw Error('测试语音没有得到转写文本。')
+  } }
 }

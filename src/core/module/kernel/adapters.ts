@@ -35,7 +35,7 @@ export function createAdapterCatalog(
     )
     for (const source of candidates()) {
       packages.delete(source.id)
-      const current = live.get(source.id)
+      const current = live.get(source.id) ?? [...live.values()].find(rec => rec.moduleId === source.id)
       if (current?.source === 'user') {
         if (current.def.kind === 'adapter') packages.set(source.id, describe(current.def))
         continue

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve as probePath } from 'node:path'
+import { ROOT } from '../../../src/core/support/util/root.ts'
 import { canDelegate } from '../../../src/chat/policy/rules/delegation.ts'
 import { createHash } from 'node:crypto'
 import { createSongStudio } from './studio/studio.ts'
@@ -92,5 +95,9 @@ export function apply(ctx) {
   installSongPanel(ctx, studio, request)
   const service = { ...studio, request: ({ target, ...options }) => request(options, target, () => true) }
   ctx.provide('sing', service)
-  return service
+  return { ...service, async testService() {
+    const file = probePath(ROOT, 'assets/service-probe.wav')
+    const output = await studio.convertSpeech(file)
+    if (!output || !readFileSync(output).length) throw Error('换声服务没有返回音频文件。')
+  } }
 }

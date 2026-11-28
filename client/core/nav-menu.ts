@@ -14,6 +14,13 @@ export function useNavMenu({ select, rename, add, toast }) {
   React.useLayoutEffect(() => {
     if (!menu) return
     const node = popup.current
+    if (editing) {
+      node.showModal()
+      const input = node.querySelector('input')
+      input.focus()
+      input.select()
+      return () => node.close()
+    }
     node.showPopover()
     const box = node.getBoundingClientRect()
     node.style.left = Math.max(6, Math.min(innerWidth - box.width - 6, menu.x)) + 'px'
@@ -28,7 +35,6 @@ export function useNavMenu({ select, rename, add, toast }) {
   }, [menu, editing])
 
   const events = (tab, plugin, rail = false) => {
-    if (!rail && !plugin) return {}
     const show = (anchor, x, y) => { setEditing(false); setMenu({ tab, plugin, rail, x, y, anchor }) }
     return {
       onContextMenu: e => {
@@ -52,12 +58,20 @@ export function useNavMenu({ select, rename, add, toast }) {
   function action(text, run) {
     return h('button', { key: text, type: 'button', role: 'menuitem', onClick: () => { close(); run() } }, text)
   }
-  const content = menu && h('div', { ref: popup, popover: 'manual', className: 'ab-nav-menu', role: editing ? 'dialog' : 'menu',
-    'aria-label': editing ? '重命名插件' : '页面操作', onContextMenu: () => close() },
-    editing ? h('form', { onSubmit: e => { e.preventDefault(); rename(menu.plugin.id, label.trim() || null); close(); menu.anchor.focus() } },
-      h('label', null, '侧栏显示名称', h('input', { className: 'ab-input', maxLength: 64, value: label, placeholder: menu.plugin.name, onChange: e => setLabel(e.target.value) })),
-      h('button', { type: 'submit', className: 'ab-btn primary' }, '保存名称')) :
+  const renameId = menu?.rail ? menu.tab.id : menu?.tab.instance ? menu.tab.id.slice(4) : menu?.plugin?.id || menu?.tab.id
+  const renameButton = menu && h('button', { key: 'rename', type: 'button', role: 'menuitem', onClick: () => {
+    setLabel(menu.tab.navLabel || menu.tab.label || menu.plugin?.name || '控制台')
+    setEditing(true)
+  } }, '重命名插件')
+  const content = menu && (editing ? h('dialog', { ref: popup, className: 'ab-rename-dialog', 'aria-label': '重命名插件',
+    onCancel: e => { e.preventDefault(); close(); menu.anchor.focus() } },
+    h('form', { onSubmit: e => { e.preventDefault(); rename(renameId, label.trim() || null); close(); menu.anchor.focus() } },
+      h('label', null, '侧栏显示名称', h('input', { className: 'ab-input', maxLength: 64, value: label, onChange: e => setLabel(e.target.value) })),
+      h('div', { className: 'ab-flex' }, h('button', { type: 'button', className: 'ab-btn', onClick: close }, '取消'),
+        h('button', { type: 'submit', className: 'ab-btn primary' }, '保存名称')))) :
+    h('div', { ref: popup, popover: 'manual', className: 'ab-nav-menu', role: 'menu', 'aria-label': '页面操作', onContextMenu: () => close() },
     menu.rail ? [
+      renameButton,
       action('在新标签页中打开', () => {
         const url = new URL(menu.tab.page?.url || location.href, location.href)
         if (!menu.tab.page) url.searchParams.set('aurabotTab', menu.tab.id)
@@ -65,8 +79,8 @@ export function useNavMenu({ select, rename, add, toast }) {
       }),
       action(menu.plugin ? '跳转到插件配置项' : '打开全局设置', () => select({ id: menu.plugin?.tab || 'global' })),
     ] : [
-      h('button', { key: 'rename', type: 'button', role: 'menuitem', onClick: () => { setLabel(menu.tab.navLabel || menu.plugin.name); setEditing(true) } }, '重命名插件'),
-      action('添加配置', () => { if (menu.plugin.reusable) { select({ id: menu.plugin.tab }); add(menu.plugin) } else toast('该插件不可复用') }),
-    ])
+      renameButton,
+      menu.plugin?.reusable && menu.plugin.kind !== 'adapter' && action('复制配置', () => { select({ id: menu.plugin.tab }); add(menu.plugin) }),
+    ]))
   return { events, content }
 }

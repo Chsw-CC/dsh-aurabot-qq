@@ -82,7 +82,7 @@ export function createTransport({
         (userId, level) => directory.authorize(scope, actor, userId, level))
       if (!session.content.trim() && !session.elements.length) return
       session.reparsed = reparsed
-      const result = await personaScope.run(boundPersona(getConfig(), session.target), async () => {
+      const result = await personaScope.run(boundPersona(getConfig(), session.target, session.userId), async () => {
         if (hasListeners('message')) await emitAsync('message', session)
         if (!allowed(bot)) return
         const cfg = getConfig()

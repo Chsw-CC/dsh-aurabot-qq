@@ -28,6 +28,20 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       if (!rows.some((row) => row.instance === instance))
         rows.push({ instance, platform: '', id: '', selfId: '', status: 'error', reason: redact(reason).slice(0, 400) })
     }
+    const cfg = getConfig()
+    for (const adapter of mods.adapterCatalog.list()) {
+      const base = record(cfg.ext[adapter.id])
+      const instances = Array.isArray(base.instances) ? base.instances.map(record) : []
+      const enabled = cfg.modules[adapter.id]?.enabled
+      if (!cfg.modules[adapter.id]?.baseDisabled && enabled !== undefined && (enabled || adapter.fields.some(field => Object.hasOwn(base, field.key)))) instances.unshift({ id: '', enabled, config: base })
+      for (const item of instances) {
+        const instance = item.id ? instanceKey(adapter.id, String(item.id)) : adapter.id
+        if (rows.some(row => row.instance === instance)) continue
+        const settings = record(item.config)
+        const platform = String(settings.platform || base.platform || adapter.platforms.find(p => p !== '*') || '')
+        rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
+      }
+    }
     return rows
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
@@ -53,6 +67,31 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const { validate, normalize, ...form } = adapter
     const settings = publicPluginSettings(getConfig().ext, new Map([[adapter.id, adapter.fields]]))
     return { ok: true, adapter: { ...form, settings: settings[adapter.id] ?? {} } }
+  })
+  http.route('/panel/connect/remove', async req => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    const { instance } = record(await http.readBody(req))
+    if (typeof instance !== 'string') return fail('机器人实例无效')
+    const [id, suffix, extra] = instance.split('@')
+    const adapter = mods.adapterCatalog.list().find(row => row.id === id)
+    if (!adapter || extra !== undefined || (suffix !== undefined && !INSTANCE_RE.test(suffix))) return fail('找不到适配器实例')
+    const cfg = getConfig()
+    const old = record(cfg.ext[id])
+    const rows = Array.isArray(old.instances) ? old.instances.map(record) : []
+    if (suffix && !rows.some(row => row.id === suffix)) return fail('实例已移除')
+    if (!suffix && cfg.modules[id]?.baseDisabled) return fail('实例已移除')
+    const remaining = suffix ? rows.filter(row => row.id !== suffix) : rows.map(row => ({
+      ...row, config: instanceSettings(old, adapter.fields, String(row.id)),
+    }))
+    const settings = suffix ? { ...old, instances: remaining } : { instances: remaining }
+    const baseDisabled = !suffix || Boolean(cfg.modules[id]?.baseDisabled)
+    const modules = { ...cfg.modules, [id]: { ...cfg.modules[id], baseDisabled, enabled: cfg.modules[id]?.enabled === true && (!baseDisabled || remaining.length > 0) } }
+    const botIds = new Set([instance, ...connections().filter(row => row.instance === instance).map(row => row.id)])
+    const platforms = new Set(connections().filter(row => row.instance === instance).map(row => row.platform))
+    setConfig({ ...cfg, modules, ext: { ...cfg.ext, [id]: settings },
+      owners: cfg.owners.filter(owner => !(owner.botId && botIds.has(owner.botId) && (owner.botId === instance || platforms.has(owner.platform)))) })
+    await mods.sync()
+    return { ok: true }
   })
   http.route('/panel/connect/owner', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
@@ -96,7 +135,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (keys.has('platform')) input.platform = platform
     const old = record(cfg.ext[id])
     const rows = Array.isArray(old.instances) ? old.instances.map(record) : []
-    if (body.newAccount === true && (connections().some(row => row.instance === id) || (cfg.modules[id]?.enabled === true && adapter.fields.some(f => Object.hasOwn(old, f.key))))) {
+    if (body.newAccount === true && (cfg.modules[id]?.baseDisabled && rows.length > 0 && adapter.reusable || adapterRegistry.connections().some(row => row.instance === id) || (cfg.modules[id]?.enabled === true && adapter.fields.some(f => Object.hasOwn(old, f.key))))) {
       if (!adapter.reusable) return fail('此适配器只支持一个账号')
       if (!instance) instance = 'bot-' + randomUUID().slice(0, 8)
     }
@@ -106,7 +145,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const settings = instance
       ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
       : input
-    const patch = { modules: { [id]: { enabled: true } }, ext: { [id]: settings } }
+    const patch = { modules: { [id]: { enabled: true, ...(!instance && { baseDisabled: false }) } }, ext: { [id]: settings } }
     const next = mergeFromPanel(cfg, patch, new Map(mods.fields).set(id, adapter.fields))
     const result = adapter.validate(instanceSettings(next.ext[id], adapter.fields, instance))
     if (result && !result.ok) return fail(result.error || '适配器配置无效')

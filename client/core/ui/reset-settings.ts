@@ -9,6 +9,18 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   const [busy, setBusy] = useState(false)
   const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
   const [query, setQuery] = useState('')
+  const [account, setAccount] = useState('')
+  const accounts = (st.connections || []).filter(row => row.selfId && row.status === 'online')
+  const accountKey = row => JSON.stringify([row.platform, row.id, row.selfId])
+  const chosen = accounts.find(row => accountKey(row) === account) || (accounts.length === 1 && accounts[0])
+  const probe = async () => {
+    setBusy(true)
+    try {
+      const result = await post('/modules/service-test', { id: mod.id, account: chosen ? { platform: chosen.platform, botId: chosen.id, selfId: chosen.selfId } : undefined })
+      onModuleChange(result)
+      toast(result.message, result.ok ? 'ok' : 'err')
+    } finally { setBusy(false) }
+  }
   const chooseField = async () => {
     if (fields) { setFields(null); return }
     setBusy(true)
@@ -79,6 +91,10 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
     } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
   }
   return h('div', { className: 'ab-plugin-controls' },
+    mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
+      h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
+    mod.serviceState && h(Btn, { small: true, disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
+      busy ? '处理中…' : mod.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
     h('label', null, '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
     h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },

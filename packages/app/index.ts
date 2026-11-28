@@ -130,6 +130,7 @@ export function apply(ctx) {
       for (const account of pool.accounts || []) registerSecret(account.apiKey)
     }
     registerSecret(cfg.imageGen.apiKey); for (const e of cfg.imageGen.fallbacks || []) registerSecret(e.apiKey); registerSecret(cfg.bridge.token); registerSecret(cfg.backup?.remote?.token); registerSecret(cfg.backup?.remote?.webdav?.password) } // backup 令牌/WebDAV 密码也按密钥脱敏（云备份）
+  let pluginConfigApplied: Promise<void> = Promise.resolve()
   const setConfig = (next) => {
     const before = cfg
     // 统一提交函数（方案 §2.2）：落盘 + 发布 + configRevision 递增都收敛在 commitConfig 里；
@@ -145,7 +146,10 @@ export function apply(ctx) {
     if (mods && JSON.stringify(before.local) !== JSON.stringify(cfg.local)) refreshLocalServices()
     mods?.emit('config', cfg, before)
     // 声明了 reloadOnConfig 的模块：设置一改就重载，apply 里的 config 才是新的。
-    mods?.reloadOnConfigChange(before.ext, cfg.ext).catch(error => log.warn('刷新插件配置失败', error.message))
+    if (mods && before.ext !== cfg.ext) {
+      const after = cfg.ext
+      pluginConfigApplied = pluginConfigApplied.then(() => mods.reloadOnConfigChange(before.ext, after)).catch(error => log.warn('刷新插件配置失败', error.message))
+    }
     if (JSON.stringify(before.backup?.remote) !== JSON.stringify(cfg.backup?.remote)) backup?.scheduleRemoteBackup()
     return cfg
   }
@@ -573,7 +577,7 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ bootId, http, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
+  registerConfigRoutes({ bootId, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {

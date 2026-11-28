@@ -23,6 +23,7 @@ export type TabPrefs = Record<string, unknown>
 /** 单个模块的开关项。 */
 export interface ModuleSwitch {
   enabled?: boolean
+  baseDisabled?: boolean
   useBuiltin?: boolean
   /** 替换内置模块时记下的内置版本：内置更新了就提醒一声。 */
   forkedFrom?: string

@@ -37,12 +37,14 @@ export function stickerLibraries(ctx: PluginContext) {
     return store
   }
 
-  function pick(botId?: unknown, platform?: unknown): StickerStore | undefined {
-    const bots = ctx.bots.list().filter(bot => bot.selfId)
-    const online = bots.filter(row => row.status === 'online')
-    const bot = botId ? ctx.bots.get(String(botId), platform ? String(platform) : undefined)
-      : online.find(row => source(row)) ?? online[0] ?? bots[0]
-    return bot ? of(bot) : undefined
+  function pick(botId?: unknown, platform?: unknown, selfId?: unknown): BotLike | undefined {
+    if (botId == null && platform == null && selfId == null) {
+      const accounts = ctx.bots.list().filter(bot => bot.selfId)
+      return accounts.length === 1 ? accounts[0] : undefined
+    }
+    if (typeof botId !== 'string' || typeof platform !== 'string' || !botId || !platform) return undefined
+    const bot = ctx.bots.get(botId, platform)
+    return bot?.selfId && (selfId === undefined || bot.selfId === selfId) ? bot : undefined
   }
 
   ctx.on('bot/offline', (bot: BotLike) => { for (const [key, entry] of entries) if (entry.bot === bot) drop(key) })

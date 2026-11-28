@@ -29,6 +29,15 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   const ctx = { root: { config: { voice: { asr: true }, local: {}, enabled: true } }, config: { enabled: true },
     ...hostCtx(), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
     effect: fn => { cleanup = fn }, provide() {}, get() {}, on: (name, fn) => { assert.equal(name, 'before-parse'); hook = fn } }
+  let command, middleware
+  ctx.config.registerCommands = true
+  ctx.command = name => {
+    assert.equal(name, 'asr')
+    return { alias() { return this }, description() { return this }, action(fn) { command = fn } }
+  }
+  const cleanupFns = []
+  ctx.effect = fn => { cleanupFns.push(fn); cleanup = () => cleanupFns.forEach(f => f()) }
+  ctx.middleware = fn => { middleware = fn }
   apply(ctx)
   const draft = url => ({ platform: bot.platform, botId: bot.id, type: 'private', userId: 'listener', elements: [h.voice(url)] })
   const url = 'data:audio/wav;base64,' + audio.toString('base64')
@@ -38,6 +47,14 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   assert.equal(el.children[0].type, 'translateVoice')
   assert.equal(toText(h.parse(h.stringify(el))), '明天是周五')
   assert.deepEqual(readFileSync(fileURLToPath(el.attrs.url)), audio)
+  const sent = []
+  const session = { ...first, channelId: 'dm', bot, send: async text => sent.push(text) }
+  await command({ session })
+  let forwarded = false
+  await middleware({ ...session, bot: { ...bot, id: 'other' } }, () => { forwarded = true })
+  assert.ok(forwarded)
+  await middleware(session, () => assert.fail('指令请求的语音应由识别指令接收'))
+  assert.deepEqual(sent, ['请在一分钟内发送一条语音。', '你是不是在说“明天是周五”？'])
   await hook(draft(el.attrs.url))
   assert.equal(readdirSync(join(root, 'media', 'voice')).length, 1)
   writeFileSync(join(root, 'outside.wav'), audio)

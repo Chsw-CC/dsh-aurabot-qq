@@ -5,18 +5,19 @@ import type { stickerLibraries } from './library.ts'
 
 export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>) {
   const http = ctx.http
-  const select = (req) => {
+  const account = (req) => {
     const q = http.query(req)
-    const store = libraries.pick(q.botId, q.platform)
-    if (!store) throw Error('没有可用的机器人账号')
-    return store
+    const bot = libraries.pick(q.botId, q.platform, q.selfId)
+    if (!bot) throw Error('请选择表情库所属的机器人，账号变化后请重新选择。')
+    return bot
   }
+  const select = req => libraries.of(account(req))
   ctx.server.get('/stickers', async (req) => {
     const q = http.query(req)
     const limit = Math.min(200, Math.max(1, Math.trunc(Number(q.limit) || 40)))
     const offset = Math.max(0, Math.trunc(Number(q.offset) || 0))
     const all = select(req).library().items.slice().reverse()
-    return { ok: true, items: all.slice(offset, offset + limit), total: all.length, hasMore: offset + limit < all.length }
+    return { ok: true, favorites: Boolean(libraries.source(account(req))), items: all.slice(offset, offset + limit), total: all.length, hasMore: offset + limit < all.length }
   })
   ctx.server.get('/sticker/image', async (req, res) => {
     const it = select(req).library().items.find((i) => i.md5 === http.query(req).md5)

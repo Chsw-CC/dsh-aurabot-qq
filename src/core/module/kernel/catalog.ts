@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 interface CatalogOptions {
+  serviceState?: (id: string) => string | undefined
   builtinDefs: ReadonlyMap<string, ModuleDef>
   live: ReadonlyMap<string, ModuleRecord>
   errors: ReadonlyMap<string, ModuleError>
@@ -17,6 +18,7 @@ interface CatalogOptions {
 }
 
 export function createModuleCatalog({
+  serviceState,
   builtinDefs,
   live,
   errors,
@@ -63,7 +65,8 @@ export function createModuleCatalog({
         name: def.name || id,
         description: def.description || '',
         version: def.version || '',
-        kind: def.kind === 'adapter' ? 'adapter' : 'plugin',
+        kind: def.kind || 'plugin',
+        serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
         reusable: Boolean(def.reusable),
         builtin: Boolean(b),
         builtinVersion: b?.version || '',
@@ -77,11 +80,12 @@ export function createModuleCatalog({
           id: item.instance,
           key: item.key,
           running: item.source,
+          serviceState: serviceState?.(item.key),
           startedAt: item.startedAt,
           error: errors.get(item.key)?.message || '',
           errors: item.errors,
           tools: toolNames(item),
-          commands: commandsOf(id),
+          commands: commandsOf(item.key),
           routes: [...routes]
             .filter(([, route]) => route.id === item.key)
             .map(([p]) => p.replace('/aurabot/api', '')),
@@ -170,7 +174,8 @@ export function createModuleCatalog({
         navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
         hasSettings: Array.isArray(def.settings) && def.settings.length > 0,
         hasPanel: Boolean(rec && def.panel),
-        kind: def.kind === 'adapter' ? 'adapter' : 'plugin',
+        kind: def.kind || 'plugin',
+        serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
         reusable: Boolean(def.reusable),
         enabled,
         running: rec ? rec.source : null, // 'builtin' | 'user' | null

@@ -4,7 +4,7 @@ import { WhaleIcon, navIcon } from './ui/icons.ts'
 import { Btn, Card, cx, h } from './ui/ui.ts'
 
 // ---------------- 标签页 ----------------
-type TabDef = { id: string; label: string; flag?: string; flagFn?: (cfg: any) => boolean; flagDefault?: any; ext?: any; page?: any; navGroup?: string }
+type TabDef = { id: string; label: string; flag?: string; flagFn?: (cfg: any) => boolean; flagDefault?: any; ext?: any; page?: any; instance?: string; navGroup?: string }
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'global', label: '全局设置' },
@@ -50,16 +50,18 @@ const modOn = (st, id) => (st.modules || []).some((m) => m.id === id && m.runnin
 const NAV_GROUPS = [
   { id: 'home', label: '概览', icon: 'M3 10.5 12 3l9 7.5M5.5 9v11.5h13V9M10 20.5v-6h4v6', tabs: ['overview', 'manage'] },
   { id: 'self', label: '人设', icon: 'M12 12.5a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5zM4.5 20.5c.9-3.6 3.9-5.5 7.5-5.5s6.6 1.9 7.5 5.5', tabs: ['character', 'bindings', 'group', 'speakup', 'autotelic', 'mood', 'memory'] },
-  { id: 'express', label: '表达', icon: 'M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.4A8 8 0 1 1 20.5 11.5zM9 13.2s1.1 1.5 3 1.5 3-1.5 3-1.5M9.5 9.6h.01M14.5 9.6h.01', tabs: ['voice', 'stickers', 'imagegen', 'video', 'song', 'pet'] },
+  { id: 'services', label: '服务插件', icon: 'M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.4A8 8 0 1 1 20.5 11.5zM9 13.2s1.1 1.5 3 1.5 3-1.5 3-1.5M9.5 9.6h.01M14.5 9.6h.01', tabs: ['voice', 'stickers', 'imagegen', 'video', 'song', 'ext:asr'] },
   { id: 'platform', label: '浏览', icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z', tabs: [] },
   { id: 'adapters', label: '平台', icon: 'M3 5h18v12H3zM8 21h8M12 17v4', tabs: ['bots'] },
+  { id: 'plugins', label: '普通插件', icon: 'M4 5h6v3a2 2 0 1 0 4 0V5h6v14H4z', tabs: [] },
+  { id: 'builtin', label: '内置插件', icon: 'M4 5h16v14H4zM8 9h8M8 13h6', tabs: [] },
   { id: 'system', label: '系统', icon: 'M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M15 5v4M9 10v4M17 15v4', tabs: ['connect', 'model', 'access', 'browser', 'security', 'backup'] },
   { id: 'market', label: '模块', icon: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20', tabs: ['market', 'modules', 'local'] },
 ]
 
 const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
-// 插件页按自己声明的 navGroup 归组，没声明的进「模块」
+// 固定入口不进入目录分组。
 const PINNED = ['global', 'logs', 'about']
 const navGroupOf = (t) => PINNED.includes(t.id) ? undefined : NAV_GROUPS.find((g) => g.tabs.includes(t.id)) || navGroupById(t.navGroup) || navGroupById('market')
 
@@ -113,8 +115,8 @@ function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () =>
   })).filter(group => group.pages.length)
   const select = page => { go(page.id); setQuery(''); drawer.current?.close() }
   const plugin = t => {
-    const m = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
-    return m && { ...m, tab: pluginTab(m.id) }
+    const m = mods.find(m => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
+    return m && { ...m, instance: t.instance, tab: t.id.startsWith('ext:') ? t.id : pluginTab(m.id) }
   }
   const menu = useNavMenu({ select, rename, add, toast })
   const item = page => h('button', { key: page.id, type: 'button', className: 'ab-tree-item', 'aria-current': page.id === cur.id ? 'page' : undefined,
@@ -140,12 +142,12 @@ function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () =>
       }),
       groups.length || pinned.some(p => p.id === 'global') ? null : h('p', { role: 'status' }, '没有匹配的页面')))
   const rail = h('nav', { className: 'ab-route-rail', 'aria-label': '独立页面' },
-    h('button', { type: 'button', title: '控制台', 'aria-label': '控制台', 'aria-current': !cur.page && !['logs','about'].includes(cur.id) ? 'page' : undefined,
+    h('button', { type: 'button', title: (tabs.find(t => t.id === 'overview')?.navLabel === '概览' ? '控制台' : tabs.find(t => t.id === 'overview')?.navLabel) || '控制台', 'aria-label': '控制台', 'aria-current': !cur.page && !['logs','about'].includes(cur.id) ? 'page' : undefined,
       ...menu.events({ id: 'overview' }, null, true), onClick: () => select({ id: 'overview' }) }, h(WhaleIcon, { size: 22 })),
-    routes.map(t => h('button', { key: t.id, type: 'button', title: t.label, 'aria-label': t.label,
+    routes.map(t => h('button', { key: t.id, type: 'button', title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label,
       'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
       t.page.icon === 'message' ? navIcon('M4 4h16v12H9l-5 4zM8 8h8M8 12h5') : t.page.icon ? h('span', null, t.page.icon) : navIcon('M3 5h18v14H3zM3 9h18M6 7h.01M8 7h.01'))),
-    tabs.filter(t => t.id === 'logs' || t.id === 'about').sort((a,b) => Number(a.id === 'about') - Number(b.id === 'about')).map(t => h('button', { key: t.id, type: 'button', title: t.label, 'aria-label': t.label, 'data-rail': t.id,
+    tabs.filter(t => t.id === 'logs' || t.id === 'about').sort((a,b) => Number(a.id === 'about') - Number(b.id === 'about')).map(t => h('button', { key: t.id, type: 'button', title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label, 'data-rail': t.id,
       'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
       navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation, menu.content)

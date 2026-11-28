@@ -92,6 +92,7 @@ export interface CommandOptions {
   authority?: number
   /** 注册它的模块 id。 */
   module?: string
+  instance?: string
   /** 主名；别名注册时指向主名。 */
   primary?: string
   aliases?: string[]

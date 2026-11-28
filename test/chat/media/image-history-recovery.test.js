@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import definition, { isImageRejection, lastImageRejection, imageTargets } from '../../../packages/modules/image-recovery/index.ts'
+import { apply, isImageRejection, lastImageRejection, imageTargets } from '../../../packages/modules/image-recovery/index.ts'
 
 const image = (offloaded = false) => ({ type: 'image', attachment: { attachmentId: 'fixture' }, ...(offloaded ? { offloaded: true } : {}) })
 const text = { type: 'text', text: '保留的文字' }
@@ -29,10 +29,10 @@ function fixture(events = [user(0, [text, image(true), image()]), rejection()], 
     }
     appended.push(data)
   } }
-  const api = { log: Object.fromEntries(['info', 'warn'].map(k => [k, msg => logs.push(msg)])),
-    core: { hub: { chatOfSession: () => owned ? 'group:12345#qq/adapter-qq-onebot-v11' : '', sessions: () => owned ? { 'group:12345#qq/adapter-qq-onebot-v11': { sessionId: session.id } } : {} } },
-    onDispose: fn => disposers.push(fn),
-    dsh: { sessions: { get: id => id === session.id ? session : undefined, flush: async () => { flushed++ } },
+  const api = { logger: Object.fromEntries(['info', 'warn'].map(k => [k, msg => logs.push(msg)])),
+    chat: { chatOfSession: () => owned ? 'channel:news#example/bot' : '', sessions: () => owned ? { 'channel:news#example/bot': { sessionId: session.id } } : {} },
+    effect: fn => disposers.push(fn),
+    harness: { sessions: { get: id => id === session.id ? session : undefined, flush: async () => { flushed++ } },
       get: () => ({ observeSession: async () => {
         if (delay) await delay
         return { events, [Symbol.dispose]: () => { released++ } }
@@ -62,7 +62,7 @@ test('only the observed explicit input-image moderation error qualifies', () => 
 
 test('legacy gateway rejection restores an idle failed session while preserving text and raw history', async () => {
   const f = fixture([user(0, [text, image()]), rejection(3, gatewayMessage)])
-  const original = JSON.stringify(f.events), service = definition.setup(f.api)
+  const original = JSON.stringify(f.events), service = apply(f.api)
   await settle()
   assert.deepEqual(f.appended, [{ targets: [{ seq: 0, imageIndexes: [0] }] }])
   assert.equal(JSON.stringify(f.events), original)
@@ -73,7 +73,7 @@ test('legacy gateway rejection restores an idle failed session while preserving 
 })
 
 test('live gateway rejection also accepts reason.failure and excludes later images', async () => {
-  const f = fixture([user(0, [text, image()]), end]), service = definition.setup(f.api)
+  const f = fixture([user(0, [text, image()]), end]), service = apply(f.api)
   await settle()
   const error = rejection(6, gatewayMessage)
   error.data.reason.failure = error.data.reason.error
@@ -93,7 +93,7 @@ test('live gateway rejection also accepts reason.failure and excludes later imag
 test('text moderation and account blocks never drop images even when images are present', async () => {
   for (const message of ['text content is sensitive', 'account blocked', 'content policy violation', 'image_url.url download blocked']) {
     const f = fixture([user(0, [text, image()]), end])
-    definition.setup(f.api); await settle()
+    apply(f.api); await settle()
     const error = rejection(6, message); f.events.push(error); f.emit(error); await settle()
     assert.equal(f.appended.length, 0, message)
     assert.equal(f.messages.get(0).content[1].offloaded, undefined)
@@ -104,7 +104,7 @@ test('text moderation and account blocks never drop images even when images are 
 test('gateway rejection without retained images is a no-op', async () => {
   for (const content of [[text], [text, image(true)]]) {
     const f = fixture([user(0, content), rejection(3, gatewayMessage)])
-    const service = definition.setup(f.api); await settle()
+    const service = apply(f.api); await settle()
     assert.equal(f.appended.length, 0)
     assert.deepEqual(service.status(), { recovered: 0, omitted: 0, pending: 0 })
     assert.deepEqual(f.counts(), { released: 1, flushed: 0 })
@@ -119,7 +119,7 @@ test('target only current input images before failure; preserve image indexes an
 })
 
 test('startup restores a previously stuck session without resetting history or sending anything', async () => {
-  const f = fixture(), original = JSON.stringify(f.events), service = definition.setup(f.api)
+  const f = fixture(), original = JSON.stringify(f.events), service = apply(f.api)
   await settle()
   assert.deepEqual(f.appended, [{ targets: [{ seq: 0, imageIndexes: [1] }] }])
   assert.equal(JSON.stringify(f.events), original)
@@ -130,7 +130,7 @@ test('startup restores a previously stuck session without resetting history or s
 })
 
 test('live rejection yields beyond event publication and clears old images once', async () => {
-  const f = fixture([user(0, [image()]), end]), service = definition.setup(f.api)
+  const f = fixture([user(0, [image()]), end]), service = apply(f.api)
   await settle(); assert.equal(f.appended.length, 0)
   const error = rejection(6); f.events.push(error)
   f.emit(error); f.emit(error)
@@ -143,7 +143,7 @@ test('live rejection yields beyond event publication and clears old images once'
 test('new images admitted while observation is pending survive recovery', async () => {
   let release
   const wait = new Promise(r => { release = r })
-  const f = fixture(undefined, { delay: wait }); definition.setup(f.api)
+  const f = fixture(undefined, { delay: wait }); apply(f.api)
   const fresh = user(5, [image()]); f.events.push(fresh); f.messages.set(5, structuredClone(fresh.data)); f.session.surface.nodes.push(5)
   release(); await settle()
   assert.equal(f.messages.get(5).content[0].offloaded, undefined)
@@ -153,20 +153,20 @@ test('new images admitted while observation is pending survive recovery', async 
 
 test('a stopped module releases its observation without writing late changes', async () => {
   let release; const wait = new Promise(r => { release = r })
-  const f = fixture(undefined, { delay: wait }); definition.setup(f.api); f.stop(); release(); await settle()
+  const f = fixture(undefined, { delay: wait }); apply(f.api); f.stop(); release(); await settle()
   assert.equal(f.appended.length, 0); assert.equal(f.counts().released, 1)
 })
 
 test('other DSH sessions and ordinary errors are not changed', async () => {
-  const f = fixture(undefined, { owned: false }); definition.setup(f.api); f.emit(rejection()); await settle()
+  const f = fixture(undefined, { owned: false }); apply(f.api); f.emit(rejection()); await settle()
   assert.equal(f.appended.length, 0); assert.equal(f.counts().released, 0); f.stop()
-  const g = fixture([user(0, [image()]), rejection(3, 'fetch failed')]); definition.setup(g.api); await settle()
+  const g = fixture([user(0, [image()]), rejection(3, 'fetch failed')]); apply(g.api); await settle()
   assert.equal(g.appended.length, 0); g.stop()
 })
 
 test('recovery failures release leases and pending state without erasing history', async () => {
   const f = fixture(); f.session.append = () => { throw Error('projection unavailable') }
-  const service = definition.setup(f.api); await settle()
+  const service = apply(f.api); await settle()
   assert.equal(f.counts().released, 1); assert.equal(service.status().pending, 0)
   assert.equal(f.messages.get(0).content[2].offloaded, undefined); assert.equal(f.logs.length, 1); f.stop()
 })

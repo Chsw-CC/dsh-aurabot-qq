@@ -6,7 +6,7 @@ import { Schema } from '../../../../src/core/config/shape/schema.ts'
 export const kind = 'adapter'
 export const reusable = true
 
-export const name = 'Satori 协议'
+export const name = 'adapter-satori'
 export const config = Schema.object({
   endpoint: Schema.string().required().description('Satori 服务地址'),
   token: Schema.string().role('secret').description('访问令牌'),

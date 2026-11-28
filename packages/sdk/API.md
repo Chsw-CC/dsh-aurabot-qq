@@ -35,6 +35,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | `config`（或 `Config`） | `Schema.object({...})`；面板表单和默认值都从它派生 |
 | `inject` | 依赖的服务名数组，服务就绪后才调用 `apply` |
 | `kind = 'adapter'` | 适配器插件 |
+| `kind = 'service'` | 服务插件。在包清单的 `aurabot.kind` 中同步声明分类。由 `apply` 返回 `async testService()`，实际调用服务，失败时抛出错误。 |
 | `reusable = true` | 允许多份配置（适配器默认开） |
 | `reloadOnConfig = true` | 改配置后整个插件重载；默认只更新 `ctx.config` |
 

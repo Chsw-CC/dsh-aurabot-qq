@@ -35,3 +35,14 @@ test('权限不够：带前缀吞掉，委托判定放行；help 只列能用的
   await pipe.dispatch(guest('off'))
   assert.deepEqual(hits, ['reset', 'reset', 'llm'], '无前缀且没权限：当普通聊天')
 })
+
+test('配置页按注册实例展示可用指令，卸载后立即移除', () => {
+  const pipe = new Pipeline()
+  const stop = pipe.command('first', () => {}, { module: 'sample', instance: 'sample' })
+  pipe.command('second', () => {}, { module: 'sample', instance: 'sample@two' })
+  assert.deepEqual(pipe.list(undefined, 'sample').map(c => c.name), ['first'])
+  assert.deepEqual(pipe.list(undefined, 'sample@two').map(c => c.name), ['second'])
+  stop()
+  assert.deepEqual(pipe.list(undefined, 'sample'), [])
+  assert.equal(pipe.list()[0].module, 'sample')
+})

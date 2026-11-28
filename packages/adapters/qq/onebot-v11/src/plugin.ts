@@ -26,7 +26,7 @@ export interface Config {
 export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true
-export const name = 'QQ · OneBot v11'
+export const name = 'adapter-onebot'
 export const config = Schema.object({
   expandForwards: Schema.boolean().default(true).description('展开接收到的合并转发'),
   wsUrl: Schema.string().default('ws://127.0.0.1:3001').required().description('OneBot WebSocket 地址'),

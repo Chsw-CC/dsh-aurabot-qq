@@ -1,3 +1,4 @@
+import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
 // S8：一份插件多份配置。主实例仍是模块 id，额外实例是 `id@名字`，
 // 配置在 ext.<id>.instances，每个实例各跑一遍 apply、各有自己的设置/路由/数据目录。
 import { test } from 'node:test'
@@ -15,7 +16,7 @@ function fixture(t, ext = {}, builtins = []) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-instances-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  let cfg = { modules: {}, ext, safeMode: false, debug: false }
+  let cfg = { modules: Object.fromEntries(builtins.map(def => [def.id, { enabled: true }])), ext, safeMode: false, debug: false }
   const warnings = []
   const modules = createModules({
     ctx: {},
@@ -38,8 +39,10 @@ function fixture(t, ext = {}, builtins = []) {
     config: () => cfg,
     setExt(next) { cfg = { ...cfg, ext: { ...cfg.ext, ...next } } },
     write(id, code) {
+      cfg.modules[id] = { enabled: true }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
+      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 2 } }))
       writeFileSync(join(path, 'index.mjs'), code)
     },
   }
@@ -48,6 +51,7 @@ function fixture(t, ext = {}, builtins = []) {
 /** 模块代码：把每次 apply 的设置、id、数据目录都记到 globalThis 上，供断言读取。 */
 function multiModuleSource(key, { reusable = true } = {}) {
   return `
+    const { Schema } = globalThis.aurabot
     const state = globalThis[${JSON.stringify(key)}]
     export const name = 'multi'
     export const reusable = ${reusable}
@@ -87,7 +91,33 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
   await f.modules.boot()
   assert.equal(f.modules.use('transport').tag, 'main')
   assert.deepEqual(f.modules.instances('transport'), ['other'])
-  f.modules.stop('transport')
+  const cfg = f.config()
+  cfg.owners = [
+    { platform: 'sample', botId: 'transport', userId: 'one' },
+    { platform: 'sample', botId: 'transport@other', userId: 'two' },
+  ]
+  const routes = new Map()
+  let applied
+  registerConnectionRoutes({
+    http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body },
+    mods: f.modules, adapterRegistry: { connections: () => [] }, getConfig: f.config,
+    setConfig: next => {
+      const before = cfg.ext
+      Object.assign(cfg, next)
+      applied = f.modules.reloadOnConfigChange(before, next.ext)
+    },
+  })
+  const remove = instance => routes.get('/panel/connect/remove')({ method: 'POST', body: { instance } })
+  assert.equal((await remove('transport')).ok, true)
+  await applied
+  assert.deepEqual(cfg.owners.map(row => row.userId), ['two'])
+  assert.equal(cfg.ext.transport.token, undefined)
+  assert.deepEqual(stopped, ['transport'])
+  assert.deepEqual(f.modules.instances('transport'), ['other'])
+  assert.equal((await remove('transport@other')).ok, true)
+  await applied
+  assert.deepEqual(cfg.ext.transport.instances, [])
+  assert.deepEqual(cfg.owners, [])
   assert.deepEqual(stopped.sort(), ['transport', 'transport@other'])
 })
 

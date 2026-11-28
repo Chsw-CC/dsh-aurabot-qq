@@ -1,3 +1,4 @@
+import { accountName } from '../../core/ui/bot-account.ts'
 import { useState, useEffect, useRef } from '../../core/ui/react.ts'
 import { API, bustCache, get, getCached, post } from '../../core/api/api.ts'
 import { pct, setPath } from '../../core/ui/format.ts'
@@ -6,39 +7,6 @@ import { REACT_MOOD_BANDS } from '../chat/model.ts'
 
 function Stickers({ st, draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
-  const [items, setItems] = useState(null)
-  const [hasMore, setHasMore] = useState(false)
-  const [stickerTotal, setStickerTotal] = useState(0)
-  const [moreBusy, setMoreBusy] = useState(false)
-  const fileRef = useRef(null)
-  const load = () => getCached('/stickers?limit=40&offset=0').then((r) => {
-    setItems(r.items || []); setHasMore(Boolean(r.hasMore)); setStickerTotal(Number(r.total) || 0)
-  })
-  const loadMore = async () => {
-    if (moreBusy || !hasMore) return
-    setMoreBusy(true)
-    try {
-      const r = await getCached('/stickers?limit=40&offset=' + ((items || []).length))
-      if (r.ok === false) return toast(r.message || '加载失败', 'err')
-      setItems((prev) => [...(prev || []), ...(r.items || [])])
-      setHasMore(Boolean(r.hasMore)); setStickerTotal(Number(r.total) || 0)
-    } finally { setMoreBusy(false) }
-  }
-  const removeStickers = (md5s) => {
-    const gone = new Set(md5s)
-    const removed = (items || []).filter((i) => gone.has(i.md5)).length
-    if (!removed) return
-    const nextLoaded = Math.max(0, (items || []).length - removed)
-    const nextTotal = Math.max(0, stickerTotal - removed)
-    setItems((prev) => (prev || []).filter((i) => !gone.has(i.md5)))
-    setStickerTotal(nextTotal)
-    setHasMore(nextTotal > nextLoaded)
-  }
-  const editSticker = (md5, patch) => {
-    setItems((prev) => (prev || []).map((i) => i.md5 === md5 ? { ...i, ...patch } : i))
-  }
-  useEffect(() => { load() }, [])
-  const [newName, setNewName] = useState('')
   // 起名用哪个模型：列 DSH 里已经接好的模型，能看图的标出来（AI 补全必须看图）
   const [models, setModels] = useState(null)
   useEffect(() => { getCached('/models').then((r) => setModels(r.list || [])).catch(() => setModels([])) }, [])
@@ -49,103 +17,6 @@ function Stickers({ st, draft, setDraft, toast }) {
     const [p, ...rest] = String(v || '').split('::')
     setDraft(setPath(setPath(draft, 'stickers.captionModel.provider', v ? p : ''), 'stickers.captionModel.model', v ? rest.join('::') : ''))
   }
-  // 多选：勾中若干张，一次确认全部删掉（不用一张张点、一张张确认）
-  const [picking, setPicking] = useState(false)
-  const [picked, setPicked] = useState([])
-  const [dropRemote, setDropRemote] = useState(true)
-  // AI 批量补名字 / 标签：后台跑，这里每 2 秒看一次进度
-  const [job, setJob] = useState(null)
-  const [redoAll, setRedoAll] = useState(false)
-  const shown = useRef(0)
-  const jobRunning = Boolean(job && job.running)
-  // 面板关掉再打开时，后台可能还有一轮在跑：接上它的进度，别让按钮看起来能再点一次
-  useEffect(() => {
-    get('/sticker/caption-status').then((r) => { if (r && r.running) { shown.current = r.done || 0; setJob(r) } })
-  }, [])
-  useEffect(() => {
-    if (!jobRunning) return undefined
-    let live = true
-    const timer = setInterval(async () => {
-      const r = await get('/sticker/caption-status')
-      if (!live || !r || r.ok === false) return
-      setJob(r)
-      if (!r.running) {
-        clearInterval(timer)
-        bustCache()
-        load()
-        toast(r.message || '整理完了', r.failed ? 'err' : 'ok')
-      } else if ((r.done || 0) - shown.current >= 5) {
-        shown.current = r.done || 0 // 每跑五张刷一下，新起的名字能早点看到
-        bustCache()
-        load()
-      }
-    }, 2000)
-    return () => { live = false; clearInterval(timer) }
-  }, [jobRunning])
-  const startCaption = async () => {
-    const r = await post('/sticker/caption-all', { all: redoAll })
-    if (!r.ok) { toast(r.message || '没开始', 'err'); return }
-    toast(r.message || '开始了')
-    if (!r.total) return
-    shown.current = 0
-    setJob({ running: true, total: r.total, done: 0, ok: 0, failed: 0, skipped: 0, last: '' })
-  }
-  const toggle = (md5) => setPicked((cur) => (cur.includes(md5) ? cur.filter((x) => x !== md5) : [...cur, md5]))
-  const allPicked = Boolean(items && items.length) && picked.length === items.length
-  const dropPicked = async () => {
-    if (!picked.length) return
-    const n = picked.length
-    const ask = dropRemote ? '删掉选中的 ' + n + ' 张表情？（平台收藏里也会一起删）' : '删掉选中的 ' + n + ' 张表情？（只删本地库，平台收藏保留）'
-    if (!confirm(ask)) return
-    const r = await post('/sticker/delete-batch', { md5s: picked, remote: dropRemote })
-    toast(r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'), r.ok ? 'ok' : 'err')
-    if (r.ok) { removeStickers(picked); setPicked([]) }
-  }
-  // DSH 是 Electron，不支持 prompt() 弹框：名字在页面上填（不填就自动看图起名）
-  const upload = async (files) => {
-    const list = [...(files || [])]
-    if (!list.length) return
-    let ok = 0
-    const errs = []
-    for (const file of list) {
-      // 跟宿主侧 src/features/stickers.js 的 PANEL_UPLOAD_MAX_BYTES 对齐：
-      // 那条路是 JSON + base64（体积 ×1.33），所以比平台侧收表情的那一档小。
-      if (file.size > 20 * 1024 * 1024) { errs.push(file.name + ' 超过 20MB'); continue }
-      try {
-        const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error('读不了这个文件')); fr.readAsDataURL(file) })
-        const r = await post('/sticker/upload', { data, name: list.length === 1 ? newName.trim().slice(0, 12) : '' })
-        if (r.ok) ok++
-        else errs.push(file.name + '：' + (r.reason || r.message || '没加成功'))
-      } catch (e) {
-        errs.push(file.name + '：' + e.message)
-      }
-    }
-    setNewName('')
-    toast(errs.length ? (ok ? `加好 ${ok} 张；` : '') + errs.join('；') : `加好了 ${ok} 张`, errs.length ? 'err' : 'ok')
-    load()
-  }
-  // 右上角工具条：平时是上传 / 导入 / AI 补标签 / 多选，多选模式下换成批量操作
-  const bar = picking
-    ? [
-      h('span', { key: 'n', className: 'ab-muted ab-small' }, '已选 ' + picked.length + ' 张'),
-      h(Btn, { key: 'all', small: true, kind: 'ghost', onClick: () => setPicked(allPicked ? [] : (items || []).map((i) => i.md5)) }, allPicked ? '全不选' : '全选'),
-      h(Btn, { key: 'inv', small: true, kind: 'ghost', onClick: () => setPicked((items || []).map((i) => i.md5).filter((md5) => !picked.includes(md5))) }, '反选'),
-      h('label', { key: 'qq', className: 'ab-small ab-muted', title: '取消勾选就只删本地库，平台收藏里的表情留着' },
-        h('input', { type: 'checkbox', checked: dropRemote, onChange: (e) => setDropRemote(e.target.checked) }), ' 连 平台收藏一起删'),
-      h(Btn, { key: 'del', small: true, kind: 'danger', disabled: !picked.length, onClick: dropPicked }, '删除所选'),
-      h(Btn, { key: 'end', small: true, kind: 'ghost', onClick: () => { setPicking(false); setPicked([]) } }, '取消多选'),
-    ]
-    : [
-      h('input', { key: 'file', ref: fileRef, type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: (e) => { upload(e.target.files); e.target.value = '' } }),
-      h('input', { key: 'name', className: 'ab-input sm', style: { width: 140 }, placeholder: '名字（可不填）', value: newName, onChange: (e) => setNewName(e.target.value) }),
-      h(Btn, { key: 'up', small: true, onClick: () => fileRef.current && fileRef.current.click() }, '＋ 上传'),
-      h(Btn, { key: 'imp', small: true, title: '把机器人账号的收藏里已有的表情导进来', onClick: async () => { toast('正在从 平台收藏导入…'); const r = await post('/sticker/import-favorites'); toast(r.message, r.ok === false ? 'err' : 'ok'); load() } }, '从 平台收藏导入'),
-      h(Btn, { key: 'ai', small: true, kind: 'primary', disabled: jobRunning, title: '用「起名用的模型」看图（默认跟随聊天模型），给还没有名字或标签的表情起名字、打标签（后台跑，可以关掉面板）', onClick: startCaption }, 'AI 补全标签'),
-      h('label', { key: 'redo', className: 'ab-small ab-muted', title: '勾上以后连已经有名字的也重新起一遍（会重新花模型调用）' },
-        h('input', { type: 'checkbox', checked: redoAll, onChange: (e) => setRedoAll(e.target.checked) }), ' 全部重做'),
-      h(Btn, { key: 'pick', small: true, kind: 'ghost', onClick: () => { setPicking(true); setPicked([]) } }, '多选'),
-      h(Btn, { key: 'reload', small: true, kind: 'ghost', onClick: () => { bustCache(); load() } }, '刷新'),
-    ]
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '表情包', right: f.sw('stickers.enabled'), desc: '聊天时从表情库配图；关闭后不发表情包。' },
       h(Row, { label: draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率', hint: draft.stickers.limitTagged ? (draft.stickers.keywordExemption ? '有正文且未命中关键词时按此概率；纯表情或命中关键词时保留。' : '每段回复按此概率决定是否配表情；0% 不配，100% 不限。') : '只控制自动补图，会随心情变化；模型自己选的表情仍会发送。' }, f.percent('stickers.autoChance')),
@@ -176,23 +47,7 @@ function Stickers({ st, draft, setDraft, toast }) {
         models === null ? h('span', { className: 'ab-muted ab-small' }, ' 正在查模型…') : null,
         cmHit && cmHit.vision === false ? h('span', { className: 'ab-small', style: { color: 'var(--ab-warn)' } }, ' 这个模型看不了图，起名会被跳过') : null),
     ),
-    h(Card, { title: '表情库' + (items ? '（' + items.length + (stickerTotal > items.length ? '/' + stickerTotal : '') + ' 张）' : ''), right: h('div', { className: 'ab-flex' }, bar) },
-      job ? h('div', { className: 'ab-flex', style: { margin: '0 0 10px' } },
-        job.running ? h('i', { key: 's', className: 'ab-spin' }) : h('span', { key: 'k', style: { color: job.failed ? 'var(--ab-warn)' : 'var(--ab-ok)' } }, '✓'),
-        h('span', { key: 't', className: 'ab-small' }, job.running
-          ? 'AI 起名中 ' + (job.done || 0) + ' / ' + (job.total || 0) + (job.model ? '（' + job.model + '）' : '') + (job.last ? '，刚起好「' + job.last + '」' : '')
-          : (job.message || '整理完了')),
-        job.running ? h('div', { key: 'bar', className: 'ab-progress' }, h('i', { style: { width: Math.round(((job.done || 0) / Math.max(job.total || 1, 1)) * 100) + '%' } })) : null,
-        job.running
-          ? h(Btn, { key: 'stop', small: true, kind: 'ghost', onClick: async () => { const r = await post('/sticker/caption-stop', {}); toast(r.message || '停了') } }, '停')
-          : h(Btn, { key: 'ok', small: true, kind: 'ghost', onClick: () => setJob(null) }, '知道了'),
-      ) : null,
-      items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { icon: '🐳', text: '表情库还是空的。别人在群里发表情包，ta会自己收；也可以点右上角上传，或者「从 平台收藏导入」机器人号已经收藏的表情。' }) :
-        h('div', { className: cx('ab-stickers', picking && 'picking') },
-          items.map((it) => h(StickerCell, { key: it.md5, it, onChanged: load, onDeleted: (md5) => removeStickers([md5]), onEdited: editSticker, toast, picking, selected: picked.includes(it.md5), onToggle: toggle }))),
-      hasMore ? h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-        h(Btn, { small: true, kind: 'ghost', disabled: moreBusy, onClick: loadMore }, moreBusy ? '加载中…' : `加载更多（已显示 ${items ? items.length : 0}/${stickerTotal}）`)) : null,
-    ),
+    h(AccountLibrary, { st, toast }),
     h(Card, {
       title: '贴表情',
       right: f.sw('stickers.react'),
@@ -229,12 +84,178 @@ function Stickers({ st, draft, setDraft, toast }) {
   )
 }
 
+function AccountLibrary({ st, toast }) {
+  const [selected, setSelected] = useState('')
+  const accounts = (st.connections || []).filter(row => row.platform && row.id && row.selfId)
+  const options = accounts.map(row => ({ value: new URLSearchParams({ platform: row.platform, botId: row.id, selfId: row.selfId }).toString(),
+    label: row.platform + ' · ' + accountName(row, accounts) }))
+  const scope = options.some(o => o.value === selected) ? selected : !selected && options.length === 1 ? options[0].value : ''
+  return h(Card, { title: '账号表情库' },
+    options.length ? h('label', { className: 'ab-flex' }, '机器人账号', h(Select, {
+      ariaLabel: '表情库所属机器人', value: scope, placeholder: '请选择机器人', options, onChange: setSelected,
+    })) : h('p', { className: 'ab-muted' }, '接入机器人后即可管理它的表情。'),
+    scope && h(Library, { key: scope, scope, toast }))
+}
+
+function Library({ scope, toast }) {
+  const scoped = path => path + (path.includes('?') ? '&' : '?') + scope
+  const [favorites, setFavorites] = useState(false)
+  const [items, setItems] = useState(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [stickerTotal, setStickerTotal] = useState(0)
+  const [moreBusy, setMoreBusy] = useState(false)
+  const fileRef = useRef(null)
+  const load = () => getCached(scoped('/stickers?limit=40&offset=0')).then((r) => {
+    if (r.ok === false) { toast(r.message, 'err'); setItems([]); return }
+    setFavorites(Boolean(r.favorites)); setItems(r.items || []); setHasMore(Boolean(r.hasMore)); setStickerTotal(Number(r.total) || 0)
+  })
+  const loadMore = async () => {
+    if (moreBusy || !hasMore) return
+    setMoreBusy(true)
+    try {
+      const r = await getCached(scoped('/stickers?limit=40&offset=' + (items || []).length))
+      if (r.ok === false) return toast(r.message || '加载失败', 'err')
+      setItems((prev) => [...(prev || []), ...(r.items || [])])
+      setHasMore(Boolean(r.hasMore)); setStickerTotal(Number(r.total) || 0)
+    } finally { setMoreBusy(false) }
+  }
+  const removeStickers = (md5s) => {
+    const gone = new Set(md5s)
+    const removed = (items || []).filter((i) => gone.has(i.md5)).length
+    if (!removed) return
+    const nextLoaded = Math.max(0, (items || []).length - removed)
+    const nextTotal = Math.max(0, stickerTotal - removed)
+    setItems((prev) => (prev || []).filter((i) => !gone.has(i.md5)))
+    setStickerTotal(nextTotal)
+    setHasMore(nextTotal > nextLoaded)
+  }
+  const editSticker = (md5, patch) => {
+    setItems((prev) => (prev || []).map((i) => i.md5 === md5 ? { ...i, ...patch } : i))
+  }
+  useEffect(() => { load() }, [])
+  const [newName, setNewName] = useState('')
+  // 多选：勾中若干张，一次确认全部删掉（不用一张张点、一张张确认）
+  const [picking, setPicking] = useState(false)
+  const [picked, setPicked] = useState([])
+  const [dropRemote, setDropRemote] = useState(true)
+  // AI 批量补名字 / 标签：后台跑，这里每 2 秒看一次进度
+  const [job, setJob] = useState(null)
+  const [redoAll, setRedoAll] = useState(false)
+  const shown = useRef(0)
+  const jobRunning = Boolean(job && job.running)
+  // 面板关掉再打开时，后台可能还有一轮在跑：接上它的进度，别让按钮看起来能再点一次
+  useEffect(() => {
+    get(scoped('/sticker/caption-status')).then((r) => { if (r && r.running) { shown.current = r.done || 0; setJob(r) } })
+  }, [])
+  useEffect(() => {
+    if (!jobRunning) return undefined
+    let live = true
+    const timer = setInterval(async () => {
+      const r = await get(scoped('/sticker/caption-status'))
+      if (!live || !r || r.ok === false) return
+      setJob(r)
+      if (!r.running) {
+        clearInterval(timer)
+        bustCache()
+        load()
+        toast(r.message || '整理完了', r.failed ? 'err' : 'ok')
+      } else if ((r.done || 0) - shown.current >= 5) {
+        shown.current = r.done || 0 // 每跑五张刷一下，新起的名字能早点看到
+        bustCache()
+        load()
+      }
+    }, 2000)
+    return () => { live = false; clearInterval(timer) }
+  }, [jobRunning])
+  const startCaption = async () => {
+    const r = await post(scoped('/sticker/caption-all'), { all: redoAll })
+    if (!r.ok) { toast(r.message || '没开始', 'err'); return }
+    toast(r.message || '开始了')
+    if (!r.total) return
+    shown.current = 0
+    setJob({ running: true, total: r.total, done: 0, ok: 0, failed: 0, skipped: 0, last: '' })
+  }
+  const toggle = (md5) => setPicked((cur) => (cur.includes(md5) ? cur.filter((x) => x !== md5) : [...cur, md5]))
+  const allPicked = Boolean(items && items.length) && picked.length === items.length
+  const dropPicked = async () => {
+    if (!picked.length) return
+    const n = picked.length
+    const ask = dropRemote ? '删掉选中的 ' + n + ' 张表情？（平台收藏里也会一起删）' : '删掉选中的 ' + n + ' 张表情？（只删本地库，平台收藏保留）'
+    if (!confirm(ask)) return
+    const r = await post(scoped('/sticker/delete-batch'), { md5s: picked, remote: dropRemote })
+    toast(r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'), r.ok ? 'ok' : 'err')
+    if (r.ok) { removeStickers(picked); setPicked([]) }
+  }
+  // DSH 是 Electron，不支持 prompt() 弹框：名字在页面上填（不填就自动看图起名）
+  const upload = async (files) => {
+    const list = [...(files || [])]
+    if (!list.length) return
+    let ok = 0
+    const errs = []
+    for (const file of list) {
+      // 跟宿主侧 src/features/stickers.js 的 PANEL_UPLOAD_MAX_BYTES 对齐：
+      // 那条路是 JSON + base64（体积 ×1.33），所以比平台侧收表情的那一档小。
+      if (file.size > 20 * 1024 * 1024) { errs.push(file.name + ' 超过 20MB'); continue }
+      try {
+        const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error('读不了这个文件')); fr.readAsDataURL(file) })
+        const r = await post(scoped('/sticker/upload'), { data, name: list.length === 1 ? newName.trim().slice(0, 12) : '' })
+        if (r.ok) ok++
+        else errs.push(file.name + '：' + (r.reason || r.message || '没加成功'))
+      } catch (e) {
+        errs.push(file.name + '：' + e.message)
+      }
+    }
+    setNewName('')
+    toast(errs.length ? (ok ? `加好 ${ok} 张；` : '') + errs.join('；') : `加好了 ${ok} 张`, errs.length ? 'err' : 'ok')
+    load()
+  }
+  // 右上角工具条：平时是上传 / 导入 / AI 补标签 / 多选，多选模式下换成批量操作
+  const bar = picking
+    ? [
+      h('span', { key: 'n', className: 'ab-muted ab-small' }, '已选 ' + picked.length + ' 张'),
+      h(Btn, { key: 'all', small: true, kind: 'ghost', onClick: () => setPicked(allPicked ? [] : (items || []).map((i) => i.md5)) }, allPicked ? '全不选' : '全选'),
+      h(Btn, { key: 'inv', small: true, kind: 'ghost', onClick: () => setPicked((items || []).map((i) => i.md5).filter((md5) => !picked.includes(md5))) }, '反选'),
+      h('label', { key: 'qq', className: 'ab-small ab-muted', title: '取消勾选就只删本地库，平台收藏里的表情留着' },
+        h('input', { type: 'checkbox', checked: dropRemote, onChange: (e) => setDropRemote(e.target.checked) }), ' 连平台收藏一起删'),
+      h(Btn, { key: 'del', small: true, kind: 'danger', disabled: !picked.length, onClick: dropPicked }, '删除所选'),
+      h(Btn, { key: 'end', small: true, kind: 'ghost', onClick: () => { setPicking(false); setPicked([]) } }, '取消多选'),
+    ]
+    : [
+      h('input', { key: 'file', ref: fileRef, type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: (e) => { upload(e.target.files); e.target.value = '' } }),
+      h('input', { key: 'name', className: 'ab-input sm', style: { width: 140 }, placeholder: '名字（可不填）', value: newName, onChange: (e) => setNewName(e.target.value) }),
+      h(Btn, { key: 'up', small: true, onClick: () => fileRef.current && fileRef.current.click() }, '＋ 上传'),
+      favorites && h(Btn, { key: 'imp', small: true, title: '把机器人账号的收藏里已有的表情导进来', onClick: async () => { toast('正在从平台收藏导入…'); const r = await post(scoped('/sticker/import-favorites')); toast(r.message, r.ok === false ? 'err' : 'ok'); load() } }, '从平台收藏导入'),
+      h(Btn, { key: 'ai', small: true, kind: 'primary', disabled: jobRunning, title: '用「起名用的模型」看图（默认跟随聊天模型），给还没有名字或标签的表情起名字、打标签（后台跑，可以关掉面板）', onClick: startCaption }, 'AI 补全标签'),
+      h('label', { key: 'redo', className: 'ab-small ab-muted', title: '勾上以后连已经有名字的也重新起一遍（会重新花模型调用）' },
+        h('input', { type: 'checkbox', checked: redoAll, onChange: (e) => setRedoAll(e.target.checked) }), ' 全部重做'),
+      h(Btn, { key: 'pick', small: true, kind: 'ghost', onClick: () => { setPicking(true); setPicked([]) } }, '多选'),
+      h(Btn, { key: 'reload', small: true, kind: 'ghost', onClick: () => { bustCache(); load() } }, '刷新'),
+    ]
+  return h(Card, { title: '表情库' + (items ? '（' + items.length + (stickerTotal > items.length ? '/' + stickerTotal : '') + ' 张）' : ''), right: h('div', { className: 'ab-flex' }, bar) },
+      job ? h('div', { className: 'ab-flex', style: { margin: '0 0 10px' } },
+        job.running ? h('i', { key: 's', className: 'ab-spin' }) : h('span', { key: 'k', style: { color: job.failed ? 'var(--ab-warn)' : 'var(--ab-ok)' } }, '✓'),
+        h('span', { key: 't', className: 'ab-small' }, job.running
+          ? 'AI 起名中 ' + (job.done || 0) + ' / ' + (job.total || 0) + (job.model ? '（' + job.model + '）' : '') + (job.last ? '，刚起好「' + job.last + '」' : '')
+          : (job.message || '整理完了')),
+        job.running ? h('div', { key: 'bar', className: 'ab-progress' }, h('i', { style: { width: Math.round(((job.done || 0) / Math.max(job.total || 1, 1)) * 100) + '%' } })) : null,
+        job.running
+          ? h(Btn, { key: 'stop', small: true, kind: 'ghost', onClick: async () => { const r = await post(scoped('/sticker/caption-stop'), {}); toast(r.message || '停了') } }, '停')
+          : h(Btn, { key: 'ok', small: true, kind: 'ghost', onClick: () => setJob(null) }, '知道了'),
+      ) : null,
+      items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { icon: '🐳', text: '表情库还是空的。别人在群里发表情包，ta会自己收；也可以点右上角上传。' }) :
+        h('div', { className: cx('ab-stickers', picking && 'picking') },
+          items.map((it) => h(StickerCell, { key: it.md5, it, scoped, onChanged: load, onDeleted: (md5) => removeStickers([md5]), onEdited: editSticker, toast, picking, selected: picked.includes(it.md5), onToggle: toggle }))),
+      hasMore ? h('div', { className: 'ab-flex', style: { marginTop: 8 } },
+        h(Btn, { small: true, kind: 'ghost', disabled: moreBusy, onClick: loadMore }, moreBusy ? '加载中…' : `加载更多（已显示 ${items ? items.length : 0}/${stickerTotal}）`)) : null,
+    )
+}
+
 /**
  * 一张表情：名字（备注）和标签都能直接改，改完离开输入框就保存（#31：模型起的名字 / 标签不对时手动纠正）。
  * 多选模式下整张卡片就是勾选框，点一下就选中。
  */
 
-function StickerCell({ it, onChanged, onDeleted, onEdited, toast, picking, selected, onToggle }) {
+function StickerCell({ it, scoped, onChanged, onDeleted, onEdited, toast, picking, selected, onToggle }) {
   const [name, setName] = useState(it.name || '')
   const tagText = (it.tags || []).join(' ')
   const [tags, setTags] = useState(tagText)
@@ -242,7 +263,7 @@ function StickerCell({ it, onChanged, onDeleted, onEdited, toast, picking, selec
   useEffect(() => { setName(it.name || '') }, [it.name])
   useEffect(() => { setTags((it.tags || []).join(' ')) }, [(it.tags || []).join(' ')])
   const save = async (body, label) => {
-    const r = await post('/sticker/rename', { md5: it.md5, ...body })
+    const r = await post(scoped('/sticker/rename'), { md5: it.md5, ...body })
     toast(r.ok ? label + '改好了' : '没改成：' + (r.message || '找不到这张表情'), r.ok ? 'ok' : 'err')
     if (r.ok) {
       if (onEdited) onEdited(it.md5, body)
@@ -254,13 +275,13 @@ function StickerCell({ it, onChanged, onDeleted, onEdited, toast, picking, selec
     onClick: picking ? () => onToggle(it.md5) : undefined,
     title: picking ? (selected ? '再点一下取消选中' : '点一下选中这张') : undefined,
   },
-    h('img', { src: API + '/sticker/image?md5=' + it.md5, alt: it.name || '表情', loading: 'lazy' }),
+    h('img', { src: API + scoped('/sticker/image?md5=' + it.md5), alt: it.name || '表情', loading: 'lazy' }),
     picking ? h('span', { className: 'ck' }, selected ? '✓' : '') : null,
     h('input', { className: 'nm', value: name, placeholder: '未命名（点这里改）', title: '名字 / 备注，最多 12 字', maxLength: 12, readOnly: Boolean(picking), tabIndex: picking ? -1 : undefined, onChange: (e) => setName(e.target.value),
       onBlur: () => { if (!picking && name !== (it.name || '')) save({ name }, '名字') } }),
     h('input', { className: 'tg', value: tags, placeholder: '加标签，空格隔开', title: '标签，空格或逗号隔开，最多 5 个', readOnly: Boolean(picking), tabIndex: picking ? -1 : undefined, onChange: (e) => setTags(e.target.value),
       onBlur: () => { if (!picking && tags.trim() !== tagText) save({ tags: tags.split(/[\s,，、#]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5) }, '标签') } }),
-    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!confirm('删掉这张表情？（平台收藏里也会删）')) return; const r = await post('/sticker/delete', { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
+    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!confirm('删掉这张表情？（平台收藏里也会删）')) return; const r = await post(scoped('/sticker/delete'), { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
   )
 }
 

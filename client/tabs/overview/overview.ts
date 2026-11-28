@@ -147,6 +147,10 @@ function Manage({ st, toast, go, onModuleChange }) {
     const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
     const script = scripts.find(s => s.slot === scriptSlots[mod.id])
     const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok','运行中'], off: ['','已停用'], blocked: ['warn','待处理'] }[kind]
+    if (!wait && kind === 'ok' && mod.serviceState && mod.serviceState !== 'ready') {
+      badge[0] = 'warn'
+      badge[1] = mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
+    }
     if (!wait && enabled && mod.kind === 'adapter' && !st.config.enabled) badge[1] = '机器人总开关已关闭'
     return { mod, enabled, script, kind, badge, wait }
   })

@@ -284,7 +284,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const from = start ?? spokenAt
     const end = parseValidityDate(validUntil, spokenAt)
     // 去重沿用 sameFact；不把互不重叠的时间段合成现在的事实。
-    const dup = s.items.find((m) => isCurrent(m) && (end ?? Infinity) > (validFromOf(m) || 0) && (validUntilOf(m) ?? Infinity) > from && (m.kind || '') === (kind || '') && (kind !== 'seen' || (m.meta?.platform === meta?.platform && m.meta?.id === meta?.id && m.meta?.url === meta?.url && m.meta?.title === meta?.title)) && String(m.about || '') === String(about || '') && (m.scope === 'group') === (scope === 'group') && String(m.chatId || '') === String(chatId || '') && (source !== 'said' || m.source === 'said') && (m.status || 'fact') === (status || 'fact') && sameFact(m.text, t))
+    const dup = s.items.find((m) => (m.source === 'owner-binding') === (source === 'owner-binding') && isCurrent(m) && (end ?? Infinity) > (validFromOf(m) || 0) && (validUntilOf(m) ?? Infinity) > from && (m.kind || '') === (kind || '') && (kind !== 'seen' || (m.meta?.platform === meta?.platform && m.meta?.id === meta?.id && m.meta?.url === meta?.url && m.meta?.title === meta?.title)) && String(m.about || '') === String(about || '') && (m.scope === 'group') === (scope === 'group') && String(m.chatId || '') === String(chatId || '') && (source !== 'said' || m.source === 'said') && (m.status || 'fact') === (status || 'fact') && sameFact(m.text, t))
     if (dup) {
       if (guard && !guard(dup)) return { ok: false, message: '没有权限修改已有记忆' }
       const replace = t.length >= dup.text.length && (!(speaker && dup.speaker && speaker !== dup.speaker) || t === dup.text)
@@ -609,7 +609,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const offset = Number.isSafeInteger(options?.offset) ? Math.max(0, options.offset) : 0
     const limit = Number.isSafeInteger(options?.limit) ? Math.min(100, Math.max(1, options.limit)) : 100
     const now = Date.now()
-    const owner = chatId.slice('private:'.length)
+    const owner = userOf(chatId)
     const items = state.items.filter(item => item.chatId === chatId && item.scope !== 'group' &&
       !item.forgottenAt && isCurrent(item, now) &&
       (!item.about || String(item.about) === owner) && (!item.speaker || String(item.speaker) === owner) &&
@@ -649,6 +649,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   return {
+    ownerFacts: () => load().items.filter(row => row.source === 'owner-binding'),
     inheritPlan, inheritBatch, inheritCommit,
     /** 记忆继承时交给另一个人格的完整记忆状态（只读）。 */
     inheritState: () => load(),

@@ -8,7 +8,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
-import { AccountCards, Bots } from '../tabs/overview/bots.ts'
+import { AccountCards, Bots, NewBot } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
 import { MemoryTab } from '../tabs/memory/memory.ts'
@@ -105,7 +105,7 @@ function AurabotPage() {
     const snap = clone(r.config || {})
     if (r.configRevision != null) configRevRef.current = r.configRevision
     draftSnapRef.current = snap
-    setSt((prev) => (prev ? { ...prev, config: clone(snap) } : prev))
+    setSt((prev) => (prev ? { ...prev, config: clone(snap), ...(r.modules && { modules: r.modules }) } : prev))
     setDraft((current) => {
       if (!dirtyRef.current || !current) {
         draftBaseRef.current = clone(snap)
@@ -326,7 +326,7 @@ function AurabotPage() {
       return next
     })
     dirtyRef.current = false
-    setSt((prev) => (prev ? { ...prev, config: clone(snap) } : prev))
+    setSt((prev) => (prev ? { ...prev, config: clone(snap), ...(r.modules && { modules: r.modules }) } : prev))
     toast(r.message || '保存好了', 'ok')
     // 不再立即 loadConfigDraft：它内部会用脱敏快照覆盖基线，再次把 dirty 钉死。
     return true
@@ -426,30 +426,38 @@ function AurabotPage() {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
     return m.tab
   }
-  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:')).map((m) => ({
+  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:') && !(m.kind === 'adapter' && draft.modules?.[m.id]?.baseDisabled)).map((m) => ({
     id: 'ext:' + m.id,
     label: m.name,
     ext: m.id,
-    navGroup: m.kind === 'adapter' ? 'adapters' : m.navGroup,
+    navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
+  const instanceTabs = mods.flatMap(m => (draft.ext?.[m.id]?.instances || []).map(item => ({
+    id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
+    label: m.name + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+  })))
   const tabs = TABS.filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
-  tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs)
+  tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
+  const newAdapter = String(tab).startsWith('new-bot:') && mods.find(m => m.id === tab.slice(8) && m.kind === 'adapter')
+  if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
   const pageTabs = (boot.pages || []).filter(p => mods.some(m => m.id === p.moduleId && (m.running || m.instances?.some(instance => instance.running)))).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: 'platform' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
   const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || pagePlugin(curTab.id)))
+  const instanceCommands = curTab.instance && mods.find(m => m.id === curTab.ext)?.instances?.find(row => row.id === curTab.instance)?.commands
+  const displayedCommands = instanceCommands || pageMod?.commands || []
   const routeOf = id => pageTabs.find(t => t.page.moduleId === id)
   const navTabs = tabs.map(t => {
-    const id = t.page?.moduleId || pagePlugin(t.id)
+    const id = t.page ? t.id : pagePlugin(t.id) || t.id
     const alias = Object.hasOwn(aliases, id) && aliases[id].trim()
     return { ...t, navLabel: alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label) }
   })
   const selected = navTabs.find(t => t.id === curTab.id) || curTab
   const group = navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
-  const body = curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
+  const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, bindings: PersonaBindings, access: Access, group: Group, model: Model, voice: VoiceTab,
     stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, about: About, backup: Backup,
   }[curTab.id] || Overview
@@ -460,7 +468,7 @@ function AurabotPage() {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
     const base = draftBaseRef.current || cfg
-    if (id.startsWith('ext:')) { const k = id.slice(4); return JSON.stringify((draft.ext || {})[k]) !== JSON.stringify((base.ext || {})[k]) }
+    if (id.startsWith('ext:')) { const k = id.slice(4).split('@')[0]; return JSON.stringify((draft.ext || {})[k]) !== JSON.stringify((base.ext || {})[k]) }
     // 「聊天」页的旁听名单存于 memory，也需要显示未保存标记。
     if (id === 'group' && (JSON.stringify(draft.memory?.passiveGroups) !== JSON.stringify(base.memory?.passiveGroups) || JSON.stringify(draft.allow?.groups) !== JSON.stringify(base.allow?.groups))) return true
     // 「生图」页也管着 dsh-image 模块的设置。
@@ -470,11 +478,25 @@ function AurabotPage() {
   return h('div', { className: 'ab-root' },
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
-        add: m => setDraft(prev => { const own = prev.ext?.[m.id] || {}; return { ...prev, ext: { ...prev.ext, [m.id]: { ...own, instances: [...(own.instances || []), { id: 'bot-' + crypto.randomUUID().slice(0,8), enabled: false, config: {} }] } } } }),
+        add: async m => {
+          if (dirty) return toast('请先保存或撤销当前更改', 'err')
+          const result = await post('/modules/instance/copy', { id: m.id, instance: m.instance })
+          if (!result.ok) return toast(result.message, 'err')
+          await reload(); await loadConfigDraft(); go('ext:' + m.id + '@' + result.instance)
+        },
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
-          const mod = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
-          if (mod) return h('i', { className: cx('ab-dot', pluginEnabled(mod) && mod.running && 'ok'), title: pluginEnabled(mod) && mod.running ? '运行中' : '已停用' })
+          const mod = mods.find(m => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
+          if (mod && t.instance) {
+            const instance = mod.instances?.find(row => row.id === t.instance)
+            const pending = mod.serviceState && instance?.serviceState !== 'ready'
+            return h('i', { className: cx('ab-dot', instance?.running && (pending ? 'warn' : 'ok')), title: !instance?.running ? '实例已停用' : pending ? '服务尚未通过测试' : '实例运行中' })
+          }
+          if (mod) {
+            const on = pluginEnabled(mod) && mod.running
+            const pending = mod.serviceState && mod.serviceState !== 'ready'
+            return h('i', { className: cx('ab-dot', on && (pending ? 'warn' : 'ok')), title: !on ? '已停用' : pending ? '服务尚未通过测试' : mod.serviceState ? '服务测试通过' : '运行中' })
+          }
           if (!t.flag && !t.flagFn) return null
           const flag = t.flagFn ? t.flagFn(cfg) : t.flag === 'group' ? cfg.allow.groups.length > 0 : getPath(cfg, t.flag) ?? t.flagDefault
           return h('i', { className: cx('ab-dot', flag && 'ok'), title: flag ? '开着' : '关着' })
@@ -493,10 +515,10 @@ function AurabotPage() {
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
-        !curTab.page && pageMod?.commands?.length > 0 && h('div', { className: 'ab-plugin-commands' },
-          h('b', null, '已注册指令'), pageMod.commands.map(name => h('code', { key: name }, '/' + name))),
+        !curTab.page && displayedCommands.length > 0 && h('div', { className: 'ab-plugin-commands' },
+          h('b', null, '已注册指令'), displayedCommands.map(name => h('code', { key: name }, '/' + name))),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
-          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
+          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, reloadAccounts: async () => { await reload(); await loadConfigDraft() }, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
       dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
