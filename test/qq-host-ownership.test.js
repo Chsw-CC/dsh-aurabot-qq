@@ -7,8 +7,10 @@ import { test } from 'node:test'
 import { createFakeDsh } from './helpers/fake-dsh.js'
 import { startMockOneBot } from './helpers/mock-onebot.js'
 
-async function waitFor(predicate, message) {
-  const deadline = Date.now() + 6000
+// 全量并跑时两个 mock OneBot 的握手和群消息排队会被明显拉长；这个用例本身
+// 等的是状态推进，不是固定时延，所以给足超时，避免把资源竞争误报成功能回归。
+async function waitFor(predicate, message, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
     if (predicate()) return
     await delay(20)
