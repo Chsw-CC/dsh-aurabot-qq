@@ -1,5 +1,5 @@
 import { ownersOn } from '../../../src/core/config/owners.ts'
-import { roomKey } from '../../../src/core/bot/room.ts'
+import { roomKey, targetForAccount } from '../../../src/core/bot/room.ts'
 import { defineTool, str, int, bool } from '../../../src/tools/index.ts'
 import { readChatFile } from './file.ts'
 import { groupSettingsTool } from './group-settings.ts'
@@ -54,6 +54,15 @@ export function apply(ctx, config) {
     const crossRead = hub ? ctx.root.config.group?.crossRead || 'private' : 'off'
     const roomOf = (kind, id) => roomKey({ platform: target.platform, botId: target.botId, type: kind, id })
     const allowed = (cfg, kind) => (kind === 'group' ? cfg.allow.groups : kind === 'private' ? [...ownersOn(cfg, target.platform, target.botId), ...cfg.allow.private] : []).map(String)
+    const allowedRoom = (cfg, address: string) => {
+      const parts = /^(private|group):(.+)$/u.exec(address)
+      if (!parts) return ''
+      const [, kind, id] = parts
+      const ids = allowed(cfg, kind)
+      if (ids.includes(id)) return roomOf(kind, id)
+      const scoped = targetForAccount(address, { platform: target.platform, id: target.botId })
+      return scoped && ids.includes(scoped.id) ? roomKey(scoped) : ''
+    }
     const tools = [defineTool({
       name: 'chat_history',
       description: '翻翻当前这个聊天之前的聊天记录（只读，最多 50 条）。用返回的最早消息 ID 填 before 可以继续往前翻。',
@@ -156,10 +165,8 @@ export function apply(ctx, config) {
         let chatId = chat.chatId
         const t = String(to || '').trim()
         if (t) {
-          const [kind, id] = t.split(':')
-          const okList = allowed(cfg, kind)
-          if (!okList.includes(String(id))) return { ok: false, message: '不在白名单里，不能发' }
-          chatId = roomOf(kind, id)
+          chatId = allowedRoom(cfg, t)
+          if (!chatId) return { ok: false, message: '不在白名单里，不能发' }
         }
         const abs = String(file || '')
         const label = String(name || '').trim() || abs.split(/[\\/]/).pop()
@@ -190,16 +197,15 @@ export function apply(ctx, config) {
       execute: async ({ target: to, text, voice }) => {
         if (chat.kind === 'group' && !ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人开口时才能往别的聊天发，这一轮不是。' }
         const cfg = ctx.root.config
-        const [kind, id] = String(to || '').split(':')
-        const okList = allowed(cfg, kind)
-        if (!okList.map(String).includes(String(id))) return { ok: false, message: '不在白名单里，不能发' }
-        if (roomOf(kind, id) === chat.chatId) return { ok: false, message: '这就是当前聊天，直接回话就行，别用这个工具' }
+        const chatId = allowedRoom(cfg, String(to || '').trim())
+        if (!chatId) return { ok: false, message: '不在白名单里，不能发' }
+        if (chatId === chat.chatId) return { ok: false, message: '这就是当前聊天，直接回话就行，别用这个工具' }
         if (voice !== undefined && typeof voice !== 'boolean') return { ok: false, message: 'voice 要填 true 或 false；还没有发送。' }
         const body = String(text || '')
         if (voice === true && (/<\/?(?:voice|sticker|reply|at|poke|face)\b/i.test(body) || body.includes('|||'))) return { ok: false, message: 'voice=true 时 text 只填要念的正文，不写标签或 |||；请修改后再试，还没有发送。' }
         if (hasInvalidVoiceMarkup(body)) return { ok: false, message: '语音标签没有正确配对，还没有发送。请改用 voice=true 并在 text 中只填正文，或修正为 <voice>正文</voice> 后再试。' }
         let r
-        try { r = await hub.deliver(roomOf(kind, id), body, voice === true ? { voice: true } : {}) }
+        try { r = await hub.deliver(chatId, body, voice === true ? { voice: true } : {}) }
         catch (error) {
           ctx.logger?.warn?.('跨聊天发送未确认：', error?.message || error)
           return { ok: false, message: '发送结果未确认，请先查看目标聊天；不要自动重发整条消息。详细原因请主人查看本机日志。' }

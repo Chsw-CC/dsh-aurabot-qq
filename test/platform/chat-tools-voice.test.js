@@ -191,3 +191,24 @@ test('跨群两条语音：多写一个分隔竖线不会夹带 | 消息，回�
   assert.deepEqual(types(s), ['record', 'record'])
   assert.deepEqual(s.spoken, ['第一条语音', '第二条语音'])
 })
+
+test('消息和文件只投递到当前账号白名单中的完整目标', async () => {
+  const sent = []
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['team', 'team:design'] }, files: { enabled: true } })
+  const hub = {
+    deliver: async room => { sent.push(room); return { sentTypes: ['text'] } },
+    sendFile: async room => { sent.push(room); return true },
+  }
+  const tools = chatToolsFor({ config: cfg, hub })
+  for (const [name, payload] of [['send_message', { text: '问好' }], ['send_file', { file: 'notes.txt' }]]) {
+    const tool = tools.find(t => t.name === name)
+    for (const target of ['group:team:design', 'group:team%3Adesign#qq/adapter-qq-onebot-v11']) {
+      assert.equal((await tool.execute({ ...payload, target })).ok, true)
+      assert.equal(sent.pop(), 'group:team%3Adesign#qq/adapter-qq-onebot-v11')
+    }
+    for (const target of ['group:team:unknown', 'group:team#qq/other', 'group:team#other/adapter-qq-onebot-v11']) {
+      assert.equal((await tool.execute({ ...payload, target })).ok, false)
+      assert.deepEqual(sent, [])
+    }
+  }
+})
