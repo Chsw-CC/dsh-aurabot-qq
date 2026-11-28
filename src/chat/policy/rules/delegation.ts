@@ -13,7 +13,7 @@ const COMMAND_GRANTS = {
 
 export const DELEGATED_COMMANDS = Object.keys(COMMAND_GRANTS)
 const OWN = new Set(['commands', 'model-switch', 'song'])
-const EXT = /^ext:[a-z][a-z0-9-]{1,39}:[A-Za-z0-9一-龥_-]+$/
+const EXT = /^ext:(?:[a-z][a-z0-9-]{1,39}|[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9-]{0,39}):[A-Za-z0-9一-龥_-]+$/
 
 /** 指令的授权键：内置表与 model/sing 用名字，其他插件用 ext:模块:名字。 */
 export function commandKey(info: Pick<CommandInfo, 'name' | 'module'>): string {
@@ -37,9 +37,10 @@ export function delegatedCommandCatalog(commands: CommandInfo[] = []) {
 }
 
 /** 私聊里被主人单独授权的命令：任何平台、任何 Bot 都按同一张表判定。 */
-export function canDelegate(cfg, session: { type?: string; isPrivate?: boolean; userId?: string }, key: string): boolean {
+export function canDelegate(cfg, session: { type?: string; isPrivate?: boolean; userId?: string; authority?: number }, key: string): boolean {
   const isPrivate = session?.isPrivate ?? session?.type === 'private'
-  if (!isPrivate || !isDelegatedCommandKey(key)) return false
+  const level = session?.authority ?? 1
+  if (!isPrivate || !Number.isInteger(level) || level < 2 || level > 4 || !isDelegatedCommandKey(key)) return false
   const userId = String(session.userId || '')
   return Boolean(userId && (cfg.allow?.private || []).map(String).includes(userId)
     && (cfg.commandAllow?.[key] || []).map(String).includes(userId))

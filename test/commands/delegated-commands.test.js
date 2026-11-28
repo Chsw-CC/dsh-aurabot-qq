@@ -15,9 +15,11 @@ const guest2 = '10000003'
 
 test('授权按私聊、命令和用户分别检查，扩展命令按模块身份成键', () => {
   const cfg = normalize({ owners: [{ platform: 'alpha', userId: owner }], allow: { private: [guest] }, commandAllow: { reset: [guest], 'ext:other:画图': [guest] } })
-  const dm = { type: 'private', userId: guest }
+  const dm = { type: 'private', userId: guest, authority: 2 }
   assert.equal(canDelegate(cfg, dm, 'reset'), true)
   assert.equal(canDelegate(cfg, dm, 'model'), false)
+  assert.equal(canDelegate(cfg, { ...dm, authority: 1 }, 'reset'), false)
+  assert.equal(commandKey({ name: 'hello', module: 'market-author/hello' }), 'ext:market-author/hello:hello')
   assert.equal(canDelegate(cfg, { ...dm, type: 'group' }, 'reset'), false)
   assert.equal(canDelegate(cfg, { ...dm, userId: guest2 }, 'reset'), false)
   assert.equal(commandKey({ name: 'reset', module: 'commands' }), 'reset')
@@ -34,7 +36,7 @@ test('消息入口执行已授权重开，拒绝未授权的全局开关和群�
   const room = `private:${guest}#alpha/alpha:debug`
   const config = { enabled: true, owners: [{ platform: 'alpha', userId: owner }],
     allow: { private: [guest], groups: ['30000003'] }, commandAllow: { reset: [guest], help: [guest], model: [guest], 'ext:probe:hello': [guest] },
-    merge: { enabled: false }, modules: { commands: { enabled: true }, sandbox: { enabled: false } } }
+    merge: { enabled: false }, modules: { commands: { enabled: true }, probe: { enabled: true }, sandbox: { enabled: false } } }
   writeFileSync(join(dir, 'config.json'), JSON.stringify(config))
   mkdirSync(join(dir, 'modules', 'probe'), { recursive: true })
   writeFileSync(join(dir, 'modules', 'probe', 'index.mjs'), `export const name = 'probe'
@@ -50,6 +52,8 @@ export function apply(ctx) {
   const say = async (text, { userId = guest, group = false } = {}) => (await fake.call('/debug/adapter',
     { platform: 'alpha', type: group ? 'group' : 'private', userId, channelId: group ? '30000003' : userId, text }, { 'content-type': 'application/json' })).json()
   const state = async () => (await fake.call('/state')).json().config
+  const grant = await fake.call('/panel/identities/edit', { action: 'save', platform: 'alpha', botId: 'alpha:debug', id: guest, kind: 'user', level: 2, alias: '' }, { 'content-type': 'application/json' })
+  assert.equal(grant.json().ok, true)
   await say('/权限 添加 命令 off ' + guest)
   await say('/权限 添加 命令 off ' + guest, { userId: owner, group: true })
   assert.equal((await state()).commandAllow.off, undefined)

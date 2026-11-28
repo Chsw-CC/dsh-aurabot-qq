@@ -1,3 +1,4 @@
+import { canDelegate } from '../../../src/chat/policy/rules/delegation.ts'
 import { createHash } from 'node:crypto'
 import { createSongStudio } from './studio/studio.ts'
 import { destination, type SongDestination } from './destination.ts'
@@ -84,7 +85,8 @@ export function apply(ctx) {
   ctx.command('sing <song:text>').alias('唱', '点歌', '翻唱').action(async ({ session, args }) => {
     const input = parseSingRequest(args)
     if (input.error || !input.song) return session.send(input.error || '请输入歌名')
-    const result = request(input, session.target, () => !settings().ownerOnly || ctx.isOwner(session), session.userId)
+    const permitted = () => !settings().ownerOnly || ctx.isOwner(session) || canDelegate(ctx.root.config, session, 'sing')
+    const result = request(input, session.target, permitted, session.userId)
     return session.send(result.message)
   })
   installSongPanel(ctx, studio, request)
