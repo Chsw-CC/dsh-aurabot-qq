@@ -116,42 +116,6 @@ const findAll = (node, pred, out = []) => {
 }
 const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
 
-// 迁移块提取：扫所有「哨兵 if 块」（哨兵名含数字，如 -v1/-v2），按块体特征挑出目标块再沙箱执行
-function findMigrationBlocks(keyword) {
-  const src = CLIENT()
-  // 用花括号配对取块，不靠缩进正则：块里还有内层 if，正则会被内层的 } 提前截断
-  const blocks = []
-  const opener = /if \(!localStorage\.getItem\('aurabot\.[a-z0-9-]+'\)\) \{/g
-  let match
-  while ((match = opener.exec(src))) {
-    let depth = 0
-    let at = src.indexOf('{', match.index)
-    for (; at < src.length; at += 1) {
-      if (src[at] === '{') depth += 1
-      else if (src[at] === '}') {
-        depth -= 1
-        if (depth === 0) break
-      }
-    }
-    const block = src.slice(match.index, at + 1)
-    if (block.includes(keyword)) blocks.push(block)
-    opener.lastIndex = at + 1
-  }
-  return blocks
-}
-function migrationBlockOrNull(keyword) {
-  const hits = findMigrationBlocks(keyword)
-  return hits.length ? hits.at(-1) : null
-}
-function runBlock(blockText, store) {
-  const ls = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, String(v)),
-    removeItem: (k) => store.delete(k),
-  }
-  new Script(blockText, { filename: 'migration.js' }).runInNewContext({ localStorage: ls })
-}
-
 // ================= 1. 导航常量契约 =================
 
 test('TABS：有 memory=记忆 与 content=内容平台；无 persona/bili/douyin/heybox 独立页签；mood 保留', () => {
@@ -220,13 +184,6 @@ test('body 映射：memory:MemoryTab、content:ContentTab；无 persona:Persona(
   assert.ok(!/\bpersona: PersonaMemory\b/.test(src), '不能再有 persona: PersonaMemory 映射')
 })
 
-test('mood 独立性：mood 页映射不动；扩展模块 tab:"persona" 嵌入钩子仍在', () => {
-  const src = CLIENT()
-  assert.match(src, /mood: Mood,/, 'mood 页映射保持原样')
-  // 扩展模块声明 tab:'persona' 时仍能嵌进页面（现在应落进 memory 页所在的嵌入逻辑）
-  assert.ok(/'persona'/.test(src.slice(src.indexOf('extTabs') - 500, src.indexOf('extTabs') + 1500)) || /tab === 'persona'|tab: 'persona'/.test(src), '扩展模块 tab:"persona" 的嵌入钩子不能被删掉')
-})
-
 // ================= 2. 记忆三视图（星图默认 / 记忆条目 / 人物，按需挂载） =================
 
 const memSt = { config: { memory: {} }, modules: [] }
@@ -279,28 +236,6 @@ test('记忆子视图：默认「星图」+ 老值兼容；点「人物」切视
   tabs[0].props.onClick()
   assert.deepEqual(seen.at(-1), 'starmap', '点「星图」要切回默认视图')
   assert.match(src, /const pickMemoryView = \(v\) => \{ setMemoryView\(v\); try \{ localStorage\.setItem\('aurabot\.memory-view', v\) \} catch \(e\) \{\} \}/, '子视图切换要持久化到 aurabot.memory-view')
-})
-
-test('旧 persona 页签迁移：tab→memory + memory-view=person；navlast 修正；哨兵只生效一次', () => {
-  const block = migrationBlockOrNull("'persona'")
-  if (!block) return // 迁移块未落地：跳过（实现完成后启用）
-  const store = new Map([
-    ['aurabot.tab', 'persona'],
-    ['aurabot.navlast', JSON.stringify({ self: 'persona', system: 'logs' })],
-  ])
-  runBlock(block, store)
-  assert.equal(store.get('aurabot.tab'), 'memory', '旧 persona 页签要迁到 memory')
-  assert.equal(store.get('aurabot.memory-view'), 'person', '迁移要顺带记住「人物」子视图')
-  const last = JSON.parse(store.get('aurabot.navlast'))
-  assert.equal(last.self, 'memory', 'navlast 里的 persona 也要映射成 memory')
-  assert.equal(last.system, 'logs', '其它组的记忆不能被动到')
-  assert.equal(store.get('aurabot.memory-tab-v1'), '1', '要落哨兵')
-  // 哨兵一次：改回旧值再跑，不许再动
-  store.set('aurabot.tab', 'overview')
-  store.set('aurabot.memory-view', 'entries')
-  runBlock(block, store)
-  assert.equal(store.get('aurabot.tab'), 'overview', '哨兵生效后不再迁移')
-  assert.equal(store.get('aurabot.memory-view'), 'entries', '哨兵生效后不覆盖用户选择')
 })
 
 // ================= 3. 内容平台三子视图 =================
@@ -374,29 +309,6 @@ test('内容平台：三个平台页签；点页签切平台视图', (t) => {
   assert.equal(tabs.length, 3, '要有三个平台页签')
   tabs[1].props.onClick()
   assert.equal(seen.at(-1), 'douyin', '点第二个页签要切到 douyin')
-})
-
-test('旧 bili/douyin/heybox 页签迁移：tab→content + 对应视图；navlast 修正；哨兵只生效一次', () => {
-  const block = migrationBlockOrNull("'content'")
-  if (!block) return // 迁移块尚未落地：跳过（内容平台实现完成后启用）
-  for (const [from, view] of [['bili', 'bili'], ['douyin', 'douyin'], ['heybox', 'heybox']]) {
-    const store = new Map([
-      ['aurabot.tab', from],
-      ['aurabot.navlast', JSON.stringify({ express: from, system: 'logs' })],
-    ])
-    runBlock(block, store)
-    assert.equal(store.get('aurabot.tab'), 'content', `${from} 页签要迁到 content`)
-    assert.equal(store.get('aurabot.content-view'), view, `${from} 页签迁移要记住对应平台视图`)
-    const last = JSON.parse(store.get('aurabot.navlast'))
-    assert.equal(last.express, 'content', 'navlast 里的旧平台页签也要映射成 content')
-  }
-  // 哨兵一次
-  const store = new Map([['aurabot.tab', 'bili']])
-  runBlock(block, store)
-  assert.equal(store.get('aurabot.tab'), 'content')
-  store.set('aurabot.tab', 'overview')
-  runBlock(block, store)
-  assert.equal(store.get('aurabot.tab'), 'overview', '哨兵生效后不再迁移')
 })
 
 // ================= 4. 记忆页「更多设置」折叠卡 =================

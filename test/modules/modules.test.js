@@ -405,15 +405,15 @@ function fakePng(w, h, salt = 0) {
   return b
 }
 
-test('#3 表情：从 QQ 收藏导入（已有的跳过、不再往 QQ 里加一遍）；主人让她存刚发的那张', async () => {
+test('#3 表情：从 平台收藏导入（已有的跳过、不再往 QQ 里加一遍）；主人让她存刚发的那张', async () => {
   const fav = [fakePng(200, 200, 1), fakePng(200, 200, 2)].map((b) => 'base64://' + b.toString('base64'))
   mock.state.favorites = fav
   const adds = mock.calls.filter((c) => c.action === 'add_custom_face').length
-  const r = (await fake.call('/sticker/import-qq')).json()
+  const r = (await fake.call('/sticker/import-favorites')).json()
   assert.equal(r.ok, true, r.message)
   assert.equal(r.added, 2)
-  assert.equal((await fake.call('/sticker/import-qq')).json().existed, 2, '第二次全是已有的')
-  assert.equal(mock.calls.filter((c) => c.action === 'add_custom_face').length, adds, '没往 QQ 收藏里重复加')
+  assert.equal((await fake.call('/sticker/import-favorites')).json().existed, 2, '第二次全是已有的')
+  assert.equal(mock.calls.filter((c) => c.action === 'add_custom_face').length, adds, '没往 平台收藏里重复加')
   const lib = (await fake.call('/stickers')).json().items
   assert.equal(lib.filter((i) => i.from === 'chat').length, 2)
 

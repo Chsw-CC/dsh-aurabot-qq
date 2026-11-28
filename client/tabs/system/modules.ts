@@ -66,7 +66,7 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
       m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
 }
 
-/** 模拟测试：不上 QQ 试模块。发出去的只截下来看，不真发。 */
+/** 模拟测试：不上真实平台试模块。发出去的只截下来看，不真发。 */
 
 function Simulate({ toast }) {
   const [as, setAs] = useState('owner')

@@ -58,7 +58,7 @@ function PersonaSection({ sec, lead, first, last, onChange, onMove, onDelete, on
         : h(AiButton, { onClick: onPolish, empty: !sec.text.trim() })),
     h('textarea', {
       value: showing, rows: autoRows(showing), readOnly: !!pending,
-      placeholder: lead ? '你是「…」，一个真实存在的人，正在用手机 QQ 和对面聊天。' : '- 一条一行，短句就好',
+      placeholder: lead ? '你是「…」，一个真实存在的人，正在用手机和对面聊天。' : '- 一条一行，短句就好',
       onChange: (e) => onChange({ text: e.target.value }),
     }),
     pending ? h('div', { className: 'ab-compare' },
@@ -369,7 +369,7 @@ function Persona({ st, toast, reload, draft, setDraft }) {
 }
 
 /**
- * 按工作区控制「审批 / 提问」要不要上报到 QQ。
+ * 按工作区控制「审批 / 提问」要不要上报给主人。
  * 工作区是 DSH 动态登记的，所以单独拉接口，不走配置表单的 draft。
  */
 
@@ -390,7 +390,7 @@ function NoticeWorkspaces({ toast }) {
     h('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
       h('span', { className: 'ab-small ab-muted' }, '审批'), h(Switch, { on: w.approval, onChange: (v) => toggle('approval', w.path, v) }),
       h('span', { className: 'ab-small ab-muted' }, '提问'), h(Switch, { on: w.question, onChange: (v) => toggle('question', w.path, v) }))))
-  return h(Card, { title: '按工作区上报', desc: '哪个工作区的活卡在授权或提问上，就把那条消息发到 QQ。只通知，不代答；改动立即生效。' },
+  return h(Card, { title: '按工作区上报', desc: '哪个工作区的活卡在授权或提问上，就把那条消息私聊发给主人。只通知，不代答；改动立即生效。' },
     list.length === 0
       ? h('div', { className: 'ab-muted ab-small' }, info ? '这个 DSH 里还没登记过工作区。' : '读取中…')
       : rows)

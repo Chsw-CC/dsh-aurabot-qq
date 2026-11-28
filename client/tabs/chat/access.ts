@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { clone, get, post } from '../../core/api/api.ts'
-import { getPath, pct, setPath } from '../../core/ui/format.ts'
+import { getPath, isChatId, ownerIds, pct, setPath } from '../../core/ui/format.ts'
 import { modOn } from '../../core/nav.ts'
 import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 import { PersonMemoryReset } from '../persona/persona-graph.ts'
@@ -8,18 +8,16 @@ import { NoticeWorkspaces } from '../persona/persona.ts'
 
 import { IdentityDirectoryPage } from './identity-directory.ts'
 
-const qqOwner = (cfg) => String((cfg.owners || []).find((row) => row.platform === 'qq' && !row.botId)?.userId || '')
-
 function OwnersField({ draft, setDraft }) {
   const rows = draft.owners || []
   const update = (next) => setDraft(setPath(draft, 'owners', next))
   const edit = (index, patch) => update(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
   return h('div', { style: { width: '100%', display: 'grid', gap: 6 } },
     rows.map((row, index) => h('div', { key: index, className: 'ab-flex' },
-      h('input', { className: 'ab-input sm', 'aria-label': '平台', placeholder: 'qq', value: row.platform || '', onChange: (e) => edit(index, { platform: e.target.value.trim() }) }),
+      h('input', { className: 'ab-input sm', 'aria-label': '平台', placeholder: 'telegram', value: row.platform || '', onChange: (e) => edit(index, { platform: e.target.value.trim() }) }),
       h('input', { className: 'ab-input', 'aria-label': '用户 ID', placeholder: '平台上的用户 ID', value: row.userId || '', onChange: (e) => edit(index, { userId: e.target.value.trim() }) }),
       h(Btn, { small: true, onClick: () => update(rows.filter((_, i) => i !== index)) }, '移除'))),
-    h('div', null, h(Btn, { small: true, onClick: () => update([...rows, { platform: 'qq', userId: '' }]) }, '添加主人')))
+    h('div', null, h(Btn, { small: true, onClick: () => update([...rows, { platform: '', userId: '' }]) }, '添加主人')))
 }
 
 function Access(props) {
@@ -61,7 +59,7 @@ function PrivatePermissions({ st, toast, reload }) {
   const [friends, setFriends] = useState([])
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState('')
-  const [quickQQ, setQuickQQ] = useState('')
+  const [quickId0, setQuickId] = useState('')
   const [batchOpen, setBatchOpen] = useState(false)
   const [batchText, setBatchText] = useState('')
   const [permissionGroupsOpen, setPermissionGroupsOpen] = useState({ 功能: true })
@@ -82,33 +80,33 @@ function PrivatePermissions({ st, toast, reload }) {
     return false
   }
   const cfg = st.config
-  const owner = qqOwner(cfg)
+  const owners = ownerIds(cfg)
   const privateAllow = (cfg.allow.private || []).map(String)
   const isOpen = (qq) => privateAllow.includes(String(qq))
   const saved = [cfg.allow.private, ...Object.values(cfg.capabilityAllow || {}), ...Object.values(cfg.commandAllow || {})]
-  const ids = [...new Set(saved.flat().map(String))].filter((id) => id !== owner)
+  const ids = [...new Set(saved.flat().map(String))].filter((id) => !owners.has(id))
   const names = new Map<string, string>(friends.map(({ id, name }): [string, string] => [String(id), String(name)]))
   const q = query.trim().toLowerCase()
-  const matching = [...new Set([...ids, ...names.keys()])].filter((id) => id !== owner && (!q ? ids.includes(id) || names.has(id) : id.includes(q) || names.get(id)?.toLowerCase().includes(q)))
+  const matching = [...new Set([...ids, ...names.keys()])].filter((id) => !owners.has(id) && (!q ? ids.includes(id) || names.has(id) : id.includes(q) || names.get(id)?.toLowerCase().includes(q)))
   const entries = matching.slice(0, 50)
   const id = selected || (!q ? entries[0] : '')
   const open = Boolean(id && isOpen(id))
   const has = (key) => key === 'chat' ? open : (cfg.capabilityAllow?.[key] || cfg.commandAllow?.[key] || []).includes(id)
-  const canOpen = /^\d{5,12}$/.test(q) && q !== owner && !entries.includes(q)
+  const canOpen = isChatId(q) && !owners.has(q) && !entries.includes(q)
   const permissions = catalog?.list || []
   const known = new Set(permissions.map(({ key }) => key))
   const inactive = Object.keys(cfg.commandAllow || {}).filter((key) => has(key) && !known.has(key))
-  const quickId = quickQQ.trim()
-  const canQuickAdd = /^\d{5,12}$/.test(quickId) && quickId !== owner && !isOpen(quickId)
+  const quickId = quickId0.trim()
+  const canQuickAdd = isChatId(quickId) && !owners.has(quickId) && !isOpen(quickId)
   const addPrivate = async (qq) => {
-    if (!/^\d{5,12}$/.test(String(qq)) || String(qq) === owner) return
-    if (await apply(String(qq), 'private', { chat: true })) { setSelected(String(qq)); setQuickQQ('') }
+    if (!isChatId(qq) || owners.has(String(qq))) return
+    if (await apply(String(qq), 'private', { chat: true })) { setSelected(String(qq)); setQuickId('') }
   }
   const batchTokens = batchText.split(/[\s,，;；、]+/).filter(Boolean)
-  const batchValid = batchTokens.filter((value) => /^\d{5,12}$/.test(value))
+  const batchValid: string[] = batchTokens.filter(isChatId)
   const batchUnique = [...new Set(batchValid)]
-  const ownerCount = batchUnique.filter((value) => value === owner).length
-  const batchIds = batchUnique.filter((value) => value !== owner)
+  const ownerCount = batchUnique.filter((value) => owners.has(value)).length
+  const batchIds = batchUnique.filter((value) => !owners.has(value))
   const batchAdd = batchIds.filter((value) => !isOpen(value))
   const tooManyBatchAdd = batchAdd.length > 500
   const batchDuplicates = batchValid.length - batchUnique.length
@@ -120,19 +118,19 @@ function PrivatePermissions({ st, toast, reload }) {
       h(Switch, { on: has(key), title: label, disabled: busy, onChange: (value) => apply(id, 'private', { [key]: value }) }))
   }
   return h('div', { className: 'ab-permission-grid' },
-    h(Card, { title: '私聊用户', className: 'ab-permission-card', desc: '按昵称选好友，或输入 QQ 号添加。', right: h('div', { className: 'ab-flex', style: { gap: 6, flexWrap: 'wrap' } },
-      h(Btn, { small: true, kind: 'ghost', onClick: loadFriends }, friends.length ? '刷新好友' : '读取 QQ 好友'),
+    h(Card, { title: '私聊用户', className: 'ab-permission-card', desc: '按昵称选好友，或输入用户 ID 添加。', right: h('div', { className: 'ab-flex', style: { gap: 6, flexWrap: 'wrap' } },
+      h(Btn, { small: true, kind: 'ghost', onClick: loadFriends }, friends.length ? '刷新好友' : '读取好友'),
       h(Btn, { small: true, kind: 'primary', onClick: () => setBatchOpen(!batchOpen) }, batchOpen ? '收起' : '批量添加')) },
       h('input', { className: 'ab-input wide', value: query, 'aria-label': '搜索已授权用户或好友昵称', placeholder: '搜索已授权用户或好友昵称', onChange: (e) => setQuery(e.target.value) }),
       h('div', { className: 'ab-flex', style: { marginTop: 6, flexWrap: 'wrap' } },
-        h('input', { className: 'ab-input', style: { flex: 1, minWidth: 140 }, inputMode: 'numeric', value: quickQQ, 'aria-label': '直接输入 QQ 号添加私聊', placeholder: '输入 QQ 号（5～12 位）', onChange: (e) => setQuickQQ(e.target.value) }),
+        h('input', { className: 'ab-input', style: { flex: 1, minWidth: 140 }, value: quickId0, 'aria-label': '直接输入用户 ID 添加私聊', placeholder: '输入用户 ID', onChange: (e) => setQuickId(e.target.value) }),
         h(Btn, { kind: 'primary', disabled: busy || !canQuickAdd, onClick: () => addPrivate(quickId) }, '添加私聊'),
       ),
       batchOpen ? h('div', { className: 'ab-permission-bulk' },
         h('div', { className: 'ab-flex', style: { marginBottom: 6 } },
           h('b', null, '批量添加私聊白名单'), h('div', { className: 'ab-spacer' }),
           h(Btn, { small: true, kind: 'ghost', onClick: () => setBatchOpen(false) }, '关闭')),
-        h('textarea', { className: 'ab-textarea', style: { width: '100%', minHeight: 76, boxSizing: 'border-box' }, value: batchText, 'aria-label': '批量 QQ 号列表', placeholder: '粘贴 QQ 号，支持换行、空格、逗号或顿号', onChange: (e) => setBatchText(e.target.value) }),
+        h('textarea', { className: 'ab-textarea', style: { width: '100%', minHeight: 76, boxSizing: 'border-box' }, value: batchText, 'aria-label': '批量用户 ID 列表', placeholder: '粘贴用户 ID，支持换行、空格、逗号或顿号', onChange: (e) => setBatchText(e.target.value) }),
         h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', marginTop: 6 } },
           h('span', { className: 'ab-muted ab-small' }, `可新增 ${batchAdd.length} 人 · 重复 ${batchDuplicates} 个 · 跳过主人 ${ownerCount} 个 · 格式不对 ${batchInvalid} 条`),
           h('div', { className: 'ab-spacer' }),
@@ -145,11 +143,11 @@ function PrivatePermissions({ st, toast, reload }) {
         h('small', null, isOpen(qq) ? '允许私聊' : ids.includes(qq) ? '已暂停' : '未授权')),
         !isOpen(qq) ? h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: () => addPrivate(qq) }, '添加') : null))),
       canOpen ? h(Btn, { small: true, disabled: busy, onClick: () => setSelected(q) }, `查看 ${q} 的权限`) : null,
-      !entries.length && !canOpen ? h('p', { className: 'ab-muted ab-small' }, q ? '没有匹配的用户' : '读取好友后可以按昵称添加；也可以在上方直接输入 QQ 号。') : null,
+      !entries.length && !canOpen ? h('p', { className: 'ab-muted ab-small' }, q ? '没有匹配的用户' : '读取好友后可以按昵称添加；也可以在上方直接输入用户 ID。') : null,
       matching.length > entries.length ? h('p', { className: 'ab-muted ab-small' }, '请继续输入，缩小搜索范围。') : null,
     ),
     !id ? h(Card, null, h(Empty, { text: '选择一位私聊用户来管理授权' }))
-      : h(Card, { title: names.get(id) || id, className: 'ab-permission-card', desc: names.get(id) ? `QQ ${id}` : undefined },
+      : h(Card, { title: names.get(id) || id, className: 'ab-permission-card', desc: names.get(id) ? `ID ${id}` : undefined },
         h('div', { className: 'ab-permission-options' }, toggle({ key: 'chat', label: '允许私聊', description: '关闭会暂停这个人的其他授权，重新开启即可恢复。' })),
         !open ? h('p', { className: 'ab-muted ab-small' }, '这个人目前无法私聊。可以先选好功能，开启私聊后授权生效。') : null,
         catalog?.ok === false ? h('p', { className: 'ab-note err' }, catalog.message || '读取可授权项失败') : null,
@@ -192,8 +190,8 @@ function GroupPermissions({ st, toast, reload, go }) {
         h('summary', { style: { cursor: 'pointer' } }, '直接编辑群白名单'),
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
         h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
-          h('input', { className: 'ab-input', 'aria-label': '群号', placeholder: '输入群号', inputMode: 'numeric', value: input, onChange: (e) => setInput(e.target.value) }),
-          h(Btn, { disabled: busy || !/^\d{5,}$/.test(id) || groups.includes(id), onClick: async () => { if (await apply(id, 'group', { chat: true })) setInput('') } }, '添加群聊')),
+          h('input', { className: 'ab-input', 'aria-label': '群 ID', placeholder: '输入群 ID', value: input, onChange: (e) => setInput(e.target.value) }),
+          h(Btn, { disabled: busy || !isChatId(id) || groups.includes(id), onClick: async () => { if (await apply(id, 'group', { chat: true })) setInput('') } }, '添加群聊')),
         groups.map((qq) => h(Row, { key: qq, label: qq, hint: (st.config.group.moduleOnlyGroups || []).includes(qq) ? '仅模块' : '允许 AI 聊天' }, h(Btn, { small: true, disabled: busy, onClick: () => apply(qq, 'group', { chat: false }) }, '移除')))),
     ),
   )
@@ -210,11 +208,11 @@ function GlobalAccess({ st, draft, setDraft, toast }) {
         h('div', { style: { width: '100%' } },
           h(Choices, { value: draft.ownerLevel, onChange: (v) => setDraft(setPath(draft, 'ownerLevel', v)), options: [
             { value: 'full', label: '完整', desc: '私聊里让ta用电脑做事（查文件、跑命令、上网查）也能做' },
-            { value: 'social', label: '受限', desc: '只有发表情、发说说这类 QQ 工具，碰不到电脑' },
+            { value: 'social', label: '受限', desc: '只有发表情、发动态这类平台工具，碰不到电脑' },
             { value: 'chat', label: '纯聊天', desc: '什么工具都没有，只聊天' },
           ] }),
           h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '切换后会给主人私聊换一个新的 DSH 会话（旧的还在侧栏里）。'))),
-      h(Row, { label: '上报到 QQ', hint: '有会话在等授权、等你选东西时，ta 会用自己的话提醒你一句。' }, f.sw('notice.enabled')),
+      h(Row, { label: '上报给主人', hint: '有会话在等授权、等你选东西时，ta 会用自己的话提醒你一句。' }, f.sw('notice.enabled')),
       h(Row, { label: '要授权时提醒', hint: '工具卡住、等你点批准的时候。' }, f.sw('notice.approval')),
       h(Row, { label: '要选选项时提醒', hint: '需要你选东西的时候。' }, f.sw('notice.question')),
       h(Row, { label: '合并等待（秒）', hint: '连着来几件事时先攒一会儿再提醒，免得刷屏。默认 8。' },
@@ -247,7 +245,7 @@ function GlobalAccess({ st, draft, setDraft, toast }) {
 }
 
 function WhitelistLevel({ draft, setDraft }) {
-  return h(Card, { title: '名单管理', desc: '能不能在聊天里让ta改白名单。主人不能被移出；群接话和旁听设置始终只听主人私聊。QQ 资料与好友申请的权限在「QQ 工具箱」插件设置里。' },
+  return h(Card, { title: '名单管理', desc: '能不能在聊天里让ta改白名单。主人不能被移出；群接话和旁听设置始终只听主人私聊。各平台资料与好友申请的权限在对应适配器或工具模块的设置里。' },
     h(Row, { label: '改白名单' },
       h(Choices, { value: draft.whitelistLevel || 'owner', onChange: (v) => setDraft(setPath(draft, 'whitelistLevel', v)), options: [
         { value: 'off', label: '关', desc: '谁说都不改' },
@@ -256,12 +254,12 @@ function WhitelistLevel({ draft, setDraft }) {
       ] })))
 }
 
-/** QQ 里的主人命令一览。 */
+/** 聊天里的主人命令一览。 */
 
 function CommandList() {
   const [list, setList] = useState([])
   useEffect(() => { get('/commands').then((r) => setList(r.list || [])) }, [])
-  return h(Card, { title: 'QQ 命令', desc: '主人可以在 QQ 私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
+  return h(Card, { title: '聊天命令', desc: '主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
     h('table', { className: 'ab-table' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
       h('td', { style: { whiteSpace: 'nowrap' } }, h('code', null, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),
       h('td', null, c.desc))))))
@@ -301,28 +299,29 @@ function MemberFilter({ draft, setDraft }) {
   const current = rules.find(r => r.userId === selected) || rules[0]
   const saveRules = next => setDraft(setPath(draft, 'memberFilter', { ...value, rules: next }))
   const change = patch => saveRules(rules.map(r => r.userId === current.userId ? { ...r, ...patch } : r))
-  const valid = /^[1-9]\d{4,11}$/.test(qq) && qq !== qqOwner(draft)
+  const owners = ownerIds(draft)
+  const valid = isChatId(qq) && !owners.has(qq)
   return h(Card, { title: '不回应的人', right: h(Switch, { title: '启用不回应名单', on: value.enabled, onChange: enabled => setDraft(setPath(draft, 'memberFilter', { ...value, enabled })) }),
     desc: '在所选群里不回应这些人，包括 @、引用、戳一戳和模块指令。私聊和主人不受影响。' },
     !value.enabled ? h('p', { className: 'ab-note warn' }, '名单已暂停，下面的规则暂不生效。') : null,
     h('div', { className: 'ab-flex', style: { marginBottom: 12 } },
-      h('input', { className: 'ab-input', 'aria-label': '添加不回应的 QQ 号', inputMode: 'numeric', placeholder: '输入一个 QQ 号', value: input, onChange: e => setInput(e.target.value) }),
+      h('input', { className: 'ab-input', 'aria-label': '添加不回应的用户 ID', placeholder: '输入一个用户 ID', value: input, onChange: e => setInput(e.target.value) }),
       h(Btn, { small: true, disabled: !valid || (rules.length >= 100 && !rules.some(r => r.userId === qq)), onClick: () => {
         if (!rules.some(r => r.userId === qq)) saveRules([...rules, { userId: qq, scope: 'groups', groups: [] }])
         setSelected(qq); setInput('')
       } }, rules.some(r => r.userId === qq) ? '查看' : '添加')),
-    qq && !valid ? h('p', { className: 'ab-note warn' }, qq === qqOwner(draft) ? '主人不会被屏蔽，无需添加。' : '请填一个 5～12 位数字 QQ 号。') : null,
+    qq && !valid ? h('p', { className: 'ab-note warn' }, owners.has(qq) ? '主人不会被屏蔽，无需添加。' : '用户 ID 只能含字母、数字和 _ . @ : -，最长 64 位。') : null,
     h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', maxHeight: 160, overflowY: 'auto' } }, rules.map(r =>
       h('button', { type: 'button', key: r.userId, className: cx('ab-chip', current?.userId === r.userId && 'on'), 'aria-pressed': current?.userId === r.userId, onClick: () => setSelected(r.userId) },
         r.userId, h('span', { className: 'n' }, r.scope === 'all' ? '所有群' : r.groups.length ? r.groups.length + ' 个群' : '待选群')))),
-    !current ? h('p', { className: 'ab-muted' }, '名单为空，没有按 QQ 号屏蔽任何人。') : h('div', { key: current.userId, style: { marginTop: 16 } },
-      h('div', { className: 'ab-flex' }, h('b', null, 'QQ ' + current.userId), h('div', { className: 'ab-spacer' }),
+    !current ? h('p', { className: 'ab-muted' }, '名单为空，没有屏蔽任何人。') : h('div', { key: current.userId, style: { marginTop: 16 } },
+      h('div', { className: 'ab-flex' }, h('b', null, current.userId), h('div', { className: 'ab-spacer' }),
         h(Btn, { small: true, kind: 'ghost', onClick: () => saveRules(rules.filter(r => r.userId !== current.userId)) }, '移出不回应名单')),
-      current.userId === qqOwner(draft) ? h('p', { className: 'ab-note' }, '这是当前主人，规则不会拦截此人。') : null,
-      h(Row, { label: '在哪些群不回应' }, h(Select, { ariaLabel: 'QQ ' + current.userId + ' 不回应范围', value: current.scope,
+      owners.has(current.userId) ? h('p', { className: 'ab-note' }, '这是当前主人，规则不会拦截此人。') : null,
+      h(Row, { label: '在哪些群不回应' }, h(Select, { ariaLabel: current.userId + ' 不回应范围', value: current.scope,
         options: [{ value: 'groups', label: '仅指定群' }, { value: 'all', label: '所有群（含以后加入的群）' }], onChange: scope => change({ scope }) })),
       current.scope === 'groups' ? h(Row, { label: '指定群号', hint: '一行一个，也可用逗号分隔。留空不生效，不会自动变成所有群。' },
-        h(ListArea, { value: current.groups, numbers: true, placeholder: '填写要生效的群号', onChange: groups => change({ groups }) })) : null,
+        h(ListArea, { value: current.groups, placeholder: '填写要生效的群 ID', onChange: groups => change({ groups }) })) : null,
       current.scope === 'groups' && !current.groups.length ? h('p', { className: 'ab-note' }, '还没选群，这个人暂时不会被屏蔽。') : null,
       h('p', { className: 'ab-muted ab-small' }, '点底部「保存设置」后对新消息生效；已开始的回复和旧记忆保留。')))
 }
@@ -334,21 +333,20 @@ function GroupOverrides({ draft, setDraft, setSection }) {
   const [selected, setSelected] = useState('')
   const selectedId = groupIds.includes(selected) ? selected : groupIds[0]
   const groupId = newGid.trim()
-  const validGroupId = /^[1-9]\d{4,11}$/.test(groupId)
+  const validGroupId = isChatId(groupId)
   const modeLabel = id => !draft.allow.groups.includes(id) ? '不响应' : (draft.group.moduleOnlyGroups || []).includes(id) ? '仅模块' : 'AI 聊天'
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '选择群', desc: '选一个群，设置它能做什么；改好后点「保存设置」。' },
       h('div', { className: 'ab-flex', style: { marginBottom: 12 } },
-        h('input', { className: 'ab-input', 'aria-label': '查找或添加群号', placeholder: '查找或添加群号', inputMode: 'numeric', value: newGid, onChange: e => setNewGid(e.target.value) }),
+        h('input', { className: 'ab-input', 'aria-label': '查找或添加群 ID', placeholder: '查找或添加群 ID', value: newGid, onChange: e => setNewGid(e.target.value) }),
         h(Btn, { small: true, disabled: !validGroupId, onClick: () => {
           if (!groupIds.includes(groupId)) setDraft(setPath(draft, 'group.overrides', { ...overrides, [groupId]: {} }))
           setSelected(groupId); setNewGid('')
         } }, groupIds.includes(groupId) ? '查看此群' : '添加群')),
-      newGid && !/^\d*$/.test(newGid.trim()) ? h('p', { className: 'ab-note warn' }, '请填数字群号，不要混入文字。') : null,
       h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', marginBottom: 12, maxHeight: 160, overflowY: 'auto' } },
         groupIds.filter(id => id.includes(groupId)).map(id => h('button', { key: id, type: 'button', className: cx('ab-chip', selectedId === id && 'on'), 'aria-pressed': selectedId === id,
           onClick: () => { setSelected(id); setNewGid('') } }, id, h('span', { className: 'n' }, modeLabel(id))))),
-      groupId && !groupIds.some(id => id.includes(groupId)) ? h('p', { className: 'ab-muted ab-small' }, validGroupId ? '尚未设置这个群；添加后不会自动开放聊天。' : '没有匹配的群；添加时需填完整的 5～12 位群号。') : null,
+      groupId && !groupIds.some(id => id.includes(groupId)) ? h('p', { className: 'ab-muted ab-small' }, validGroupId ? '尚未设置这个群；添加后不会自动开放聊天。' : '没有匹配的群；添加时需填完整的群 ID。') : null,
       groupIds.length === 0 ? h('div', { className: 'ab-muted', style: { marginBottom: 10 } }, '输入群号后选择模式；添加一行不会自动开放聊天。') :
         [selectedId].map((gid) => {
           const raw = overrides[gid]
@@ -403,7 +401,7 @@ function GroupOverrides({ draft, setDraft, setSection }) {
             })()),
             h(Btn, { small: true, kind: 'ghost', title: '清除本群单独设置的接话规则；不改响应模式和旁听。', disabled: !Object.keys(o).length, onClick: () => { const n = { ...overrides }; delete n[gid]; setDraft(setPath(draft, 'group.overrides', n)) } }, '本群接话改用通用设置'))),
             h('div', { style: { marginTop: 12 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setSection('manage') },
-              '管理不回应名单（本群 ' + (draft.memberFilter?.enabled ? (draft.memberFilter.rules || []).filter(r => r.userId !== qqOwner(draft) && (r.scope === 'all' || r.groups.includes(gid))).length : 0) + ' 人）')))
+              '管理不回应名单（本群 ' + (draft.memberFilter?.enabled ? (draft.memberFilter.rules || []).filter(r => !ownerIds(draft).has(r.userId) && (r.scope === 'all' || r.groups.includes(gid))).length : 0) + ' 人）')))
         }),
     ),
   )
@@ -524,7 +522,7 @@ function Group({ draft, setDraft, st, go }) {
       h(Row, { label: '接收图片大小上限' }, f.num('media.maxImageMB', { min: 1, max: 64 }), h('span', { className: 'ab-muted' }, ' MB')),
       h(Row, { label: '单条消息最多接收' }, f.num('media.maxImages', { min: 1, max: 16 }), h('span', { className: 'ab-muted' }, ' 张图片')),
       h(Row, { key: 'd', label: '单个文件最大' }, f.num('files.maxMB', { min: 1, max: 2048 }), h('span', { className: 'ab-muted' }, ' MB')),
-      h(Row, { key: 'dir', label: '额外允许的目录', hint: '一行一个完整路径。QQ 工作区里的文件一直允许，不用写；留空 = 只能发工作区里的' }, f.list('files.dirs', { placeholder: 'D:\\Aurabot\\要发的文件' })),
+      h(Row, { key: 'dir', label: '额外允许的目录', hint: '一行一个完整路径。聊天工作区里的文件一直允许，不用写；留空 = 只能发工作区里的' }, f.list('files.dirs', { placeholder: 'D:\\Aurabot\\要发的文件' })),
       h(Row, { key: 'p', label: '图片按路径直发', hint: '网关和 NapCat 在同一台机器或共享挂载时，直接把路径交给网关，省掉读盘和 base64 膨胀；网关读不到会自动改用 base64。默认开。' }, f.sw('files.imageByPath')),
     ]),
 

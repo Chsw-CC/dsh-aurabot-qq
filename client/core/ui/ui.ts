@@ -677,7 +677,7 @@ function FaceMapCard({ modules = [] }) {
         value: kind,
         options: [
           { value: 'all', label: '全部' },
-          { value: 'face', label: 'QQ 表情 ' + faces.length },
+          { value: 'face', label: '平台表情 ' + faces.length },
           { value: 'emoji', label: 'emoji ' + emojis.length },
         ],
         onChange: setKind,

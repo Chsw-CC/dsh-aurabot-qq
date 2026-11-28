@@ -89,7 +89,7 @@ function PersonaGraph({ toast }) {
   const links = data.links.filter((e) => positions.has(e.source) && positions.has(e.target))
   return h('div', { className: cx('ab-pm-split ab-pm-graph', selected && 'open') },
     h('div', { className: 'ab-pm-list' }, h(Card, { title: '关系星图', desc: '圆越大，最近互动越亲近；线表示记下的人物关系。点一个人查看详情。', right: h(Btn, { small: true, kind: 'ghost', onClick: load }, '刷新') },
-      h('input', { className: 'ab-input', style: { width: '100%', boxSizing: 'border-box' }, 'aria-label': '在星图里找人', placeholder: '名字或 QQ 号', value: query, onChange: (e) => { setQuery(e.target.value); setPage(0) } }),
+      h('input', { className: 'ab-input', style: { width: '100%', boxSizing: 'border-box' }, 'aria-label': '在星图里找人', placeholder: '名字或用户 ID', value: query, onChange: (e) => { setQuery(e.target.value); setPage(0) } }),
       !nodes.length ? h(Empty, { text: '还没有符合条件的人物记忆' }) : h('div', { className: 'ab-pm-stars' }, h('svg', { viewBox: `0 0 360 ${layout.height}`, 'aria-label': '人物关系星图' },
         links.map((edge) => { const a = positions.get(edge.source), b = positions.get(edge.target); return h('line', { key: edge.id, x1: a.x, y1: a.y, x2: b.x, y2: b.y, stroke: 'var(--ab-sub)', strokeOpacity: 0.35, strokeWidth: 1.5 }, h('title', null, edge.text)) }),
         layout.points.map((p) => h('g', { key: p.qq, role: 'button', tabIndex: 0, 'aria-label': `${p.name}，${p.interactions} 次互动，查看详情`, onClick: () => setSelected(p.qq), onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(p.qq) } } },
@@ -171,7 +171,7 @@ function PersonaWall({ toast }) {
 function PersonMemoryReset({ qq, toast, onDone }) {
   const [busy, setBusy] = useState(false)
   const reset = async () => {
-    if (busy || !confirm(`清理 QQ ${qq} 的记忆并重开私聊？\n相关记忆会被删除，清理前的消息将退出机器人上下文。旧会话仍可在 QQ 和 DSH 中查看，权限设置会保留。`)) return
+    if (busy || !confirm(`清理 ${qq} 的记忆并重开私聊？\n相关记忆会被删除，清理前的消息将退出机器人上下文。旧会话仍可在聊天平台和 DSH 中查看，权限设置会保留。`)) return
     setBusy(true)
     try {
       const result = await post('/persona/person/reset', { qq })
@@ -290,7 +290,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           h('div', { className: 'ab-spacer' }),
           h(Btn, { small: true, kind: 'ghost', onClick: rebuild }, '重写'),
           h(Btn, { small: true, onClick: () => setEditing(!editing) }, editing ? '收起' : '编辑')),
-        h('div', { className: 'meta' }, 'QQ ' + qq + ' · ' + (p.lastActive ? memoryDate(p.lastActive) + ' 来过' : '最近没来过')),
+        h('div', { className: 'meta' }, qq + ' · ' + (p.lastActive ? memoryDate(p.lastActive) + ' 来过' : '最近没来过')),
         h('p', { className: cx('quote', !p.text && 'empty') }, p.text || 'ta对这个人还没有整体印象。'),
         (p.tags || []).length ? h('div', { className: 'ab-pm-trait' }, '标签：' + p.tags.join(' · ')) : null)),
     h(Card, { title: '是否留下记忆', desc: '讨厌 = 不爱搭理；不再记住 = 不留记忆。两者分别设置。消息仍照常进入聊天，她能看懂当下的对话。撤销后，以后的互动会恢复记忆。' },

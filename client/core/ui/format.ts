@@ -61,4 +61,7 @@ const fmtDur = (ms) => { const sec = Math.max(0, Math.round(ms / 1000)); return 
 
 /** 装到哪里：列出每个盘和剩余空间，点一下选；也可以自己填路径。 */
 
-export { ptrToDots, setPath, fmtTokens, chatLabel, getPath, pct, timeAgo, copy, fmtBytes, fmtDur }
+const isChatId = (value) => /^[\w.@:-]{1,64}$/.test(String(value))
+const ownerIds = (cfg) => new Set<string>((cfg?.owners || []).map((row) => String(row.userId)))
+
+export { isChatId, ownerIds, ptrToDots, setPath, fmtTokens, chatLabel, getPath, pct, timeAgo, copy, fmtBytes, fmtDur }

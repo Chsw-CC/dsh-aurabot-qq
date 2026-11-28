@@ -52,7 +52,7 @@ function Stickers({ st, draft, setDraft, toast }) {
   // 多选：勾中若干张，一次确认全部删掉（不用一张张点、一张张确认）
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState([])
-  const [dropQQ, setDropQQ] = useState(true)
+  const [dropRemote, setDropRemote] = useState(true)
   // AI 批量补名字 / 标签：后台跑，这里每 2 秒看一次进度
   const [job, setJob] = useState(null)
   const [redoAll, setRedoAll] = useState(false)
@@ -95,9 +95,9 @@ function Stickers({ st, draft, setDraft, toast }) {
   const dropPicked = async () => {
     if (!picked.length) return
     const n = picked.length
-    const ask = dropQQ ? '删掉选中的 ' + n + ' 张表情？（QQ 收藏里也会一起删）' : '删掉选中的 ' + n + ' 张表情？（只删本地库，QQ 收藏保留）'
+    const ask = dropRemote ? '删掉选中的 ' + n + ' 张表情？（平台收藏里也会一起删）' : '删掉选中的 ' + n + ' 张表情？（只删本地库，平台收藏保留）'
     if (!confirm(ask)) return
-    const r = await post('/sticker/delete-batch', { md5s: picked, fromQQ: dropQQ })
+    const r = await post('/sticker/delete-batch', { md5s: picked, remote: dropRemote })
     toast(r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'), r.ok ? 'ok' : 'err')
     if (r.ok) { removeStickers(picked); setPicked([]) }
   }
@@ -109,7 +109,7 @@ function Stickers({ st, draft, setDraft, toast }) {
     const errs = []
     for (const file of list) {
       // 跟宿主侧 src/features/stickers.js 的 PANEL_UPLOAD_MAX_BYTES 对齐：
-      // 那条路是 JSON + base64（体积 ×1.33），所以比 QQ 侧收表情的那一档小。
+      // 那条路是 JSON + base64（体积 ×1.33），所以比平台侧收表情的那一档小。
       if (file.size > 20 * 1024 * 1024) { errs.push(file.name + ' 超过 20MB'); continue }
       try {
         const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(new Error('读不了这个文件')); fr.readAsDataURL(file) })
@@ -130,8 +130,8 @@ function Stickers({ st, draft, setDraft, toast }) {
       h('span', { key: 'n', className: 'ab-muted ab-small' }, '已选 ' + picked.length + ' 张'),
       h(Btn, { key: 'all', small: true, kind: 'ghost', onClick: () => setPicked(allPicked ? [] : (items || []).map((i) => i.md5)) }, allPicked ? '全不选' : '全选'),
       h(Btn, { key: 'inv', small: true, kind: 'ghost', onClick: () => setPicked((items || []).map((i) => i.md5).filter((md5) => !picked.includes(md5))) }, '反选'),
-      h('label', { key: 'qq', className: 'ab-small ab-muted', title: '取消勾选就只删本地库，QQ 收藏里的表情留着' },
-        h('input', { type: 'checkbox', checked: dropQQ, onChange: (e) => setDropQQ(e.target.checked) }), ' 连 QQ 收藏一起删'),
+      h('label', { key: 'qq', className: 'ab-small ab-muted', title: '取消勾选就只删本地库，平台收藏里的表情留着' },
+        h('input', { type: 'checkbox', checked: dropRemote, onChange: (e) => setDropRemote(e.target.checked) }), ' 连 平台收藏一起删'),
       h(Btn, { key: 'del', small: true, kind: 'danger', disabled: !picked.length, onClick: dropPicked }, '删除所选'),
       h(Btn, { key: 'end', small: true, kind: 'ghost', onClick: () => { setPicking(false); setPicked([]) } }, '取消多选'),
     ]
@@ -139,7 +139,7 @@ function Stickers({ st, draft, setDraft, toast }) {
       h('input', { key: 'file', ref: fileRef, type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' }, onChange: (e) => { upload(e.target.files); e.target.value = '' } }),
       h('input', { key: 'name', className: 'ab-input sm', style: { width: 140 }, placeholder: '名字（可不填）', value: newName, onChange: (e) => setNewName(e.target.value) }),
       h(Btn, { key: 'up', small: true, onClick: () => fileRef.current && fileRef.current.click() }, '＋ 上传'),
-      h(Btn, { key: 'imp', small: true, title: '把机器人号 QQ「我喜欢的」里已有的表情导进来', onClick: async () => { toast('正在从 QQ 收藏导入…'); const r = await post('/sticker/import-qq'); toast(r.message, r.ok === false ? 'err' : 'ok'); load() } }, '从 QQ 收藏导入'),
+      h(Btn, { key: 'imp', small: true, title: '把机器人账号的收藏里已有的表情导进来', onClick: async () => { toast('正在从 平台收藏导入…'); const r = await post('/sticker/import-favorites'); toast(r.message, r.ok === false ? 'err' : 'ok'); load() } }, '从 平台收藏导入'),
       h(Btn, { key: 'ai', small: true, kind: 'primary', disabled: jobRunning, title: '用「起名用的模型」看图（默认跟随聊天模型），给还没有名字或标签的表情起名字、打标签（后台跑，可以关掉面板）', onClick: startCaption }, 'AI 补全标签'),
       h('label', { key: 'redo', className: 'ab-small ab-muted', title: '勾上以后连已经有名字的也重新起一遍（会重新花模型调用）' },
         h('input', { type: 'checkbox', checked: redoAll, onChange: (e) => setRedoAll(e.target.checked) }), ' 全部重做'),
@@ -151,7 +151,7 @@ function Stickers({ st, draft, setDraft, toast }) {
       h(Row, { label: draft.stickers.limitTagged ? '回复配表情的概率' : '自动配表情的概率', hint: draft.stickers.limitTagged ? (draft.stickers.keywordExemption ? '有正文且未命中关键词时按此概率；纯表情或命中关键词时保留。' : '每段回复按此概率决定是否配表情；0% 不配，100% 不限。') : '只控制自动补图，会随心情变化；模型自己选的表情仍会发送。' }, f.percent('stickers.autoChance')),
       h(Row, { label: '回复里的表情也受概率限制', hint: draft.stickers.keywordExemption && draft.stickers.limitTagged ? '纯表情直接保留；带文字的回复按下方关键词判断，可能误放或漏判。' : '会删掉没抽中的表情，但不改正文，可能“说要发图却没发”。更在意聊天连贯时请关闭；表情制作不受影响。' }, f.sw('stickers.limitTagged', { title: '回复里的表情也受概率限制' })),
       draft.stickers.limitTagged ? h(Row, { label: '纯表情或提到图片时保留（实验性）', hint: '只发表情，或正文命中“图、表情、一张、看看”等词时保留；其余按概率。关键词匹配可能误判。' }, f.sw('stickers.keywordExemption', { title: '纯表情或提到图片时保留（实验性）' })) : null,
-      h(Row, { label: '夹 QQ 小黄脸', hint: '回复里能夹 QQ 自带的系统表情（/捂脸 /斜眼笑 这种），和文字在同一条消息里' }, f.sw('stickers.faces')),
+      h(Row, { label: '夹平台小黄脸', hint: '回复里能夹 平台自带的系统表情（/捂脸 /斜眼笑 这种），和文字在同一条消息里' }, f.sw('stickers.faces')),
       h(Row, { label: '偷表情', hint: '别人发的表情包会被收藏（普通照片不收）。' }, f.sw('stickers.collect'), h('span', { className: 'ab-muted' }, '从群里'), f.sw('stickers.fromGroups'), h('span', { className: 'ab-muted' }, '从私聊'), f.sw('stickers.fromPrivate')),
       draft.stickers.collect ? h(Row, { label: '怎么偷', hint: '「ta挑」只递给ta看，喜欢才收；「只听主人的」只在主人私聊 / 这一轮只有主人时ta才可自己收，有别人在场要主人发话' },
         f.choices('stickers.collectMode', [
@@ -160,7 +160,7 @@ function Stickers({ st, draft, setDraft, toast }) {
           { value: 'owner', label: '只听主人的', desc: '只有主人私聊 / 只有主人时ta才可自己收；别人在场要主人发话' },
         ])) : null,
       h(Row, { label: '每小时最多收' }, f.num('stickers.maxPerHour', { min: 0 }), h('span', { className: 'ab-muted' }, '张')),
-      h(Row, { label: '表情库最多存', hint: 'QQ 收藏表情有数量上限，满了就收不进去了。超过这个数会自动清掉最少用的偷来的表情（你自己加的不会动）' }, f.num('stickers.maxLibrary', { min: 20, max: 2000 }), h('span', { className: 'ab-muted' }, '张')),
+      h(Row, { label: '表情库最多存', hint: '平台收藏表情有数量上限，满了就收不进去了。超过这个数会自动清掉最少用的偷来的表情（你自己加的不会动）' }, f.num('stickers.maxLibrary', { min: 20, max: 2000 }), h('span', { className: 'ab-muted' }, '张')),
       h(Row, { label: '看图起名', hint: '收下后让模型看图起个 12 字以内的备注；库里已有的名字可以点右边「AI 补全标签」批量补' }, f.sw('stickers.caption')),
       h(Row, { label: '起名用的模型', hint: 'AI 补全标签 / 看图起名都要看图：留空就用「模型」页那个聊天模型，也可以单独挑一个 DSH 里已经接好的视觉模型。' },
         h(Select, {
@@ -187,7 +187,7 @@ function Stickers({ st, draft, setDraft, toast }) {
           ? h(Btn, { key: 'stop', small: true, kind: 'ghost', onClick: async () => { const r = await post('/sticker/caption-stop', {}); toast(r.message || '停了') } }, '停')
           : h(Btn, { key: 'ok', small: true, kind: 'ghost', onClick: () => setJob(null) }, '知道了'),
       ) : null,
-      items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { icon: '🐳', text: '表情库还是空的。别人在群里发表情包，ta会自己收；也可以点右上角上传，或者「从 QQ 收藏导入」机器人号已经收藏的表情。' }) :
+      items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { icon: '🐳', text: '表情库还是空的。别人在群里发表情包，ta会自己收；也可以点右上角上传，或者「从 平台收藏导入」机器人号已经收藏的表情。' }) :
         h('div', { className: cx('ab-stickers', picking && 'picking') },
           items.map((it) => h(StickerCell, { key: it.md5, it, onChanged: load, onDeleted: (md5) => removeStickers([md5]), onEdited: editSticker, toast, picking, selected: picked.includes(it.md5), onToggle: toggle }))),
       hasMore ? h('div', { className: 'ab-flex', style: { marginTop: 8 } },
@@ -196,7 +196,7 @@ function Stickers({ st, draft, setDraft, toast }) {
     h(Card, {
       title: '贴表情',
       right: f.sw('stickers.react'),
-      desc: '默认关。打开后看到谁的消息，就可能贴个表情——不一定回话，只在旁边看着也行。emoji 直接给 Unicode 码点（🍬 127852、👍 128077），QQ 老表情是另一套编号（❓ 10068），两种混着用都行。',
+      desc: '默认关。打开后看到谁的消息，就可能贴个表情——不一定回话，只在旁边看着也行。emoji 直接给 Unicode 码点（🍬 127852、👍 128077），平台老表情是另一套编号（❓ 10068），两种混着用都行。',
     },
       h(Row, { label: '主动贴表情的概率', hint: '默认 15%，和「表情包」那张卡里的自动配表情各算各的，互不影响；心情好会更频繁' },
         h(Range, {
@@ -260,7 +260,7 @@ function StickerCell({ it, onChanged, onDeleted, onEdited, toast, picking, selec
       onBlur: () => { if (!picking && name !== (it.name || '')) save({ name }, '名字') } }),
     h('input', { className: 'tg', value: tags, placeholder: '加标签，空格隔开', title: '标签，空格或逗号隔开，最多 5 个', readOnly: Boolean(picking), tabIndex: picking ? -1 : undefined, onChange: (e) => setTags(e.target.value),
       onBlur: () => { if (!picking && tags.trim() !== tagText) save({ tags: tags.split(/[\s,，、#]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5) }, '标签') } }),
-    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!confirm('删掉这张表情？（QQ 收藏里也会删）')) return; const r = await post('/sticker/delete', { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
+    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!confirm('删掉这张表情？（平台收藏里也会删）')) return; const r = await post('/sticker/delete', { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
   )
 }
 

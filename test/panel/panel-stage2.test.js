@@ -151,66 +151,6 @@ test('语音页注册：curTab.voice 映射到 VoiceTab（不再是裸 Voice）�
   assert.ok(!/TAB_KEYS = \{[^}]*\basr\b/.test(src), 'TAB_KEYS 里不能有 asr')
 })
 
-// ================= 2. 旧页签迁移 =================
-
-// 从源码里切出真实的迁移块执行（不是复刻逻辑，是测真代码）
-function migrationBlock() {
-  const src = CLIENT()
-  // 花括号配对取块：块里还有内层 if，正则会被内层的 } 提前截断
-  const at = src.indexOf("if (!localStorage.getItem('aurabot.voice-tab-v1')) {")
-  assert.ok(at > 0, '找不到 asr→voice 迁移块（源码结构变了，测试要跟着改）')
-  let depth = 0
-  let end = src.indexOf('{', at)
-  for (; end < src.length; end += 1) {
-    if (src[end] === '{') depth += 1
-    else if (src[end] === '}') { depth -= 1; if (depth === 0) break }
-  }
-  return src.slice(at, end + 1)
-}
-function runMigration(store) {
-  const ls = {
-    getItem: (k) => (store.has(k) ? store.get(k) : null),
-    setItem: (k, v) => store.set(k, String(v)),
-    removeItem: (k) => store.delete(k),
-  }
-  new Script(migrationBlock(), { filename: 'migration.js' }).runInNewContext({ localStorage: ls })
-}
-
-test('旧页签迁移：tab=asr → voice + voice-view=listen；navlast 里的 asr 同映射', () => {
-  const store = new Map([
-    ['aurabot.tab', 'asr'],
-    ['aurabot.navlast', JSON.stringify({ home: 'overview', express: 'asr', system: 'logs' })],
-  ])
-  runMigration(store)
-  assert.equal(store.get('aurabot.tab'), 'voice', '旧 asr 页签要迁到 voice')
-  assert.equal(store.get('aurabot.voice-view'), 'listen', '迁移要顺带记住「听语音」子视图')
-  const last = JSON.parse(store.get('aurabot.navlast'))
-  assert.equal(last.express, 'voice', 'navlast 里的 asr 也要映射成 voice')
-  assert.equal(last.system, 'logs', '其它组的记忆不能被动到')
-  assert.equal(last.home, 'overview')
-  assert.equal(store.get('aurabot.voice-tab-v1'), '1', '迁移要落哨兵')
-})
-
-test('迁移哨兵只生效一次：第二次执行不再改写（哪怕 tab 又变成 asr 也不动）', () => {
-  const store = new Map([['aurabot.tab', 'asr']])
-  runMigration(store)
-  assert.equal(store.get('aurabot.tab'), 'voice')
-  // 模拟用户之后手动把 tab 改回别的值：哨兵在，迁移不许再动
-  store.set('aurabot.tab', 'overview')
-  store.set('aurabot.voice-view', 'send')
-  runMigration(store)
-  assert.equal(store.get('aurabot.tab'), 'overview', '哨兵生效后不再迁移')
-  assert.equal(store.get('aurabot.voice-view'), 'send', '哨兵生效后不覆盖用户的子视图选择')
-})
-
-test('全新用户没有 asr 记忆：迁移不产生 voice-view、只落哨兵', () => {
-  const store = new Map()
-  runMigration(store)
-  assert.equal(store.has('aurabot.tab'), false, '不该替新用户预设页签')
-  assert.equal(store.has('aurabot.voice-view'), false, '不该替新用户预设子视图')
-  assert.equal(store.get('aurabot.voice-tab-v1'), '1')
-})
-
 // ================= 3. VoiceTab 子视图 =================
 
 const voiceSt = { config: { voice: { engine: 'windows' } }, voice: { edgeInstalled: false } }

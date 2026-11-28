@@ -31,52 +31,13 @@ function AurabotPage() {
   const [st, setSt] = useState(null)
   const [err, setErr] = useState('')
   const [draft, setDraft] = useState(null)
-  const [tab, setTab] = useState(() => {
-    try {
-      // 旧版 persona 是人格页；只迁移一次，之后 persona 指向人物记忆。
-      if (!localStorage.getItem('aurabot.persona-tab-v2')) {
-        if (localStorage.getItem('aurabot.tab') === 'persona') localStorage.setItem('aurabot.tab', 'character')
-        let last = {}
-        try { last = JSON.parse(localStorage.getItem('aurabot.navlast') || '{}') || {} } catch (e) {}
-        for (const key of Object.keys(last)) if (last[key] === 'persona') last[key] = 'character'
-        localStorage.setItem('aurabot.navlast', JSON.stringify(last))
-        localStorage.setItem('aurabot.persona-tab-v2', '1')
-      }
-      // 语音识别（asr）已并入「语音」页：旧页签迁到 voice，并记住要看「听语音」子视图。
-      if (!localStorage.getItem('aurabot.voice-tab-v1')) {
-        let last = {}
-        try { last = JSON.parse(localStorage.getItem('aurabot.navlast') || '{}') || {} } catch (e) {}
-        if (localStorage.getItem('aurabot.tab') === 'asr') {
-          localStorage.setItem('aurabot.tab', 'voice')
-          localStorage.setItem('aurabot.voice-view', 'listen')
-        }
-        for (const key of Object.keys(last)) if (last[key] === 'asr') last[key] = 'voice'
-        localStorage.setItem('aurabot.navlast', JSON.stringify(last))
-        localStorage.setItem('aurabot.voice-tab-v1', '1')
-      }
-      // 人物记忆（persona）已并入「记忆」页：旧页签迁到 memory，并记住要看「人物」子视图。
-      // 排在 persona-tab-v2 之后：更早的 persona = 旧人格页，仍按历史规则归到 character。
-      if (!localStorage.getItem('aurabot.memory-tab-v1')) {
-        let last = {}
-        try { last = JSON.parse(localStorage.getItem('aurabot.navlast') || '{}') || {} } catch (e) {}
-        if (localStorage.getItem('aurabot.tab') === 'persona') {
-          localStorage.setItem('aurabot.tab', 'memory')
-          localStorage.setItem('aurabot.memory-view', 'person')
-        }
-        for (const key of Object.keys(last)) if (last[key] === 'persona') last[key] = 'memory'
-        localStorage.setItem('aurabot.navlast', JSON.stringify(last))
-        localStorage.setItem('aurabot.memory-tab-v1', '1')
-      }
-      return localStorage.getItem('aurabot.tab') || 'overview'
-    } catch (e) { return 'overview' }
-  })
+  const [tab, setTab] = useState(() => { try { return localStorage.getItem('aurabot.tab') || 'overview' } catch (e) { return 'overview' } })
   const [toastMsg, setToastMsg] = useState(null)
-  // 语音页子视图：'send' 发语音 / 'listen' 听语音（旧「语音识别」页迁入 listen）
+  // 语音页子视图：'send' 发语音 / 'listen' 听语音
   const [voiceView, setVoiceView] = useState(() => { try { const v = localStorage.getItem('aurabot.voice-view'); return ['listen', 'services'].includes(v) ? v : 'send' } catch (e) { return 'send' } })
   // 切换子视图时记住选择：下次进来还停在同一视图
   const pickVoiceView = (v) => { setVoiceView(v); try { localStorage.setItem('aurabot.voice-view', v) } catch (e) {} }
   // 记忆页子视图：'starmap' 星图（默认）/ 'entries' 记忆条目 / 'person' 人物。
-  // 老用户已存的 entries/person 继续有效；没存过或值异常 → 默认星图。
   const [memoryView, setMemoryView] = useState(() => {
     try {
       const v = localStorage.getItem('aurabot.memory-view')
@@ -267,7 +228,7 @@ function AurabotPage() {
       if (k === 'memberFilter' || k === 'group' || k === 'memory') continue // 这几个有单独的基线比对，见下
       if (changed(rest[k], baseline ? baseline[k] : undefined)) body[k] = rest[k]
     }
-    // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销 QQ 命令。
+    // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销聊天命令。
     if (changed(rest.memberFilter, baseline.memberFilter)) { body.memberFilter = rest.memberFilter; expected.memberFilter = baseline.memberFilter }
     if (changed(allow?.groups, baseline.allow?.groups)) {
       body.allow = { groups: allow.groups }
@@ -436,10 +397,9 @@ function AurabotPage() {
     ? Boolean((m.settings || []).length || m.panel)
     : m.running === 'builtin' && Boolean(m.panel))
   // 写了 tab 的模块嵌进那个内置标签页；没写（或写的页不存在）的单独一页
-  // 旧模块的 tab: 'persona' 原本嵌在「人格」，继续放回原页。
   const tabOf = (m) => {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
-    return m.tab === 'persona' ? 'character' : m.tab
+    return m.tab
   }
   const intoTab = (m) => Boolean(tabOf(m) && TABS.some((t) => t.id === tabOf(m)))
   const extTabs = mods.filter((m) => hasUi(m) && !intoTab(m)).map((m) => ({
@@ -452,7 +412,7 @@ function AurabotPage() {
   }))
   const tabs = TABS.filter((t) => !TAB_MODS[t.id] || TAB_MODS[t.id].some(running))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs)
-  const pageTabs = (boot.pages || []).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: p.navGroup || 'system' }))
+  const pageTabs = (boot.pages || []).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: p.group || 'market' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []

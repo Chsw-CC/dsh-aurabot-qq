@@ -30,13 +30,13 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   })
   ctx.server.post('/sticker/delete', async (req) => {
     const b = await http.body(req)
-    return select(req).remove(b.md5, { fromQQ: b.fromQQ !== false })
+    return select(req).remove(b.md5, { remote: b.remote !== false })
   })
 
   ctx.server.post('/sticker/delete-batch', async (req) => {
     const b = await http.body(req)
     const list = Array.isArray(b.md5s) ? b.md5s : b.md5 ? [b.md5] : []
-    return select(req).removeMany(list, { fromQQ: b.fromQQ !== false })
+    return select(req).removeMany(list, { remote: b.remote !== false })
   })
 
   ctx.server.post('/sticker/caption-all', async (req) => {
@@ -45,7 +45,7 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   })
   ctx.server.get('/sticker/caption-status', async (req) => ({ ok: true, ...select(req).captionStatus() }))
   ctx.server.post('/sticker/caption-stop', async (req) => ({ ok: true, ...select(req).captionCancel() }))
-  ctx.server.post('/sticker/import-qq', async (req) => select(req).importFromQQ())
+  ctx.server.post('/sticker/import-favorites', async (req) => select(req).importFavorites())
   ctx.rule(() => '- 主人让你存某个表情（「存一下」「导入这个表情」）时用 save_sticker；让你把账号收藏里的表情导进来时用 import_stickers。别人让你存，不用理。')
   ctx.server.post('/sticker/upload', async (req) => {
     const b = await http.body(req)

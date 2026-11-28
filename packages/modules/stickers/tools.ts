@@ -183,7 +183,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
       description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker:名字> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
       execute: async () => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
-        return store.importFromQQ()
+        return store.importFavorites()
       },
     }))
 

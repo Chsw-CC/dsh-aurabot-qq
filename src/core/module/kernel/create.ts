@@ -129,6 +129,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       name: String(page.name || path),
       icon: String(page.icon || ''),
       order: Number(page.order) || 0,
+      group: ['home', 'self', 'express', 'platform', 'system', 'market'].includes(page.group) ? page.group : 'market',
       url: /^https?:\/\//i.test(String(page.url || '')) ? String(page.url) : '/aurabot/api' + prefix + path,
     }
     pages.set(path, item)

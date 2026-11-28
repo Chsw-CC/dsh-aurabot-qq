@@ -51,7 +51,7 @@ const FACES = ['#4d7fc4', '#3e9c8f', '#8a6fc0', '#c07a4d', '#c05f7e', '#5f8f4e']
 
 const faceColor = (qq) => FACES[[...String(qq)].reduce((n, c) => n + c.charCodeAt(0), 0) % FACES.length]
 
-/** QQ 头像，读不到就用名字的第一个字。 */
+/** 头像，读不到就用名字的第一个字。 */
 
 function PersonFace({ p, big }) {
   const [broken, setBroken] = useState(false)

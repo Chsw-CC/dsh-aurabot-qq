@@ -45,7 +45,7 @@ test('按群设置包含仅旁听的群，添加和切换选中项不会开放�
   find(tree, n => n.type === 'button' && text(n).startsWith(P)).props.onClick()
   tree = p.render()
   assert.equal(find(tree, n => n.props['aria-label'] === `群 ${P} 响应模式`).props.value, undefined) // Select 的 combobox 按钮带 aria-label，值在按钮文案里
-  find(tree, n => n.props['aria-label'] === '查找或添加群号').props.onChange({ target: { value: '60000006' } })
+  find(tree, n => n.props['aria-label'] === '查找或添加群 ID').props.onChange({ target: { value: '60000006' } })
   tree = p.render(); find(tree, n => text(n) === '添加群' && n.props.onClick).props.onClick()
   assert.deepEqual(p.draft.allow, before.allow)
   assert.deepEqual(p.draft.memory, before.memory)

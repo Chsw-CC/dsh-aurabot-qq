@@ -452,8 +452,8 @@ function VoiceTab({ voiceView, setVoiceView, st, draft, setDraft, toast, reload,
 function Asr({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '听语音（语音转文字）', right: f.sw('voice.asr'), desc: '别人发来的语音会先转成文字再交给ta：本地接口 → QQ 自带转文字 → 云端识别（可选）→ DSH 自带识别。任何一层失败都会继续试下一层。' },
-      h(Row, { label: '云端识别', hint: '可选；不选就维持原来的顺序（本地 → QQ → DSH）' },
+    h(Card, { title: '听语音（语音转文字）', right: f.sw('voice.asr'), desc: '别人发来的语音会先转成文字再交给ta：本地接口 → 平台自带转文字 → 云端识别（可选）→ DSH 自带识别。任何一层失败都会继续试下一层。' },
+      h(Row, { label: '云端识别', hint: '可选；不选就维持原来的顺序（本地 → 平台 → DSH）' },
         f.select('voice.asrApi.provider', [
           { value: '', label: '不用云端识别' },
           { value: 'siliconflow', label: '硅基流动' },
@@ -469,7 +469,7 @@ function Asr({ draft, setDraft, toast }) {
           f.text('voice.asrApi.apiKey', { type: 'password', placeholder: draft.voice.asrApi?.apiKeySet ? '已保存（不改就留空）' : '没有就留空' })),
         h(Row, { key: 'l', label: '语言', hint: '可留空；只对支持 language 的模型有效' },
           f.text('voice.asrApi.language', { placeholder: 'zh' })),
-        h(Row, { key: 'p', label: '先用谁', hint: 'QQ 通常 1~2 秒；硅基 SenseVoice 实测约 14 秒，建议先 QQ' },
+        h(Row, { key: 'p', label: '先用谁', hint: '平台自带通常 1~2 秒；硅基 SenseVoice 实测约 14 秒，建议先用平台' },
           f.select('voice.asrApi.prefer', [{ value: 'platform', label: '先用平台自带（推荐）' }, { value: 'cloud', label: '先云端识别' }], { width: 220 })),
         h(Row, { key: 't', label: '测试', hint: '先用内置语音念一句，再交给云端识别；用当前页面设置，没保存也生效' },
           h(Btn, { small: true, onClick: async () => {

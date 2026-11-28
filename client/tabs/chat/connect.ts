@@ -1,6 +1,6 @@
-import { useState, Fragment } from '../../core/ui/react.ts'
-import { API, get, post } from '../../core/api/api.ts'
-import { Btn, Card, Row, cx, h, useField } from '../../core/ui/ui.ts'
+import { useState } from '../../core/ui/react.ts'
+import { API, post } from '../../core/api/api.ts'
+import { Btn, Card, Row, h, useField } from '../../core/ui/ui.ts'
 
 const STAGE_TEXT = { connected: '在线', connecting: '连接中', disconnected: '断开了', disabled: '总开关关着' }
 const STAGE_DOT = { connected: 'ok', connecting: 'warn', disconnected: 'err' }
@@ -13,25 +13,6 @@ function Connect({ st, draft, setDraft, toast, reload }) {
   const rows = st.connections || []
   const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '连接状态', desc: '每个已接入的机器人一行。接入新平台、改适配器配置在「机器人」页。' },
-      rows.length
-        ? h('div', { className: 'ab-kv' }, ...rows.flatMap((row) => [
-          h('span', { key: row.instance + ':k' }, (row.platform || '未知平台') + (row.selfId ? ' · ' + row.selfId : '')),
-          h('span', { key: row.instance + ':v', className: 'ab-flex' },
-            h('i', { className: cx('ab-dot', STAGE_DOT[row.stage] || '') }),
-            STAGE_TEXT[row.stage] || row.status,
-            row.reason ? h('span', { className: 'ab-muted ab-small' }, ' ' + row.reason) : null,
-            row.stage !== 'connected' && row.instanceId ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instanceId) }, '重连') : null),
-        ]))
-        : h('div', { className: 'ab-muted ab-small' }, '还没接入任何机器人。'),
-      st.problem ? h('div', { className: 'ab-note warn', style: { marginTop: 10 } }, st.problem) : null,
-      h('div', { className: 'ab-flex', style: { marginTop: 10 } },
-        h(Btn, { small: true, onClick: () => reconnect() }, '全部重新连接'),
-        h(Btn, { small: true, kind: 'ghost', onClick: async () => setReport(await get('/diagnose')) }, '一键诊断')),
-      report ? h('div', { className: 'ab-kv', style: { marginTop: 10 } }, ...(report.items || []).flatMap((item) => [
-        h('span', { key: item.id + ':k' }, item.label),
-        h('span', { key: item.id + ':v' }, (item.ok ? '✓ ' : '✗ ') + item.detail + (item.ok || !item.hint ? '' : '（' + item.hint + '）')),
-      ])) : null),
     h(Card, { title: '聊天会话放在哪', desc: '每个私聊 / 群都是 DSH 工作区下的一个会话，她在会话里读写文件也在这个文件夹。改了以后新开的会话放到新位置；已有的会话还在原来的地方，想全部挪过去就在「概览」点「重新开始所有会话」。' },
       h(Row, { label: '工作区文件夹', hint: '填完整路径（比如 D:\\Aurabot\\chats）；留空 = 默认位置' }, f.text('workspaceDir', { size: 'wide', placeholder: st.workspaceDir || '' })),
       h('div', { className: 'ab-muted ab-small' }, '现在用的：' + (st.workspaceDir || '—') + (st.workspaceReal && st.workspaceReal !== st.workspaceDir ? '（文件实际在 ' + st.workspaceReal + '）' : '')),

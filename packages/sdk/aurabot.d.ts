@@ -316,6 +316,8 @@ export interface PageOptions {
   name: string
   icon?: string
   order?: number
+  /** 放进左栏哪一组：home 概览 / self 人设 / express 表达 / platform 浏览 / system 系统 / market 模块（默认）。 */
+  group?: 'home' | 'self' | 'express' | 'platform' | 'system' | 'market'
   /** 绝对地址（http://…）时直接内嵌它，否则按插件路由前缀拼。 */
   url?: string
 }

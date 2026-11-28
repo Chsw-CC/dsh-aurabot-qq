@@ -1,4 +1,4 @@
-// 表情库：偷表情（严格判定 + 尺寸兜底 + MD5 去重 + 每小时限额）→ 收藏到 QQ → 视觉模型起备注；
+// 表情库：偷表情（严格判定 + 尺寸兜底 + MD5 去重 + 每小时限额）→ 收藏到平台 → 视觉模型起备注；
 // 发送时按备注 / 标签模糊匹配。本地库：~/.dsh/plugins-data/aurabot/stickers/
 
 import { readSticker, type StickerSource } from '../../../src/core/message/media/sticker.ts'
@@ -15,7 +15,7 @@ import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
 interface AddOptions { name?: string; tags?: string[]; from?: string; upload?: boolean; element?: Element }
 const metadataOf = (element?: Element) => Object.fromEntries(Object.entries(element?.attrs ?? {}).filter(([key]) => key.includes(':')))
 interface CaptionOptions { all?: boolean; limit?: number }
-type RemoveOptions = { fromQQ?: boolean }
+type RemoveOptions = { remote?: boolean }
 type ImportOptions = { limit?: number }
 interface StoreOptions {
   dsh: Parameters<typeof canSeeImages>[0]
@@ -78,7 +78,7 @@ export function pickForReply(items, replyText) {
 
 /** 超过上限时该清掉哪张：只看偷来的，最少被发过的里最老的那张。 */
 export function pickEvict(items) {
-  // 主人加的、从 QQ 收藏导进来的不清（那些本来就在机器人号的收藏里）
+  // 主人加的、从 平台收藏导进来的不清（那些本来就在机器人号的收藏里）
   const pool = items.filter((i) => !['manual', 'panel', 'chat', 'tool'].includes(i.from))
   if (!pool.length) return null
   return pool.slice().sort((a, b) => (a.uses || 0) - (b.uses || 0) || (a.lastUsed || a.at || 0) - (b.lastUsed || b.at || 0))[0]
@@ -132,7 +132,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         cfg,
         ...(target ? { model: target } : {}),
         system: '你给表情包起名字。只输出一行：不超过 12 个字的中文备注，描述这个表情表达的情绪或内容（例如「委屈巴巴的小猫」「得意地叉腰」）。然后空格，再写 1~3 个标签，从这些里挑：' + DEFAULT_TAGS.join('、') + '。格式：备注 #标签1 #标签2',
-        text: hint ? `QQ 给的描述是「${hint}」。请看图起名。` : '请看图起名。',
+        text: hint ? `平台给的描述是「${hint}」。请看图起名。` : '请看图起名。',
         images: [{ data: buf.toString('base64'), mediaType: mime }],
         // ⚠ 别给太小：模型会先思考，120 这种上限会被思考吃光，正文是空的（实测踩过）
         maxTokens: 1000,
@@ -194,7 +194,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     if (disposed || !current() || (account && !account.active())) return { ok: true, item }
     log.info(`收了一张表情 ${md5.slice(0, 8)}（${width}x${height}）`)
     await trim()
-    // 后台起备注，写回 QQ 和本地
+    // 后台起备注，写回平台和本地
     if (getConfig().stickers.caption) {
       caption(buf, mime, item.summary).then(async ({ name, tags }) => {
         const l = loadLibrary()
@@ -204,7 +204,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         it.tags = tags.length ? tags : it.tags
         saveLibrary(l)
         if (it.emojiId && it.name) {
-          try { await accountFor(it)?.rename(it.emojiId, it.name) } catch (error) { log.warn('写回 QQ 备注失败：', error.message) }
+          try { await accountFor(it)?.rename(it.emojiId, it.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
         }
         log.info(`表情 ${md5.slice(0, 8)} 起名「${it.name}」${it.tags.length ? ' #' + it.tags.join(' #') : ''}`)
       }).catch((error) => log.warn('表情起名收尾出错：', error.message))
@@ -240,7 +240,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     return { ok: true, item }
   }
 
-  /** 表情库超过上限就清掉最少用的（QQ 收藏表情有数量上限，满了就收不进去了）。 */
+  /** 表情库超过上限就清掉最少用的（平台收藏表情有数量上限，满了就收不进去了）。 */
   async function trim() {
     const max = getConfig().stickers.maxLibrary
     for (let guard = 0; !disposed && guard < 20; guard++) {
@@ -263,11 +263,11 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     saveLibrary(lib)
   }
 
-  async function remove(md5, { fromQQ = true } : RemoveOptions = {}) {
+  async function remove(md5, { remote = true } : RemoveOptions = {}) {
     const lib = loadLibrary()
     const it = lib.items.find((i) => i.md5 === md5)
     if (!it) return { ok: false, reason: '没有这张' }
-    const account = fromQQ && it.emojiId ? accountFor(it) : undefined
+    const account = remote && it.emojiId ? accountFor(it) : undefined
     lib.items = lib.items.filter(row => row.md5 !== md5)
     saveLibrary(lib)
     try { unlinkSync(stickerPath(it)) } catch {}
@@ -275,8 +275,8 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     return { ok: true }
   }
 
-  /** 一次删一批：面板多选后一键删掉。fromQQ = 连 QQ 收藏里的那张一起删。 */
-  async function removeMany(md5s, { fromQQ = true } : RemoveOptions = {}) {
+  /** 一次删一批：面板多选后一键删掉。remote = 连 平台收藏里的那张一起删。 */
+  async function removeMany(md5s, { remote = true } : RemoveOptions = {}) {
     const list = [...new Set((Array.isArray(md5s) ? md5s : []).map((x) => String(x || '').trim()).filter(Boolean))]
     if (!list.length) return { ok: false, removed: 0, message: '没选表情' }
     const found = loadLibrary().items.filter((i) => list.includes(i.md5))
@@ -285,14 +285,14 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     const fresh = loadLibrary()
     fresh.items = fresh.items.filter(item => !gone.has(item.md5))
     saveLibrary(fresh)
-    const remote = found.map(item => ({ item, account: fromQQ && item.emojiId ? accountFor(item) : undefined }))
+    const targets = found.map(item => ({ item, account: remote && item.emojiId ? accountFor(item) : undefined }))
     for (const item of found) { try { unlinkSync(stickerPath(item)) } catch {} }
-    let qqFailed = 0
-    for (const { item, account } of remote) {
-      try { await account?.remove(item.emojiId) } catch (error) { qqFailed++; log.warn('同步删除表情失败', error.message) }
+    let remoteFailed = 0
+    for (const { item, account } of targets) {
+      try { await account?.remove(item.emojiId) } catch (error) { remoteFailed++; log.warn('同步删除表情失败', error.message) }
     }
-    log.info(`批量删掉 ${found.length} 张表情${fromQQ ? '' : '（QQ 收藏保留）'}`)
-    return { ok: true, removed: found.length, qqFailed, message: `删掉了 ${found.length} 张${qqFailed ? `（${qqFailed} 张没从 QQ 收藏删掉）` : ''}` }
+    log.info(`批量删掉 ${found.length} 张表情${remote ? '' : '（平台收藏保留）'}`)
+    return { ok: true, removed: found.length, remoteFailed, message: `删掉了 ${found.length} 张${remoteFailed ? `（${remoteFailed} 张没从 平台收藏删掉）` : ''}` }
   }
 
   function rename(md5, name, tags) {
@@ -321,11 +321,11 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
   }
 
   /**
-   * 把机器人号 QQ「我喜欢的」里已有的表情导进表情库（fetch_custom_face）。已经有的跳过；
-   * 不再往 QQ 收藏里加一遍。开了「看图起名」就在后台一张张起名。
+   * 把机器人账号的收藏里已有的表情导进表情库（fetch_custom_face）。已经有的跳过；
+   * 不再往 平台收藏里加一遍。开了「看图起名」就在后台一张张起名。
    */
   let importing = null
-  async function importFromQQ({ limit = getConfig().stickers.maxLibrary } : ImportOptions = {}) {
+  async function importFavorites({ limit = getConfig().stickers.maxLibrary } : ImportOptions = {}) {
     if (importing) return importing
     const account = source()
     importing = (async () => {
@@ -334,7 +334,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         if (!account) return { ok: false, message: '当前账号未提供收藏同步' }
         urls = await account.list(Math.max(1, Math.min(500, Number(limit) || 300)))
       } catch (error) {
-        return { ok: false, message: '读不到机器人号的 QQ 收藏表情：' + error.message }
+        return { ok: false, message: '读不到机器人号的 平台收藏表情：' + error.message }
       }
       let added = 0
       let existed = 0
@@ -349,7 +349,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         const r = await addFromBuffer(buf, { from: 'chat', upload: false })
         if (r.ok && !r.existed) { added++; named.push({ md5, buf }) } else failed++
       }
-      log.info(`从 QQ 收藏导入表情：新加 ${added} 张，已有 ${existed} 张${failed ? `，${failed} 张下不来` : ''}`)
+      log.info(`从 平台收藏导入表情：新加 ${added} 张，已有 ${existed} 张${failed ? `，${failed} 张下不来` : ''}`)
       // 后台起名（一张张来，别一下子打满模型）
       if (named.length && getConfig().stickers.caption) {
         ;(async () => {
@@ -365,7 +365,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
           }
         })().catch((error) => log.warn('给导入的表情起名出错：', error.message))
       }
-      return { ok: true, added, existed, failed, total: urls.length, message: urls.length ? `QQ 收藏里有 ${urls.length} 张：新导入 ${added} 张，已经有 ${existed} 张${failed ? `，${failed} 张下载失败` : ''}${added && getConfig().stickers.caption ? '。名字在后台慢慢起' : ''}` : 'QQ 收藏里没有表情' }
+      return { ok: true, added, existed, failed, total: urls.length, message: urls.length ? `平台收藏里有 ${urls.length} 张：新导入 ${added} 张，已经有 ${existed} 张${failed ? `，${failed} 张下载失败` : ''}${added && getConfig().stickers.caption ? '。名字在后台慢慢起' : ''}` : '平台收藏里没有表情' }
     })().finally(() => { importing = null })
     return importing
   }
@@ -464,7 +464,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         if (tags.length) cur.tags = tags
         saveLibrary(l)
         if (cur.emojiId) {
-          try { await accountFor(cur)?.rename(cur.emojiId, cur.name) } catch (error) { log.warn('写回 QQ 备注失败：', error.message) }
+          try { await accountFor(cur)?.rename(cur.emojiId, cur.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
         }
         job.ok++
         job.last = cur.name
@@ -482,5 +482,5 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     return { ok: true, total: queue.length, started: true, status: captionStatus(), message: `开始给 ${queue.length} 张表情起名字（后台跑，可以关掉面板）` }
   }
 
-  return { importFromQQ, collect, addFromBuffer, remove, removeMany, rename, elementFor, picture, stickerPath, markUsed, trim, captionLibrary, captionStatus, captionCancel, captionTargets, dispose, library: loadLibrary, match: (q) => matchSticker(loadLibrary().items, q), pickForReply: (t) => pickForReply(loadLibrary().items, t) }
+  return { importFavorites, collect, addFromBuffer, remove, removeMany, rename, elementFor, picture, stickerPath, markUsed, trim, captionLibrary, captionStatus, captionCancel, captionTargets, dispose, library: loadLibrary, match: (q) => matchSticker(loadLibrary().items, q), pickForReply: (t) => pickForReply(loadLibrary().items, t) }
 }

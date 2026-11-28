@@ -46,7 +46,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     // ===== 可见区 ② 找谁（白名单，单项但高频且重要）=====
     h(Card, { title: '找谁',
       desc: '除了你，还会主动找这些人，每人单独算次数。目的引擎开着时也按这份名单找人，只用和对方的私聊和关于对方的记忆。' },
-      h(Row, { label: '白名单', hint: '每行一个 QQ 号；也可以在 QQ 里发 /speak add QQ 号。名单里的人要在私聊白名单里，才能回ta' }, f.list('speakUp.allow', { placeholder: '每行一个 QQ 号', numbers: true })),
+      h(Row, { label: '白名单', hint: '每行一个用户 ID；也可以在聊天里发 /speak add 用户ID。名单里的人要在私聊白名单里，才能回ta' }, f.list('speakUp.allow', { placeholder: '每行一个用户 ID', numbers: true })),
     ),
 
     // ===== 可见区 ③ 小闹钟与追问（3 项）=====

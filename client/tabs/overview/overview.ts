@@ -6,6 +6,7 @@ import { navIcon } from '../../core/ui/icons.ts'
 import { Btn, Card, Empty, Switch, cx, h } from '../../core/ui/ui.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
+import { ConnectBot } from './bots.ts'
 
 function UpdateNotes({ st }) {
   const [upd, setUpd] = useState(null)
@@ -57,15 +58,15 @@ function Overview({ st, toast, go }) {
   return h('div', { className: 'ab-grid' },
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),
-    !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何 QQ 消息。准备好了就在右上角打开。') : null,
+    !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何消息。准备好了就在右上角打开。') : null,
     cfg.enabled && cfg.debug ? h('div', { className: 'ab-note warn' },
-      '现在是调试：她会照常思考回复，但既不发到 QQ，也不写任何记忆和聊天流水 —— 只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。',
+      '现在是调试：她会照常思考回复，但既不发到聊天平台，也不写任何记忆和聊天流水 —— 只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。',
       h('div', { className: 'ab-flex', style: { marginTop: 6, alignItems: 'center' } },
         h(Btn, { small: true, kind: 'primary', onClick: async () => { const r = await post('/debug/session'); toast(r.message || (r.ok ? '好了' : '没建好'), r.ok ? 'ok' : 'err') } }, '新建 / 打开调试会话'),
         h('span', { className: 'ab-muted ab-small' }, '去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话'))) : null,
-    cfg.enabled && cfg.debug ? h(Card, { title: '调试对话', desc: '在这里直接跟她说话：走她的人格和工具，但不经过 QQ、不写记忆。和左侧栏那个调试会话是同一个会话。' }, h(DebugChat, { toast })) : null,
+    cfg.enabled && cfg.debug ? h(Card, { title: '调试对话', desc: '在这里直接跟她说话：走她的人格和工具，但不经过聊天平台、不写记忆。和左侧栏那个调试会话是同一个会话。' }, h(DebugChat, { toast })) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
-    cfg.enabled && !conn ? h('div', { className: 'ab-note err' }, '没有机器人在线' + (st.problem ? '：' + st.problem + '。' : '。') + ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('connect') } }, '去连接 →')) : null,
+    !conn ? h(ConnectBot, { toast }) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
     h('div', { className: 'ab-grid ab-g4' },
       [
@@ -87,14 +88,14 @@ function Overview({ st, toast, go }) {
           h('span', null, '聊天会话'), h('span', null, Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length + ' 个（在侧栏「Aurabot」工作区里）'),
         ),
       ),
-      h(Card, { title: '快捷操作', desc: '试一试ta是不是活着。这些操作会真的发到 QQ（调试模式时只写日志）。' },
+      h(Card, { title: '快捷操作', desc: '试一试ta是不是活着。这些操作会真的发出去（调试模式时只写日志）。' },
         h('div', { className: 'ab-flex' },
           h(Btn, { kind: 'primary', onClick: quick('/test-send') }, '给主人发一条自测'),
           h(Btn, { onClick: quick('/purpose/fire') }, '让ta现在来找你'),
         ),
         h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '想看ta和每个人聊了什么、调了什么工具：点 DSH 侧栏「Aurabot」工作区里对应的会话，也可以直接在会话里插话。'),
         h('div', { className: 'ab-flex', style: { marginTop: 10 } },
-          h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('把现在所有 QQ 会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有 QQ 会话')),
+          h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('把现在所有聊天会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有会话')),
       ),
     ),
     h(RecentLogs, { go }),
@@ -113,7 +114,7 @@ const MANAGE_FEATURES = [
   { key: 'stickers', label: '表情包', desc: '会挑合适的表情一起发，也能认出你发的表情。', tab: 'stickers', flag: 'stickers.enabled', cli: 'stickers' },
   { key: 'imagegen', label: '生图', desc: '按描述画图发给你。', tab: 'imagegen', flag: 'imageGen.enabled', cli: 'imagegen' },
   { key: 'song', label: '翻唱', desc: '用 RVC 翻唱一段发给你。', tab: 'song', flag: 'song.enabled', cli: 'song' },
-  { key: 'pet', label: '桌宠', desc: '桌面上的悬浮窗形象，和 QQ 里是同一个她。', tab: 'pet', cli: 'pet' },
+  { key: 'pet', label: '桌宠', desc: '桌面上的悬浮窗形象，和聊天里是同一个她。', tab: 'pet', cli: 'pet' },
   { key: 'purpose', label: '目的引擎', desc: '像人一样主动找你说话：攒素材 → 立目标 → 到点来找你。', tab: 'speakup', flag: 'ext.purpose.enabled', cli: 'purpose' },
   { key: 'autotelic', label: '自驱引擎（实验）', desc: '观察→回味→决策→行动→沉淀，v5 重写，实验性功能。', tab: 'autotelic', flag: 'ext.autotelic.enabled', cli: 'autotelic' },
 ]
@@ -213,8 +214,8 @@ function About({ st }) {
     h('summary', null, title, h('i', { className: 'chev', 'aria-hidden': true }, '▶')),
     h('div', { className: 'inner' }, children))
   return h('div', { className: 'ab-grid' },
-    h(Card, { className: 'ab-about-lead', title: 'Aurabot · 住在 QQ 里的 AI 伙伴「大肥鱼」🐟', desc: 'v' + st.version + ' · 面板 API v' + (st.apiVersion || '?') },
-      h('p', null, '一个 DeepSeek Harness 插件，由 aureth-labs 组织维护，经 OneBot v11 适配器接入 QQ。聊天、语音、表情包、日记这些是插件自带的本事；桌宠、抖音、小黑盒、群管这些本事在「模块市场」一键安装，模块本体都在模块仓库里，也可以自己写。'),
+    h(Card, { className: 'ab-about-lead', title: 'Aurabot · 住在聊天里的 AI 伙伴「大肥鱼」🐟', desc: 'v' + st.version + ' · 面板 API v' + (st.apiVersion || '?') },
+      h('p', null, '一个 DeepSeek Harness 插件，由 aureth-labs 组织维护，通过平台适配器接入 QQ、Telegram 等任意聊天平台，每个机器人地位相同。聊天、语音、表情包、日记这些是插件自带的本事；平台适配器、桌宠、群管这些在「模块市场」一键安装，模块本体都在模块仓库里，也可以自己写。'),
       h('div', { className: 'ab-flex', style: { marginTop: 14 } },
         h('a', { key: 'repo', className: 'ab-btn sm', href: repo, target: '_blank', rel: 'noreferrer' }, 'GitHub 主仓库'),
         h('a', { key: 'mods', className: 'ab-btn sm', href: mods, target: '_blank', rel: 'noreferrer' }, '模块仓库'),

@@ -266,33 +266,6 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   assert.match(text(line), /主人爱我/)
   assert.match(text(line), /私聊 123/)
 
-  // 迁移历史语义（persona-tab-v2 哨兵，阶段三前）：
-  // 无 v2 哨兵的更老数据（tab=persona 指旧「人格」页）→ 按历史规则迁到 character
-  storage.set('aurabot.tab', 'persona')
-  storage.set('aurabot.navlast', JSON.stringify({ self: 'persona' }))
-  storage.delete('aurabot.persona-tab-v2')
-  storage.delete('aurabot.memory-tab-v1')
-  state.length = 0; hook = 0
-  panel.AurabotPage()
-  assert.equal(state[3], 'character', '无 v2 哨兵的老数据：旧人格页仍按历史规则迁移到 character')
-  assert.equal(JSON.parse(storage.get('aurabot.navlast')).self, 'character')
-  // 新语义（memory-tab-v1 哨兵，阶段三）：persona 页签迁到 memory + 「人物」子视图
-  storage.set('aurabot.tab', 'persona')
-  storage.set('aurabot.navlast', JSON.stringify({ self: 'persona' }))
-  storage.set('aurabot.persona-tab-v2', '1') // 已是阶段二后用户：v2 块跳过，memory 块接管
-  storage.delete('aurabot.memory-tab-v1')
-  state.length = 0; hook = 0
-  panel.AurabotPage()
-  assert.equal(state[3], 'memory', '有 v2 哨兵：persona 页签迁到 memory')
-  assert.equal(storage.get('aurabot.memory-view'), 'person', '迁移要顺带选中「人物」子视图')
-  assert.equal(JSON.parse(storage.get('aurabot.navlast')).self, 'memory')
-  assert.equal(storage.get('aurabot.memory-tab-v1'), '1')
-  // 哨兵只生效一次：两哨兵都在时不再动用户的 tab
-  storage.set('aurabot.tab', 'persona')
-  state.length = 0; hook = 0
-  panel.AurabotPage()
-  assert.equal(storage.get('aurabot.tab'), 'persona', '哨兵生效后不再迁移')
-  assert.equal(storage.get('aurabot.memory-view'), 'person', '哨兵生效后不覆盖子视图选择')
 })
 
 test('相处经验归到人物和群下面；只有经验的人和群也列得出来', (t) => {

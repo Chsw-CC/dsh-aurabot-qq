@@ -298,6 +298,8 @@ export interface PluginPage {
   icon?: string
   /** 排序权重，小的在前。 */
   order?: number
+  /** 放进左栏哪一组：home 概览 / self 人设 / express 表达 / platform 浏览 / system 系统 / market 模块（默认）。 */
+  group?: 'home' | 'self' | 'express' | 'platform' | 'system' | 'market'
   /** 页面地址。给绝对地址（http://…）时直接用它，否则按插件路由前缀拼。 */
   url?: string
 }
