@@ -25,14 +25,14 @@ const MOD_STATE = (m) => {
 
 /** 一个模块一行：开关、状态、报错，能复制来改 / 用回内置的 / 重新加载。 */
 
-function ModuleRow({ m, draft, setModules, toast, reload }) {
+function ModuleRow({ m, draft, setModules, toast, reload, changePlugin }) {
   const s = MOD_STATE(m)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(null)
   const setMod = async (patch) => {
     setSaving(patch.enabled === false ? '停用中…' : patch.enabled ? '启用中…' : '切换中…')
     try {
-      const r = await post('/save', { modules: { [m.id]: patch } })
+      const r = Object.hasOwn(patch, 'enabled') ? await changePlugin(m, patch.enabled) : await post('/save', { modules: { [m.id]: patch } })
       if (r.ok === false) throw new Error(r.message || '保存失败')
       if (r.modules) setModules(r.modules)
       await reload()
@@ -78,72 +78,7 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
       m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { disabled: Boolean(saving), on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
 }
 
-/** 模拟测试：不上真实平台试模块。发出去的只截下来看，不真发。 */
-
-function Simulate({ toast }) {
-  const [as, setAs] = useState('owner')
-  const [kind, setKind] = useState('private')
-  const [text, setText] = useState('')
-  const [reply, setReply] = useState('')
-  const [out, setOut] = useState(null)
-  const [tools, setTools] = useState([])
-  const [tool, setTool] = useState('')
-  const [args, setArgs] = useState('{}')
-  const [tout, setTout] = useState(null)
-  useEffect(() => { get('/modules/tools?as=' + as + '&kind=' + kind).then((r) => { const l = r.list || []; setTools(l); if (!l.some((t) => t.name === tool)) setTool(l[0] ? l[0].name : '') }) }, [as, kind])
-  const cur = tools.find((t) => t.name === tool)
-  const run = async () => { const r = await post('/modules/simulate', { as, kind, text, reply }); if (r.ok === false) return toast(r.message, 'err'); setOut(r) }
-  const call = async () => {
-    let a
-    try { a = JSON.parse(args || '{}') } catch (e) { return toast('参数要是 JSON，比如 {"city":"北京"}', 'err') }
-    const r = await post('/modules/tool', { as, kind, name: tool, args: a })
-    if (r.ok === false) return toast(r.message, 'err')
-    setTout(r)
-  }
-  const sentList = (sent) => (sent && sent.length ? h('div', { className: 'ab-code' }, sent.map((s) => '→ ' + s.chatId + '：' + s.text).join('\n')) : h('div', { className: 'ab-small ab-muted', style: { marginTop: 6 } }, '没有发出任何消息'))
-  return h(Card, { title: '模拟测试', desc: '不用上平台就能试模块：这里发出去的消息只截下来显示，不会真发出去。（模块直接调 bot.internal 的操作会真的执行；会改设置的内置命令不执行。）' },
-    h(Row, { label: '假装是', hint: '谁在说话、在哪儿说' },
-      h('div', { className: 'ab-flex' },
-        h(Seg, { value: as, options: [{ value: 'owner', label: '主人' }, { value: 'other', label: '别人' }], onChange: setAs }),
-        h(Seg, { value: kind, options: [{ value: 'private', label: '私聊' }, { value: 'group', label: '群聊' }], onChange: setKind }))),
-    h(Row, { label: '发一条消息', hint: '看哪个模块接管、命令回什么（/开头是命令）' },
-      h('input', { className: 'ab-input', value: text, placeholder: '比如：早安，或 /weather 北京', onChange: (e) => setText(e.target.value) })),
-    h(Row, { label: 'ta的回复', hint: '可选：假设ta这样回，看经过各个模块改写后最后发出去什么（可以用 ||| 分条、<voice>…</voice>）' },
-      h('input', { className: 'ab-input', value: reply, placeholder: '比如：早呀|||今天也要加油', onChange: (e) => setReply(e.target.value) })),
-    h('div', { className: 'ab-flex' }, h(Btn, { kind: 'primary', small: true, disabled: !text.trim() && !reply.trim(), onClick: run }, '模拟')),
-    out ? h('div', { style: { marginTop: 8 } }, out.steps.map((s, i) => h('div', { key: i, className: 'ab-small' }, '· ' + s)), sentList(out.sent)) : null,
-    h('div', { className: 'ab-section-title' }, '调用工具'),
-    tools.length ? h('div', null,
-      h(Row, { label: '工具', hint: cur ? cur.description : '' }, h(Select, { value: tool, options: tools.map((t) => ({ value: t.name, label: t.name })), onChange: (v) => { setTool(v); setArgs('{}'); setTout(null) } })),
-      cur && cur.parameters && Object.keys(cur.parameters.properties || {}).length ? h('div', { className: 'ab-small ab-muted', style: { margin: '0 0 6px' } }, '参数：' + Object.entries(cur.parameters.properties).map(([k, v]: [string, any]) => k + (v.description ? '（' + v.description + '）' : '')).join('；')) : null,
-      h('textarea', { className: 'ab-textarea', style: { minHeight: 50, fontFamily: 'ui-monospace,Consolas,monospace' }, value: args, onChange: (e) => setArgs(e.target.value) }),
-      h('div', { className: 'ab-flex', style: { marginTop: 6 } }, h(Btn, { small: true, onClick: call, disabled: !tool }, '调用')),
-      tout ? h('div', null, h('div', { className: 'ab-code' }, JSON.stringify(tout.result, null, 2)), sentList(tout.sent)) : null)
-      : h('div', { className: 'ab-small ab-muted' }, '这个场合没有工具'))
-}
-
-/** 写模块的教程：随插件带着，连不上 GitHub 也能看；复制后可以直接粘给 DSH。 */
-
-const TUTORIAL_URL = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/packages/sdk/API.md'
-
-function ModuleTutorial({ toast }) {
-  const [text, setText] = useState('')
-  const [err, setErr] = useState('')
-  const open = (e) => {
-    if (!e.target.open || text) return
-    get('/modules/tutorial').then((r) => (r.ok ? setText(r.text) : setErr(r.message)))
-  }
-  return h('details', { className: 'ab-card', onToggle: open },
-    h('summary', { style: { cursor: 'pointer', fontWeight: 620 } }, '想自己写一个？提交教程'),
-    h('p', { className: 'ab-desc', style: { marginTop: 8 } }, '从零写一个模块并提交到市场。不会写代码也行：复制全文粘给 DSH，告诉它你想要什么。'),
-    h('div', { className: 'ab-flex', style: { marginBottom: 10 } },
-      h(Btn, { small: true, kind: 'primary', disabled: !text, onClick: () => copy(text, toast, '教程复制好了') }, '一键复制'),
-      h('a', { className: 'ab-small', href: TUTORIAL_URL, target: '_blank', rel: 'noreferrer' }, '在 GitHub 上看')),
-    err ? h('div', { className: 'ab-note warn' }, err) : null,
-    text ? h('pre', { className: 'ab-small', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 420, overflow: 'auto', margin: 0 } }, text) : (err ? null : h('div', { className: 'ab-small ab-muted' }, '加载中…')))
-}
-
-/** 模块市场：逛、搜、装、更新、卸载社区模块。安装前给用户看来源和能力，能力声明不是沙箱。 */
+const DEVELOPMENT_GUIDE = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/llms.txt'
 
 const CAP_LABEL = { network: '联网', filesystem: '读写本机文件', process: '启动其他程序', 'dynamic-code': '动态执行代码', 'plugin-config': '读写插件配置（含账号 Cookie）', 'plugin-internals': '使用插件内部接口' }
 
@@ -278,7 +213,7 @@ function Market({ st, toast, reload, go }) {
   }
   const install = async (m) => {
     const caps = capText(m).join('、') || '无'
-    const why = '模块：' + m.id + '\n版本：' + m.version + '\n作者：' + m.author + '\n能力：' + caps + '\n\n能力声明不是沙箱：模块和插件在同一进程运行。继续吗？'
+    const why = '模块：' + m.id + '\n版本：' + m.version + '\n作者：' + m.author + '\n能力：' + caps + '\n\n此插件未经人为审核，未经实践审核，确认安装吗？'
     if (!await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why)) return
     if (m.replacesBuiltin && !await confirmAction('「' + m.name + '」会替换同名内置模块，确定吗？')) return
     setBusy(m.id)
@@ -379,15 +314,13 @@ function Market({ st, toast, reload, go }) {
     cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message) : null,
     data && data.ok !== false && !shown.length ? h(Empty, { icon: '🐟', text: list.length ? '没有符合条件的模块' : '市场里还没有模块' }) : null,
     shown.length ? h('div', { className: 'ab-grid ab-market-grid' }, shown.map(card)) : null,
-    h(ModuleTutorial, { toast }))
+    h('a', { href: DEVELOPMENT_GUIDE, target: '_blank', rel: 'noreferrer' }, '插件开发指南（llms.txt）'))
 }
 
-/** 扩展页：所有模块（内置的 + 市场装的 + 自己写的）、安全模式；写模块的工具收在最下面。 */
+/** 扩展页：所有模块（内置的 + 市场装的 + 自己写的）、安全模式。 */
 
-function Modules({ st, draft, setDraft, toast, reload, go }) {
+function Modules({ st, draft, setDraft, toast, reload, go, changePlugin }) {
   const [data, setData] = useState(null)
-  const [newId, setNewId] = useState('')
-  const [newName, setNewName] = useState('')
   const f = useField(draft, setDraft)
   const load = () => get('/modules').then(setData)
   useEffect(() => { load() }, [])
@@ -398,14 +331,18 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
   const builtin = list.filter((m) => m.builtin)
   const mine = list.filter((m) => !m.builtin && !m.community)
   const fromCommunity = list.filter((m) => m.community)
-  const props = { draft, setModules, toast, reload: () => { reload(); load() } }
-  const create = async () => {
-    const r = await post('/modules/create', { id: newId.trim(), name: newName.trim() })
-    if (!r.ok) return toast(r.message, 'err')
-    setNewId(''); setNewName('')
-    setModules(r.list)
-    copy(r.prompt, toast, '建好了，「复制给 DSH 的话」已经复制好，粘给 DSH 让它帮你写')
-    reload()
+  const props = { draft, setModules, toast, changePlugin, reload: () => { reload(); load() } }
+  const copyGuide = async () => {
+    let guide = ''
+    try {
+      const response = await fetch(DEVELOPMENT_GUIDE, { cache: 'no-cache', signal: AbortSignal.timeout(5000) })
+      if (response.ok) {
+        const text = (await response.text()).trim()
+        if (text.startsWith('# AuraBot V2 ')) guide = text
+      }
+    } catch { /* 离线时提示词仍包含本地 API 文档路径。 */ }
+    const message = guide ? '已复制插件目录和完整开发指南' : '文档站暂不可用，已复制插件目录和指南链接'
+    await copy(guide ? data.prompt + '\n\n' + guide : data.prompt, toast, message)
   }
   return h('div', { className: 'ab-grid' },
     h(Card, { className: 'ab-wide-options', title: '插件运行方式' },
@@ -415,25 +352,17 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
       h('div', { className: 'ab-module-directory' },
         h('code', { className: 'ab-small' }, data.dir),
         h(Btn, { small: true, onClick: () => post('/modules/open').then((r) => toast(r.message)) }, '打开文件夹'),
-        h(Btn, { small: true, onClick: () => copy(data.prompt, toast, '复制好了，粘给 DSH，把【】里那句换成你想要的') }, '复制给 DSH 的话'),
+        h('a', { className: 'ab-btn sm', href: DEVELOPMENT_GUIDE, target: '_blank', rel: 'noreferrer' }, '开发指南 llms.txt'),
+        h(Btn, { small: true, onClick: copyGuide }, '复制给大模型'),
         h(Btn, { small: true, kind: 'ghost', onClick: async () => { const r = await post('/modules/reload', {}); setModules(r.list); toast(r.message) } }, '重新检查')),
       h(Row, { label: '安全模式', hint: '打开后你写的模块一个都不加载，内置的全部恢复。出了问题先开它，看是不是你的模块引起的。' },
         h(Switch, { on: st.config.safeMode, onChange: async (v) => { const r = await post('/save', { safeMode: v }); toast(v ? '安全模式开了：只跑内置模块' : '安全模式关了', 'ok'); setModules(r.modules); reload() } })),
       st.config.safeMode ? h('div', { className: 'ab-note warn' }, '安全模式开着：你写的模块现在都没加载。') : null),
     fromCommunity.length ? h(Card, { title: '从市场装的（' + fromCommunity.length + '）' }, h('div', null, fromCommunity.map((m) => h(ModuleRow, { key: m.id, m, ...props })))) : null,
     mine.length ? h(Card, { title: '自己写的（' + mine.length + '）' }, h('div', null, mine.map((m) => h(ModuleRow, { key: m.id, m, ...props })))) : null,
-    h(Card, { title: '内置模块（' + builtin.length + '）', desc: '关掉的模块：ta就没有这项本事，相关的标签页也会藏起来。连接、权限、人格、聊天这些是核心，不能关。' },
+    h(Card, { title: '内置模块（' + builtin.length + '）', desc: '可在配置页调整设置，启用后生效。' },
       h('div', null, builtin.map((m) => h(ModuleRow, { key: m.id, m, ...props })))),
-    h('details', { className: 'ab-card' },
-      h('summary', { style: { cursor: 'pointer', fontWeight: 620 } }, '写模块的工具'),
-      h('p', { className: 'ab-desc', style: { marginTop: 8 } }, '自己写模块或排查问题时才用得上。'),
-      h('div', { className: 'ab-grid' },
-    h(Card, { title: '新建一个模块', desc: '从模板建一个能直接跑的例子（关键词自动回复 + 一个命令 + 一个工具），在它上面改。id 用小写英文，比如 weather。想改内置的本事，用下面内置模块那一行的「复制一份来改」。' },
-      h('div', { className: 'ab-flex' },
-        h('input', { className: 'ab-input', style: { maxWidth: 180 }, placeholder: 'id，如 weather', value: newId, onChange: (e) => setNewId(e.target.value.toLowerCase()) }),
-        h('input', { className: 'ab-input', placeholder: '名字，如 查天气', value: newName, onChange: (e) => setNewName(e.target.value) }),
-        h(Btn, { kind: 'primary', small: true, disabled: !newId.trim(), onClick: create }, '新建'))),
-        h(Simulate, { toast }))),
+
   )
 }
 
@@ -442,7 +371,7 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
 // saveOverride：不传就照旧直接 POST 保存（模块自己的面板页）；传了就用调用方的保存流程。
 // 「生图」页把 dsh-image 嵌进「接口格式」时传草稿保存：那里的一切改动都要跟着「保存设置」一起落盘，
 // 否则同一个面板在两处行为不一致（一处即时生效，一处等保存）。
-function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, saveOverride }) {
+function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, saveOverride }) {
   const [Comp, setComp] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -451,7 +380,10 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
       // 接口挂载位置跟服务端一致：内置模块（以及从内置搬出去的）接口在根路径，别的模块在自己 /ext/<id>/ 下。
       // 按老写法一律拼 /ext/<id>，内置模块面板里的 call('/x') 会去请求 /ext/<id>/x，直接 404。
       const base = m.routesAtRoot ? '' : '/ext/' + m.id
-      const call = (p, body) => (body === undefined ? get(base + p) : post(base + p, body))
+      const call = async (p, body) => {
+        if (!m.running) return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
+        return body === undefined ? get(base + p) : post(base + p, body)
+      }
       const ui = { Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
       const C = new Function('React', 'h', 'ui', 'call', src)(React, h, ui, call)
       if (typeof C !== 'function') throw new Error('panel.js 最后要 return 一个组件（函数）')
@@ -462,7 +394,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
   if (err) return h('div', { className: 'ab-note err' }, '面板加载失败：' + err)
   if (!Comp) return h(Empty, { icon: '⏳', text: '加载中…' })
   const save = async (patch) => { if (typeof saveOverride === 'function') return saveOverride(patch); const r = await post('/save', { ext: { [m.id]: patch } }); if (r.ok === false) throw Error(r.message || '保存失败'); await reload(); return r }
-  return h(PanelBoundary, null, h(Comp, { settings, draftSettings, setSettings, save, toast, reload }))
+  return h(PanelBoundary, null, h(Comp, { running: Boolean(m.running), settings, draftSettings, setSettings, save, toast, reload, go }))
 }
 
 function SchemaRows({ fields, render }) {
@@ -481,7 +413,7 @@ function SchemaRows({ fields, render }) {
       hint: field.hint !== field.label ? field.hint : undefined }, render(field))))
 }
 
-function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange }) {
+function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
@@ -512,12 +444,13 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
   })
   const visible = (m.settings || []).filter(s => fieldVisible(s, draftSettings))
   return h('div', { className: 'ab-grid' },
+    !m.running && !m.error && h('p', { className: 'ab-note' }, '插件已停用。配置可以先保存，启用后生效。'),
     (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
       h(SchemaRows, { fields: visible, render: field }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.usage && h(PluginUsage, { usage: m.usage }),
-    m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
+    m.panel ? h(ExtPanel, { key: m.id + m.startedAt, m, settings, draftSettings, setSettings, toast, reload, go }) : null)
 }
 
-export { MOD_STATE, ModuleRow, Simulate, TUTORIAL_URL, ModuleTutorial, CAP_LABEL, CATEGORY_LABEL, capText, marketTimeOf, sortMarketModules, Market, Modules, ExtPanel, ExtPage }
+export { MOD_STATE, ModuleRow, CAP_LABEL, CATEGORY_LABEL, capText, marketTimeOf, sortMarketModules, Market, Modules, ExtPanel, ExtPage }

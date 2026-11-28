@@ -5,6 +5,7 @@ export interface InboundRule {
 }
 
 export interface InboundAccess {
+  platformLimits?: Array<{ platform: string; limitGroups: boolean; limitPrivate: boolean }>
   limitGroups: boolean
   limitPrivate: boolean
   groups: InboundRule[]
@@ -27,6 +28,9 @@ export function validInboundAccess(value: unknown): value is InboundAccess {
   if (!value || typeof value !== 'object') return false
   const gate = value as InboundAccess
   return typeof gate.limitGroups === 'boolean' && typeof gate.limitPrivate === 'boolean' &&
+    (gate.platformLimits === undefined || (Array.isArray(gate.platformLimits) && gate.platformLimits.every(row => row && identifier(row.platform) && row.platform !== '*' &&
+      typeof row.limitGroups === 'boolean' && typeof row.limitPrivate === 'boolean') &&
+      new Set(gate.platformLimits.map(r => r.platform)).size === gate.platformLimits.length)) &&
     [gate.groups, gate.privateUsers, gate.blockedUsers].every(list => Array.isArray(list) && list.every(rule =>
       rule && identifier(rule.platform) && identifier(rule.id) && (rule.botId === undefined || (rule.platform !== '*' && identifier(rule.botId)))))
 }
@@ -36,7 +40,8 @@ export function acceptsInbound(gate: InboundAccess | undefined, bot: Actor, mess
   const listed = (list: InboundRule[], id: string) => list.some(rule => rule.id === id &&
     (rule.platform === '*' || rule.platform === bot.platform) && (!rule.botId || rule.botId === bot.id))
   if (listed(gate.blockedUsers, message.userId)) return false
+  const local = gate.platformLimits?.find(r => r.platform === bot.platform)
   return message.type === 'private'
-    ? !gate.limitPrivate || listed(gate.privateUsers, message.userId)
-    : !gate.limitGroups || listed(gate.groups, message.channelId)
+    ? !(gate.limitPrivate || local?.limitPrivate) || listed(gate.privateUsers, message.userId)
+    : !(gate.limitGroups || local?.limitGroups) || listed(gate.groups, message.channelId)
 }

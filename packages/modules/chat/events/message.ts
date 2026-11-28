@@ -103,7 +103,7 @@ export function createIncomingMessages({
     const allowed = checkAllowed(cfg, msg)
 
     let stickerPick = 0
-    const collectMode = cfg.stickers.collectMode || 'auto'
+    const collectMode = cfg.stickers.collectMode || 'owner'
     if (allowed.allowed && msg.stickers.length && cfg.stickers.collect) {
       const okSrc = msg.kind === 'group' ? cfg.stickers.fromGroups : cfg.stickers.fromPrivate
       if (okSrc) {

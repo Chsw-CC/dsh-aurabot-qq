@@ -42,7 +42,7 @@ export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], op
   const tasks: Promise<Buffer>[] = []
   const selected = proxyOptions(options)
   for (const url of new Set(urls)) {
-    const direct = kind === 'index' && url === REGISTRY_URL ? url + '?refresh=' + Math.floor(Date.now() / 300_000) : url
+    const direct = kind === 'index' && url === REGISTRY_URL ? url + '?refresh=' + Date.now() : url
     tasks.push(request(direct, { headers: { 'cache-control': 'no-cache' } }, validate))
     const target = new URL(url)
     if (!selected.proxyEnabled || !selected.proxies.length || target.protocol !== 'https:' || target.username || target.password || target.search ||

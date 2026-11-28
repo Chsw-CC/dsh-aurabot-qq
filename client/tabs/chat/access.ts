@@ -35,10 +35,11 @@ function OwnersField({ st, draft, setDraft }) {
 function Access(props) {
   const [tab, setTab] = useState('directory')
   return h('div', { className: 'ab-grid' },
-    h('div', null, h(Seg, { value: tab, onChange: setTab, options: [
-      { value: 'directory', label: '平台权限' }, { value: 'inbound', label: '全局消息过滤' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
+    h('div', { className: 'ab-restrictions-nav' }, h(Seg, { value: tab, onChange: setTab, options: [
+      { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
+      { value: 'whitelist', label: '平台白名单' }, { value: 'blacklist', label: '平台黑名单' },
     ] })),
-    tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'inbound' ? h(InboundAccessPage, props) : tab === 'people' ? h(PrivatePermissions, props)
+    tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'whitelist' || tab === 'blacklist' ? h(InboundAccessPage, { ...props, key: tab, blacklist: tab === 'blacklist' }) : tab === 'people' ? h(PrivatePermissions, props)
       : h(GroupPermissions, props),
   )
 }

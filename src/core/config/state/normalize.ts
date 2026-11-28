@@ -255,7 +255,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.stickers.reactMaxPerHour = num(c.stickers.reactMaxPerHour, 10, 0, BIG)
   c.stickers.react = bool(c.stickers.react, false)
   c.stickers.faces = c.stickers.faces !== false
-  c.stickers.collectMode = ['ask', 'auto', 'owner'].includes(c.stickers.collectMode) ? c.stickers.collectMode : 'ask'
+  c.stickers.collectMode = ['ask', 'auto', 'owner'].includes(c.stickers.collectMode) ? c.stickers.collectMode : 'owner'
   c.stickers.maxPerHour = num(c.stickers.maxPerHour, 20, 0, BIG)
   c.stickers.maxLibrary = num(c.stickers.maxLibrary, 300, 1, BIG)
   c.stickers.maxSide = num(c.stickers.maxSide, 520, 80, 4096)

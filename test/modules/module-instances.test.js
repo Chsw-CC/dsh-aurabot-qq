@@ -140,11 +140,13 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   const create = opts => routes.get('/panel/connect')({ method: 'POST', body: {
     newAccount: true, adapterId: 'transport', platform: 'sample', ownerIds: [' a ', 'a', 'b'],
     persona: cards[0].id, requestId: '1'.repeat(32), settings: { token: 'first' }, ...opts } })
-  for (const bad of [{ adapterId: 'multi-protocol', platform: 'undeclared' }, { platform: 'another' }, { ownerIds: [] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
+  for (const bad of [{ setupModel: { provider: 'broken', model: '' } }, { adapterId: 'multi-protocol', platform: 'undeclared' }, { platform: 'another' }, { ownerIds: [] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
     assert.equal((await create(bad)).ok, false)
     assert.equal(writes, 0)
   }
-  const main = await create({})
+  const main = await create({ setupModel: { provider: 'local', model: 'sample' } })
+  assert.equal(cfg.model.model, 'sample')
+  assert.equal(cfg.modelConfirmed, true)
   assert.equal(main.instance, 'transport')
   assert.equal(writes, 1)
   assert.deepEqual(cfg.owners.map(owner => owner.userId), ['a', 'b'])

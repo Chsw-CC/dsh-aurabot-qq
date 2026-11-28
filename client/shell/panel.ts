@@ -1,3 +1,4 @@
+import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
@@ -11,7 +12,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
-import { AccountCards, Bots, NewBot } from '../tabs/overview/bots.ts'
+import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
 import { MemoryTab } from '../tabs/memory/memory.ts'
@@ -430,6 +431,8 @@ function AurabotPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const [guide, setGuide] = useState('auto')
+
   // 外壳先渲染：挂载即显示标题、基础导航、加载/失败提示与重试入口；bootstrap 返回前内容区只画中性骨架。
   // 上次页面（aurabot.navlast）在 bootstrap 水合完成后才恢复。
   if (!ready || !st || !draft) {
@@ -477,7 +480,39 @@ function AurabotPage() {
     if (result.navigation) setBoot(current => current && current.bootId === result.bootId && result.navigation.navigationRevision >= current.navigationRevision
       ? { ...current, ...result.navigation } : current)
   }
-  const props = { st, boot, onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
+  const reloadAccounts = async () => { await reload(); await loadConfigDraft() }
+  const closeGuide = async (completed: boolean) => {
+    setGuide('closed')
+    if (completed || cfg.setupGuideDismissed) return
+    try {
+      const result = await post('/save', { setupGuideDismissed: true })
+      if (!result.ok) throw new Error(result.message || '未能保存引导状态')
+      await reloadAccounts()
+    } catch (error) { toast(error.message || '未能保存引导状态', 'err') }
+  }
+  const pluginSwitch = (mod, enabled) => pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
+  const changePlugin = async (mod, enabled) => {
+    if (savingRef.current) throw Error('配置正在保存，请稍后重试。')
+    savingRef.current = true
+    try {
+      const change = pluginSwitch(mod, enabled)
+      bustPanelGet('/panel/config')
+      const result = await post('/save', change.patch)
+      if (!result.ok) throw Error(result.message || '未能修改插件状态')
+      if (bootRef.current && result.bootId && result.bootId !== bootRef.current.bootId) throw Error('控制台已重启，请刷新后核对插件状态。')
+      onModuleChange(result)
+      const snap = result.config
+      if (snap) {
+        draftSnapRef.current = snap
+        if (result.configRevision != null) configRevRef.current = result.configRevision
+        draftBaseRef.current = change.reconcile(draftBaseRef.current || cfg, snap, false)
+        setDraft(current => change.reconcile(current, snap))
+      }
+      if (change.hasDraft) toast('已保存此插件的配置并启用', 'ok')
+      return result
+    } finally { savingRef.current = false }
+  }
+  const props = { st, boot, changePlugin, pluginSwitch, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
   // 哪些模块的界面已经有内置页：标签页自己的 id，或者在 TAB_MODS 里给某个内置页供内容的模块
@@ -487,9 +522,7 @@ function AurabotPage() {
   // 哪些模块单独占一页：自己写的模块有设置或面板就各占一页；内置模块只在声明了 panel 时单独占一页
   // （设置照样在内置标签页里改）。为什么允许内置模块带面板：面板只按「有没有声明 panel」判断，
   // 内置模块自己写了 panel.js 也应该能显示，不然那文件永远没入口。
-  const hasUi = (m) => !hasBuiltinPage(m.id) && ((m.running === 'user' || (m.hasUser && !m.enabled)) && !m.builtin
-    ? Boolean(m.settings?.some(field => !field.hidden) || m.panel)
-    : m.running === 'builtin' && Boolean(m.panel))
+  const hasUi = m => !hasBuiltinPage(m.id) && (m.panel || (m.hasUser && m.settings?.some(field => !field.hidden)))
   // 写了 tab 的模块嵌进那个内置标签页；没写（或写的页不存在）的单独一页
   const tabOf = (m) => {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
@@ -546,6 +579,7 @@ function AurabotPage() {
     return (TAB_KEYS[id] || []).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(base[k]))
   }
   return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
+    (guide === 'open' || (guide === 'auto' && !cfg.setupGuideDismissed)) && h(WelcomeGuide, { st, go, toast, reloadAccounts, close: closeGuide }),
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
         runtimeStatus: h(RuntimeStatus, { rows: st.connections || [] }),
@@ -604,7 +638,7 @@ function AurabotPage() {
           : h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
               displayedCommands.map(name => h('code', { key: name }, '/' + name)))),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
-          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts: async () => { await reload(); await loadConfigDraft() }, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
+          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
       dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),

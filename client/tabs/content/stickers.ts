@@ -6,6 +6,12 @@ import { pct, setPath } from '../../core/ui/format.ts'
 import { Btn, Card, Empty, FaceMapCard, Range, Row, Select, cx, h, useField } from '../../core/ui/ui.ts'
 import { REACT_MOOD_BANDS } from '../chat/model.ts'
 
+const collectionModes = [
+  { value: 'auto', label: '全部收藏', hint: '自动收藏收到的表情包。' },
+  { value: 'ask', label: '由 ta 挑选', hint: '给 ta 看候选表情，由 ta 挑选后收藏。' },
+  { value: 'owner', label: '只听主人的', hint: '主人私聊时可由 ta 挑选；其他人在场时需要主人发话。' },
+]
+
 function Stickers({ st, draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   // 起名用哪个模型：列 DSH 里已经接好的模型，能看图的标出来（AI 补全必须看图）
@@ -26,11 +32,9 @@ function Stickers({ st, draft, setDraft, toast }) {
       st?.faceMaps?.length > 0 && h(Row, { label: '夹平台小黄脸', hint: '回复里能夹 平台自带的系统表情（/捂脸 /斜眼笑 这种），和文字在同一条消息里' }, f.sw('stickers.faces')),
       h(Row, { label: '偷表情', hint: '别人发的表情包会被收藏（普通照片不收）。' }, f.sw('stickers.collect'), h('span', { className: 'ab-sticker-source' }, '从群里', f.sw('stickers.fromGroups')), h('span', { className: 'ab-sticker-source' }, '从私聊', f.sw('stickers.fromPrivate'))),
       draft.stickers.collect ? h(Row, { label: '收藏方式' },
-        f.choices('stickers.collectMode', [
-          { value: 'auto', label: '全都偷', desc: '自动收藏收到的表情包。' },
-          { value: 'ask', label: 'ta挑', desc: '先记着，给ta一句轻提示，喜欢才凭编号收' },
-          { value: 'owner', label: '只听主人的', desc: '只有主人私聊 / 只有主人时ta才可自己收；别人在场要主人发话' },
-        ])) : null,
+        h('div', { className: 'ab-sticker-mode' },
+          f.choices('stickers.collectMode', collectionModes),
+          h('small', { className: 'ab-muted' }, collectionModes.find(mode => mode.value === draft.stickers.collectMode)?.hint))) : null,
       h(Row, { label: '每小时最多收' }, f.num('stickers.maxPerHour', { min: 0 }), h('span', { className: 'ab-muted' }, '张')),
       h(Row, { label: '表情库最多存', hint: '平台收藏表情有数量上限，满了就收不进去了。超过这个数会自动清掉最少用的偷来的表情（你自己加的不会动）' }, f.num('stickers.maxLibrary', { min: 20, max: 2000 }), h('span', { className: 'ab-muted' }, '张')),
       h(Row, { label: '看图起名', hint: '收下后让模型看图起个 12 字以内的备注；库里已有的名字可以点右边「AI 补全标签」批量补' }, f.sw('stickers.caption')),

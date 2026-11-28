@@ -34,7 +34,7 @@ export function registerBootstrap({
   areModulesReady,
   adapterRegistry,
 }) {
-  const { send, route } = http
+  const { send, route, query } = http
 
   // ---------- 面板首屏：三条轻量只读接口（GET /panel/bootstrap|pulse|config，方案 §二/§2.1） ----------
   // 只读宿主内存：不探测网络、不启动连接、不重扫模块目录。
@@ -99,8 +99,8 @@ export function registerBootstrap({
     return { ok: true, bots: adapterRegistry.list() }
   })
   // 本机找到的浏览器：扫码登录 B 站 / 网易云时用，面板「浏览器」页展示
-  route('/panel/browser', async () => {
-    return { ok: true, ...(mods.use('browser')?.status() ?? { found: false, candidates: [], message: '浏览器插件已停用' }) }
+  route('/panel/browser', async req => {
+    return { ok: true, ...(mods.use('browser')?.status(query(req).refresh === '1') ?? { found: false, candidates: [], message: '浏览器插件已停用' }) }
   })
   route('/panel/config', async (req, res) => {
     if (bootstrapping(res)) return

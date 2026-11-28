@@ -1,12 +1,12 @@
 import { confirmRemoval } from './dialog.ts'
-import { pluginEnabled, togglePlugin } from '../nav.ts'
+import { pluginEnabled } from '../nav.ts'
 import { useState } from './react.ts'
 import { navIcon } from './icons.ts'
 import { Btn, Switch, h } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
 
-export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reload, go }) {
+export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reload, go, changePlugin, pluginSwitch }) {
   const [busy, setBusy] = useState(false)
   const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
   const [query, setQuery] = useState('')
@@ -74,9 +74,7 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   const toggle = async enabled => {
     setBusy(true)
     try {
-      const result = await post('/save', togglePlugin(mod, enabled))
-      if (!result.ok) throw Error(result.message)
-      onModuleChange(result)
+      await changePlugin(mod, enabled)
     } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
   }
   const uninstall = async () => {
@@ -95,11 +93,11 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   return h('div', { className: 'ab-plugin-controls' },
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
-    mod.serviceState && mod.serviceState !== 'ready' && mod.running && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
+    mod.serviceState && mod.serviceState !== 'ready' && mod.running && !['browser', 'ffmpeg'].includes(mod.id) && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
     mod.serviceState && h(Btn, { kind: 'primary', disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
       busy ? '处理中…' : mod.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
-    h('label', null, '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
+    h('label', null, !pluginEnabled(mod) && pluginSwitch(mod, true).hasDraft ? '保存配置并启用' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
     h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },
       onKeyDown: e => { if (e.key === 'Escape') { setFields(null); e.currentTarget.querySelector('[aria-expanded]')?.focus() } } },
       h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),

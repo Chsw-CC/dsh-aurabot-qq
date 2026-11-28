@@ -1,7 +1,7 @@
 import { instanceSettings } from '../../config/plugin-settings.ts'
 import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, watch } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, watch } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
 import { isSchema, Schema } from '../../config/shape/schema.ts'
@@ -83,6 +83,16 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const isEnabled = (id) => modCfg(id).enabled !== false && !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
+  const inspected = new Map<string, { def: ModuleDef; file: string; stamp: string }>()
+
+  function installedDefinition(id: string, source?: UserModule): ModuleDef {
+    const builtin = builtinDefs.get(id)
+    if (source && !(builtin && (modCfg(id).useBuiltin || !isUserOn()))) {
+      return inspected.get(id)?.def ?? { ...source.manifest, id }
+    }
+    return builtin ?? { id }
+  }
+
   const adapterCatalog = createAdapterCatalog(builtinDefs, live, installed, isUserOn, id => Boolean(modCfg(id).useBuiltin), id => Boolean(modCfg(id).removed))
   const instancesOf = (id) => {
     // 实例配置和插件设置放在一起（ext.<id>.instances），不是 modules.<id>（那个只管启停）
@@ -115,7 +125,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
 
   const probes = serviceHealth(live, getConfig)
-  const { status, summarizeModules } = createModuleCatalog({ serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+  const { status, summarizeModules } = createModuleCatalog({ installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
   const { buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, log, note)
@@ -324,6 +334,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       userSeen.set(u.id, { ...u, stamp: stampOfTarget(u) })
       return null
     }
+    inspected.set(u.id, { def: prepareDef(def), file: u.file, stamp })
     userSeen.set(u.id, { ...u, stamp })
     // 替换内置模块：记下替换时内置模块的版本，以后内置的更新了提醒一声
     const b = builtinDefs.get(u.id)
@@ -402,6 +413,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let knownPackages = ''
   async function syncPass() {
     const discovered = scanUser()
+    const idsOnDisk = new Set(discovered.map(source => source.id))
+    for (const id of inspected.keys()) if (!idsOnDisk.has(id)) inspected.delete(id)
     installed.clear()
     for (const source of discovered) installed.set(source.id, source)
     const inventory = JSON.stringify(discovered.map(source => source.id).sort())
@@ -420,7 +433,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (!want) {
         if (hasModule(id)) stopModule(id)
         userSeen.delete(id)
-        if (u?.manifest && !builtinDefs.has(id)) fields.set(id, u.manifest.settings)
+        const cached = inspected.get(id)
+        if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp)) inspected.delete(id)
+        const def = installedDefinition(id, u)
+        fields.set(id, (def.settings ?? []) as SettingsField[])
         for (const key of errors.keys()) if (key === id || key.startsWith(id + '@')) errors.delete(key)
         continue
       }
@@ -648,15 +664,23 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
    * 面板文件从模块自己的文件夹读：用户模块在数据目录 modules/<id>，内置模块由装配层指定包根；
    * 两边都要求落在各自的根目录里，防止 panel 写成 ../../xxx 去读根目录外面的文件。
    */
+  function panelFile(id: string, rec = live.get(id), source = installed.get(id)) {
+    if (modCfg(id).removed) return ''
+    const builtin = builtinDefs.get(id)
+    const fromUser = rec ? rec.source === 'user' : source && !(builtin && (modCfg(id).useBuiltin || !isUserOn()))
+    if (fromUser && (!isUserOn() || source?.single)) return ''
+    const def = rec?.def ?? installedDefinition(id, source)
+    const root = rec?.dir || (fromUser ? source?.dir : builtin?.packageDir || (builtin && join(BUILTIN_DIR, id)))
+    if (!root || !def.panel) return ''
+    try {
+      const base = realpathSync(root)
+      const file = realpathSync(resolve(base, typeof def.panel === 'string' ? def.panel : 'panel.js'))
+      return inside(base, file) && statSync(file).isFile() ? file : ''
+    } catch { return '' }
+  }
   function panelSource(id) {
-    // 主实例没跑、只有额外实例在跑时，面板代码也从同一个定义里取
-    const rec = live.get(id) || [...live.values()].find((item) => item.moduleId === id && item.def.panel)
-    if (!rec || !rec.def.panel) return null
-    const root = rec.dir || userSeen.get(rec.moduleId)?.dir
-    if (!root) return null
-    const file = resolve(root, typeof rec.def.panel === 'string' ? rec.def.panel : 'panel.js')
-    if (!inside(root, file) || !existsSync(file)) return null
-    return readFileSync(file, 'utf8')
+    const file = panelFile(id)
+    return file ? readFileSync(file, 'utf8') : null
   }
 
   /** 删除用户模块：先停掉，再把源码和本地改动归档到 modules/.trash；默认保留数据和设置，purge 才清掉。 */

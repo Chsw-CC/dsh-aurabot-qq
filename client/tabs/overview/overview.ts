@@ -2,7 +2,7 @@ import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { targetKey } from '../../../src/core/pipeline/target.ts'
-import { pluginSettingsTab, pluginEnabled, togglePlugin } from '../../core/nav.ts'
+import { pluginSettingsTab, pluginEnabled } from '../../core/nav.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from '../../core/ui/script-takeover.ts'
@@ -53,7 +53,7 @@ function ClaimBanner({ st, toast }) {
       h(Btn, { small: true, kind: 'primary', onClick: claim }, '认领')))
 }
 
-function Overview({ st, toast, go }) {
+function Overview({ st, toast, go, openGuide }) {
   const cfg = st.config
   const s = st.stats || {}
   const accounts = (st.connections || []).filter(row => row.instanceId !== 'sandbox')
@@ -64,7 +64,6 @@ function Overview({ st, toast, go }) {
   const destination = targets.find(target => targetKey(target) === recipient) || (!recipient && targets.length === 1 ? targets[0] : undefined)
   const hasOwner = targets.length > 0
   const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
-  const setup = !modelReady ? { label: '选择聊天模型', tab: 'global' } : !connected.length ? { label: '添加或连接机器人', tab: 'bots' } : { label: '绑定主人 ID', tab: 'bots' }
   const quick = (path) => async () => {
     if (!destination || sending) return
     setSending(true)
@@ -75,8 +74,8 @@ function Overview({ st, toast, go }) {
     finally { setSending(false) }
   }
   return h('div', { className: 'ab-grid' },
-    (!modelReady || !hasOwner) && h(Card, { title: '开始使用', desc: '先选择聊天模型，再登录机器人，最后绑定主人 ID。',
-      right: h(Btn, { kind: 'primary', onClick: () => go(setup.tab) }, setup.label) }),
+    (!modelReady || !accounts.length || !cfg.owners?.length) && h(Card, { title: '开始使用', desc: '选择聊天模型、配置平台登录，再绑定人格和主人账号。',
+      right: h(Btn, { kind: 'primary', onClick: () => accounts.length ? go('bots') : openGuide() }, accounts.length ? '管理机器人' : '打开接入引导') }),
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),
     !cfg.enabled ? h('div', { className: 'ab-note warn' }, '机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。') : null,
@@ -120,7 +119,7 @@ function Overview({ st, toast, go }) {
   )
 }
 
-function Manage({ st, toast, go, onModuleChange, reloadAccounts }) {
+function Manage({ st, toast, go, onModuleChange, reloadAccounts, changePlugin }) {
   const mods = st.modules || []
   const scripts = useLocalScripts(true, st.config.local)
   const [filter, setFilter] = useState('all')
@@ -129,9 +128,7 @@ function Manage({ st, toast, go, onModuleChange, reloadAccounts }) {
   const setEnabled = async (id, on, from, needsAttention) => {
     setPending(p => ({ ...p, [id]: { on, from, needsAttention } }))
     try {
-      const result = await post('/save', togglePlugin(mods.find(m => m.id === id), on))
-      if (result.ok === false) throw new Error(result.message || '没改成')
-      onModuleChange(result)
+      const result = await changePlugin(mods.find(m => m.id === id), on)
       const updated = result.modules?.find(m => m.id === id)
       if (updated?.error) toast(updated.error, 'err')
     } catch (error) { toast(error.message, 'err') }

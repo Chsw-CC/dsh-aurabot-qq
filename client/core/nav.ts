@@ -12,7 +12,7 @@ const TABS: TabDef[] = [
   { id: 'bots', label: '机器人' },
   { id: 'connect', label: '工作区' },
   { id: 'character', label: '人格' },
-  { id: 'access', label: '权限' },
+  { id: 'access', label: '会话限制' },
   { id: 'group', label: '聊天', flag: 'group' },
   { id: 'model', label: '模型' },
   { id: 'voice', label: '语音', flag: 'voice.enabled' },
@@ -74,7 +74,7 @@ const navGroupOf = (t) => PINNED.includes(t.id) ? undefined : NAV_GROUPS.find((g
 const navOrder = (g, t) => { const i = g.tabs.indexOf(t.id); return i >= 0 ? i : g.tabs.length - (g.tabs.includes('logs') ? 1.5 : 0) }
 
 const NAV_ALIAS = {
-  global: '主人 唤醒词 称呼 全局设置', overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人', connect: '工作区 会话 文件夹 远端 桌宠直连', character: '人设 性格 设定 头像', access: '主人 白名单 权限 群管 改资料',
+  global: '主人 唤醒词 称呼 全局设置', overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人', connect: '工作区 会话 文件夹 远端 桌宠直连', character: '人设 性格 设定 头像', access: '会话限制 主人 平台白名单 平台黑名单 权限 群管 改资料',
   group: '群聊 发言 白名单 仅模块 主动 窗口 插话 旁听 静默 合并 不回应 不理 屏蔽 黑名单 通用设置 继续回应 回复方式 权限与限制', model: 'ai 大模型 视觉 思考强度', voice: '语音 tts 说话 音色 edge 语音识别 听语音 转文字 asr 语音转文本', stickers: '表情 小黄脸 gif 商城表情',
   imagegen: '画图 图片', video: '视频 生视频 拍视频', speakup: '搭话 主动 目的引擎 目的 素材 立目标 小闹钟 追问', autotelic: '自驱 自主 后台 账本 审计 做梦 立项', mood: '心情', memory: '记忆 星图 联想 翻一翻 向量 重排 人物 画像 小档案 群印象 梗概 时间轴 相处经验 说话方式', song: '唱歌 翻唱 rvc 点歌',
   pet: '桌宠 宠物 悬浮窗 气泡 electron', local: '本地 接口 sd sovits', browser: '浏览器 侧边 侧边栏 ego 共享 独立窗口', security: '安全 防护 ssrf 内网 图片 下载', modules: '扩展 自己写 模板 安全模式', market: '模块 市场 插件 社区 下载 安装 桌宠 群管', logs: '日志 报错', about: '关于 关于我们 版本 许可 鸣谢 开源', backup: '备份 恢复 换电脑 迁移 导入 导出',

@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 interface CatalogOptions {
+  installedDefinition: (id: string, source?: UserModule) => ModuleDef
+  panelFile: (id: string, rec?: ModuleRecord, source?: UserModule) => string
   serviceState?: (id: string) => string | undefined
   builtinDefs: ReadonlyMap<string, ModuleDef>
   live: ReadonlyMap<string, ModuleRecord>
@@ -19,7 +21,7 @@ interface CatalogOptions {
 }
 
 export function createModuleCatalog({
-  serviceState,
+  installedDefinition, panelFile, serviceState,
   builtinDefs,
   live,
   errors,
@@ -58,7 +60,7 @@ export function createModuleCatalog({
       const rec = live.get(id)
 
       const instanceRecs = instances.get(id) ?? []
-      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? b ?? { ...u?.manifest, id }
+      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
       const defaults = def.defaults ?? Object.fromEntries((def.settings || []).filter(field => field.key && field.default !== undefined).map(field => [field.key, field.default]))
       const m = modCfg(id)
       const err = errors.get(id)
@@ -116,7 +118,7 @@ export function createModuleCatalog({
           ]),
         ),
 
-        panel: Boolean(rec && def.panel),
+        panel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
 
         routesAtRoot: routesAtRoot(id),
         tab: typeof def.tab === 'string' ? def.tab : '',
@@ -156,7 +158,7 @@ export function createModuleCatalog({
       const seen = u || userSeen.get(id)
       const rec = live.get(id)
       const instanceRecs = instances.get(id) ?? []
-      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? b ?? { ...u?.manifest, id }
+      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? installedDefinition(id, u)
       const m = modCfg(id)
       const err = errors.get(id)
       const enabled = m.enabled !== false
@@ -175,7 +177,7 @@ export function createModuleCatalog({
         tab: typeof def.tab === 'string' ? def.tab : '',
         navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
         hasSettings: Array.isArray(def.settings) && def.settings.length > 0,
-        hasPanel: Boolean(rec && def.panel),
+        hasPanel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
         kind: def.kind || 'plugin',
         serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
         reusable: Boolean(def.reusable),

@@ -40,7 +40,7 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
     else globalThis.aurabot = previousGlobal
   })
   return {
-    modules,
+    dir, modules,
     warnings,
     config: () => cfg,
     setConfig: (next) => { cfg = next },
@@ -79,7 +79,14 @@ test('未启用的社区模块不会执行入口，启停再启后路由恢复',
       ctx.server.get('/probe', () => ({ ok: true }))
     }
   `, false)
+  const root = join(f.dir, 'modules', id)
+  const panel = 'return () => null'
+  writeFileSync(join(root, 'panel.js'), panel)
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs',
+    aurabot: { api: 2, panel: 'panel.js', settings: [{ key: 'greeting', type: 'text', default: '你好' }] } }))
   await f.modules.boot()
+  assert.equal(f.modules.status().find(mod => mod.id === id).settings[0].key, 'greeting')
+  assert.equal(f.modules.panelSource(id), panel)
   assert.equal(g.state.events, 0)
   assert.equal(f.modules.hasRoute(route), false)
   for (const enabled of [true, false, true]) {

@@ -101,7 +101,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
           return { ok: true, message: `收进库了：「${r.item.name || '未命名'}」（${p.prompt ? '画的是' + p.prompt : '自己画的'}）` }
         }
         if (!ctx.root.config.stickers.collect) return { ok: false, message: '偷表情关着' }
-        const mode = (ctx.root.config.stickers.collectMode || 'auto')
+        const mode = (ctx.root.config.stickers.collectMode || 'owner')
         if (mode === 'owner' && !ctx.turnFromOwner(sessionId)) {
           return { ok: false, message: '现在是「只听主人的」模式：这一轮有别人在，得主人让我收才行' }
         }

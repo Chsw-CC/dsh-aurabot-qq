@@ -73,6 +73,7 @@ export const DEFAULTS = {
   browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10 },
   update: { unstable: false },
   modelConfirmed: false,
+  setupGuideDismissed: false,
   model: { provider: '', model: '', reasoningEffort: 'low' },
   // 按聊天选模型（主人在面板「模型」页设）：私聊 QQ 号 > 群号 > 所有私聊 / 所有群默认 > 上面的全局模型；没写的一级退到下一级
   chatRooms: {} as Record<string, Record<string, unknown>>,
@@ -185,7 +186,7 @@ export const DEFAULTS = {
     reactMaxPerHour: 10, // 每个会话每小时最多主动贴几次
     collect: true, // 偷表情
     // 怎么偷：auto = 看到就收（默认，保持原行为）；ask = 她挑（先记着，喜欢才凭编号收）；owner = 只听主人的（只有主人语境下才提示/允许收）
-    collectMode: 'ask',
+    collectMode: 'owner',
     fromGroups: true,
     fromPrivate: true,
     maxPerHour: 20,

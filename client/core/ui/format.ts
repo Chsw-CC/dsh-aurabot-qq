@@ -53,7 +53,12 @@ const timeAgo = (t) => {
   return new Date(t).toLocaleDateString()
 }
 
-const copy = (text, toast, msg?) => { try { navigator.clipboard.writeText(text); if (msg) toast(msg, 'ok') } catch (e) { toast('复制失败，手动选中复制吧', 'err') } }
+const copy = async (text, toast, msg?) => {
+  try {
+    await navigator.clipboard.writeText(text)
+    if (msg) toast(msg, 'ok')
+  } catch { toast('无法写入剪贴板，请打开原文复制', 'err') }
+}
 
 const fmtBytes = (n) => (n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + ' GB' : (n / 1024 ** 2).toFixed(n >= 100 * 1024 ** 2 ? 0 : 1) + ' MB')
 

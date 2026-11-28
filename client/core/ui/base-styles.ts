@@ -508,6 +508,9 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-mod .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ab-mod .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .ab-guide{display:grid;gap:14px}
+.ab-guide-intro{display:grid;gap:16px;justify-items:start;padding:10px 22px 22px}.ab-guide-intro p{margin:0;color:var(--ab-sub);line-height:1.7}
+.ab-guide-actions a{color:var(--ab-deep);text-decoration:none}.ab-guide-actions a:hover{text-decoration:underline}
+@media(max-width:600px){.ab-restrictions-nav .ab-seg{display:flex;flex-wrap:wrap;border:0;gap:4px}.ab-restrictions-nav .ab-seg button{white-space:nowrap;border:1px solid var(--ab-line);border-radius:7px;padding:6px 8px;font-size:12px}}
 .ab-guide-progress{display:flex;gap:4px}.ab-guide-progress i{height:3px;border-radius:2px;background:var(--ab-hair);flex:1}.ab-guide-progress .filled{background:var(--ab-sea)}
 .ab-guide h3{display:flex;gap:10px;align-items:center;margin:4px 0;font-size:17px}.ab-guide h3 small{font-size:12px;color:var(--ab-sub);font-weight:500}
 .ab-guide-fields{display:grid;gap:8px}.ab-guide-option{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--ab-hair);border-radius:9px;cursor:pointer}.ab-guide-option:has(:checked){background:var(--ab-accent-wash);border-color:var(--ab-sea)}.ab-guide-fields .ab-textarea{width:100%;box-sizing:border-box}

@@ -1,11 +1,7 @@
 import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 
-const sectionsByPlugin: Record<string, (keyof typeof DEFAULTS)[]> = {
-  browser: ['browser'], voice: ['voice'], imagegen: ['imageGen'], video: ['video'], stickers: ['stickers'],
-  song: ['song'], mood: ['mood'], memory: ['memory'], purpose: ['speakUp'],
-  llm: ['chatModels', 'chatEfforts'], persona: ['personaLook'],
-  chat: ['group', 'merge', 'chat', 'chatRooms', 'memberFilter', 'files', 'media'],
-}
+import { sectionsByPlugin } from '../../../../src/core/config/plugin-sections.ts'
+
 const featureSwitches = new Set(['voice', 'imageGen', 'stickers', 'song', 'mood', 'memory'])
 
 export function moduleDefaults(mod, cfg) {

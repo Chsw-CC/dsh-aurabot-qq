@@ -420,13 +420,20 @@ export const consoleTheme = `
 .ab-media-nav h3{font-size:12px;font-weight:600;color:var(--ab-sub);margin:8px}
 .ab-root .ab-sticker-preferences>.ab-row:has(.ab-choices){display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
 .ab-root .ab-sticker-preferences>.ab-row:has(.ab-choices) :is(.ab-ctl,.ab-setting-actions,.ab-choices){width:100%;max-width:none;min-width:0;box-sizing:border-box}
-.ab-root .ab-sticker-preferences .ab-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:8px}
-.ab-root .ab-sticker-preferences .ab-choice{width:100%;max-width:none}
+.ab-root .ab-sticker-preferences .ab-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ab-root .ab-sticker-mode{width:100%;min-width:0}
+.ab-root .ab-sticker-mode .ab-setting-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+.ab-root .ab-sticker-mode>small{display:block;margin-top:8px}
+.ab-root .ab-sticker-preferences .ab-choice{width:100%;max-width:none;min-width:0;min-height:42px;text-align:center;padding:5px 3px}
+.ab-root .ab-sticker-mode .ab-choice b{display:block}
+@container ab-content (max-width:540px){.ab-root .ab-sticker-mode .ab-choices{gap:3px}.ab-root .ab-sticker-mode .ab-choice{font-size:12px}}
 .ab-root .ab-plugin-controls>label,.ab-root .ab-plugin-controls>.ab-reset-picker{padding-inline:10px;background:var(--ab-card);border:1px solid var(--ab-hair-2);border-radius:10px;min-height:38px;font-weight:650}
 .ab-root .ab-plugin-controls>label:has([aria-checked=true]){background:var(--ab-accent-wash);border-color:var(--ab-sea);color:var(--ab-deep)}
 .ab-root .ab-plugin-controls>.ab-btn.primary{min-height:38px;font-weight:650;padding-inline:15px}
-.ab-content :is(input,textarea,select,.ab-sel-btn)[data-empty]:not([type=checkbox]):not([type=radio]):not([type=range]){background-image:linear-gradient(var(--ab-hair-2),var(--ab-hair-2));background-size:12px 1px;background-position:center;background-repeat:no-repeat}
+.ab-content :is(input,textarea,select,.ab-sel-btn)[data-empty]:where(:not([type=checkbox],[type=radio],[type=range])){background-image:linear-gradient(var(--ab-hair-2),var(--ab-hair-2));background-size:12px 1px;background-position:center;background-repeat:no-repeat}
 .ab-content :is(input,textarea)[data-empty][placeholder]:not([placeholder=""]),.ab-content .ab-sel-btn[data-empty]{background-position:right 2rem center}
+.ab-content :is(input:not([type]),input[type=text],input[type=url],input[type=password],input[type=search],input[type=email],textarea)[data-empty]{background-origin:content-box;background-size:100% 1px;background-position:center}
+.ab-content :is(input,textarea)[data-empty]:placeholder-shown:not([placeholder=""]){background-position:center calc(50% + .55em)}
 .ab-sticker-source{display:inline-flex;align-items:center;gap:.5rem;white-space:nowrap}
 @media(max-width:600px){.ab-sticker-source{flex:1 0 auto;justify-content:space-between}.ab-sticker-preferences .ab-ctl:has(.ab-sticker-source){display:grid;grid-template-columns:1fr;justify-items:start}.ab-sticker-source{justify-content:start}}
 .ab-root .ab-account-card{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--ab-hair);border-radius:12px;padding:8px}

@@ -108,12 +108,13 @@ test('切回「她挑」后又不拦了（owner 模式才有这道闸）', async
   assert.equal(library().length, 2)
 })
 
-test('配置归一化：owner 是合法值，乱写回落 ask', async () => {
+test('配置归一化：保留已选模式，缺省和无效值使用 owner', async () => {
   const { normalize } = await import('../../src/core/config/index.ts')
   assert.equal(normalize({ stickers: { collectMode: 'owner' } }).stickers.collectMode, 'owner')
   assert.equal(normalize({ stickers: { collectMode: 'ask' } }).stickers.collectMode, 'ask')
   assert.equal(normalize({ stickers: { collectMode: 'auto' } }).stickers.collectMode, 'auto')
-  assert.equal(normalize({ stickers: { collectMode: '乱写' } }).stickers.collectMode, 'ask')
+  assert.equal(normalize({ stickers: { collectMode: '乱写' } }).stickers.collectMode, 'owner')
+  assert.equal(normalize({}).stickers.collectMode, 'owner')
 })
 
 after(() => fake.dispose())

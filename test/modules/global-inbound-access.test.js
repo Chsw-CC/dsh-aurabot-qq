@@ -20,6 +20,17 @@ test('白名单区分平台、机器人和会话类型，黑名单优先', () =>
   assert.equal(pass('alpha', 'second', 'channel', 'blocked', 'g'), false)
 })
 
+test('单独启用平台白名单只限制该平台，全局白名单启用时覆盖各平台', () => {
+  const gate = { ...defaultInboundAccess, platformLimits: [{ platform: 'alpha', limitPrivate: true, limitGroups: false }],
+    privateUsers: [{ platform: 'alpha', id: 'guest' }] }
+  const allowed = (platform, userId) => acceptsInbound(gate, { platform, id: 'b' }, { type: 'private', channelId: 'dm', userId })
+  assert.equal(allowed('alpha', 'guest'), true)
+  assert.equal(allowed('alpha', 'other'), false)
+  assert.equal(allowed('beta', 'other'), true)
+  gate.limitPrivate = true
+  assert.equal(allowed('beta', 'other'), false)
+})
+
 test('通过权限配置保存的全局规则在插件事件、指令和中间件之前生效，主人和沙盒也受过滤', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-global-gate-'))
   const previous = process.env.AURABOT_DATA_DIR

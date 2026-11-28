@@ -228,12 +228,14 @@ function Browser({ draft, setDraft, st }) {
   const plugin = st.modules?.find(m => m.id === 'browser')
   const on = (draft.browser && draft.browser.useDshSidebar) === true
   const [found, setFound] = useState(null)
+  const [scan, rescan] = useState(0)
   useEffect(() => {
     let active = true
-    get('/panel/browser').then(status => { if (active) setFound(status) })
+    setFound(null)
+    get('/panel/browser' + (scan ? '?refresh=1' : '')).then(status => { if (active) setFound(status) })
       .catch(() => { if (active) setFound({ found: false, candidates: [], message: '读取失败' }) })
     return () => { active = false }
-  }, [plugin?.running, plugin?.serviceState, st.config.browser?.executablePath])
+  }, [plugin?.running, plugin?.serviceState, st.config.browser?.executablePath, scan])
   const list = (found && found.candidates) || []
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '本机浏览器', desc: '需要浏览器的功能默认用 puppeteer-finder 找到的本机 Chrome / Edge，每个功能独立窗口、独立登录资料。' },
@@ -241,6 +243,10 @@ function Browser({ draft, setDraft, st }) {
         found == null ? h('span', { className: 'ab-small ab-muted' }, '检测中…')
           : found.found ? h('code', { className: 'ab-small', style: { wordBreak: 'break-all' } }, found.path)
             : h('span', { className: 'ab-small', style: { color: 'var(--ab-warn)' } }, found.message || '没找到浏览器')),
+      found && !found.found && h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
+        h('a', { className: 'ab-btn', href: 'https://www.google.com/chrome/', target: '_blank', rel: 'noreferrer' }, '下载 Chrome'),
+        h('a', { className: 'ab-btn', href: 'https://www.microsoft.com/edge/download', target: '_blank', rel: 'noreferrer' }, '下载 Edge'),
+        plugin?.running ? h(Btn, { kind: 'ghost', onClick: () => rescan(n => n + 1) }, '重新检测') : h('small', { className: 'ab-muted' }, '启用后可检测本机浏览器。')),
       h(Row, { label: '浏览器路径', hint: '留空时自动寻找 Chrome 或 Edge。' },
         f.text('browser.executablePath', { size: 'wide', placeholder: '自动检测' })),
       h(Row, { label: '闲置页面回收（分钟）', hint: '插件打开的页面在此期间没有导航或操作时会自动关闭。' },

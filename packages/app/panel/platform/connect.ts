@@ -133,6 +133,14 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       return fail('平台与适配器不匹配')
     const requestId = body.requestId
     if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/i.test(requestId))) return fail('无效的接入请求')
+    let setupModel: { provider: string; model: string } | undefined
+    if (body.setupModel !== undefined) {
+      const { provider, model } = record(body.setupModel)
+      if (body.newAccount !== true || typeof provider !== 'string' || typeof model !== 'string' ||
+        Boolean(provider) !== Boolean(model) || [provider, model].some(v => v.length > 512 || /[\p{Cc}]/u.test(v)))
+        return fail('所选模型无效')
+      setupModel = { provider, model }
+    }
     const ownerIds: string[] = []
     if (body.newAccount === true) {
       if (!Array.isArray(body.ownerIds) || !body.ownerIds.length) return fail('请至少填写一个主人 ID')
@@ -185,6 +193,11 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     }
     const key = instance ? instanceKey(id, instance) : id
     if (body.newAccount === true) {
+      next.setupGuideDismissed = true
+      if (setupModel) {
+        next.model = { ...next.model, provider: setupModel.provider, model: setupModel.model }
+        next.modelConfirmed = true
+      }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
       const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))
       next.owners = [...others, ...ownerIds.map(userId => ({ platform, botId: key, userId }))]
