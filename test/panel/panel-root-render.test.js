@@ -9,7 +9,7 @@
 //   ③ 关键页签逐个切一遍（概览/语音/记忆/内容平台/管理功能），防页面级挂载回归。
 //
 // hook 槽位说明：假 React 的 state 数组与 hook 声明顺序一一对应，AurabotPage 的
-// st=0、err=1、draft=2、tab=3、…、boot=9、bootErr=10、ready=11（persona-panel 旧用例
+// st=0、err=1、draft=2、tab=3、…、boot=7、bootErr=8、ready=9（persona-panel 旧用例
 // 用 state[3] 断言 tab 也印证这个顺序）。用例里先做槽位哨兵校验，结构变了会明确报错。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -59,7 +59,7 @@ function loadPanel() {
       calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
       return { json: async () => ({ ok: true }) }
     },
-    window: { __ModuleLoader__: { load(value) { env.loader = value } } },
+    window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), __ModuleLoader__: { load(value) { env.loader = value } } },
     document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} } },
     AbortController: class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} } } abort() { this.signal.aborted = true } },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
@@ -144,23 +144,23 @@ test('AurabotPage 首帧（!ready 骨架）：不抛异常、返回元素树、�
   assert.match(text(tree), /正在读取面板/, '骨架帧要有加载占位文案')
 })
 
-// 槽位哨兵：st=0/err=1/draft=2/tab=3/…/boot=8/bootErr=9/ready=10。
+// 槽位哨兵：st=0/err=1/draft=2/tab=3/…/boot=7/bootErr=8/ready=9。
 // 结构变了这里会先炸，别硬灌错槽位（那会把「白屏级」bug 变成「断言位置」噪音）。
 function assertHookLayout(p) {
   const s = p.state
   assert.equal(s.length >= 12, true, `hook 槽位数量变了（现在 ${s.length} 个），测试的灌状态索引要跟着改`)
   assert.equal(typeof s[3], 'string', 'state[3] 应是 tab（字符串）；hook 顺序变了要更新本文件的槽位索引')
-  assert.equal(s[8], null, 'state[8] 应是 boot（初始 null）')
-  assert.equal(s[9], null, 'state[9] 应是 bootErr（初始 null）')
-  assert.equal(s[10], false, 'state[10] 应是 ready（初始 false）')
+  assert.equal(s[7], null, 'state[7] 应是 boot（初始 null）')
+  assert.equal(s[8], null, 'state[8] 应是 bootErr（初始 null）')
+  assert.equal(s[9], false, 'state[9] 应是 ready（初始 false）')
 }
 
 function driveReady(p) {
   assertHookLayout(p)
   p.state[0] = minimalSt   // st
   p.state[2] = minimalDraft // draft
-  p.state[8] = minimalBoot  // boot
-  p.state[10] = true        // ready
+  p.state[7] = minimalBoot  // boot
+  p.state[9] = true        // ready
 }
 
 test('AurabotPage ready 帧：整树渲染无 ReferenceError/TypeError（抓 draftBaseRef 类根组件回归）', () => {
@@ -180,7 +180,7 @@ test('AurabotPage 关键页签逐个渲染：概览/连接/人格/聊天/模型/
   const p = loadPanel()
   p.render()
   driveReady(p)
-  for (const tab of ['overview', 'connect', 'character', 'access', 'group', 'model', 'voice', 'memory', 'content', 'manage']) {
+  for (const tab of ['global', 'about', 'overview', 'connect', 'character', 'access', 'group', 'model', 'voice', 'memory', 'content', 'manage']) {
     p.state[3] = tab
     const { tree } = p.render()
     assert.ok(tree && typeof tree === 'object' && tree.type, `页签 ${tab} 渲染要返回元素树`)

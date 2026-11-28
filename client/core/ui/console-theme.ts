@@ -24,6 +24,15 @@ export const consoleTheme = `
 .ab-directory input.ab-input{box-sizing:border-box;width:100%;min-width:0;height:32px;padding:0 10px;background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:8px;font:inherit;font-size:13px;transition:border-color .2s var(--ab-ease),box-shadow .2s var(--ab-ease)}
 .ab-directory input.ab-input:focus{outline:0;border-color:color-mix(in srgb,var(--ab-sea) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--ab-sea) 16%,transparent)}
 .ab-tree{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;margin:0 -12px;padding:0 12px 8px;scrollbar-width:thin;scrollbar-color:var(--ab-hair-2) transparent}
+@media(min-width:761px){
+  .ab-root .ab-wrap{height:100%;box-sizing:border-box;grid-template-rows:minmax(0,1fr);align-content:stretch}
+  .ab-wrap>.ab-sidebar{height:100%;position:static;box-sizing:border-box}
+  .ab-root .ab-content{overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-gutter:stable;padding-right:16px}
+  .ab-content>.ab-topbar{margin-left:0;margin-right:0;padding:0 2px;flex:none}
+  .ab-content>*{flex-shrink:0}
+}
+.ab-pinned{padding-bottom:7px;margin-bottom:6px;border-bottom:1px solid var(--ab-hair)}
+.ab-directory .ab-pinned button{min-height:34px;color:var(--ab-ink);font-weight:550}
 .ab-tree section{margin-top:4px}
 .ab-tree h2{margin:0;font:inherit}
 .ab-directory .ab-tree-head{display:flex;align-items:center;gap:9px;width:100%;min-height:34px;padding:6px 8px;border-radius:8px;color:var(--ab-ink);font-size:13.5px;font-weight:500;text-align:left;transition:background .18s var(--ab-ease),color .18s}

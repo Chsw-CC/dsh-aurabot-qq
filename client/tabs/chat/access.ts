@@ -21,13 +21,13 @@ function OwnersField({ draft, setDraft }) {
 }
 
 function Access(props) {
-  const [tab, setTab] = useState('global')
+  const [tab, setTab] = useState('directory')
   return h('div', { className: 'ab-grid' },
     h('div', null, h(Seg, { value: tab, onChange: setTab, options: [
-      { value: 'global', label: '全局设置' }, { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
+      { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
     ] })),
     tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'people' ? h(PrivatePermissions, props)
-      : tab === 'groups' ? h(GroupPermissions, props) : h(GlobalAccess, props),
+      : h(GroupPermissions, props),
   )
 }
 
@@ -202,7 +202,7 @@ function GlobalAccess({ st, draft, setDraft, toast }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '主人', desc: '每个平台上的主人账号。群管、点歌、电脑上的操作只听主人的；第一个是默认主人。' },
       h(Row, { label: '主人' }, h(OwnersField, { draft, setDraft })),
-      h(Row, { label: '群聊唤醒词', hint: '每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。' }, f.list('wakeWords', { placeholder: '大肥鱼\n肥鱼' })),
+      h(Row, { label: '群聊唤醒词', hint: '每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。' }, f.list('wakeWords', { placeholder: '主人' })),
       h(Row, { label: 'ta怎么称呼你' }, f.text('ownerName', { placeholder: '主人' })),
       h(Row, { label: '主人私聊的权限', hint: '群聊永远没有电脑操作权限，这里管不到群。' },
         h('div', { style: { width: '100%' } },

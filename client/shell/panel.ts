@@ -3,7 +3,7 @@ import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFie
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
-import { Access, Group } from '../tabs/chat/access.ts'
+import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect, avatarSrc, pickAvatar } from '../tabs/chat/connect.ts'
 import { Bots } from '../tabs/overview/bots.ts'
@@ -415,14 +415,15 @@ function AurabotPage() {
   const pageTabs = (boot.pages || []).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: p.group || 'market' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
+  const group = navGroupOf(curTab)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
     stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], access: ['owners', 'wakeWords', 'ownerName', 'ownerLevel', 'approvalNotify', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['group', 'merge', 'memberFilter', 'chat', 'files', 'forward'], model: ['model', 'chatModels'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['group', 'merge', 'memberFilter', 'chat', 'files', 'forward'], model: ['model', 'chatModels'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
@@ -447,7 +448,7 @@ function AurabotPage() {
         },
       }) },
       h('div', { className: 'ab-topbar' },
-        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, h('span', null, navGroupOf(curTab).label), h('span', { 'aria-hidden': true }, '/'), h('b', { 'aria-current': 'page' }, curTab.label)),
+        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '/')), h('b', { 'aria-current': 'page' }, curTab.label)),
         h('div', { className: 'ab-spacer' }),
         curTab.id === 'overview' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),

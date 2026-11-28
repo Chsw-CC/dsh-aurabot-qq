@@ -15,7 +15,7 @@ export interface GlobalConfig {
 export const GLOBAL_CONFIG_DEFAULTS: GlobalConfig = {
   commandPrefixes: [null, '/'],
   middlewareAfterCommand: false,
-  wakeWords: ['大肥鱼', '肥鱼'],
+  wakeWords: ['主人'],
   owners: [],
   ownerName: '主人',
   ownerLevel: 'full',
