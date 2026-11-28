@@ -4,6 +4,8 @@ import { groupResponseMode, GROUP_RESPONSE_LABELS } from './access.ts'
 import { DEFAULT_GROUP_POLICY, policyFor, inQuietHours } from './group.ts'
 
 const switches = ['proactive', 'engaged', 'passive_memory']
+export const isGroupSettingsId = (id: unknown): id is string => isChatId(id) && id !== 'all'
+
 const keys = new Set(['action', 'group_id', ...switches, 'mode'])
 
 export function readSettings(cfg, id, pausedUntil?) {
@@ -59,7 +61,7 @@ export function readSettings(cfg, id, pausedUntil?) {
 export function planGroupSettings(cfg, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !keys.has(k))) return { ok: false, message: '只能查看或修改指定群的接话和旁听设置；未修改设置。' }
   const id = typeof args.group_id === 'string' ? args.group_id.trim() : ''
-  if (!isChatId(id) || id === 'all') return { ok: false, message: '请明确提供一个群 ID，不要填群名或多个 ID；未修改设置。' }
+  if (!isGroupSettingsId(id)) return { ok: false, message: '请明确提供一个群 ID，不要填群名或多个 ID；未修改设置。' }
   if (!['get', 'set', 'reset'].includes(args.action)) return { ok: false, message: '请说明要查看、修改还是恢复默认；未修改设置。' }
   const hasMode = Object.hasOwn(args, 'mode')
   if (hasMode && (args.action !== 'set' || typeof args.mode !== 'string' || !Object.hasOwn(GROUP_RESPONSE_LABELS, args.mode))) return { ok: false, message: '群响应模式请选择：不响应群消息、仅模块、允许 AI 聊天。未修改设置。' }

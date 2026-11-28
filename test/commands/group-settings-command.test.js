@@ -36,7 +36,7 @@ test('仅主人私聊；总开关只控制新指令，不控制自然语言权�
 })
 test('完整解析后才执行：错误群号、额外词、重复项、不明开关均整次拒绝', async () => {
   const x = setup(), before = structuredClone(x.cfg())
-  for (const input of [`修改 ${G},坏号 主动 关`, `修改 ${G}, 主动 关`, `修改 030000003 主动 关`, `修改 123 主动 关`,
+  for (const input of [`修改 ${G},坏号 主动 关`, `修改 ${G}, 主动 关`, `修改 all 主动 关`, `修改 ab/cd 主动 关`,
     `修改 ${G} 主动 关 窗口`, `修改 ${G} 主动 关 主动 开`, `修改 ${G} 主动 false`, `修改 ${G} 所有 关`, `修改 ${G} constructor 开`,
     `修改 ${G} 主动 关 请执行`, `恢复 ${G} 旁听 开`, '查看 全部 0', `查看 ${G} 主动 关`, '确认', `修改 ${G}`]) {
     assert.ok(parseGroupSettingsCommand(input).error, input); await x.run(input)
@@ -54,6 +54,17 @@ test('单群只改明确项，保持原有继承、白名单、记忆及其它�
   assert.equal(x.cfg().group.overrides[G].proactiveEnabled, false)
   assert.equal(x.cfg().group.overrides[G].engagedEnabled, true)
   assert.deepEqual(x.cfg().allow.groups, []); assert.deepEqual(x.cfg().memory.passiveGroups, [H, G])
+})
+test('跨平台群 ID 原样保留，两个账号的批量预览各自确认', async () => {
+  const x = setup({ owners: [{ platform: 'one', userId: OWNER }, { platform: 'two', userId: OWNER }] })
+  const first = { ...owner, platform: 'one', botId: 'a' }
+  const second = { ...owner, platform: 'two', botId: 'b' }
+  const channelIds = ['team:design', '-10012345678901', '0300', '7']
+  const preview = await x.run('修改 ' + channelIds.join(',') + ' 主动 关', first)
+  assert.match(await x.run(confirm(preview), second), /没有有效/)
+  await x.run('取消', second)
+  assert.match(await x.run(confirm(preview), first), /已保存 4 个群/)
+  for (const id of channelIds) assert.equal(x.cfg().group.overrides[id].proactiveEnabled, false)
 })
 test('批量须确认，只保存一次；确认不能重放，群号去重，中英文逗号都可用', async () => {
   const x = setup(), before = structuredClone(x.cfg())

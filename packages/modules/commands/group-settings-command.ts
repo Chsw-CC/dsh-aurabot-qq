@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { isOwner, GROUP_RESPONSE_LABELS } from '../../../src/chat/policy/rules/access.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../src/chat/policy/rules/group.ts'
 import { changePermissions } from '../../../src/chat/policy/rules/permission.ts'
-import { planGroupSettings, readSettings } from '../../../src/chat/policy/rules/group-settings.ts'
+import { isGroupSettingsId, planGroupSettings, readSettings } from '../../../src/chat/policy/rules/group-settings.ts'
 
 type GroupReportOptions = Partial<Record<'name' | 'brief', any>>
 
@@ -34,8 +34,7 @@ const HELP = [
 ].join('\n')
 const FIELDS = { 主动: 'proactive', 窗口: 'engaged', 旁听: 'passive_memory', 白名单: 'whitelist', 模式: 'mode' }
 const MAX_BATCH = 100, PAGE_SIZE = 10, TTL = 2 * 60_000
-// 每个宿主只保留一份待确认操作；没有定时器，不写会话历史或持久化任务。
-const sessions = new WeakMap()
+const sessions = new WeakMap<Function, Map<string, { serial: number; pending: any }>>()
 
 export function parseGroupSettingsCommand(arg) {
   const words = String(arg || '').trim().replace(/\s*[,，、]\s*/g, ',').split(/\s+/).filter(Boolean)
@@ -44,8 +43,8 @@ export function parseGroupSettingsCommand(arg) {
   if (action === '取消' && words.length === 1) return { action: 'cancel' }
   if (action === '确认' && words.length === 2 && /^\d{6}$/.test(target)) return { action: 'confirm', code: target }
   if (!['查看', '修改', '恢复'].includes(action) || !target) return { error: '格式不对，未修改。发送 /群设置 可查看用法。' }
-  if (target !== '全部' && !/^[1-9]\d{4,11}(,[1-9]\d{4,11})*$/.test(target)) return { error: '群号须为 5～12 位数字；多个用逗号隔开，或填 全部。未修改。' }
-  const ids = target === '全部' ? null : [...new Set(target.split(','))]
+  const ids = target === '全部' ? null : [...new Set<string>(target.split(','))]
+  if (ids && !ids.every(isGroupSettingsId)) return { error: '请填写平台的群 ID；多个用逗号隔开，或填 全部。未修改。' }
   if (ids?.length > MAX_BATCH) return { error: '一次最多指定 100 个群，请分批。未修改。' }
   if (action === '查看') {
     if (rest.length > 1 || (rest.length && !/^[1-9]\d{0,5}$/.test(rest[0]))) return { error: '查看格式：/群设置 查看 全部，或 /群设置 查看 群号；翻页在末尾加页码。' }
@@ -169,8 +168,11 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
   const { getConfig, setConfig, bot, mutes } = deps
   const allowed = () => msg?.kind === 'private' && isOwner(getConfig(), msg.userId, msg) && (deps.ownerStillCurrent?.() ?? true)
   if (!allowed()) return '群设置指令只能由主人私聊使用。'
-  let session = sessions.get(getConfig)
-  if (!session) { session = { serial: 0, pending: null }; sessions.set(getConfig, session) }
+  let host = sessions.get(getConfig)
+  if (!host) { host = new Map(); sessions.set(getConfig, host) }
+  const key = JSON.stringify([msg.platform, msg.botId, msg.userId])
+  let session = host.get(key)
+  if (!session) { session = { serial: 0, pending: null }; host.set(key, session) }
   const serial = ++session.serial
   const enabled = () => getConfig().group?.privateCommandsEnabled !== false
   if (!enabled()) { session.pending = null; return '群设置指令已关闭。请在面板「聊天 → 主人私聊：群设置指令」打开；未修改设置。' }
@@ -201,9 +203,9 @@ export async function runGroupSettingsCommand(arg, msg, deps) {
       try { rows = (await bot().getGuildList()).map(g => ({ group_id: g.id, group_name: g.name })) }
       catch { return '暂时读不到所在群列表，本次未完成，未修改设置。稍后重试，或直接指定群号。' }
       if (!stillCurrent()) return '查询期间权限、开关或当前指令已变化，本次未继续。'
-      if (!Array.isArray(rows) || rows.some(r => !r || !/^[1-9]\d{4,11}$/.test(String(r.group_id)))) return '群列表不完整，本次未完成，未修改设置。请稍后重试。'
+      if (!Array.isArray(rows) || rows.some(r => !isGroupSettingsId(r?.group_id))) return '群列表不完整，本次未完成，未修改设置。请稍后重试。'
       for (const row of rows) names.set(String(row.group_id), String(row.group_name || '').replace(/\s+/g, ' ').slice(0, 32))
-      ids = [...new Set(rows.map(r => String(r.group_id)))].sort((a, b) => Number(a) - Number(b))
+      ids = [...new Set(rows.map(r => String(r.group_id)))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
     }
     const cfg = getConfig()
     if (!ids.length) return '机器人当前没有加入任何群；未修改设置。'
