@@ -245,7 +245,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   asrApi.provider = ['', 'siliconflow', 'openai', 'custom'].includes(asrApi.provider) ? asrApi.provider : ''
   for (const k of ['baseUrl', 'model', 'apiKey', 'language']) asrApi[k] = String(asrApi[k] ?? '').trim()
   asrApi.baseUrl = asrApi.baseUrl.replace(/\/+$/, '')
-  asrApi.prefer = ['qq', 'cloud'].includes(asrApi.prefer) ? asrApi.prefer : 'qq'
+  asrApi.prefer = ['platform', 'cloud'].includes(asrApi.prefer) ? asrApi.prefer : 'platform'
   c.voice.http.fallback = ['edge', 'text'].includes(c.voice.http.fallback) ? c.voice.http.fallback : 'windows'
   c.stickers.autoChance = num(c.stickers.autoChance, 0.35, 0, 1)
   c.stickers.limitTagged = bool(c.stickers.limitTagged, false)
@@ -290,8 +290,6 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   for (const k of ['tts', 'image', 'song', 'asr', 'video']) c.local[k] = bool(c.local[k], false)
   c.local.videoTimeoutMin = num(c.local.videoTimeoutMin, 20, 1, BIG)
   c.local.ffmpegPath = String(c.local.ffmpegPath || '').trim()
-  delete (c as RawConfig).bili
-  for (const key of ['douyin', 'heybox']) delete (c as RawConfig)[key]
   delete c.mood.maxInjectPerDay
   delete c.memory.consolidateAt
   c.memory.consolidateTimes = [...new Set((Array.isArray(c.memory.consolidateTimes) ? c.memory.consolidateTimes : String(c.memory.consolidateTimes || '').split(/[\s,，]+/)).map((t) => hhmm(t, '')).filter(Boolean).map((t) => t.padStart(5, '0')))].sort().slice(0, 4)

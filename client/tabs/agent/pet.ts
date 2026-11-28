@@ -86,7 +86,7 @@ function PetPanel({ toast }) {
   const installed = Boolean(pet && (pet.installed ?? true))
   const state = !pet ? '未安装' : online ? '在线' : '离线'
   const dotCls = !pet ? '' : online ? 'ok' : 'err'
-  const carrier = purpose?.carrier || 'qq'
+  const carrier = purpose?.carrier || 'chat'
   // status() 的 focus 是布尔值，不是 {enabled} 对象（#152，RookieApe-tao）
   const focus = Boolean(pet && pet.focus === true)
   const heart = pet && (pet.lastSeenAt || pet.heartbeatAt || pet.presence?.lastSeenAt)
@@ -239,9 +239,9 @@ function PetPanel({ toast }) {
     h('div', { className: 'ab-flex', style: { marginBottom: 8 } },
       h('span', { className: 'ab-pill' }, h('i', { className: cx('ab-dot', dotCls) }), state),
       h('span', { className: 'ab-muted ab-small' }, heart ? '上次心跳 ' + timeAgo(heart) : loaded ? '还没有心跳记录' : '加载中…')),
-    h(Row, { label: '投递载体联动', hint: '在「主动搭话」页的目的机制卡里切换；现在是「' + (carrier === 'pet' ? '桌宠' : 'QQ 私聊') + '」' },
+    h(Row, { label: '投递载体联动', hint: '在「主动搭话」页的目的机制卡里切换；现在是「' + (carrier === 'pet' ? '桌宠' : '聊天私聊') + '」' },
       h('span', { className: 'ab-muted ab-small' }, carrier === 'pet'
-        ? (online ? '主动搭话正走桌宠气泡' : purpose?.petFallbackToQQ === false ? '桌宠离线，且已关闭回落：现在不会主动搭话' : '桌宠离线，主动搭话会回落到 QQ')
+        ? (online ? '主动搭话正走桌宠气泡' : purpose?.petFallbackToChat === false ? '桌宠离线，且已关闭回落：现在不会主动搭话' : '桌宠离线，主动搭话会回落到聊天私聊')
         : '主动搭话走 QQ 私聊，桌宠只显示气泡不发')),
     h(Row, { label: '专注模式', hint: '开着时ta不弹气泡、也不主动搭话（学习/开会不被打扰）' },
       h(Switch, { on: focus, onChange: async (v) => { setBusy('focus'); try { const r = await post('/panel/pet/focus', { enabled: v }); if (!r.ok) toast(r.message || '没成功', 'err'); else toast(v ? '专注模式开了' : '专注模式关了', 'ok') } catch (e) { toast(e.message) } finally { setBusy(''); load() } } })),

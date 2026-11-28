@@ -704,7 +704,7 @@ test('首次排程：ensurePurposeSchedule 吃已有的回复时段直方图', (
 test('风险表配置化：riskScale 统一乘在目标风险上，且被钳制', () => {
   const now = Date.now()
   const materials = [{
-    id: 'plug-1', source: 'bili', kind: 'video', at: now, who: 'B站',
+    id: 'plug-1', source: 'feed', kind: 'video', at: now, who: '网页',
     title: '一个超好用的插件', text: '这个插件真好用，推荐大家装',
   }]
   const base = { materials, goals: [], observations: [], drives: engine.DEFAULT_DRIVES, now, lastMasterAt: now, config: engine.normalizePurposeConfig({}) }
@@ -887,7 +887,7 @@ test('素材口：rss-reader 的条目进素材池，朋友线不吃', async () 
   const pv = await p.preview()
   const rss = pv.materials.filter((m) => String(m.text || '').includes('某周刊'))
   assert.ok(rss.length >= 1, `自主上网的条目应进素材池（实际 ${pv.materials.length} 条素材）`)
-  assert.equal(rss[0].source, 'bili', '走引擎的外部素材分支')
+  assert.equal(rss[0].source, 'feed', '走引擎的外部素材分支')
   assert.ok(/DeepSeek|插件/.test(rss[0].text))
   // 素材口异常/返回坏值时静默跳过，不影响既有链路
   const broken = makePurpose(hub, { modules: { 'rss-reader': { materials: () => { throw new Error('炸了') } } } })
@@ -1368,7 +1368,7 @@ test('追问：追出来的新话不会变成下一条追问的由头（不连�
 function forwardScene({
   // 真实形态：正文在前，内部备忘在回合最后另起一段（引擎提示词就是这么要求的）
   reply = '今天的大米布丁我做好了，你要不要尝尝？\n\n【目的】说说布丁\n【状态】完成',
-  carrier = 'qq', petOnline = false, petFallbackToQQ = true,
+  carrier = 'chat', petOnline = false, petFallbackToChat = true,
   inChatResult = null,
 } = {}) {
   const hub = makeHub({ reply })
@@ -1380,13 +1380,13 @@ function forwardScene({
   }
   const pet = { dispatch: async () => ({ ok: true, via: 'pet' }), online: () => ({ online: petOnline }) }
   const { p, cfg } = makePurpose(hub, {
-    ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, carrier, petFallbackToQQ } },
+    ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, carrier, petFallbackToChat } },
     pet,
   })
   return { hub, p, cfg }
 }
 
-test('正向搭话：carrier=qq 时走目标私聊会话，不再用 system:purpose（#446 实际症状）', async () => {
+test('正向搭话：carrier=chat 时走目标私聊会话，不再用 system:purpose（#446 实际症状）', async () => {
   const s = forwardScene()
   await s.p.tick()
   dueNow()
@@ -1439,7 +1439,7 @@ test('正向搭话：carrier=pet 且桌宠在线时保持原 system 会话路径
 })
 
 test('正向搭话：carrier=pet 但桌宠离线且开回落 → 会走 QQ，所以进私聊会话', async () => {
-  const s = forwardScene({ carrier: 'pet', petOnline: false, petFallbackToQQ: true })
+  const s = forwardScene({ carrier: 'pet', petOnline: false, petFallbackToChat: true })
   await s.p.tick()
   dueNow()
   await s.p.tick()
@@ -1447,13 +1447,13 @@ test('正向搭话：carrier=pet 但桌宠离线且开回落 → 会走 QQ，所
   assert.equal(s.hub.delivered.length, 1, '回落路径照旧投递')
 })
 
-test('正向搭话：carrier=qq 时即使 petFallbackToQQ=false 也照常走私聊会话', async () => {
-  // petFallbackToQQ 只跟桌宠载体有关；carrier=qq 时它不该把这一轮挤回 system 会话。
-  const s = forwardScene({ carrier: 'qq', petFallbackToQQ: false })
+test('正向搭话：carrier=chat 时即使 petFallbackToChat=false 也照常走私聊会话', async () => {
+  // petFallbackToChat 只跟桌宠载体有关；carrier=chat 时它不该把这一轮挤回 system 会话。
+  const s = forwardScene({ carrier: 'chat', petFallbackToChat: false })
   await s.p.tick()
   dueNow()
   await s.p.tick()
-  assert.equal(s.hub.chatTurns.length, 1, 'carrier=qq 一定要在私聊里生成（petFallbackToQQ 与它无关）')
+  assert.equal(s.hub.chatTurns.length, 1, 'carrier=chat 一定要在私聊里生成（petFallbackToChat 与它无关）')
   assert.equal(s.hub.delivered.length, 1, '照常投递')
 })
 

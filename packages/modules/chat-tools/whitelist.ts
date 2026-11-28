@@ -6,7 +6,7 @@ import { chatId as cleanId } from '../../../src/core/bot/id.ts'
 
 export { cleanId }
 
-export function planWhitelist(cfg, { action, kind, id }: Record<string, unknown>, scope = { platform: 'qq', botId: '' }, selfId = '') {
+export function planWhitelist(cfg, { action, kind, id }: Record<string, unknown>, scope = { platform: '', botId: '' }, selfId = '') {
   const act = String(action || '').trim().toLowerCase()
   if (!['add', 'remove'].includes(act)) return { ok: false, message: 'action 只能是 add 或 remove' }
   const k = String(kind || '').trim().toLowerCase()

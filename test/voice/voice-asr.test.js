@@ -10,7 +10,7 @@ const wav = () => buildWav(new Int16Array(24000), 24000)
 
 test('默认关闭；选硅基只填 Key 就能用预置地址和模型', () => {
   const empty = normalize({})
-  assert.deepEqual(empty.voice.asrApi, { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'qq' })
+  assert.deepEqual(empty.voice.asrApi, { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' })
   assert.equal(asrConfigured(empty.voice), false)
 
   const cfg = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'sk-asr' } } })
@@ -34,12 +34,12 @@ test('密钥在面板不回显，保存时保留；显式清空才清掉', () =>
   assert.equal(mergeFromPanel(cfg, { voice: { asrApi: { apiKey: null } } }).voice.asrApi.apiKey, '')
 })
 
-test('运行时默认值：地址/模型留空用预置，prefer 乱写回 qq', () => {
+test('运行时默认值：地址/模型留空用预置，prefer 乱写回 platform', () => {
   const cfg = normalize({ voice: { asrApi: { provider: 'openai', baseUrl: '', model: '', prefer: '乱写' } } })
   const s = asrSettings(cfg.voice)
   assert.equal(s.baseUrl, 'https://api.openai.com/v1')
   assert.equal(s.model, 'whisper-1')
-  assert.equal(s.prefer, 'qq')
+  assert.equal(s.prefer, 'platform')
 })
 
 test('服务地址误填完整 /audio/transcriptions 时自动去掉，不会拼成双路径 404', async () => {

@@ -162,8 +162,8 @@ export const DEFAULTS = {
     autoMaxChars: 80,
     asr: true, // 听语音
     // 云端语音识别（可选）：OpenAI 兼容 /audio/transcriptions；provider 为空 = 不用。
-    // prefer=qq 时顺序是 本地 → QQ 自带 → 云端 → DSH；prefer=cloud 时云端提前到 QQ 前面。
-    asrApi: { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'qq' },
+    // prefer=platform 时顺序是 本地 → 平台自带 → 云端 → DSH；prefer=cloud 时云端提前到平台前面。
+    asrApi: { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' },
     emojiSeparate: true, // 语音条里的表情/emoji 不念出来，单独补一条文字发出去
     // 语音条变声：用翻唱里导入的 RVC 音色模型（先 TTS 念，再变声）。留空 = 不变声
     songVoice: '',

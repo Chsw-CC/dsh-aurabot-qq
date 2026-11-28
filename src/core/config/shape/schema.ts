@@ -3,7 +3,7 @@
 //
 //   export const config = Schema.object({
 //     enabled: Schema.boolean().default(true).description('总开关'),
-//     source: Schema.union(['both', 'bilibili', 'netease']).default('both'),
+//     source: Schema.union(['both', 'local', 'remote']).default('both'),
 //     maxMinutes: Schema.natural().min(4).max(30).default(10),
 //   })
 

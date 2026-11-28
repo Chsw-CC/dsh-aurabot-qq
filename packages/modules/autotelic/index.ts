@@ -589,17 +589,13 @@ export function apply(ctx, config) {
       }),
       ctx.defineTool({
         name: 'autotelic_modules',
-        description: '看看现在有哪些模块装着、开着（比如抖音、B站）。你只能看到清单——每个模块的具体能力要等主人逐个接给你。',
+        description: '看看现在有哪些模块装着、开着。你只能看到清单——每个模块的具体能力要等主人逐个接给你。',
         properties: {},
         execute: async () => {
-          const want = ['douyin', 'bilibili', 'heybox', 'tophub', 'tieba-reader', 'pet', 'phone', 'song', 'imagegen', 'memory']
-          const rows = []
-          for (const id of want) {
-            let mod = null
-            try { mod = ctx.get(id) } catch { mod = null }
-            rows.push(`${mod ? '✓' : '✗'} ${id}${mod ? '（开着，能力待接入）' : '（没装或没开）'}`)
-          }
-          return { ok: true, message: rows.join('\n') }
+          const list = (ctx.services.get('modules') as { list(): any[] } | null)?.list() ?? []
+          const rows = list.filter((m) => m.kind !== 'adapter' && m.id !== 'autotelic')
+            .map((m) => `${m.running ? '✓' : '✗'} ${m.id}${m.name && m.name !== m.id ? `「${m.name}」` : ''}${m.running ? '（开着，能力待接入）' : '（没开）'}`)
+          return { ok: true, message: rows.join('\n') || '一个模块都没装' }
         },
       }),
     ]

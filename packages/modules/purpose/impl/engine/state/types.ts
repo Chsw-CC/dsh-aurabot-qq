@@ -15,7 +15,7 @@ export type MarkPurposeDeliveredOptions = Partial<Record<'now' | 'planned', any>
 export type MarkPurposeSkipOptions = Partial<Record<'now' | 'reason' | 'nextFireAt', any>>
 export type ApplyPurposeOutcomeOptions = Partial<Record<'now' | 'config' | 'outcome' | 'text' | 'memo' | 'planned' | 'random', any>>
 export type PrunePurposeStateOptions = Partial<Record<'now' | 'config', any>>
-export type CollectMaterialsOptions = Partial<Record<'now' | 'config' | 'ownerUin' | 'ownerKey' | 'roleName' | 'roleAliases' | 'conversations' | 'biliEntries' | 'memoryRecords' | 'followUpRecords', any>>
+export type CollectMaterialsOptions = Partial<Record<'now' | 'config' | 'ownerUin' | 'ownerKey' | 'roleName' | 'roleAliases' | 'conversations' | 'feedEntries' | 'memoryRecords' | 'followUpRecords', any>>
 export type DeriveDrivesOptions = Partial<Record<'drives' | 'drivesAt' | 'materials' | 'now' | 'lastMasterAt' | 'personaBias' | 'needFeedback' | 'halfLifeHours' | 'connectFloor', any>>
 export type AppraiseMaterialOptions = Partial<Record<'material' | 'need' | 'now' | 'lastMasterAt', any>>
 export type SatisfyDrivesOptions = Partial<Record<'need' | 'action' | 'outcome', any>>
@@ -53,7 +53,7 @@ export interface PurposeConfigShape {
   quietEnd: string
   idleThresholdMs: number
   materialWindowHours: number
-  biliWindowDays: number
+  feedWindowDays: number
   maxMaterials: number
   minMaterials: number
   retryMs: number
@@ -82,7 +82,7 @@ export const DEFAULT_PURPOSE_CONFIG: Readonly<PurposeConfigShape> = Object.freez
   quietEnd: '08:30',
   idleThresholdMs: 30 * 60 * 1000,
   materialWindowHours: 72,
-  biliWindowDays: 7,
+  feedWindowDays: 7,
   maxMaterials: 36,
   minMaterials: 2,
   retryMs: 15 * 60 * 1000,

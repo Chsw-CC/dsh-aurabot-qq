@@ -134,14 +134,12 @@ test('经历：她做过的事常驻上下文；群里优先想起正在说话�
   hubState.speakers = []
 })
 
-test('整理：群聊和空间里的事按 QQ 号记到人头上；空间动态一条也提炼', async () => {
+test('整理：群聊里的事按成员 ID 记到人头上', async () => {
   const today = day(new Date())
-  logs.set(today, [...(logs.get(today) || []), { chatId: 'qzone', who: '阿花', uid: '30000003', text: '发了说说：周末去看海了' }])
+  logs.set(today, [...(logs.get(today) || []), { chatId: 'group:555#qq/adapter-qq-onebot-v11', who: '阿花', uid: '30000003', text: '我周末去看海了' }])
   const n = asked.length
   await mem.consolidate({ includeToday: true })
-  const qz = asked.slice(n).find((a) => a.system.includes('QQ 空间里的动态'))
-  assert.ok(qz && qz.text.includes('阿花(30000003)'), '空间流水带着 QQ 号交给模型')
-  assert.ok(!asked.slice(n).some((a) => a.system.includes('{"insights"') && a.text.includes('看海')), '空间不回顾相处经验')
+  assert.ok(asked.slice(n).some((a) => a.text.includes('阿花(30000003)')), '群流水带着成员 ID 交给模型')
   const hit = mem.list('看海')[0]
   assert.equal(hit.about, '30000003')
 })

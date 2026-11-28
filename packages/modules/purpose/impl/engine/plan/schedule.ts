@@ -43,7 +43,7 @@ export function normalizePurposeConfig(input: Record<string, any> = {}, { ownerQ
     quietEnd: parseClock(src.quietEnd, DEFAULT_PURPOSE_CONFIG.quietEnd).text,
     idleThresholdMs: clampInt(src.idleThresholdMs, DEFAULT_PURPOSE_CONFIG.idleThresholdMs, 0, 12 * HOUR),
     materialWindowHours: clampInt(src.materialWindowHours, DEFAULT_PURPOSE_CONFIG.materialWindowHours, 1, 24 * 14),
-    biliWindowDays: clampInt(src.biliWindowDays, DEFAULT_PURPOSE_CONFIG.biliWindowDays, 1, 60),
+    feedWindowDays: clampInt(src.feedWindowDays, DEFAULT_PURPOSE_CONFIG.feedWindowDays, 1, 60),
     maxMaterials: clampInt(src.maxMaterials, DEFAULT_PURPOSE_CONFIG.maxMaterials, 6, 80),
     minMaterials: clampInt(src.minMaterials, DEFAULT_PURPOSE_CONFIG.minMaterials, 0, 20),
     retryMs: clampInt(src.retryMs, DEFAULT_PURPOSE_CONFIG.retryMs, MINUTE, 6 * HOUR),

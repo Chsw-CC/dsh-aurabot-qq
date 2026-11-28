@@ -28,7 +28,7 @@ export interface OutboxItem {
 
 const ttlForKind = (kind) => {
   if (kind === 'proactive') return 60_000
-  if (kind === 'diary' || kind === 'qzone') return 10 * 60_000
+  if (kind === 'diary') return 10 * 60_000
   return DEFAULT_TTL
 }
 

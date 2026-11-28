@@ -16,11 +16,9 @@ export function createContributions(
       const platform = where.target?.platform
       const platforms = Array.isArray(rec.def.platforms)
         ? rec.def.platforms
-        : rec.source === 'user'
+        : rec.source === 'user' || !sessionNative
           ? ['*']
-          : sessionNative
-            ? []
-            : ['qq']
+          : []
       if (platform && !platforms.includes('*') && !platforms.includes(platform)) continue
       for (const b of rec.tools) {
         let r

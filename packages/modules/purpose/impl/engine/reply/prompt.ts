@@ -46,9 +46,9 @@ function relTime(at, now = Date.now()) {
 
 export function formatMaterialLine(material, now = Date.now()) {
   if (!material) return '';
-  const platform = material.source === 'qq' ? 'QQ' : String(material.source ?? '聊天')
-  const prefix = material.source === 'bili'
-    ? ({ video: 'B站·视频', dynamic: 'B站·动态', thought: 'B站·想法' }[material.kind] ?? 'B站')
+  const platform = !material.source || material.source === 'chat' ? '聊天' : String(material.source)
+  const prefix = material.source === 'feed'
+    ? `${material.who || '浏览'}·${({ video: '视频', dynamic: '动态', thought: '想法' }[material.kind] ?? '内容')}`
     : material.kind === 'owner' ? platform + '·主人'
       : material.kind === 'self' ? platform + '·你'
         : material.kind === 'member' ? platform + '·群友'

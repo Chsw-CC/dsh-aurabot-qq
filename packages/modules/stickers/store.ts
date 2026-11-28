@@ -12,7 +12,7 @@ import { imageSize, mimeOf, stickerSizeOk } from '../../../src/core/message/medi
 import { fetchImage } from '../../../src/core/net/index.ts'
 import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
 
-interface AddOptions { name?: string; tags?: string[]; from?: string; toQQ?: boolean; element?: Element }
+interface AddOptions { name?: string; tags?: string[]; from?: string; upload?: boolean; element?: Element }
 const metadataOf = (element?: Element) => Object.fromEntries(Object.entries(element?.attrs ?? {}).filter(([key]) => key.includes(':')))
 interface CaptionOptions { all?: boolean; limit?: number }
 type RemoveOptions = { fromQQ?: boolean }
@@ -79,7 +79,7 @@ export function pickForReply(items, replyText) {
 /** 超过上限时该清掉哪张：只看偷来的，最少被发过的里最老的那张。 */
 export function pickEvict(items) {
   // 主人加的、从 QQ 收藏导进来的不清（那些本来就在机器人号的收藏里）
-  const pool = items.filter((i) => !['manual', 'panel', 'qq', 'tool'].includes(i.from))
+  const pool = items.filter((i) => !['manual', 'panel', 'chat', 'tool'].includes(i.from))
   if (!pool.length) return null
   return pool.slice().sort((a, b) => (a.uses || 0) - (b.uses || 0) || (a.lastUsed || a.at || 0) - (b.lastUsed || b.at || 0))[0]
 }
@@ -213,9 +213,9 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
   }
 
   /** 手动添加（工具 / 面板上传）。 */
-  async function addFromBuffer(buf, { name = '', tags = [], from = 'manual', toQQ = true, element }: AddOptions = {}) {
+  async function addFromBuffer(buf, { name = '', tags = [], from = 'manual', upload = true, element }: AddOptions = {}) {
     if (disposed) return { ok: false, reason: '插件已卸载' }
-    const account = toQQ ? source() : undefined
+    const account = upload ? source() : undefined
     const md5 = createHash('md5').update(buf).digest('hex')
     const lib = loadLibrary()
     const exist = lib.items.find((i) => i.md5 === md5)
@@ -346,7 +346,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         if (disposed || !account.active()) break
         const md5 = createHash('md5').update(buf).digest('hex')
         if (loadLibrary().items.some((i) => i.md5 === md5)) { existed++; continue }
-        const r = await addFromBuffer(buf, { from: 'qq', toQQ: false })
+        const r = await addFromBuffer(buf, { from: 'chat', upload: false })
         if (r.ok && !r.existed) { added++; named.push({ md5, buf }) } else failed++
       }
       log.info(`从 QQ 收藏导入表情：新加 ${added} 张，已有 ${existed} 张${failed ? `，${failed} 张下不来` : ''}`)

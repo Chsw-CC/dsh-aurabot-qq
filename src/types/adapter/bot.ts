@@ -86,6 +86,14 @@ export interface MessageQuery {
   order?: 'asc' | 'desc'
 }
 
+/** 聊天里收到的文件。`id`/`extra` 是平台给的取件凭据，原样交还给 `getFileUrl`。 */
+export interface FileRef {
+  name: string
+  id?: string
+  url?: string
+  extra?: Record<string, unknown>
+}
+
 export interface BotLike {
   readonly id: string
   readonly platform: string
@@ -118,6 +126,11 @@ export interface BotLike {
 
   createReaction(channelId: string, messageId: string, emoji: string): Promise<void>
   deleteReaction(channelId: string, messageId: string, emoji: string): Promise<void>
+
+  /** 显示「正在输入」。平台没有这个能力时什么也不做。 */
+  sendTyping(channelId: string, type?: Message['channelType']): Promise<void>
+  /** 把聊天文件换成可下载地址；拿不到返回空串。 */
+  getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string>
 }
 
 export interface BotEvents {

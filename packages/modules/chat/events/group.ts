@@ -18,7 +18,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
   const pokeAt = new Map()
   const account = () => {
     const bot = deps.bot()
-    return { platform: bot?.platform || 'qq', id: bot?.id || '', selfId: String(bot?.selfId || deps.getSelfId() || '') }
+    return { platform: bot?.platform || '', id: bot?.id || '', selfId: String(bot?.selfId || deps.getSelfId() || '') }
   }
   const chatOf = (ev) => {
     const self = account()

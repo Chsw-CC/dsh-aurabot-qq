@@ -102,7 +102,7 @@ const st = (over = {}) => ({
   },
   speakUp: { count: 1, reminders: [] },
   purpose: {
-    available: true, enabled: true, carrier: 'qq', petFallbackToQQ: true, pacing: 'default',
+    available: true, enabled: true, carrier: 'chat', petFallbackToChat: true, pacing: 'default',
     dailyMax: 20, quietStart: '23:00', quietEnd: '08:00', awakeFrom: 8, awakeTo: 23,
     status: {
       drives: { connect: 0.4, share: 0.3 },

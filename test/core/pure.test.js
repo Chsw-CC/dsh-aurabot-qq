@@ -294,12 +294,6 @@ test('更新：版本比较、仓库名、更新命令、更新说明', async ()
   assert.equal(r.latest, '0.3.0')
 })
 
-test('平台插件的配置不留在核心配置里', async () => {
-  const { normalize } = await import('../../src/core/config/index.ts')
-  const cfg = normalize({ bili: { enabled: true }, douyin: { enabled: true }, heybox: { cookie: 'x' } })
-  for (const key of ['bili', 'douyin', 'heybox']) assert.equal(Object.hasOwn(cfg, key), false)
-})
-
 test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', async () => {
   const { parseMessageEvent } = await import('../../packages/adapters/qq/onebot-v11/src/message/parse.ts')
   const { parseReply } = await import('../../src/chat/reply/index.ts')

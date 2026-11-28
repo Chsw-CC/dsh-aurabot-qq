@@ -191,7 +191,7 @@ async function delegateToHost(core, id, ask, verdict, svc, log) {
   }
   try {
     const r = await svc.submit(
-      { moduleId: id, itemId: ask.itemId || '', to: String(ask.chatId), channel: 'qq', text: String(ask.text ?? ''), at: Date.now() },
+      { moduleId: id, itemId: ask.itemId || '', to: String(ask.chatId), text: String(ask.text ?? ''), at: Date.now() },
       { hostDelegate: true },
     )
     const state = r && typeof r === 'object' ? String(r.state || '') : ''

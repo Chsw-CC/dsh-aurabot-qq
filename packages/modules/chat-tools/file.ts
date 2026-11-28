@@ -16,11 +16,9 @@ function decodeText(buf) {
 
 async function fileUrl(bot, chat, file) {
   if (file.url) return file.url
-  if (!file.id || bot?.platform !== 'qq') return ''
-  const r = chat.kind === 'group'
-    ? await bot.internal('get_group_file_url', { group_id: Number(chat.groupId), file_id: file.id, ...(file.busid ? { busid: file.busid } : {}) }, { timeoutMs: 15000 })
-    : await bot.internal('get_private_file_url', { user_id: Number(chat.userId), file_id: file.id, file_hash: file.hash || '' }, { timeoutMs: 15000 })
-  return String(r?.url || '')
+  if (!file.id || typeof bot?.getFileUrl !== 'function') return ''
+  const group = chat.kind === 'group'
+  return String(await bot.getFileUrl(group ? chat.groupId : chat.userId, { name: file.name, id: file.id, extra: { hash: file.hash, busid: file.busid } }, group ? 'group' : 'private') || '')
 }
 
 async function previewFile(dsh, buf, ext) {

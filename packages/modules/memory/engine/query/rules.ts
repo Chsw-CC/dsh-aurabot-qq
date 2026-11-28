@@ -1,4 +1,5 @@
 import { FACT_TIERS, DEFAULT_TIER_DAYS } from '../../../../../src/persona/memory-tiers.ts'
+import { roomOf } from '../../../../../src/core/bot/room.ts'
 export { FACT_TIERS }
 export const isFactTier = (tier) => FACT_TIERS.some((t) => t.id === tier)
 export const isPermanentTier = (tier) => tier === 0 || tier === 'core'
@@ -18,5 +19,5 @@ export function strongerTier(previous, next, configured = {}) {
 export function memoryPlatforms(item) {
   const via = Array.isArray(item.via) ? item.via : item.via ? [item.via] : []
   const platforms = [...new Set([item.meta?.platform, ...via].filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()))]
-  return platforms.length ? platforms : /^(private|group):/.test(String(item.chatId || '')) ? ['qq'] : ['unknown']
+  return platforms.length ? platforms : [roomOf(item.chatId)?.platform || 'unknown']
 }

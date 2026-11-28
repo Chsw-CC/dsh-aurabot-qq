@@ -38,7 +38,7 @@ export function registerDebugRoutes(
     if (!text.trim()) return { ok: false, message: 'text 不能为空' }
     const type = b.type === 'private' ? 'private' : 'group'
     const userId = String(b.userId || 'debug')
-    const platform = String(b.platform || 'qq')
+    const platform = String(b.platform || adapterRegistry.list()[0]?.platform || 'sandbox')
     const { stub, sent } = debugBot(platform)
     const bot = adapterRegistry.get(String(b.botId || adapterRegistry.list().find(row => row.platform === platform)?.id || ''), platform) ?? stub
     const session = new Session({

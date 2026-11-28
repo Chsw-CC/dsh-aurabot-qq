@@ -22,7 +22,7 @@ function messageAt(msg) {
 }
 
 /**
- * 把 QQ / B站 / 记忆卡 / 她自己的惦记 汇总成一份「最近素材」。
+ * 把聊天 / 浏览素材 / 记忆卡 / 她自己的惦记 汇总成一份「最近素材」。
  * 这里只做选取和压缩，不下结论 —— 目的由模型在这些素材上提炼。
  */
 export function collectMaterials({
@@ -33,7 +33,7 @@ export function collectMaterials({
   roleName = '',
   roleAliases = [],
   conversations = [],
-  biliEntries = [],
+  feedEntries = [],
   memoryRecords = [],
   followUpRecords = [],
 } : CollectMaterialsOptions = {}) {
@@ -48,7 +48,7 @@ export function collectMaterials({
     seen.add(key);
     items.push(enrichMaterial(item, roleName, roleAliases));
   };
-  const stats = { qq: 0, bili: 0, memory: 0, thought: 0, followUp: 0 };
+  const stats = { chat: 0, feed: 0, memory: 0, thought: 0, followUp: 0 };
   // 接线层复用记忆库的资格检查，这里只接受仍然到期的一件。
   const due = followUpRecords.filter((m) => m?.followUp && m.followUp.at <= now && m.followUp.tries < 3)
     .sort((a, b) => a.followUp.at - b.followUp.at)[0];
@@ -69,15 +69,15 @@ export function collectMaterials({
       if (!text || text.startsWith('[拍一拍]')) continue;
       const kind = m.isSelf ? 'self' : (m.isOwner ? 'owner' : 'member');
       push({
-        id: `${ownerConv.platform || 'qq'}:${ownerKey}:${messageAt(m)}:${kind}`,
-        source: ownerConv.platform || 'qq',
+        id: `${ownerConv.platform || 'chat'}:${ownerKey}:${messageAt(m)}:${kind}`,
+        source: ownerConv.platform || 'chat',
         kind,
         at: messageAt(m) || now,
         who: kind === 'self' ? '你' : (kind === 'owner' ? '主人' : clip(m.sender, 20)),
         text,
         meta: { key: ownerKey, type: 'private' },
       });
-      stats.qq += 1;
+      stats.chat += 1;
     }
   }
 
@@ -113,39 +113,39 @@ export function collectMaterials({
     candidates.sort((a, b) => b.score - a.score || messageAt(b.m) - messageAt(a.m));
     for (const { m, text } of candidates.slice(0, 5)) {
       push({
-        id: `qq:${c.key}:${messageAt(m)}`,
-        source: c.platform || 'qq',
+        id: `chat:${c.key}:${messageAt(m)}`,
+        source: c.platform || 'chat',
         kind: m.isOwner ? 'owner' : 'member',
         at: messageAt(m) || now,
         who: m.isOwner ? '主人' : clip(m.sender || '群友', 20),
         text,
         meta: { key: c.key, type: 'group' },
       });
-      stats.qq += 1;
+      stats.chat += 1;
     }
   }
   for (const { c, m, text } of selfPromises.slice(-2)) {
     push({
-      id: `qq:self:${c.key}:${messageAt(m)}`,
-      source: c.platform || 'qq',
+      id: `chat:self:${c.key}:${messageAt(m)}`,
+      source: c.platform || 'chat',
       kind: 'self',
       at: messageAt(m) || now,
       who: '你',
       text,
       meta: { key: c.key, type: 'group' },
     });
-    stats.qq += 1;
+    stats.chat += 1;
   }
 
-  // ③ B站：视频/动态/想法。优先收藏、高分、带评论的。
-  const biliWindowStart = now - Math.max(1, Number(config.biliWindowDays) || 7) * DAY;
-  const bili = [];
-  for (const entry of Array.isArray(biliEntries) ? biliEntries : []) {
+  // ③ 浏览素材：浏览型模块推来的视频/动态/想法。优先收藏、高分、带评论的。
+  const feedWindowStart = now - Math.max(1, Number(config.feedWindowDays) || 7) * DAY;
+  const feed = [];
+  for (const entry of Array.isArray(feedEntries) ? feedEntries : []) {
     if (!entry || typeof entry !== 'object') continue;
     const at = Number.isFinite(Number(entry.at)) && Number(entry.at) > 0
       ? Number(entry.at)
       : Date.parse(String(entry.at ?? entry.date ?? ''));
-    if (!Number.isFinite(at) || at < biliWindowStart) continue;
+    if (!Number.isFinite(at) || at < feedWindowStart) continue;
     const type = String(entry.type ?? 'video');
     if (!['video', 'dynamic', 'thought'].includes(type)) continue;
     const title = clip(entry.title ?? '', 90);
@@ -155,23 +155,23 @@ export function collectMaterials({
     const score = Number(entry.score) || 0;
     const favorite = Boolean(entry.favorite);
     const priority = Number(entry.priority) || 0;
-    bili.push({
-      id: `bili:${entry.id ?? entry.bvid ?? title}`,
-      source: 'bili',
+    feed.push({
+      id: `feed:${entry.id ?? title}`,
+      source: 'feed',
       kind: type,
       at,
-      who: 'B站',
+      who: clip(entry.from ?? '浏览', 20),
       title,
       text: text || title,
       quote,
-      meta: { score, favorite, priority, bvid: String(entry.bvid ?? ''), url: String(entry.url ?? '') },
+      meta: { score, favorite, priority, from: String(entry.from ?? ''), url: String(entry.url ?? '') },
       weight: (favorite ? 2 : 0) + (score >= 12 ? 1 : 0) + priority / 10,
     });
   }
-  bili.sort((a, b) => b.weight - a.weight || b.at - a.at);
-  for (const item of bili.slice(0, 10)) {
+  feed.sort((a, b) => b.weight - a.weight || b.at - a.at);
+  for (const item of feed.slice(0, 10)) {
     push(item);
-    stats.bili += 1;
+    stats.feed += 1;
   }
 
   // ④ 记忆卡：近期/高重要度/高情绪的经历，给她「想起一件事」的材料。

@@ -79,7 +79,6 @@ export function createExtraction(deps: Record<string, any>) {
     const snapshot = load()
     const talk = lines.filter((l) => l.kind !== 'seen' && l.text && !l.forgottenAt && rememberedRow(l, snapshot) && !(isPrivateRoom(chatId) && parseMemoryCommand(l.text)) && !String(l.text).startsWith('【系统'))
       .map((l) => ({ ...l, text: stripMemoryHints(l.text) })).filter((l) => l.text)
-    const isQzone = chatId === 'qzone'
     if (!talk.length) { checkpoint(); return { ok: true, added: 0, insights: 0 } }
     const human = talk.filter((l) => l.who !== 'bot' && !isSelf(l.uid))
     const speakers = new Set(human.map((l) => String(l.uid || (isPrivateRoom(chatId) ? roomId(chatId) : ''))).filter(Boolean))
@@ -91,8 +90,8 @@ export function createExtraction(deps: Record<string, any>) {
     const version = shared.forgetVersion()
     try {
       const n = await extractFacts(chatId, (human.length ? human : talk).map(line).join('\n'), checkpoint, times[0] || 0, times.at(-1) || 0, speakers, human.length > 0, version, ownerNames, human)
-      log.info(`从 ${chatId} 的${isQzone ? '空间动态' : '聊天'}里提炼了 ${n} 条新记忆`)
-      if (isQzone || !human.length || version !== shared.forgetVersion()) return { ok: true, added: n, insights: 0 }
+      log.info(`从 ${chatId} 里提炼了 ${n} 条新记忆`)
+      if (!human.length || version !== shared.forgetVersion()) return { ok: true, added: n, insights: 0 }
       const state = load()
       const reflected = state.reflectedAt?.[chatId]
       const resetAt = isPrivateRoom(chatId) ? (hub.memoryResetAt?.(roomId(chatId)) || 0) : 0
@@ -157,7 +156,7 @@ export function createExtraction(deps: Record<string, any>) {
       if (!ownerScope && about && !ppl.has(about)) return false
       return true
     }
-    const source = chatId === 'qzone' ? '下面是 QQ 空间里的动态（好友发的说说、别人给你的评论、你的回复）' : '下面是一段聊天'
+    const source = '下面是一段聊天'
     const related = relatedTo(chatId, transcript).filter((m) => m.scope !== 'group' || cfg.memory.groupMemory !== false)
     const known = new Map<string, MemoryItem>(related.map((m) => [m.id, m]))
     const ask = (extra = {}) => generate({

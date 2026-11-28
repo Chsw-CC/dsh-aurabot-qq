@@ -367,6 +367,7 @@ export function apply(ctx) {
   })
   core.autotelicAuditOn = true
   mods.services.provide('autotelic-audit', autotelicAudit)
+  mods.services.provide('modules', { list: () => mods.summarizeModules().modules })
   ctx.effect(() => {
     let off = null
     try { off = ctx.on('tools/pre-execute', (exec, next) => autotelicAudit.preExecute(exec, next)) } catch (error) { log.debug('挂自驱审计失败：', error.message) }
@@ -529,8 +530,8 @@ export function apply(ctx) {
       status: pu?.status?.(target) ?? null,
       count: state?.count ?? 0,
       reminders: state?.reminders ?? [],
-      carrier: ext.carrier === 'pet' ? 'pet' : 'qq',
-      petFallbackToQQ: ext.petFallbackToQQ !== false,
+      carrier: ext.carrier === 'pet' ? 'pet' : 'chat',
+      petFallbackToChat: ext.petFallbackToChat !== false,
       pacing: ['conservative', 'default', 'active'].includes(ext.pacing) ? ext.pacing : 'default',
       scoringModel: ext.scoringModel && ext.scoringModel.provider && ext.scoringModel.model
         ? { provider: ext.scoringModel.provider, model: ext.scoringModel.model, reasoningEffort: ext.scoringModel.reasoningEffort || '' }

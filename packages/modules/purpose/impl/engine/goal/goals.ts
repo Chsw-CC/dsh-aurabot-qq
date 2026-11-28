@@ -64,7 +64,7 @@ function analyzeEvent(material, { drives = DEFAULT_DRIVES, persistence = 1, role
         ? 0.6
         : subject === 'owner' ? 0.35 : 0.2;
   const stance = detectStance(text);
-  const credibility = subject === 'owner' ? 0.9 : subject === 'self' ? 0.8 : material?.source === 'bili' ? 0.55 : 0.45;
+  const credibility = subject === 'owner' ? 0.9 : subject === 'self' ? 0.8 : material?.source === 'feed' ? 0.55 : 0.45;
   const objectName = cleanTopic(material?.topic || extractTopic(text), 32);
   const objectType = domain === 'play' ? 'game'
     : domain === 'install' ? 'plugin'
@@ -307,7 +307,7 @@ function hypothesesForEvent(event, { drives, now, lastMasterAt, hoursSinceMaster
     }
   } else if (event.subject === 'self') {
     // 她自己过去发的普通聊天，不等于「现在想要什么」；只有明确答应过的事才形成目标。
-    // （记忆 / 心里惦记的事 / B站想法是内部状态，下面照常处理。）
+    // （记忆 / 心里惦记的事 / 浏览想法是内部状态，下面照常处理。）
     if (event.material?.kind === 'self') {
       if (!PROMISE_RE.test(event.text)) return out;
       out.push(makeGoal({
@@ -587,7 +587,7 @@ export function formGoalHypotheses({
       list = mergeGoal(list, goal, { fresh });
     }
   }
-  // 人格底色：即使今天的 QQ/B站 没有新素材，只要载入了人格卡，也能形成「我想…」的起点。
+  // 人格底色：即使今天的聊天/浏览没有新素材，只要载入了人格卡，也能形成「我想…」的起点。
   // 置信度低，具体事件/记忆仍然优先；换人格卡后这一组会跟着变。
   const personaTraits = Array.isArray(persona?.traits) ? persona.traits.slice(0, 3) : [];
   if (personaTraits.length) {
@@ -692,7 +692,7 @@ function intentForNeed(need, topic, { emotion = '', hoursSinceMaster = 24, relat
 
 /**
  * 从素材里提炼「目的」候选。两层合流：
- *   ① 明确的社会义务：主人问过没答的、主人提过的计划、她答应过的事、B站 想玩/收藏；
+ *   ① 明确的社会义务：主人问过没答的、主人提过的计划、她答应过的事、浏览素材里想玩/收藏的；
  *   ② 注意力抽象：按「驱动力 × 需求亲和 × 自我相关 × 重复度 × 新鲜度」给每条记忆打分，
  *      取高分记忆 → 抽需求 → appraisal 情绪 → 行动意图。
  * 旧字段 `kind` 保留（兼容提示词/历史），新字段 `need/action/emotion/topic` 给提示词用。

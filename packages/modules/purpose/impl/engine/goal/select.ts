@@ -87,28 +87,28 @@ export function minePurposeSeeds({
     } else if (m.kind === 'video') {
       const title = m.title ? `《${m.title}》` : '';
       if (DESIRE_RE.test(`${text} ${m.title ?? ''}`)) {
-        add('ask', `你在B站看到${title || '一个东西'}，有点想试试，想跟主人提一句`, m, 1.2, {
+        add('ask', `你在${m.who || '网上'}看到${title || '一个东西'}，有点想试试，想跟主人提一句`, m, 1.2, {
           need: topNeedOf(m.needAffinity || needAffinity(text, roleName), query), action: 'ask',
         });
       } else if (m.meta?.favorite || Number(m.meta?.score) >= 12 || (m.quote && m.quote.length >= 12)) {
-        add('share', `想跟主人说说你在B站看的${title || '那条视频'}`, m, 1.0, {
+        add('share', `想跟主人说说你在${m.who || '网上'}看的${title || '那条视频'}`, m, 1.0, {
           need: 'share', action: 'share',
         });
       } else {
-        add('share', `想把B站看到的${title || '一件小事'}讲给主人听`, m, 0.55, {
+        add('share', `想把${m.who || '网上'}看到的${title || '一件小事'}讲给主人听`, m, 0.55, {
           need: 'share', action: 'share',
         });
       }
     } else if (m.kind === 'dynamic') {
-      add('share', `你发过一条B站动态「${clip(m.text, 32)}」，想跟主人聊聊`, m, 0.8, {
+      add('share', `你发过一条${m.who || ''}动态「${clip(m.text, 32)}」，想跟主人聊聊`, m, 0.8, {
         need: 'create', action: 'share',
       });
     } else if (m.kind === 'memory') {
       add('share', `突然想起「${clip(m.text, 34)}」，想跟主人提一句`, m, 0.9, {
         need: 'connect', action: 'share',
       });
-    } else if (m.kind === 'thought' && m.source === 'bili') {
-      add('share', `你在B站想过「${clip(m.text, 34)}」，想跟主人说说`, m, 0.85, {
+    } else if (m.kind === 'thought' && m.source === 'feed') {
+      add('share', `你在${m.who || '网上'}想过「${clip(m.text, 34)}」，想跟主人说说`, m, 0.85, {
         need: 'share', action: 'share',
       });
     } else if (m.kind === 'thought') {
@@ -178,7 +178,7 @@ export function selectPurpose({
     if (!followUp && isDuplicateText(text, recent)) return;
     // 同一个目标已经主动说过：就算换了措辞也不重复。
     if (item?.goalId && recent.some((h) => h && h.goalId === item.goalId)) return;
-    // 同一件 B站 视频 / 同一条记忆已经用过：就算措辞不同也换一个，别复读。
+    // 同一件浏览素材 / 同一条记忆已经用过：就算措辞不同也换一个，别复读。
     if (!followUp && item?.sourceId && recent.some((h) => h && h.sourceId && h.sourceId === item.sourceId)) return;
     if (candidates.some((c) => textSimilarity(c.text, text) >= 0.8)) return;
     const needAff = item.needAffinity || needAffinity(text);

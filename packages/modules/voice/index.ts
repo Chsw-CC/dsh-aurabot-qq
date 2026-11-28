@@ -169,7 +169,7 @@ export function apply(ctx, config) {
   ctx.server.post('/voice/asr-last', async (req) => {
     const b = await http.body(req)
     const uid = Number(b.userId || ownerId(ctx.root.config))
-    const bot = ctx.bots.list().find(row => row.platform === 'qq' && row.status === 'online')
+    const bot = (ctx.bots.list().find(row => row.status === 'online' && ctx.isOwner(String(uid), row.platform, row.id)) ?? ctx.bots.list().find(row => row.status === 'online'))
     if (!bot) return { ok: false, message: '机器人不在线' }
     const list = await bot.getMessageList(String(uid), { channelType: 'private', limit: 30 })
     const recs = list.filter((m) => String(m.userId) === String(uid)).flatMap((m) => (m.elements || []).filter((el) => el.type === 'voice').map((el) => ({ element: el, time: (m.createdAt || 0) / 1000 })))

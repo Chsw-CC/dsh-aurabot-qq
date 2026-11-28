@@ -1,5 +1,5 @@
 import { ownerId } from '../../../../../src/core/config/owners.ts'
-import { roomId, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../../src/core/bot/room.ts'
+import { roomId, roomOf, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../../src/core/bot/room.ts'
 // 记忆的纯函数层：切词、相似度、BM25 检索、遗忘曲线、时间与关联打分。
 // 不碰存储、不碰模型；createMemoryStore 负责持久化，这里只做计算。
 
@@ -33,7 +33,7 @@ export function isSelfFact(fact, cfg, selfIds: string[] = []) {
 export class ExtractionFormatError extends Error {}
 export const NO_ARRAY = '提炼记忆时模型输出无法解析为 JSON 数组'
 export const EXTRACT_RETRY_TOKENS = 16000
-export const VIA_NAMES = { douyin: '抖音', heybox: '小黑盒' }
+export const VIA_NAMES: Record<string, string> = {}
 export const RELATED_MIN_SCORE = 0.8
 export const RELATED_LIMIT = 6
 // 向量关联（联想）：建边阈值、每条最多几条边、召回时最多带几条、每次点开边涨多少。
@@ -539,7 +539,7 @@ export function memoryLine(it, now = Date.now()) {
   // 带上出处：哪个群或私聊的事，减少张冠李戴
   const from = String(it.chatId || '')
   const where = isGroupRoom(from) ? ` 群${roomId(from)}` : isPrivateRoom(from) ? ` 私聊${roomId(from)}` : ''
-  const platforms = (Array.isArray(it.via) ? it.via : it.via ? [it.via] : it.kind === 'seen' && it.meta?.platform ? [it.meta.platform] : []).filter((v) => v !== 'qq').map((v) => Object.hasOwn(VIA_NAMES, v) ? VIA_NAMES[v] : v)
+  const platforms = (Array.isArray(it.via) ? it.via : it.via ? [it.via] : it.kind === 'seen' && it.meta?.platform ? [it.meta.platform] : []).filter((v) => v !== roomOf(from)?.platform).map((v) => Object.hasOwn(VIA_NAMES, v) ? VIA_NAMES[v] : v)
   const origin = platforms.length ? ` ${platforms.join('/')}` : ''
   const speaker = it.speaker && String(it.speaker) !== String(it.about || '') && it.kind !== 'seen' ? `（原话来自${it.speaker}）` : ''
   const range = validityText(it, now)

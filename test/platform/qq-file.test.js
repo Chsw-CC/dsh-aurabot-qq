@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { isStickerSegment, parseMessageEvent } from '../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
 import { gifFrames } from '../../src/core/message/media/inspect.ts'
 import { readChatFile } from '../../packages/modules/chat-tools/file.ts'
+import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 
 const file = (over = {}) => ({ name: 'a.txt', size: 5, id: 'f1', url: 'https://x/a', hash: '', busid: 0, ...over })
 const download = (text) => async () => Buffer.from(text)
@@ -33,9 +34,18 @@ test('非文本、超大、二进制内容都不读', async () => {
   assert.equal((await readChatFile({ chat, file: file(), download: async () => Buffer.from([1, 0, 2]) })).ok, false)
 })
 
-test('没有直链时用 file_id 换地址：群和私聊接口不同', async () => {
+test('没有直链时交给 bot.getFileUrl，带上房间和取件凭据', async () => {
   const calls = []
-  const bot = { platform: 'qq', internal: async (action, params) => { calls.push([action, params]); return { url: 'https://x/b' } } }
+  const bot = { platform: 'telegram', getFileUrl: async (...args) => { calls.push(args); return 'https://x/b' } }
+  await readChatFile({ bot, chat: { kind: 'group', groupId: '9' }, file: file({ url: '', busid: 102 }), download: download('x') })
+  await readChatFile({ bot, chat, file: file({ url: '', hash: 'h' }), download: download('x') })
+  assert.deepEqual(calls.map((c) => [c[0], c[2]]), [['9', 'group'], ['1', 'private']])
+  assert.deepEqual(calls[0][1], { name: 'a.txt', id: 'f1', extra: { hash: '', busid: 102 } })
+})
+
+test('OneBot getFileUrl：群和私聊接口不同', async () => {
+  const calls = []
+  const bot = new OneBotBot({ isConnected: () => true, call: async (action, params) => { calls.push([action, params]); return { url: 'https://x/b' } } })
   await readChatFile({ bot, chat: { kind: 'group', groupId: '9' }, file: file({ url: '', busid: 102 }), download: download('x') })
   await readChatFile({ bot, chat, file: file({ url: '', hash: 'h' }), download: download('x') })
   assert.deepEqual(calls.map((c) => c[0]), ['get_group_file_url', 'get_private_file_url'])

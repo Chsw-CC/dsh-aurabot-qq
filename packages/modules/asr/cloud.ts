@@ -39,7 +39,7 @@ export function asrSettings(voice) {
     model,
     apiKey: str(c.apiKey),
     language: str(c.language),
-    prefer: c.prefer === 'cloud' ? 'cloud' : 'qq',
+    prefer: c.prefer === 'cloud' ? 'cloud' : 'platform',
   }
 }
 

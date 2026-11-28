@@ -116,8 +116,8 @@ export function registerActivityRoutes({
     if (typeof b.enabled === 'boolean') extPatch.enabled = b.enabled
     // 追问开关：写入口从 speakUp.nudge 翻到 ext.purpose.nudge（读侧 purposeConfig 双层兼容）。
     if (typeof b.nudge === 'boolean') extPatch.nudge = b.nudge
-    if (b.carrier === 'qq' || b.carrier === 'pet') extPatch.carrier = b.carrier
-    if (typeof b.petFallbackToQQ === 'boolean') extPatch.petFallbackToQQ = b.petFallbackToQQ
+    if (b.carrier === 'chat' || b.carrier === 'pet') extPatch.carrier = b.carrier
+    if (typeof b.petFallbackToChat === 'boolean') extPatch.petFallbackToChat = b.petFallbackToChat
     if (['conservative', 'default', 'active'].includes(b.pacing)) extPatch.pacing = b.pacing
     // 素材打分模型：与「按聊天选模型」同款结构校验（provider+model 都有才算数；传空对象/坏值 = 清除）
     if (b.scoringModel !== undefined) extPatch.scoringModel = normalizeSelection(b.scoringModel) || {}

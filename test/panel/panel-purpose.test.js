@@ -83,11 +83,11 @@ test('面板代理 /panel/purpose/status：聚合 purpose + pet，token 已脱�
 })
 
 test('开关与调参透传：/panel/purpose/config 写 ext.purpose.*，醒着窗口写 speakUp.*', async () => {
-  const r = await call('/panel/purpose/config', { enabled: true, carrier: 'pet', petFallbackToQQ: false, pacing: 'conservative', awakeFrom: 9, awakeTo: 22, maxPerDay: 2 })
+  const r = await call('/panel/purpose/config', { enabled: true, carrier: 'pet', petFallbackToChat: false, pacing: 'conservative', awakeFrom: 9, awakeTo: 22, maxPerDay: 2 })
   assert.equal(r.ok, true)
   assert.equal(r.purpose.enabled, true)
   assert.equal(r.purpose.carrier, 'pet')
-  assert.equal(r.purpose.petFallbackToQQ, false)
+  assert.equal(r.purpose.petFallbackToChat, false)
   assert.equal(r.purpose.pacing, 'conservative')
   assert.equal(r.purpose.awakeFrom, 9)
   assert.equal(r.purpose.awakeTo, 22)
@@ -108,10 +108,10 @@ test('开关与调参透传：/panel/purpose/config 写 ext.purpose.*，醒着�
   const bad = await call('/panel/purpose/config', { carrier: 'wechat' })
   assert.equal(bad.ok, false)
   // 关回去，不污染别的用例
-  const back = await call('/panel/purpose/config', { enabled: false, carrier: 'qq', petFallbackToQQ: true, pacing: 'default' })
+  const back = await call('/panel/purpose/config', { enabled: false, carrier: 'chat', petFallbackToChat: true, pacing: 'default' })
   assert.equal(back.ok, true)
   assert.equal(back.purpose.enabled, false)
-  assert.equal(back.purpose.carrier, 'qq')
+  assert.equal(back.purpose.carrier, 'chat')
 })
 
 test('预览零副作用：/panel/purpose/preview 收素材拼提示词，但不发 QQ', async () => {

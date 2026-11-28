@@ -5,6 +5,7 @@ import type {
   BotStatus,
   Capability,
   Channel,
+  FileRef,
   Guild,
   GuildMember,
   Message,
@@ -230,6 +231,21 @@ export class OneBotBot extends Bot {
   async createReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
     void channelId
     await this.callApi('set_msg_emoji_like', { message_id: String(messageId), emoji_id: emoji, set: true })
+  }
+
+  override async sendTyping(channelId: string, type?: Message['channelType']): Promise<void> {
+    if (type !== 'private') return
+    await this.call('set_input_status', { user_id: Number(channelId), event_type: 1 }, { timeoutMs: 5000 })
+  }
+
+  override async getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string> {
+    if (file.url) return file.url
+    if (!file.id) return ''
+    const extra = file.extra || {}
+    const r = type === 'private'
+      ? await this.call('get_private_file_url', { user_id: Number(channelId), file_id: file.id, file_hash: String(extra.hash || '') }, { timeoutMs: 15000 })
+      : await this.call('get_group_file_url', { group_id: Number(channelId), file_id: file.id, ...(extra.busid ? { busid: extra.busid } : {}) }, { timeoutMs: 15000 })
+    return String(r?.url || '')
   }
 
   override async internal<T = any>(action: string, params: Record<string, unknown> = {}, options?: { timeoutMs?: number }): Promise<T> {

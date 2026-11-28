@@ -6,6 +6,7 @@ import type {
   BotStatus,
   Capability,
   Channel,
+  FileRef,
   Guild,
   GuildMember,
   Message,
@@ -23,6 +24,7 @@ export type {
   Capability,
   Channel,
   ChannelType,
+  FileRef,
   Guild,
   GuildMember,
   Message,
@@ -156,6 +158,17 @@ export abstract class Bot implements BotLike {
     void emoji
     throw new UnsupportedApiError(this, 'deleteReaction')
   }
+
+  async sendTyping(channelId: string, type?: Message['channelType']): Promise<void> {
+    void channelId
+    void type
+  }
+
+  async getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string> {
+    void channelId
+    void type
+    return file.url || ''
+  }
 }
 
 /** 测试桩 / 调试用：补齐资源 API，调用即抛错，只有 getSelf 返回 id。 */
@@ -177,6 +190,8 @@ export function botApiStubs(id = ''): Pick<
   | 'createReaction'
   | 'deleteReaction'
   | 'internal'
+  | 'sendTyping'
+  | 'getFileUrl'
 > {
   const fail = (api: string) => async (): Promise<never> => {
     throw new Error(`${id || 'bot'} 不支持 ${api}`)
@@ -198,5 +213,7 @@ export function botApiStubs(id = ''): Pick<
     createReaction: fail('createReaction'),
     deleteReaction: fail('deleteReaction'),
     internal: fail('internal'),
+    sendTyping: async () => {},
+    getFileUrl: async (_channelId, file) => file.url || '',
   }
 }

@@ -415,7 +415,7 @@ test('#3 表情：从 QQ 收藏导入（已有的跳过、不再往 QQ 里加一
   assert.equal((await fake.call('/sticker/import-qq')).json().existed, 2, '第二次全是已有的')
   assert.equal(mock.calls.filter((c) => c.action === 'add_custom_face').length, adds, '没往 QQ 收藏里重复加')
   const lib = (await fake.call('/stickers')).json().items
-  assert.equal(lib.filter((i) => i.from === 'qq').length, 2)
+  assert.equal(lib.filter((i) => i.from === 'chat').length, 2)
 
   // 主人私聊发来一张表情，再让她存（模拟测试里调工具）
   const png = fakePng(180, 180, 7)

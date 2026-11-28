@@ -470,7 +470,7 @@ function Asr({ draft, setDraft, toast }) {
         h(Row, { key: 'l', label: '语言', hint: '可留空；只对支持 language 的模型有效' },
           f.text('voice.asrApi.language', { placeholder: 'zh' })),
         h(Row, { key: 'p', label: '先用谁', hint: 'QQ 通常 1~2 秒；硅基 SenseVoice 实测约 14 秒，建议先 QQ' },
-          f.select('voice.asrApi.prefer', [{ value: 'qq', label: '先 QQ 自带（推荐）' }, { value: 'cloud', label: '先云端识别' }], { width: 220 })),
+          f.select('voice.asrApi.prefer', [{ value: 'platform', label: '先用平台自带（推荐）' }, { value: 'cloud', label: '先云端识别' }], { width: 220 })),
         h(Row, { key: 't', label: '测试', hint: '先用内置语音念一句，再交给云端识别；用当前页面设置，没保存也生效' },
           h(Btn, { small: true, onClick: async () => {
             toast('正在合成并识别，可能要十几秒…')
