@@ -49,6 +49,8 @@ let ownerBots: () => OwnerBot[] = () => []
 
 let sandboxAccount: (platform: string, botId: string) => boolean = () => false
 
+export const isSandboxAccount = (platform: string, botId: string) => sandboxAccount(platform, botId)
+
 export function setOwnerBots(list: () => OwnerBot[], sandbox = (_platform: string, _id: string) => false) {
   ownerBots = list
   sandboxAccount = sandbox

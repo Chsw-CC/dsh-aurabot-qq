@@ -77,7 +77,7 @@ function Overview({ st, toast, go }) {
       right: h(Btn, { kind: 'primary', onClick: () => go(setup.tab) }, setup.label) }),
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),
-    !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何消息。准备好了就在右上角打开。') : null,
+    !cfg.enabled ? h('div', { className: 'ab-note warn' }, '机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。') : null,
     cfg.enabled && cfg.debug ? h('div', { className: 'ab-note warn' },
       '现在是调试：她会照常思考回复，但既不发到聊天平台，也不写任何记忆和聊天流水 —— 只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。',
       h('div', { className: 'ab-flex', style: { marginTop: 6, alignItems: 'center' } },
@@ -142,11 +142,12 @@ function Manage({ st, toast, go, onModuleChange }) {
     finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
   }
   const rows = mods.map(mod => {
-    const enabled = pluginEnabled(mod, st.config)
+    const enabled = pluginEnabled(mod)
     const wait = pending[mod.id]
     const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
     const script = scripts.find(s => s.slot === scriptSlots[mod.id])
     const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok','运行中'], off: ['','已停用'], blocked: ['warn','待处理'] }[kind]
+    if (!wait && enabled && mod.kind === 'adapter' && !st.config.enabled) badge[1] = '机器人总开关已关闭'
     return { mod, enabled, script, kind, badge, wait }
   })
   const section = (title, desc, list) => (list.length ? h(Card, { title, desc }, h('div', { className: 'ab-manage-grid' }, list.map(({ mod, enabled, kind, script, badge, wait }) => h('div', {

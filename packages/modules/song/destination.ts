@@ -1,3 +1,4 @@
+import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import { open } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { Target } from '../../sdk/aurabot.d.ts'
@@ -20,7 +21,7 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
   const self = bot?.selfId
   const current = () => Boolean(self && bot.status === 'online' && bot.selfId === self &&
     ctx.bots.get(target.botId, target.platform) === bot && bot.supports('voice') &&
-    (ctx.root.config.enabled || target.platform === 'sandbox') && permitted())
+    (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) && permitted())
   if (!current()) return null
   return {
     target, room: JSON.stringify([target.platform, target.botId, self, target.type, target.id]), current,

@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
+import { RuntimeStatus } from './runtime-status.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
 import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import { pluginEnabled, pluginTab, pagePlugin, NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
-import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
+import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
@@ -34,6 +35,21 @@ function AurabotPage() {
   const [err, setErr] = useState('')
   const [draft, setDraft] = useState(null)
   const [tab, setTab] = useState(() => { try { return localStorage.getItem('aurabot.tab') || 'overview' } catch (e) { return 'overview' } })
+  const [aliases, setAliases] = useState((): Record<string, string> => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('aurabot.plugin-aliases') || '{}')
+      return Object.fromEntries(Object.entries(saved).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+    } catch { return {} }
+  })
+  const rename = (id: string, value: string | null) => {
+    setAliases(current => {
+      const next = { ...current }
+      if (value === null) delete next[id]
+      else next[id] = value.slice(0, 64)
+      try { localStorage.setItem('aurabot.plugin-aliases', JSON.stringify(next)) } catch {}
+      return next
+    })
+  }
   const [toastMsg, setToastMsg] = useState(null)
   // 语音页子视图：'send' 发语音 / 'listen' 听语音
   const [voiceView, setVoiceView] = useState(() => { try { const v = localStorage.getItem('aurabot.voice-view'); return ['listen', 'services'].includes(v) ? v : 'send' } catch (e) { return 'send' } })
@@ -53,6 +69,7 @@ function AurabotPage() {
   const [lastSyncAt, setLastSyncAt] = useState(0) // 最近一次 pulse 成功时间（失败时保留旧数据并标注更新时间）
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
+  const defaultsRef = useRef({})
   const draftBaseRef = useRef(null)
   const [saveConflict, setSaveConflict] = useState('')
   const saveRef = useRef(null)
@@ -84,6 +101,7 @@ function AurabotPage() {
   const loadConfigDraft = useCallback(async () => {
     const r = await sharedPanelGet('/panel/config', { registry: readRegistry.current })
     if (!r || r.ok === false) return r
+    defaultsRef.current = r.defaults || {}
     const snap = clone(r.config || {})
     if (r.configRevision != null) configRevRef.current = r.configRevision
     draftSnapRef.current = snap
@@ -191,7 +209,7 @@ function AurabotPage() {
       // 导航版本变化：合并一次 bootstrap 刷新
       if (r.navigationRevision != null && bootRef.current && bootRef.current.navigationRevision != null && r.navigationRevision !== bootRef.current.navigationRevision) {
         sharedPanelGet('/panel/bootstrap', { registry: readRegistry.current }).then((b) => {
-          if (!stopped && b && b.ok !== false) { setBoot(b); bootRef.current = b }
+          if (!stopped && b && b.ok !== false) { setBoot(b); bootRef.current = b; void reload() }
         })
       }
       schedule(Date.now() - mountedAt < 10000 ? 2000 : 12000)
@@ -366,11 +384,7 @@ function AurabotPage() {
             h('h1', null, 'AuraBot'),
             h('div', { className: 'ab-sub' }, boot && boot.version ? 'Aurabot v' + boot.version + ' · 正在读取面板…' : '正在读取面板…'),
             h('div', { className: 'ab-pills' },
-              h('span', { className: 'ab-pill' }, h('i', { className: 'ab-dot' }), bootErr ? '还没就绪' : '读取中'))),
-          h('div', { className: 'ab-hero-side' },
-            h('div', { className: 'ab-switch-row' }, h('span', null, '总开关'), h(Switch, { on: false, disabled: true, onChange: () => {} })),
-            h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '调试模式'), h(Switch, { on: false, disabled: true, onChange: () => {} })),
-            h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '调试'), h(Switch, { on: false, disabled: true, onChange: () => {} })))),
+              h('span', { className: 'ab-pill' }, h('i', { className: 'ab-dot' }), bootErr ? '还没就绪' : '读取中')))),
         h('div', { className: 'ab-boot-note' },
           bootErr
             ? h(Fragment, null, h('b', null, hint), h('div', { className: 'ab-spacer' }),
@@ -416,17 +430,24 @@ function AurabotPage() {
     id: 'ext:' + m.id,
     label: m.name,
     ext: m.id,
-    navGroup: m.navGroup,
+    navGroup: m.kind === 'adapter' ? 'adapters' : m.navGroup,
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
   const tabs = TABS.filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs)
-  const pageTabs = (boot.pages || []).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: p.group || 'market' }))
+  const pageTabs = (boot.pages || []).filter(p => mods.some(m => m.id === p.moduleId && (m.running || m.instances?.some(instance => instance.running)))).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: 'platform' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
   const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || pagePlugin(curTab.id)))
-  const group = navGroupOf(curTab)
+  const routeOf = id => pageTabs.find(t => t.page.moduleId === id)
+  const navTabs = tabs.map(t => {
+    const id = t.page?.moduleId || pagePlugin(t.id)
+    const alias = Object.hasOwn(aliases, id) && aliases[id].trim()
+    return { ...t, navLabel: alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label) }
+  })
+  const selected = navTabs.find(t => t.id === curTab.id) || curTab
+  const group = navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, bindings: PersonaBindings, access: Access, group: Group, model: Model, voice: VoiceTab,
@@ -448,13 +469,11 @@ function AurabotPage() {
   }
   return h('div', { className: 'ab-root' },
     h(PanelLayout, { navigation: h(NavBar, {
-        tabs, cur: curTab, go,
-        footer: h('button', { type: 'button', className: 'ab-nav-status', onClick: () => go('bots') },
-          h('i', { className: cx('ab-dot', status.cls) }), h('span', null, `${online.length} 个机器人在线`), h('b', null, 'v' + st.version)),
+        tabs: navTabs, cur: selected, go,
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
           const mod = mods.find(m => m.id === (t.page?.moduleId || pagePlugin(t.id)))
-          if (mod) return h('i', { className: cx('ab-dot', pluginEnabled(mod,cfg) && mod.running && 'ok'), title: pluginEnabled(mod,cfg) && mod.running ? '运行中' : '已停用' })
+          if (mod) return h('i', { className: cx('ab-dot', pluginEnabled(mod) && mod.running && 'ok'), title: pluginEnabled(mod) && mod.running ? '运行中' : '已停用' })
           if (!t.flag && !t.flagFn) return null
           const flag = t.flagFn ? t.flagFn(cfg) : t.flag === 'group' ? cfg.allow.groups.length > 0 : getPath(cfg, t.flag) ?? t.flagDefault
           return h('i', { className: cx('ab-dot', flag && 'ok'), title: flag ? '开着' : '关着' })
@@ -463,17 +482,22 @@ function AurabotPage() {
       h('div', { className: 'ab-topbar' },
         h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '/')), h('b', { 'aria-current': 'page' }, curTab.label)),
         h('div', { className: 'ab-spacer' }),
-        curTab.id === 'overview' ? null : h(Fragment, null,
+        curTab.id !== 'global' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
-          h('label', { className: 'ab-switch-row' }, h('span', null, '总开关'), h(Switch, { on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
+          h('label', { className: 'ab-switch-row' }, h('span', null, '机器人总开关'), h(Switch, { title: '机器人总开关', on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
       curTab.id === 'overview' && h(AccountCards, { rows, go, right: h('div', { className: 'ab-account-controls' },
         lastSyncAt ? h('small', { className: 'ab-muted' }, timeAgo(lastSyncAt) + '更新') : null,
-        h('label', null, '总开关', h(Switch, { on: cfg.enabled, title: '总开关', onChange: v => quickToggle('enabled', v) })),
+        h('label', null, '机器人总开关', h(Switch, { on: cfg.enabled, title: '机器人总开关', onChange: v => quickToggle('enabled', v) })),
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
-        h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { mod: pageMod, ...props })),
-        h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions }))),
+        h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && (curTab.page
+          ? h(Btn, { small: true, kind: 'ghost', onClick: () => go(pluginTab(pageMod.id)) }, '插件设置')
+          : h(PluginControls, { key: pageMod.id, mod: pageMod, alias: Object.hasOwn(aliases, pageMod.id) ? aliases[pageMod.id] : undefined, rename, ...props }))),
+        pageMod?.running && !curTab.page && pageMod.commands?.length > 0 && h('div', { className: 'ab-plugin-commands' },
+          h('b', null, '已注册指令'), pageMod.commands.map(name => h('code', { key: name }, '/' + name))),
+        h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
+          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
       dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
@@ -481,6 +505,7 @@ function AurabotPage() {
         h(Btn, { kind: 'ghost', onClick: discardDraft }, '撤销'),
         h(Btn, { kind: 'primary', onClick: () => save() }, '保存设置')) : null,
     ),
+    h(RuntimeStatus, { rows: st.connections || [] }),
     toastMsg ? h('div', { className: cx('ab-toast', toastMsg.kind), role: 'status' }, toastMsg.text) : null,
   )
 }

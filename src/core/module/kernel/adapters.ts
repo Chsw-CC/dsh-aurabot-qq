@@ -1,28 +1,24 @@
 import { scanUser, type ModuleDef, type ModuleRecord } from '../loader.ts'
-import type { createImporter } from '../importer.ts'
 import { isSchema, type SettingsField } from '../../config/shape/schema.ts'
-import { loadDefinition } from './definition.ts'
 import { normalizePluginEdit } from './settings.ts'
 import type { RawConfig } from '../../config/state/shared.ts'
 
-function describe(def: ModuleDef, needsLoad: boolean) {
+function describe(def: ModuleDef) {
   const schema = isSchema(def.config) ? def.config : undefined
   return {
     id: def.id,
     name: def.name || def.id,
     platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : ['*'],
     reusable: Boolean(def.reusable),
-    needsLoad,
     fields: schema?.toSettings() ?? (def.settings as SettingsField[] | undefined) ?? [],
     validate: (settings: Record<string, unknown>) => schema?.validate(settings),
-    normalize: (old: RawConfig, next: RawConfig) => normalizePluginEdit({ ...def, settings: schema?.toSettings() }, old, next),
+    normalize: (old: RawConfig, next: RawConfig) => normalizePluginEdit({ ...def, settings: schema?.toSettings() ?? def.settings }, old, next),
   }
 }
 
 export function createAdapterCatalog(
   builtins: ReadonlyMap<string, ModuleDef>,
   live: ReadonlyMap<string, ModuleRecord>,
-  importer: ReturnType<typeof createImporter>,
   allowUser: () => boolean,
   useBuiltin: (id: string) => boolean,
 ) {
@@ -35,32 +31,23 @@ export function createAdapterCatalog(
     const packages = new Map(
       [...builtins]
         .filter(([, def]) => def.kind === 'adapter')
-        .map(([id, def]) => [id, describe(def, false)]),
+        .map(([id, def]) => [id, describe(def)]),
     )
     for (const source of candidates()) {
       packages.delete(source.id)
       const current = live.get(source.id)
       if (current?.source === 'user') {
-        if (current.def.kind === 'adapter') packages.set(source.id, describe(current.def, false))
+        if (current.def.kind === 'adapter') packages.set(source.id, describe(current.def))
         continue
       }
       const { manifest } = source
       if (manifest?.kind === 'adapter')
-        packages.set(source.id, describe({ ...manifest, id: source.id }, true))
+        packages.set(source.id, describe({ ...manifest, id: source.id }))
     }
     return [...packages.values()]
   }
-  async function resolve(id: unknown) {
-    const entry = list().find((adapter) => adapter.id === id)
-    if (!entry?.needsLoad) return entry
-    const source = candidates().find((source) => source.id === id)
-    if (!source) return
-    const { def } = await loadDefinition(importer, source)
-    if (
-      def.kind === 'adapter' &&
-      candidates().some((current) => current.id === id && current.file === source.file)
-    )
-      return describe(def, false)
+  function resolve(id: unknown) {
+    return list().find(adapter => adapter.id === id)
   }
   return { list, resolve }
 }

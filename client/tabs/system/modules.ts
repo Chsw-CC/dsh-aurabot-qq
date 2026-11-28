@@ -479,9 +479,8 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
     onChange: value => setSettings({ [s.key]: value }),
   })
   return h('div', { className: 'ab-grid' },
-    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: m.name, desc: m.description, right: h('span', { className: 'ab-badge mine' }, embedded ? '扩展模块 · ' + m.id : m.id) },
-      (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(s))),
-      (m.settings || []).length ? h('div', { className: 'ab-small ab-muted' }, '改完点下面的「保存设置」。') : null,
+    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : undefined, desc: m.description, right: embedded && h('code', null, m.id) },
+      (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast, reload }) : null,
     m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)

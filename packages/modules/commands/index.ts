@@ -11,7 +11,7 @@ export const name = '主人命令'
 
 export const version = '2.0.0'
 
-export const description = '/status、/silent、/remember 等主人命令；默认关闭，插件自己的 ctx.command 不受影响'
+export const description = '主人可以在聊天中查看运行状态、调整回复方式和保存记忆。'
 
 export const Config = Schema.object({
   registerCommands: Schema.boolean().default(true).description('注册主人命令'),

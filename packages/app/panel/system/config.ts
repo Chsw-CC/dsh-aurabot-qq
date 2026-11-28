@@ -162,6 +162,6 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
         log.debug('建调试会话失败：', error.message)
       }
     }
-    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: mods.summarizeModules?.() }), message: '保存好了' + debugNote }
+    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages() } }), message: '保存好了' + debugNote }
   })
 }

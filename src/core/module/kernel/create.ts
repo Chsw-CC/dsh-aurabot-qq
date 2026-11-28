@@ -76,7 +76,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id] })
   const isEnabled = (id) => modCfg(id).enabled !== false
   const isUserOn = () => !getConfig().safeMode
-  const adapterCatalog = createAdapterCatalog(builtinDefs, live, importer, isUserOn, id => Boolean(modCfg(id).useBuiltin))
+  const adapterCatalog = createAdapterCatalog(builtinDefs, live, isUserOn, id => Boolean(modCfg(id).useBuiltin))
   const instancesOf = (id) => {
     // 实例配置和插件设置放在一起（ext.<id>.instances），不是 modules.<id>（那个只管启停）
     const raw = getConfig().ext?.[id]?.instances
@@ -129,7 +129,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       name: String(page.name || path),
       icon: String(page.icon || ''),
       order: Number(page.order) || 0,
-      group: ['home', 'self', 'express', 'platform', 'system', 'market'].includes(page.group) ? page.group : 'market',
+      group: 'platform',
       url: /^https?:\/\//i.test(String(page.url || '')) ? String(page.url) : '/aurabot/api' + prefix + path,
     }
     pages.set(path, item)
@@ -189,7 +189,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   // ---------- 启动 / 停止 ----------
   async function start(def, source, extra : StartOptions = {}) {
-    if (disposed) return null
+    if (disposed || !isEnabled(def.id) || (def.kind === 'adapter' && getConfig().enabled === false)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
     const key = instance ? instanceKey(id, instance) : id
@@ -341,9 +341,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   /** 这个 id 现在该跑哪个版本：'user' | 'builtin' | null（关着）。 */
   function wanted(id, users) {
     if (!isEnabled(id)) return null
-    const hasUser = isUserOn() && users.some((u) => u.id === id)
-    if (hasUser && !(builtinDefs.has(id) && modCfg(id).useBuiltin)) return 'user'
-    return builtinDefs.has(id) ? 'builtin' : null
+    const builtin = builtinDefs.get(id)
+    const user = isUserOn() && users.find(u => u.id === id)
+    if (user && !(builtin && modCfg(id).useBuiltin)) {
+      return getConfig().enabled === false && user.manifest?.kind === 'adapter' ? null : 'user'
+    }
+    return builtin && !(getConfig().enabled === false && builtin.kind === 'adapter') ? 'builtin' : null
   }
 
   /** 插件加载时：内置模块同步启动（被替换 / 关掉的跳过），自己写的随后异步加载。 */
@@ -394,8 +397,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   /** 按配置和文件夹的现状，把该开的开、该关的关、改过的重新加载。 */
   let syncing = null
   let resyncRequested = false
+  let knownPackages = ''
   async function syncPass() {
-    const users = isUserOn() ? scanUser() : []
+    const discovered = scanUser()
+    const inventory = JSON.stringify(discovered.map(source => source.id).sort())
+    if (inventory !== knownPackages) { knownPackages = inventory; bumpNavigation() }
+    const users = isUserOn() ? discovered : []
     const ids = new Set([
       ...builtinDefs.keys(),
       ...users.map((u) => u.id),
@@ -410,7 +417,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (hasModule(id)) stopModule(id)
         userSeen.delete(id)
         if (u?.manifest && !builtinDefs.has(id)) fields.set(id, u.manifest.settings)
-        for (const [key, error] of errors) if (error.service && (key === id || key.startsWith(id + '@'))) errors.delete(key)
+        for (const key of errors.keys()) if (key === id || key.startsWith(id + '@')) errors.delete(key)
         continue
       }
       if (want === 'builtin') {
@@ -493,6 +500,17 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         instanceSeen.set(key, snapshot)
       } else if (!errors.has(key)) {
         // startUser 在「配置里已经没有这个实例」时会直接返回 null，这里不当作失败
+        instanceSeen.delete(key)
+      }
+    }
+  }
+
+  function stopDisabled() {
+    for (const [key, rec] of live) {
+      if (!isEnabled(rec.moduleId) || (rec.source === 'user' && !isUserOn()) ||
+          (rec.def.kind === 'adapter' && getConfig().enabled === false)) {
+        stop(key)
+        userSeen.delete(rec.moduleId)
         instanceSeen.delete(key)
       }
     }
@@ -621,7 +639,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       try {
         mkdirSync(join(trashDir, folder), { recursive: true })
         renameSync(singleFile, join(trashDir, folder, `${id}.mjs`))
-        log.info(`面板删除单文件模块「${id}」，源码归档到 modules/.trash/${folder}`)
+        log.info(`已卸载单文件插件「${id}」，源码归档到 modules/.trash/${folder}`)
         if (purge) {
           rmSync(dataDir('modules-data', id), { recursive: true, force: true })
           const cfg = getConfig()
@@ -643,12 +661,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     mkdirSync(trash, { recursive: true })
     if (!lstatSync(trash).isDirectory()) return { ok: false, message: 'modules/.trash 不是文件夹，没法归档' }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const folder = `${id}-${stamp}-${randomUUID().slice(0, 8)}`
+    const folder = `${id.replaceAll('/', '__')}-${stamp}-${randomUUID().slice(0, 8)}`
     const archive = `modules/.trash/${folder}`
     stopModule(id)
     try {
       renameSync(dir, join(trash, folder))
-      log.info(`面板删除模块「${id}」，源码归档到 ${archive}`)
+      log.info(`已卸载插件「${id}」，源码归档到 ${archive}`)
       if (purge) {
         rmSync(dataDir('modules-data', id), { recursive: true, force: true })
         const cfg = getConfig()
@@ -680,6 +698,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     },
     adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
+    stopDisabled,
     stop: (id, options) => stopModule(id, options),
     use: exportsOf, has: hasModule, running: (id) => live.get(id)?.source || null, generation: () => generation,
     services: {

@@ -59,8 +59,6 @@ export const BUILTIN: BuiltinCommand[] = [
   { name: 'remember', aliases: ['记住', '记一下'], description: '让她记住一件事，如 /remember 我不吃香菜' },
   { name: 'speak', aliases: ['搭话', '主动搭话'], description: '管主动搭话名单：/speak、/speak add ID、/speak del ID' },
   { name: 'reset', aliases: ['重开'], description: '这个聊天重新开始（旧对话在 DSH 侧栏里还能找回）' },
-  { name: 'on', aliases: ['开机'], description: '打开总开关' },
-  { name: 'off', aliases: ['关机'], description: '关掉总开关（之后除了命令什么都不回）' },
 ]
 
 export const SENSITIVE = new Set(['permissions', 'groupsettings'])
@@ -167,12 +165,6 @@ export async function runBuiltin(name: string, arg: string, chat: ChatRef, env: 
     case 'reset':
       env.chat.resetChat(chat.chatId)
       return '好，我们重新开始'
-    case 'on':
-      setConfig({ ...cfg, enabled: true })
-      return '我上线啦'
-    case 'off':
-      setConfig({ ...cfg, enabled: false })
-      return '好，我先下线了。发 /on 叫我回来'
     default:
       return ''
   }

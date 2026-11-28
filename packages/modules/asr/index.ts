@@ -1,3 +1,4 @@
+import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { h } from '../../../src/core/message/element/element.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
@@ -33,12 +34,12 @@ export function apply(ctx: PluginContext) {
     cloud: (wav: Buffer, voice) => transcribeAudio(wav, voice, ctx.logger, { signal: controller.signal }) }
   ctx.provide('asr', asr)
   ctx.on('before-parse', async (draft: Draft) => {
-    if (!service.active() || (!ctx.root.config.enabled && draft.platform !== 'sandbox') || ctx.root.config.debug) return
+    if (!service.active() || (!ctx.root.config.enabled && !isSandboxAccount(draft.platform, draft.botId)) || ctx.root.config.debug) return
     const bot = ctx.bots.get(draft.botId, draft.platform)
     if (!bot || bot.selfId === draft.userId || !ctx.chat.canReadMedia(bot, draft)) return
     const self = bot.selfId
     const current = () => service.active() && ctx.bots.get(draft.botId, draft.platform) === bot &&
-      bot.selfId === self && (ctx.root.config.enabled || draft.platform === 'sandbox') && !ctx.root.config.debug &&
+      bot.selfId === self && (ctx.root.config.enabled || isSandboxAccount(draft.platform, draft.botId)) && !ctx.root.config.debug &&
       ctx.chat.canReadMedia(bot, draft)
     for (const el of draft.elements) {
       if (el.type !== 'voice' || !current()) continue

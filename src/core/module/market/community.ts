@@ -215,6 +215,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
         setConfig({ ...cfg, ext, modules })
       }
     } finally { await mods.sync() }
+    log.info(`已卸载插件「${id}」，源码归档到 ${archive}，${purge ? '已清除数据和设置' : '已保留数据和设置'}`)
     return { ok: true, archive, message: '已卸载，源码已归档到 ' + archive }
   })
   return { progress: () => progress, registryUrl: registry, list, install, remove, source: readSource }

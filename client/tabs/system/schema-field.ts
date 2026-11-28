@@ -1,4 +1,4 @@
-import { Btn, Row, Select, Switch, h } from '../../core/ui/ui.ts'
+import { Btn, ResetValue, Row, Select, Switch, h } from '../../core/ui/ui.ts'
 
 interface Field {
   key: string
@@ -43,6 +43,11 @@ function initial(field: Field): unknown {
 }
 
 export function SchemaField({ field, value, onChange, saved = false }: Props) {
+  const reset = () => onChange(saved && field.type === 'password' ? null : initial(field))
+  return h(ResetValue, { label: field.label || field.key, onReset: reset }, h(FieldInput, { field, value, onChange, saved }))
+}
+
+function FieldInput({ field, value, onChange, saved }: Props) {
   const label = field.label || field.key
   let input
   if (field.item) {

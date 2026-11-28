@@ -4,8 +4,43 @@ import { Btn, Switch, h } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
 
-export function PluginControls({ mod, st, setDraft, toast, onModuleChange }) {
+export function PluginControls({ mod, st, setDraft, toast, onModuleChange, alias, rename, reload, go }) {
   const [busy, setBusy] = useState(false)
+  const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
+  const [query, setQuery] = useState('')
+  const chooseField = async () => {
+    if (fields) { setFields(null); return }
+    setBusy(true)
+    try {
+      const result = await post('/modules/default-settings', { id: mod.id })
+      if (!result.ok) throw Error(result.message)
+      const options = []
+      function collect(path: string[], value: unknown, label: string) {
+        if (path.some(key => ['__proto__', 'constructor', 'prototype'].includes(key))) return
+        if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
+          for (const [key, child] of Object.entries(value)) collect([...path, key], child, label + ' · ' + key)
+        } else options.push({ path, label, value })
+      }
+      for (const [key, value] of Object.entries(result.sections)) collect([key], value, key)
+      for (const field of mod.settings.filter(field => !field.hidden)) {
+        const value = result.settings[field.key] ?? field.default
+        if (value !== undefined || field.type === 'password') collect(['ext', mod.id, field.key], field.type === 'password' ? null : value, field.label || field.key)
+      }
+      setFields(options)
+      setQuery('')
+    } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
+  }
+  const resetField = ({ path, value }) => {
+    setDraft(current => {
+      const next = structuredClone(current)
+      let parent = next
+      for (const key of path.slice(0, -1)) parent = parent[key] ??= {}
+      const key = path.at(-1)
+      parent[key] = value === '' && parent[key + 'Set'] ? null : structuredClone(value)
+      return next
+    })
+    setFields(null)
+  }
   const slot = scriptSlots[mod.id]
   const scripts = useLocalScripts(Boolean(slot), st.config.local)
   const reset = async () => {
@@ -30,8 +65,33 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange }) {
       onModuleChange(result)
     } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
   }
-  return h('div', { className: 'ab-flex' },
+  const uninstall = async () => {
+    if (!confirm('卸载「' + mod.name + '」？将保留插件数据与配置。')) return
+    setBusy(true)
+    try {
+      const result = await post(mod.community ? '/modules/community/remove' : '/modules/remove', { id: mod.id })
+      if (!result.ok) throw Error(result.message)
+      onModuleChange({ modules: result.modules || result.list })
+      await reload()
+      go('modules')
+      toast(result.message, 'ok')
+    } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
+  }
+  return h('div', { className: 'ab-plugin-controls' },
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
-    h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),
-    h(Switch, { on: pluginEnabled(mod, st.config), disabled: busy, title: '启用 ' + mod.name, onChange: toggle }))
+    h('label', null, '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
+    h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },
+      onKeyDown: e => { if (e.key === 'Escape') { setFields(null); e.currentTarget.querySelector('[aria-expanded]')?.focus() } } },
+      h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),
+      h('button', { type: 'button', className: 'ab-reset-chevron', title: '按配置项恢复', 'aria-label': '按配置项恢复', 'aria-expanded': Boolean(fields),
+        disabled: busy, onClick: chooseField }, '⌄'),
+      fields && h('div', { className: 'ab-reset-options' }, h('input', { autoFocus: true, className: 'ab-input', placeholder: '查找配置项',
+        'aria-label': '查找配置项', value: query, onChange: e => setQuery(e.target.value) }),
+        fields.filter(f => (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase())).map(field =>
+          h('button', { key: JSON.stringify(field.path), type: 'button', onClick: () => resetField(field), title: field.path.join('.') }, field.label)),
+        !fields.length && h('small', null, '插件没有声明配置项'))),
+    h('label', null, '重命名插件', h(Switch, { on: alias !== undefined, title: '重命名插件', onChange: on => rename(mod.id, on ? mod.name : null) })),
+    alias !== undefined && h('input', { className: 'ab-input', 'aria-label': '侧栏显示名称', placeholder: mod.name, maxLength: 64,
+      value: alias, onChange: e => rename(mod.id, e.target.value) }),
+    mod.hasUser && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, mod.builtin ? '卸载副本' : '卸载'))
 }

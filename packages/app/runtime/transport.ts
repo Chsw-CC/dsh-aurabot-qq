@@ -49,9 +49,12 @@ export function createTransport({
   })
   pipeline.onLlm(respond)
 
+  const allowed = (bot: BotLike): boolean => !closed &&
+    (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === 'sandbox')
+
   async function dispatchInbound(bot: BotLike, message: InboundMessage) {
     try {
-      if (closed) return
+      if (!allowed(bot)) return
       const scope = { platform: bot.platform, botId: bot.id }
       const authority = directory.observe(scope, message)
       if (!authority || beforeMessage(bot, message)) return
@@ -69,11 +72,11 @@ export function createTransport({
         }
       }
       let quote
-      if (getConfig().enabled || bot.platform === 'sandbox') {
+      if (allowed(bot)) {
         try { quote = await quotes.receive(bot, message) }
         catch (error) { log.warn('引用记录不可用', String(error)) }
       }
-      if (closed) return
+      if (!allowed(bot)) return
       const actor = { type: message.type, channelId: message.channelId, userId: message.userId }
       const session = inboundSession(bot, message, pipeline, quote, authority,
         (userId, level) => directory.authorize(scope, actor, userId, level))
@@ -81,7 +84,7 @@ export function createTransport({
       session.reparsed = reparsed
       const result = await personaScope.run(boundPersona(getConfig(), session.target), async () => {
         if (hasListeners('message')) await emitAsync('message', session)
-        if (closed) return
+        if (!allowed(bot)) return
         const cfg = getConfig()
         pipeline.config = { commandPrefixes: commandPrefixesOf(cfg), middlewareAfterCommand: !!cfg.middlewareAfterCommand }
         return pipeline.dispatch(session)
@@ -102,6 +105,7 @@ export function createTransport({
     onMessage: dispatchInbound,
     onEvent(platform, event, payload, bot) {
       try {
+        if (!allowed(bot)) return
         const notice = platformNotice(event, payload, bot)
         const detail = event === 'message-deleted' && notice?.channelId && notice.messageId
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
@@ -116,7 +120,7 @@ export function createTransport({
     wrapBot: (bot) =>
       wrapAdapterBot(bot, {
         events: sendEvents,
-        allowed: () => Boolean(getConfig().enabled) || bot.platform === 'sandbox',
+        allowed: () => allowed(bot),
         log: (message) => log.info(message),
         speak,
       }),

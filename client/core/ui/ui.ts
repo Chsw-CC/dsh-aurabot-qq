@@ -222,8 +222,24 @@ function ListArea({ value, onChange, placeholder, numbers }) {
 // 绑定到草稿配置的控件
 // 字段构造器：每个方法都是「key 必填、其余可选」的松散签名，调用点按需给参数。
 // 显式标 any，别让 TS 把 (path, props) 推成「两个都必须给」。
+export const FieldDefaults = React.createContext({})
+
+export function ResetValue({ label, onReset, children }) {
+  return h('div', { className: 'ab-setting-actions' }, children,
+    h('button', { type: 'button', className: 'ab-field-reset', title: '恢复默认值',
+      'aria-label': label + ' · 恢复默认值', onClick: onReset }, '↺'))
+}
+
+function BoundField({ path, draft, setDraft, children }) {
+  const defaults = React.useContext(FieldDefaults)
+  const value = getPath(defaults, path)
+  if (value === undefined) return children
+  const reset = () => setDraft(setPath(draft, path, getPath(draft, path + 'Set') === true && value === '' ? null : structuredClone(value)))
+  return h(ResetValue, { label: path, onReset: reset }, children)
+}
+
 function useField(draft, setDraft): any {
-  return {
+  const controls = {
     sw: (path, extra) => h(Switch, { on: !!getPath(draft, path), onChange: (v) => setDraft(setPath(draft, path, v)), ...(extra || {}) }),
     text: (path, props) => h('input', { className: cx('ab-input', props && props.size), value: getPath(draft, path) ?? '', placeholder: props && props.placeholder, type: (props && props.type) || 'text', onChange: (e) => setDraft(setPath(draft, path, e.target.value)) }),
     area: (path, props) => h('textarea', { className: cx('ab-input', props && props.size), rows: (props && props.rows) || 3, spellCheck: false, style: { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, lineHeight: 1.5, resize: 'vertical' }, value: getPath(draft, path) ?? '', placeholder: props && props.placeholder, onChange: (e) => setDraft(setPath(draft, path, e.target.value)) }),
@@ -234,6 +250,8 @@ function useField(draft, setDraft): any {
     select: (path, options, props) => h(Select, { value: getPath(draft, path) ?? '', options, onChange: (v) => setDraft(setPath(draft, path, v)), ...(props || {}) }),
     choices: (path, options) => h(Choices, { value: getPath(draft, path), options, onChange: (v) => setDraft(setPath(draft, path, v)) }),
   }
+  return Object.fromEntries(Object.entries(controls).map(([name, render]) => [name,
+    (path, ...args) => h(BoundField, { path, draft, setDraft }, Reflect.apply(render, undefined, [path, ...args]))]))
 }
 
 function Fold({ title, summary, icon, children, defaultOpen, right }) {

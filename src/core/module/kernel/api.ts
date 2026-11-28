@@ -57,7 +57,23 @@ export interface ApiDeps {
   emit: (event: string, ...args: unknown[]) => unknown
 }
 
+function freezeTree(value: unknown) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
+  for (const child of Object.values(value)) freezeTree(child)
+  Object.freeze(value)
+}
+
 export function createApi(deps: ApiDeps) {
+  const snapshots = new WeakMap<object, Record<string, any>>()
+  const snapshot = (cfg: Record<string, any>) => {
+    let view = snapshots.get(cfg)
+    if (!view) {
+      view = structuredClone(cfg)
+      freezeTree(view)
+      snapshots.set(cfg, view)
+    }
+    return view
+  }
   const { logger, core, getConfig, setConfig, version, live, routes, subscribe, builtinDefs, personaMemoryRuntime, isDisposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit, isEnabled, isUserOn, ctx } = deps
 
   function makeApi(id: string, source: string, rec: ModuleRecord) {
@@ -98,11 +114,17 @@ export function createApi(deps: ApiDeps) {
     const config = pluginSettings(def, rec.instance, () => getConfig().ext?.[id] ?? {}, message =>
       mlog.warn(`模块「${rec.key}」配置无效，沿用上次有效配置或默认值：${message}`))
     const canUpdateConfig = () => active() || Boolean(rec.cleaning && !live.has(rec.key))
-    const setModuleConfig = writable('setConfig', (patch) => setConfig(typeof patch === 'function' ? patch(getConfig()) : deepMerge(getConfig(), patch)), canUpdateConfig)
+    const updateRoot = (patch) => {
+      const current = getConfig()
+      const next = typeof patch === 'function' ? patch(structuredClone(current)) : deepMerge(current, patch)
+      setConfig({ ...next, enabled: current.enabled, modules: current.modules })
+      return snapshot(getConfig())
+    }
+    const setModuleConfig = writable('setConfig', updateRoot, canUpdateConfig)
     // 兼容在同步收尾里恢复设置的模块；迟到的回调和旧实例不能再写。
     const setCoreConfig = writable('core.setConfig', (patch) => {
       if (!isObj(patch)) throw new TypeError('core.setConfig 需要配置对象')
-      return setConfig(deepMerge(getConfig(), patch))
+      return updateRoot(patch)
     }, canUpdateConfig)
     // 模块拿到的 core：hub 换成「宿主按模块身份封装」的白名单副本（三审 原型链斩断，
     // 模块摸不到原始 runSubagentTurn / subagentFor）；core 本体用 Proxy 转发，
@@ -127,7 +149,7 @@ export function createApi(deps: ApiDeps) {
       version,
       log: mlog,
       // ---- 配置 ----
-      config: () => getConfig(),
+      config: () => snapshot(getConfig()),
       setConfig: setModuleConfig,
       settings: config.settings,
       saveSettings: writable('saveSettings', patch => {
@@ -155,7 +177,8 @@ export function createApi(deps: ApiDeps) {
       context: (fn) => { rec.contexts.push(fn); return () => remove(rec.contexts, fn) },
       rule: (fn) => { rec.rules.push(fn); return () => remove(rec.rules, fn) },
       on: (event, fn) => {
-        const off = subscribe(rec.key, event, guard(`事件 ${event}`, fn))
+        const handler = event === 'config' ? (next, previous) => fn(isObj(next) ? snapshot(next) : next, isObj(previous) ? snapshot(previous) : previous) : fn
+        const off = subscribe(rec.key, event, guard(`事件 ${event}`, handler))
         track(off)
         return off
       },

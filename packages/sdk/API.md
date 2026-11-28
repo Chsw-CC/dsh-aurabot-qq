@@ -103,7 +103,7 @@ ctx.tool((where) => ({
 | `ctx.chatLog.read(target, day)` / `append(target, who, text, userId?)` | 日流水 |
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
 | `ctx.server.get/post/put/patch/delete` + `ctx.http.body/raw/query/send` | 面板接口，默认走面板鉴权 |
-| `ctx.page({ path, name, icon?, order?, url? })` | 侧栏页面 |
+| `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |

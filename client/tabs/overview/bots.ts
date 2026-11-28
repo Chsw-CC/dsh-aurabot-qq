@@ -7,7 +7,7 @@ const STATUS_TEXT: Record<string, string> = { online: '在线', offline: '离线
 const STATUS_DOT: Record<string, string> = { online: 'ok', connecting: 'warn', waiting: 'warn', error: 'err' }
 
 interface Field { key: string; type: string; label?: string; hint?: string; hidden?: boolean; required?: boolean; default?: unknown }
-interface Adapter { id: string; name: string; platforms: string[]; reusable: boolean; needsLoad?: boolean; fields: Field[]; settings: Record<string, any> }
+interface Adapter { id: string; name: string; platforms: string[]; reusable: boolean; fields: Field[]; settings: Record<string, any> }
 interface Connection { instance: string; platform: string; id: string; selfId: string; status: string; reason?: string }
 
 const defaults = (fields: Field[]) => Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default]))
@@ -29,23 +29,10 @@ function useAdapters() {
   return { data, error, load }
 }
 
-function ConnectForm({ adapters, owners, toast, onDone }) {
+function ConnectForm({ adapters, owners, toast, onDone, masterOn, go }) {
   const [adapterId, setAdapterId] = useState(adapters[0]?.id || '')
-  const listed: Adapter | undefined = adapters.find(a => a.id === adapterId)
-  const [resolved, setResolved] = useState(null as Adapter | null)
-  const [failure, setFailure] = useState('')
+  const adapter: Adapter | undefined = adapters.find(a => a.id === adapterId)
   const [busy, setBusy] = useState(false)
-  const adapter = listed?.needsLoad ? resolved?.id === adapterId ? resolved : undefined : listed
-  useEffect(() => {
-    let active = true
-    setFailure('')
-    if (listed?.needsLoad) post('/panel/adapter-form', { adapterId }).then(r => {
-      if (!active) return
-      if (r.ok) setResolved(r.adapter)
-      else setFailure(r.message || '无法读取登录参数')
-    })
-    return () => { active = false }
-  }, [adapterId, listed?.needsLoad])
   const fixed = adapter && !adapter.platforms.includes('*') ? adapter.platforms : null
   const [platform, setPlatform] = useState('')
   const [settings, setSettings] = useState({} as Record<string, unknown>)
@@ -55,7 +42,6 @@ function ConnectForm({ adapters, owners, toast, onDone }) {
     setSettings(adapter ? defaults(adapter.fields) : {})
     setState(null)
   }, [adapterId, adapter?.id])
-  if (listed && !adapter) return h('div', { role: 'status' }, failure || '正在读取适配器…')
   if (!adapter) return h('div', { className: 'ab-muted ab-small' }, '还没装平台适配器。去「模块市场」装一个，比如 Telegram 或 OneBot。')
   const current = platform.trim()
   const fields = adapter.fields.filter((f) => fieldVisible(f, settings) && f.key !== 'platform')
@@ -67,11 +53,11 @@ function ConnectForm({ adapters, owners, toast, onDone }) {
     setBusy(false)
     if (!r.ok) return toast(r.message || '没接上', 'err')
     setState({ instance: r.instance, platform: r.platform })
-    toast('已保存，正在连接', 'ok')
+    toast(masterOn ? '已保存，正在连接' : '账号已保存，开启机器人总开关后连接', 'ok')
     setSettings(defaults(adapter.fields))
     onDone()
   }
-  if (state) return h('div', { className: 'ab-grid' }, h(LiveStatus, { ...state, owners, toast, reload: onDone }), h(Btn, { small: true, onClick: () => setState(null) }, '继续添加账号'))
+  if (state) return h('div', { className: 'ab-grid' }, masterOn ? h(LiveStatus, { ...state, owners, toast, reload: onDone }) : h('div', { className: 'ab-note' }, '账号已保存，等待开启机器人总开关。 ', h(Btn, { small: true, onClick: () => go('global') }, '全局设置')), h(Btn, { small: true, onClick: () => setState(null) }, '继续添加账号'))
   return h('div', { className: 'ab-connect' },
     h(Row, { label: '平台', hint: '已安装的适配器' },
       h(Select, { value: adapterId, ariaLabel: '适配器', options: adapters.map((a) => ({ value: a.id, label: a.name })), onChange: setAdapterId })),
@@ -150,12 +136,12 @@ function BotList({ rows, owners, toast, reload }) {
       row.status !== 'online' && row.instance ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instance) }, '重连') : null)))
 }
 
-export function Bots({ toast }) {
+export function Bots({ toast, st, go }) {
   const [adding, setAdding] = useState(false)
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '机器人账号', right: h(Btn, { kind: 'primary', onClick: () => setAdding(!adding) }, adding ? '收起' : '添加机器人') },
       error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: load })),
     adding ? h(Card, { title: '添加平台账号', desc: '选择已安装的适配器，填写登录参数。机器人上线后即可绑定主人。' },
-      data ? h(ConnectForm, { adapters: data.adapters, owners: data.owners, toast, onDone: load }) : null) : null)
+      data ? h(ConnectForm, { masterOn: st.config.enabled, go, adapters: data.adapters, owners: data.owners, toast, onDone: load }) : null) : null)
 }

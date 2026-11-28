@@ -1,7 +1,6 @@
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 
 export const Config = Schema.object({
-  registerCommands: Schema.boolean().default(true).description('注册沙盒状态指令'),
   token: Schema.string().role('secret').default('').description('访问令牌（留空则不校验）'),
   selfId: Schema.string().default('sandbox-bot').hidden(),
   selfName: Schema.string().default('沙盒机器人').description('机器人昵称'),

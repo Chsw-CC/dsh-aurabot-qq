@@ -13,7 +13,7 @@ import { NoticeWorkspaces } from '../persona/persona.ts'
 import { chatSettingsKey, roomSettings, roomSettingsDiff } from '../../../src/chat/policy/room-settings.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'
 
-const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') })).role('table').toField('commandPrefixes')
+const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') })).default([{ prefix: '' }, { prefix: '/' }]).role('table').toField('commandPrefixes')
 
 function OwnersField({ st, draft, setDraft }) {
   const accounts = (st.connections || []).filter(r => r.status === 'online' && r.platform !== 'sandbox' && r.instanceId?.split('@')[0] !== 'sandbox' && r.id)

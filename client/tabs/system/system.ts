@@ -336,7 +336,7 @@ function Logs({ st }) {
     right: h('div', { className: 'ab-flex' },
       h(Seg, { value: view, onChange: setView, options: [{ value: 'live', label: '实时' }, { value: 'files', label: '文件' }] }),
       h(Select, { value: level, onChange: setLevel, width: 110, options: [['debug', '调试'], ['info', '一般'], ['warn', '警告'], ['error', '错误']].map(([value, label]) => ({ value, label })) }),
-      h(Select, { value: area, onChange: setArea, width: 130, options: [['', '所有模块'], ['core', '核心'], ['chat', '聊天'], ['adapter', '平台适配器'], ['sticker', '表情'], ['voice', '语音'], ['imagegen', '生图'], ['speakup', '搭话']].map(([value, label]) => ({ value, label })) }),
+      h(Select, { value: area, onChange: setArea, width: 130, options: [['', '所有模块'], ['core', '核心'], ['modules', '插件管理'], ['chat', '聊天'], ['adapter', '平台适配器'], ['sticker', '表情'], ['voice', '语音'], ['imagegen', '生图'], ['speakup', '搭话']].map(([value, label]) => ({ value, label })) }),
       h('span', { className: 'ab-switch-row' }, h(Switch, { on: auto, onChange: setAuto }), h('span', { className: 'ab-muted ab-small' }, '自动刷新'))) },
     view === 'files'
       ? h('div', null,

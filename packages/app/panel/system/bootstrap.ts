@@ -1,21 +1,26 @@
+import { cpus, freemem, totalmem } from 'node:os'
+import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 import { configRevision, publicConfig } from '../../../../src/core/config/index.ts'
 import { browserStatus } from '../../../../src/core/runtime/browser.ts'
 
 const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
 
 export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nickname?: string; avatar?: string; reason?: string }>) {
-  return rows.map((row) => ({
-    ...(row.nickname && { nickname: row.nickname }),
-    ...(row.avatar && { avatar: row.avatar }),
-    platform: row.platform,
-    instanceId: row.instance,
-    id: row.id,
-    selfId: row.selfId,
-    enabled,
-    stage: enabled ? STAGE[row.status] || 'connecting' : 'disabled',
-    status: row.status,
-    reason: row.reason || '',
-  }))
+  return rows.map((row) => {
+    const active = enabled || row.instance === 'sandbox'
+    return {
+      ...(row.nickname && { nickname: row.nickname }),
+      ...(row.avatar && { avatar: row.avatar }),
+      platform: row.platform,
+      instanceId: row.instance,
+      id: row.id,
+      selfId: row.selfId,
+      enabled: active,
+      stage: active ? STAGE[row.status] || 'connecting' : 'disabled',
+      status: row.status,
+      reason: row.reason || '',
+    }
+  })
 }
 
 export function registerBootstrap({
@@ -77,6 +82,19 @@ export function registerBootstrap({
       connections: connectionsView(),
     }
   })
+  let previous: { total: number; idle: number; at: number; cpu: number | null } | undefined
+  route('/panel/machine', () => {
+    const now = Date.now()
+    if (!previous || now - previous.at >= 800) {
+      const cores = cpus()
+      const idle = cores.reduce((sum, core) => sum + core.times.idle, 0)
+      const total = cores.reduce((sum, core) => sum + Object.values(core.times).reduce((a, b) => a + b, 0), 0)
+      const cpu = previous && total > previous.total ? Math.round(100 * (1 - (idle - previous.idle) / (total - previous.total))) : null
+      previous = { at: now, total, idle, cpu }
+    }
+    const total = totalmem()
+    return { ok: true, machine: { cpu: previous.cpu, memory: total - freemem(), total, uptime: process.uptime() } }
+  })
   route('/panel/bots', async () => {
     return { ok: true, bots: adapterRegistry.list() }
   })
@@ -91,6 +109,7 @@ export function registerBootstrap({
       ok: true,
       bootId,
       configRevision: configRevision(),
+      defaults: DEFAULTS,
       config: publicConfig(getConfig(), mods?.fields),
     }
   })

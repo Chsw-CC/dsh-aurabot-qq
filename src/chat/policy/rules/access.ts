@@ -1,11 +1,14 @@
 import { scopeOfRoom } from '../../../core/bot/room.ts'
-import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
+import { isOwnerOf, isSandboxAccount, ownerId } from '../../../core/config/owners.ts'
 
 const scopeOf = (where) => {
   if (where?.platform && where?.botId) return { platform: String(where.platform), botId: String(where.botId) }
   return where?.chatId ? scopeOfRoom(where.chatId) : null
 }
-const open = (where) => scopeOf(where)?.platform === 'sandbox'
+const open = (where) => {
+  const scope = scopeOf(where)
+  return scope && isSandboxAccount(scope.platform, scope.botId)
+}
 
 export const LEVELS = ['full', 'social', 'chat']
 

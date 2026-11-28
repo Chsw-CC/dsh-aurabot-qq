@@ -16,21 +16,10 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''
-  let removeStatus: (() => void) | undefined
-  const syncStatus = () => {
-    const commandsOff = ctx.root.config.modules?.commands?.enabled === false || ctx.root.config.ext?.commands?.registerCommands === false
-    if (!commandsOff) { removeStatus?.(); removeStatus = undefined }
-    else if (!removeStatus) removeStatus = ctx.platform(platform).command('status').description('查看沙盒连接状态').action(({ session }) => {
-      if (session.bot.selfId !== (settings.selfId || 'sandbox-bot')) return
-      return session.send('沙盒机器人在线 · ' + platform)
-    })
-  }
-  syncStatus()
-  ctx.on('config', syncStatus)
   async function start() {
     await server.start()
     if (disposed) return
-    ctx.page({ path: '/sandbox', name, order: 40, url: server.url })
+    ctx.page({ path: '/sandbox', name, icon: 'message', order: 40, url: server.url })
     if (!settings.autoConnect) return
     adapter = await ctx.adapter(satoriAdapter(), { endpoint: server.url, token: settings.token, platform })
     if (disposed) await adapter.dispose()

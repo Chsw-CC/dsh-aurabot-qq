@@ -1,3 +1,4 @@
+import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { Target } from '../../../src/types/core/target.ts'
@@ -81,7 +82,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
         const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
         const allowed = () => actors.length && actors.every(id => ctx.isOwner(id, target.platform, target.botId)) ||
           Boolean(delegated?.('video'))
-        const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || target.platform === 'sandbox') &&
+        const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
           bot.status === 'online' && bot.selfId === self && ctx.bots.get(target.botId, target.platform) === bot && allowed())
         if (!current())
           return { ok: false, message: '当前会话没有生成视频的权限' }

@@ -134,14 +134,16 @@ export function apply(ctx) {
     // 值与已发布配置完全一致时不落盘不递增（面板「只提交没变化字段」回执取接纳时版本）。
     cfg = commitConfig(next, before)
     debugSwitch.on = Boolean(cfg.debug)
-    const reconnect = before.enabled !== cfg.enabled ? mods?.adapterCatalog.list().map(row => row.id) ?? [] : []
     secrets()
     if (bridge && (before.bridge.dshTools !== cfg.bridge.dshTools || before.persona.current !== cfg.persona.current)) bridge.refresh()
-    if (mods && (JSON.stringify(before.modules) !== JSON.stringify(cfg.modules) || before.safeMode !== cfg.safeMode)) mods.sync().catch(() => {})
+    if (mods && (before.enabled !== cfg.enabled || before.safeMode !== cfg.safeMode || JSON.stringify(before.modules) !== JSON.stringify(cfg.modules))) {
+      mods.stopDisabled()
+      mods.sync().catch(error => log.warn('同步插件启停失败', error.message))
+    }
     if (mods && JSON.stringify(before.local) !== JSON.stringify(cfg.local)) refreshLocalServices()
     mods?.emit('config', cfg, before)
     // 声明了 reloadOnConfig 的模块：设置一改就重载，apply 里的 config 才是新的。
-    mods?.reloadOnConfigChange(before.ext, cfg.ext, reconnect).catch(error => log.warn('刷新插件配置失败', error.message))
+    mods?.reloadOnConfigChange(before.ext, cfg.ext).catch(error => log.warn('刷新插件配置失败', error.message))
     if (JSON.stringify(before.backup?.remote) !== JSON.stringify(cfg.backup?.remote)) backup?.scheduleRemoteBackup()
     return cfg
   }
@@ -193,9 +195,10 @@ export function apply(ctx) {
     emit: (event, payload) => mods?.emit(event, payload),
     hasListeners: event => mods?.hasListeners(event) ?? false,
     emitAsync: (event, data) => mods?.emitAsync(event, data) ?? Promise.resolve(), sendEvents,
-    beforeMessage: gateway.beforeMessage, beforeEvent: gateway.beforeEvent,
+    beforeMessage: gateway.beforeMessage,
+    beforeEvent: (event, data, bot) => mods?.has('chat') ? gateway.beforeEvent(event, data, bot) : undefined,
     respond: session => {
-      const claimed = gateway.respond(session, adapterRegistry)
+      const claimed = mods?.has('chat') && gateway.respond(session, adapterRegistry)
       return claimed ? claimed.result : mods?.emitAsync('llm', session)
     },
   })
@@ -249,7 +252,8 @@ export function apply(ctx) {
     registry: botRegistry, log: logger.child('chat'),
     create: (bot, scope) => createChatHub({
       bot, scope,
-      local, ctx, getConfig, logger, stickers: stickersFor(bot), tts, use, mutes, personaMemoryRuntime, generate,
+      getConfig: () => !cfg.enabled && adapterRegistry.instanceOf(scope.platform, scope.botId) === 'sandbox' ? { ...cfg, enabled: true } : cfg,
+      local, ctx, logger, stickers: stickersFor(bot), tts, use, mutes, personaMemoryRuntime, generate,
       modules: () => mods, models: () => modelCache, deniedTools: () => bridge?.deniedTools() || [],
     }),
   })
@@ -409,7 +413,7 @@ export function apply(ctx) {
   mods.listen('module/start', (id) => { if (id === 'pet') injectPetPort() })
 
   let unloaded = false
-  const community = createCommunity({ mods, getConfig, setConfig, log, version: VERSION })
+  const community = createCommunity({ mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION })
   mods.listen('bot/online', () => flushOutbox())
   const booted = mods.boot()
   booted.then(() => { modsReady = true /* 模块目录就绪：bootstrap 的 modulesReady 转 true */ }).catch(() => {})

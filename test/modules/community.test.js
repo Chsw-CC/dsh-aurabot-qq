@@ -68,7 +68,7 @@ function fixture(name) {
   const target = join(root,'modules',id)
   const calls = []
   let startError = ''
-  const config = { ext: { market: { registryUrl: 'https://fixture.invalid/catalog.json' } } }
+  const config = { modules: {}, ext: { market: { registryUrl: 'https://fixture.invalid/catalog.json' } } }
   const deps = { mods: {
     status: () => existsSync(target) ? [{ id, name, error: startError }] : [],
     sync: async () => { calls.push(market.progress()?.stage) }, stop() {}
@@ -97,9 +97,10 @@ test('索引按配置寻址，拒绝旧格式和不兼容的发行版', async ()
 })
 
 test('发行包安装、启动回滚和卸载保留原文件', async () => {
-  const { market, id, entry, target, fail, calls } = fixture('transaction')
+  const { market, id, entry, target, fail, calls, deps } = fixture('transaction')
   const install = await market.install(id)
   assert.equal(install.ok, true, install.message)
+  assert.equal(deps.getConfig().modules[id].enabled, false)
   assert.equal(market.progress(), null)
   assert(calls.includes('start'))
   writeFileSync(join(target,'local.txt'),'保留')

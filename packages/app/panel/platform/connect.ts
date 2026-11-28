@@ -106,7 +106,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const settings = instance
       ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
       : input
-    const patch = { enabled: true, modules: { [id]: { enabled: true } }, ext: { [id]: settings } }
+    const patch = { modules: { [id]: { enabled: true } }, ext: { [id]: settings } }
     const next = mergeFromPanel(cfg, patch, new Map(mods.fields).set(id, adapter.fields))
     const result = adapter.validate(instanceSettings(next.ext[id], adapter.fields, instance))
     if (result && !result.ok) return fail(result.error || '适配器配置无效')
