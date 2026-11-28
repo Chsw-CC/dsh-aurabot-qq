@@ -177,7 +177,7 @@ export function createChatEngines({ registry, create, log }) {
       const room = roomKey(target)
       const hub = ofRoom(room)
       if (!hub) return { room, busy: false, revision: 0, messages: [] }
-      const rows = [1, 0].flatMap(n => hub.chatLogOf(day(n), persona || undefined)).filter(row => row.chatId === room && row.text)
+      const rows = [1, 0].flatMap(n => hub.chatLogOf(day(n), persona || undefined)).filter(row => row.chatId === room && row.text && !row.forgottenAt)
       const messages = rows.slice(-40).map(row => ({
         role: row.who === 'bot' || row.uid === selfId ? 'assistant' : 'user', speaker: row.who === 'bot' ? '' : String(row.who || row.uid || ''),
         text: String(row.text), at: Number(row.t) || undefined,

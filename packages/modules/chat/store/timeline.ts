@@ -1,5 +1,5 @@
-import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { isSharedRoom, isPrivateRoom, sameRoomAccount, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
+import { isOwnerOf, isOwnerRoom } from '../../../../src/core/config/owners.ts'
+import { roomOf, isSharedRoom, isPrivateRoom, sameRoomAccount, sameRoomKind, userOf } from '../../../../src/core/bot/room.ts'
 import { join } from 'node:path'
 import { dataDir, writeJson } from '../../../../src/core/store/index.ts'
 import { existsSync, readFileSync } from 'node:fs'
@@ -11,7 +11,7 @@ import { createMessageLogScope } from '../../../../src/core/store/messages.ts'
 
 let forgetRevision = 0
 
-export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
+export function createTimeline({ scope, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
   const logs = createMessageLogScope()
@@ -91,29 +91,22 @@ export function createTimeline({ getConfig, log, store, hooks, saidElsewhere, pr
     chatLog
 
   function restoreProactiveFromChatLog() {
-    const owner = String(ownerId(getConfig()) || '')
-    if (!owner || !/^\d+$/.test(owner)) return
-    let ownerAt = 0
-    let botAt = 0
-    let botText = ''
+    const cfg = getConfig()
     for (const day of chatLogDays().slice(-3)) {
       for (const row of chatLogOf(day)) {
-        if (!isOwnerRoom(getConfig(), row?.chatId)) continue
-        const at = Number(row.t) || 0
-        if (!at) continue
+        const room = roomOf(row.chatId)
+        if (room?.kind !== 'private' || room.platform !== scope.platform || room.botId !== scope.botId || row.forgottenAt) continue
+        const at = Number(row.t)
+        if (!Number.isFinite(at) || at <= 0) continue
+        activity.lastPrivateAt.set(room.id, Math.max(at, activity.lastPrivateAt.get(room.id) || 0))
+        if (!isOwnerOf(cfg, room.id, room.platform, room.botId)) continue
         if (row.who === 'bot') {
-          if (at > botAt) {
-            botAt = at
-            botText = String(row.text || '')
-          }
-        } else if (at > ownerAt) ownerAt = at
+          if (at > activity.lastBotToOwner.at) activity.lastBotToOwner = { at, text: String(row.text || '') }
+        } else {
+          activity.lastOwnerChatAt = Math.max(activity.lastOwnerChatAt, at)
+        }
       }
     }
-    if (ownerAt) {
-      activity.lastOwnerChatAt = ownerAt
-      activity.lastPrivateAt.set(owner, ownerAt)
-    }
-    if (botAt) activity.lastBotToOwner = { at: botAt, text: botText }
   }
 
   function forgetChatLog(qq, query = '', room?: string) {

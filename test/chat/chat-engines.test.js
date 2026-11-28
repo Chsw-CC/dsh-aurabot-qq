@@ -4,6 +4,17 @@ import { createChatEngines } from '../../packages/app/runtime/chat-engine.ts'
 import { createChatFacade } from '../../src/core/module/context/chat-facade.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
 
+test('插件的会话时间线排除已撤回消息及其他机器人的流水', () => {
+  const target = { platform: 'matrix', botId: 'home', type: 'private', id: 'alex' }
+  const room = roomKey(target)
+  const rows = [{ chatId: room, text: '可见' }, { chatId: room, text: '撤回', forgottenAt: 1 },
+    { chatId: roomKey({ ...target, botId: 'work' }), text: '另一账号' }]
+  const bot = { platform: 'matrix', id: 'home' }
+  const engine = createChatEngines({ registry: { get: () => bot }, log: { info() {} },
+    create: () => ({ chatLogOf: () => rows.splice(0), turnRunning: () => false, chatLogRevision: () => 0 }) })
+  assert.deepEqual(engine.timeline.read(target, 'bot', 'persona').messages.map(row => row.text), ['可见'])
+})
+
 test('插件创建后接入和移除引擎，聊天状态和本轮发起人随宿主更新', () => {
   const core = {}
   const chat = createChatFacade(core)

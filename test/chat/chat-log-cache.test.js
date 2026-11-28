@@ -67,6 +67,29 @@ test('忘记和删除流水立即生效', (t) => {
   assert.deepEqual(hub.chatLogOf(day), [])
 })
 
+test('重启时分别恢复每个账号与主人的最近活动，支持非数字 ID', t => {
+  const writer = setup(t)
+  const owners = [{ platform: 'matrix', userId: 'alex' }, { platform: 'matrix', botId: 'home', userId: 'sam' }]
+  const cfg = normalize({ owners, workspaceDir: process.env.AURABOT_DATA_DIR })
+  const time = Date.now() - 10000
+  const rows = [
+    ['private:alex#matrix/home', 'alex', 1], ['private:sam#matrix/home', 'sam', 2],
+    ['private:alex#matrix/home', 'bot', 3], ['private:alex#matrix/home', 'bot', 4],
+    ['private:alex#matrix/work', 'alex', 5], ['private:alex#telegram/home', 'alex', 6],
+  ]
+  const messages = ['', '早餐苹果', '出发时间', '明天徒步', '忘记帆船', '会议安排', '晚安']
+  for (const [room, who, delta] of rows) writer.logChat(room, who, messages[delta], who === 'bot' ? '' : who, { at: time + delta })
+  writer.forgetChatLog('alex', messages[4], 'private:alex#matrix/home')
+  for (const [platform, botId, lastOwner, lastPrivate] of [['matrix', 'home', time + 2, time + 3], ['matrix', 'work', time + 5, time + 5], ['telegram', 'home', 0, time + 6]]) {
+    const hub = createHub({ scope: { platform, botId }, dsh: {}, getConfig: () => cfg, log: { info() {}, warn() {}, debug() {} } })
+    try {
+      assert.equal(hub.lastOwnerChatAt, lastOwner)
+      assert.equal(hub.lastPrivateAt('alex'), lastPrivate)
+      assert.equal(hub.lastBotToOwner.text, platform === 'matrix' && botId === 'home' ? messages[3] : '')
+    } finally { hub.dispose() }
+  }
+})
+
 test('同号用户撤回只标记本机器人的私聊和本人发言', t => {
   const hub = setup(t)
   const own = 'private:42#matrix/home'
