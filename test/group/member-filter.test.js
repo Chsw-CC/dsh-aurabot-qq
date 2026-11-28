@@ -10,7 +10,7 @@ import { createHub } from '../helpers/hub.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 const U = '50000005', G = '30000003', H = '40000004', OWNER = '10000001', BOT = '20000002'
 const rule = (scope = 'groups', groups = [G]) => ({ enabled: true, rules: [{ userId: U, scope, groups }] })
-const msg = (groupId = G, userId = U) => ({ kind: 'group', groupId, userId })
+const msg = (groupId = G, userId = U) => ({ kind: 'group', platform: 'qq', botId: BOT, groupId, userId })
 
 test('默认空名单；指定群留空或无效不会扩大为所有群；主人和私聊不拦', () => {
   assert.deepEqual(normalize({}).memberFilter, { enabled: true, rules: [] })
@@ -19,7 +19,7 @@ test('默认空名单；指定群留空或无效不会扩大为所有群；主�
   assert.equal(ignoredGroupMember(c, msg(H)), false)
   assert.equal(ignoredGroupMember(c, { ...msg(), kind: 'private' }), false)
   const owners = c.owners; c.owners = [{ platform: 'qq', userId: U }]; assert.equal(ignoredGroupMember(c, msg()), false); c.owners = owners
-  for (const r of [rule('groups', []), rule('bad', []), rule('groups', ['invalid'])]) {
+  for (const r of [rule('groups', []), rule('bad', []), rule('groups', ['invalid/id'])]) {
     c.memberFilter = normalize({ memberFilter: r }).memberFilter
     assert.equal(ignoredGroupMember(c, msg()), false)
   }
@@ -31,7 +31,7 @@ test('面板输入严格检查，错误号码、重复用户和不明确范围�
   assert.equal(validMemberFilter(rule()), true)
   assert.equal(validMemberFilter(rule('groups', [])), true)
   assert.equal(validMemberFilter(rule('all', [])), true)
-  for (const bad of [null, {}, { ...rule(), rules: [...rule().rules, ...rule().rules] }, rule('groups', ['abc']), rule('', []), { ...rule(), extra: true }, { ...rule(), enabled: 'false' }]) assert.equal(validMemberFilter(bad), false)
+  for (const bad of [null, {}, { ...rule(), rules: [...rule().rules, ...rule().rules] }, rule('groups', ['bad/id']), rule('', []), { ...rule(), extra: true }, { ...rule(), enabled: 'false' }]) assert.equal(validMemberFilter(bad), false)
 })
 
 function setup(t, listed = true) {

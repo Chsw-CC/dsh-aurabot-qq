@@ -9,6 +9,7 @@ import { defaultEmotions } from '../../../persona/emotions.ts'
 import { DELEGATED_COMMANDS } from '../../../chat/policy/rules/delegation.ts'
 import type { MemberFilterRule } from '../../../chat/inbound/filter/member-filter.ts'
 import type { PersonaBinding } from '../../../persona/bindings.ts'
+import { consoleNetworkDefaults } from '../listen.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../global.ts'
 
 /** 面板「服务地址」下拉里用户自添的一项。 */
@@ -36,6 +37,7 @@ export interface NoticeWorkspace { approval?: boolean; question?: boolean }
 
 export const DEFAULTS = {
   ...GLOBAL_CONFIG_DEFAULTS,
+  consoleNetwork: { ...consoleNetworkDefaults },
   enabled: false, // 总开关：关着一句都不发
   debug: false, // 调试：不写记忆/流水，只在日志里看；debug 日志只写进日志
   communityMigrated: {} as Record<string, string>, // 搬到社区库的模块处理过没有（id → installed / skipped / kept），只处理一次

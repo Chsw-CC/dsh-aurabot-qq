@@ -1,3 +1,5 @@
 export { Schema } from '../config/shape/schema.ts'
 export { h } from '../message/element/element.ts'
 export { Bot, UnsupportedApiError } from '../bot/index.ts'
+export { faceService, stickerService } from '../message/media/sticker.ts'
+export { roomKey } from '../bot/room.ts'

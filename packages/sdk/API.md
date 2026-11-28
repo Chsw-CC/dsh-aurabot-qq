@@ -109,7 +109,7 @@ ctx.tool((where) => ({
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
 | `ctx.isOwner(session)` / `ctx.isOwner(userId, platform, botId?)` | 主人判定，按平台和 Bot 匹配 |
 | `ctx.turnFromOwner(sessionId)` | 工具执行时，这一轮说话的人是否都是主人 |
-| `ctx.generateImage` / `ctx.generateVideo` | 生成服务（需 `inject`） |
+| `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |
 | `ctx.text.clean / isSilence / sent` | 模型输出进平台前的清洗 |
 | `ctx.media.download / inspect` | 下载并识别媒体 |
 | `ctx.dataDir(...parts)` | 本插件数据目录（已建好） |
@@ -235,9 +235,9 @@ export async function apply(ctx, config) {
 
 ## 生成图片与视频
 
-声明 `inject = ['generateImage']` 后，`await ctx.generateImage(prompt, { references, shape, size, count, format })` 返回图片元素数组。`references` 是按顺序排列的图片字节。
+声明 `inject = ['generateImage']` 后，`await ctx.llm.generateImage(prompt, { references, shape, size, count, format })` 返回图片元素数组。`references` 是按顺序排列的图片字节。
 
-`await ctx.generateVideo(prompt, { seconds, firstFrame })` 返回一个 MP4 视频元素。服务只负责生成，是否发送由插件决定。提供者在生成过程中下线时调用会抛错。
+`await ctx.llm.generateVideo(prompt, { seconds, firstFrame })` 返回一个 MP4 视频元素。服务只负责生成，是否发送由插件决定。提供者在生成过程中下线时调用会抛错。
 
 ## 开发
 

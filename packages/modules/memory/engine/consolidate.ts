@@ -116,7 +116,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   let busy = false
   let failures = 0
   let retryAt = 0
-  // 峰谷省钱：同一种推迟只记一次日志，免得每分钟/每次整理都刷屏
+  // 后台整理给聊天回合让路时，只记录一次
   let turnYieldLogged = false
 
   /**

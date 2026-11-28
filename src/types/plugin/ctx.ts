@@ -133,6 +133,8 @@ export interface ChatModelConfig {
 }
 
 export interface LlmFacade {
+  readonly generateImage: GenerateImage
+  readonly generateVideo: GenerateVideo
   readonly config: { readonly model: ChatModelConfig }
   generate(options: { text: string; system?: string; sessionId?: string; maxTokens?: number; temperature?: number; model?: ChatModelChoice }): Promise<string>
   /** 润色：保留原意，只修病句、补标点、顺语序。 */
@@ -278,7 +280,7 @@ export interface PluginContextExtras {
   Schema?: unknown
   h?: ElementFactory
   pipeline?: PipelineLike
-  llm?: LlmFacade
+  llm?: Omit<LlmFacade, 'generateImage' | 'generateVideo'>
   tts?: TtsFacade
   startAdapter?: (spec: AdapterSpec, config: unknown, signal?: AbortSignal) => Promise<AdapterHandle>
   /** 注册面板页面（内核把页面表交给前端侧栏）。 */
@@ -317,8 +319,6 @@ export interface PluginContext extends ScopeFactory {
   readonly apiVersion: number
   /** 插件自己的源码目录（只读；要写数据用 dataDir）。 */
   readonly baseDir: string
-  readonly generateImage: GenerateImage
-  readonly generateVideo: GenerateVideo
   /** 本插件的配置对象（活值）。 */
   readonly config: Record<string, any>
   /** 全局配置。 */
@@ -400,7 +400,7 @@ export interface PluginContext extends ScopeFactory {
   dataDir: (...parts: string[]) => string
   Schema?: unknown
   h?: ElementFactory
-  llm?: LlmFacade
+  readonly llm: LlmFacade
   tts?: TtsFacade
   [key: string]: any
 }

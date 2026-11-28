@@ -92,7 +92,8 @@ test('聊天沙盒：令牌不对就连不上', async (t) => {
 test('聊天沙盒：网页能拿到状态', async (t) => {
   assert.equal(sandboxModule.name, '聊天沙盒')
   assert.equal(sandboxModule.Config.defaults().sandbox, undefined)
-  assert.equal(sandboxModule.Config.defaults().port, 5140)
+  assert.equal(sandboxModule.Config.defaults().portStart, 5140)
+  assert.equal(sandboxModule.Config.defaults().portEnd, 5149)
   const server = createSandboxServer({ port: 0 })
   await server.start()
   t.after(() => server.close())

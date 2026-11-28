@@ -383,7 +383,12 @@ function AurabotPage() {
   const online = rows.filter((row) => row.stage === 'connected')
   const conn = online.length > 0
   const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: '没有机器人在线' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
-  const props = { st, boot, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
+  const onModuleChange = result => {
+    if (result.modules) setSt(current => ({ ...current, modules: result.modules }))
+    if (result.navigation) setBoot(current => current && current.bootId === result.bootId && result.navigation.navigationRevision >= current.navigationRevision
+      ? { ...current, ...result.navigation } : current)
+  }
+  const props = { st, boot, onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
   const running = (id) => { const m = mods.find((x) => x.id === id); return Boolean(m && m.running) }
@@ -424,7 +429,7 @@ function AurabotPage() {
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['model', 'modelConfirmed', 'chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['model', 'modelConfirmed', 'chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线

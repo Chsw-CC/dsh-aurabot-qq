@@ -28,8 +28,9 @@ export function createDocs({ userDir, version }: CreateDocsOptions) {
 
   function promptFor(id?: string): string {
     const dir = id ? join(userDir(), id) : userDir()
-    return `帮我开发 AuraBot 的 TypeScript 插件：${dir}\n`
+    return `帮我开发 AuraBot V2（接口 v${API_VERSION}）的 TypeScript 插件：${dir}\n`
       + `先完整读一遍「${join(userDir(), DOC)}」了解模块怎么写、能用哪些接口，再按我的要求改：\n`
+      + '使用 @aurabot/plugin-api、具名导出 apply(ctx, config) 和 ctx.command 注册指令。按当前平台、机器人与会话寻址，配置用 Schema 描述。\n'
       + '【这里写你想让她多会什么、改成什么样】\n'
       + `只改 ${userDir()} 里的文件，不要动插件本身的代码；改完保存会自动重新加载，到面板「已安装」页看有没有报错，再告诉我怎么试。`
   }

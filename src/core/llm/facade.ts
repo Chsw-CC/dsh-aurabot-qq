@@ -50,7 +50,7 @@ function truncate(text: string, maxLength: number): string {
   return chars.slice(0, maxLength).join('')
 }
 
-export function createLlmFacade(deps: LlmFacadeDeps): LlmFacade {
+export function createLlmFacade(deps: LlmFacadeDeps): Omit<LlmFacade, 'generateImage' | 'generateVideo'> {
   const { ask, log } = deps
 
   const run = async (system: string, text: string, options: LlmTextOptions & { maxTokens?: number }): Promise<string | null> => {

@@ -105,7 +105,7 @@ export function registerOneBotPanel(ctx: PluginContext, endpoint: () => Endpoint
     } catch (error) {
       ctx.logger.debug('取系统表情目录失败，只用内置的：', (error as Error).message)
     }
-    const faces = [...byId.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => Number(a.id) - Number(b.id))
+    const faces = [...byId.entries()].map(([id, name]) => ({ id, name, image: 'https://koishi.js.org/QFace/assets/qq_emoji/' + id + '/png/' + id + '.png' })).sort((a, b) => Number(a.id) - Number(b.id))
     return { ok: true, faces, emojis: REACT_EMOJIS }
   })
   ctx.server.post('/avatar', async (req) => {

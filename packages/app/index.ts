@@ -9,6 +9,7 @@ import { registerDiagnostics } from './panel/platform/diagnostics.ts'
 import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
+import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
 import { registerPetControls } from './panel/pet/controls.ts'
@@ -477,6 +478,10 @@ export function apply(ctx) {
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),
       connections: connectionRows(Boolean(cfg.enabled), adapterRegistry.connections()),
+      faceMaps: adapterRegistry.connections().filter(row => row.status === 'online' && mods?.services.has(faceService(row.platform, row.instance))).map(row => {
+        const [moduleId, instance] = row.instance.split('@')
+        return { label: row.nickname || row.selfId || row.id, platform: row.platform, route: '/ext/' + moduleId + (instance ? '/i/' + instance : '') + '/faces' }
+      }),
       problem: connectionProblem(),
       stats: hub.stats(),
       // 模块关着时给个空壳，面板照常显示

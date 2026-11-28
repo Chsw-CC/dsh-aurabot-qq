@@ -137,19 +137,25 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('has', (id: string) => api.has(id))
   value('isOwner', api.isOwner)
   value('lazy', (id: string) => lazyService(id))
-  const provideGeneration = (name: 'generateImage' | 'generateVideo') => {
-    value(name, async (prompt, options) => {
-      api.assertActive?.()
-      const provider = services?.require(name)
-      if (typeof provider?.generate !== 'function') throw new Error('缺少生成服务 ' + name)
-      const result = await provider.generate(prompt, options)
-      api.assertActive?.()
-      if (services.get(name) !== provider) throw new Error('生成服务已经重新加载')
-      return result
-    })
+  const generation = (name: 'generateImage' | 'generateVideo') => async (prompt, options?) => {
+    api.assertActive?.()
+    const provider = services?.require(name)
+    if (typeof provider?.generate !== 'function') throw new Error('缺少生成服务 ' + name)
+    const result = await provider.generate(prompt, options)
+    api.assertActive?.()
+    if (services.get(name) !== provider) throw new Error('生成服务已经重新加载')
+    return result
   }
-  provideGeneration('generateImage')
-  provideGeneration('generateVideo')
+  const textModel = () => services?.get('llm') ?? extras.llm ?? services?.require('llm')
+  value('llm', {
+    get config() { return textModel().config },
+    generate: (...args) => textModel().generate(...args),
+    polish: (...args) => textModel().polish(...args),
+    rewrite: (...args) => textModel().rewrite(...args),
+    summarize: (...args) => textModel().summarize(...args),
+    generateImage: generation('generateImage'),
+    generateVideo: generation('generateVideo'),
+  })
   getter('voice', () => services?.get('voice') ?? null)
   getter('sing', () => services?.get('sing') ?? null)
   getter('database', () => services?.get('database') ?? null)
@@ -188,7 +194,6 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('emit', (event: string, ...args: any[]) => { api.emit(event, ...args) })
   if (extras.Schema) value('Schema', extras.Schema)
   if (extras.h) value('h', extras.h)
-  getter('llm', () => services?.get('llm') ?? extras.llm ?? services?.require('llm'))
   if (extras.tts) value('tts', extras.tts)
   if (extras.nativePreview) value('nativePreview', extras.nativePreview)
 

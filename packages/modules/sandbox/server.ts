@@ -1,4 +1,6 @@
 import http from 'node:http'
+import { once } from 'node:events'
+import { validPortRange, portDefaults } from './ports.ts'
 import crypto from 'node:crypto'
 import { servePage } from './page.ts'
 import type { SandboxMessage } from './protocol.ts'
@@ -10,6 +12,8 @@ const MAX_MESSAGES = 300
 export interface SandboxServerOptions {
   host?: string
   port?: number
+  portStart?: number
+  portEnd?: number
   token?: string
   selfId?: string
   selfName?: string
@@ -104,7 +108,9 @@ function readBody(req: http.IncomingMessage, limit = 1024 * 1024): Promise<Recor
 
 export function createSandboxServer(options: SandboxServerOptions = {}) {
   const host = options.host || '127.0.0.1'
-  const port = options.port === undefined ? 5140 : Number(options.port)
+  const port = options.port ?? options.portStart ?? portDefaults.portStart
+  const end = options.port ?? options.portEnd ?? portDefaults.portEnd
+  if (options.port === undefined && !validPortRange(port, end)) throw new Error('端口范围至少要包含 10 个有效端口')
   let actualPort = port
   const hostname = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host.includes(':') ? '[' + host + ']' : host
   const addressOf = () => 'http://' + hostname + ':' + actualPort
@@ -341,7 +347,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       return Boolean(server)
     },
     async start() {
-      if (server) return { url: this.url, port }
+      if (server) return { url: this.url, port: actualPort }
       server = http.createServer((req, res) => {
         handler(req, res).catch((error) => {
           log(`沙盒请求出错：${error?.message || error}`)
@@ -405,14 +411,21 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         socket.on('error', () => sockets.delete(conn))
         socket.on('close', () => sockets.delete(conn))
       })
-      await new Promise<void>((resolve, reject) => {
-        server!.once('error', (error: Error) => reject(error))
-        server!.listen(port, host, () => resolve())
-      }).catch((error) => {
-        server = null
-        closing = true
-        throw error
-      })
+      const listener = server
+      for (let candidate = port; candidate <= end; candidate++) {
+        try {
+          const ready = once(listener, 'listening')
+          listener.listen(candidate, host)
+          await ready
+          break
+        } catch (error) {
+          if (server !== listener || closing) throw error
+          if (error.code === 'EADDRINUSE' && candidate < end) continue
+          server = null
+          closing = true
+          throw error
+        }
+      }
       if (closing) {
         await this.close()
         return { url: this.url, port }

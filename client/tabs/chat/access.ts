@@ -201,6 +201,8 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
 }
 
 function GlobalAccess({ st, draft, setDraft, toast }) {
+  const netInput = (key, fallback) => h('input', { className: 'ab-input sm', type: key === 'host' ? 'text' : 'number', 'aria-label': { host: '监听地址', portStart: '起始端口', portEnd: '结束端口' }[key], value: draft.consoleNetwork?.[key] ?? fallback,
+    onChange: e => setDraft(setPath(draft, 'consoleNetwork.' + key, key === 'host' || !e.target.value ? e.target.value : Number(e.target.value))) })
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '主人', desc: '每个平台上的主人账号。群管、点歌、电脑上的操作只听主人的；第一个是默认主人。' },
@@ -242,6 +244,11 @@ function GlobalAccess({ st, draft, setDraft, toast }) {
           { value: 'on', label: '开', desc: '后台任务也可以派子智能体' },
         ] })),
     ),
+    h(Card, { title: '监听地址与端口', desc: '使用本项目的 dev 或 start 命令启动时生效。DSH 桌面端管理自己启动的控制台。' },
+        h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),
+        h(Row, { label: '控制台监听地址' }, netInput('host', '127.0.0.1')),
+        h(Row, { label: '控制台端口范围', hint: '起止均包含在内，至少保留 10 个端口。' },
+          h('div', { className: 'ab-flex' }, netInput('portStart', 8787), '至', netInput('portEnd', 8796)))),
     h(WhitelistLevel, { draft, setDraft }),
     h(CommandList, null),
   )

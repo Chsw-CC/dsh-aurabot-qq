@@ -350,6 +350,8 @@ export interface ChatModelConfig {
 }
 
 export interface LlmFacade {
+  readonly generateImage: GenerateImage
+  readonly generateVideo: GenerateVideo
   readonly config: { readonly model: ChatModelConfig }
   generate(options: { text: string; system?: string; sessionId?: string; maxTokens?: number; temperature?: number; model?: ChatModelChoice }): Promise<string>
   polish(text: string, options?: { instruction?: string; maxTokens?: number; temperature?: number }): Promise<string>
@@ -572,8 +574,6 @@ export interface Ctx {
 
   /** 宿主注入的消息元素工厂，和 Koishi 一样不用 import。 */
   readonly h: ElementFactory
-  readonly generateImage: GenerateImage
-  readonly generateVideo: GenerateVideo
   readonly llm: LlmFacade
   /** 宿主注入；未装语音模块时为空。 */
   readonly tts?: TtsFacade

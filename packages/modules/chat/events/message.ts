@@ -68,7 +68,7 @@ export function createIncomingMessages({
     const accepted = new Set(limits.receiveImages ? incoming.slice(0, limits.maxImages) : [])
     msg.images = msg.images.filter(seg => accepted.has(seg))
     msg.stickers = msg.stickers.filter(seg => accepted.has(seg))
-    if (ignoredGroupMember(cfg, msg)) return
+    if (ignoredGroupMember(cfg, { ...msg, platform: session.platform, botId: session.bot.id })) return
     const now = Date.now()
     const wasCleared = () => currentMedia() !== account || isBeforeMemoryReset(msg.chatId, msg.userId, now)
 

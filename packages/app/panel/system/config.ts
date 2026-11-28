@@ -1,3 +1,6 @@
+import { consoleNetwork } from '../../../../src/core/config/listen.ts'
+import { portDefaults, validPortRange } from '../../../modules/sandbox/ports.ts'
+import { isChatId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-filter.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -32,6 +35,14 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
 
   route('/save', async (req) => {
     const body = await readBody(req)
+    if (body?.consoleNetwork) {
+      try { consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork }) }
+      catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
+    }
+    if (body?.ext?.sandbox) {
+      const network = { ...portDefaults, ...getConfig().ext?.sandbox, ...body.ext.sandbox }
+      if (!validPortRange(network.portStart, network.portEnd)) return saveEnvelope({ ok: false, message: '端口范围须在 1 至 65535 之间，且至少包含 10 个端口。' })
+    }
     // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
     // 只检查新版面板显式附带的基线，旧版和模块的局部保存维持原约定。
     if (body?.memory && Object.hasOwn(body.memory, 'passiveGroups')) {
@@ -41,22 +52,22 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
         : typeof raw === 'string'
           ? raw.split(/[\s,，;；]+/).filter(Boolean)
           : null
-      if (!ids || ids.some((id) => !/^[1-9]\d{4,11}$/.test(String(id).trim())))
+      if (!ids || ids.some((id) => !isChatId(String(id).trim())))
         return saveEnvelope({
           ok: false,
           code: 'invalid_passive_groups',
-          message: '旁听名单请填 5～12 位数字群号，用换行或逗号分隔，不要混入文字。本次没有保存。',
+          message: '旁听名单请填写有效的群或频道 ID，用换行或逗号分隔。',
         })
     }
     for (const ids of [
       body?.group?.moduleOnlyGroups,
       ...(body?._groupSettingsBase?.groups ? [body?.allow?.groups] : []),
     ]) {
-      if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => !/^[1-9]\d{4,11}$/.test(String(id)))))
+      if (ids !== undefined && (!Array.isArray(ids) || ids.some((id) => !isChatId(String(id)))))
         return saveEnvelope({
           ok: false,
           code: 'invalid_group_ids',
-          message: '群号请填 5～12 位数字，不要混入文字。本次没有保存。',
+          message: '请填写有效的群或频道 ID。',
         })
     }
     if (body && Object.hasOwn(body, 'memberFilter') && !validMemberFilter(body.memberFilter))
@@ -64,7 +75,7 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
         ok: false,
         code: 'invalid_member_filter',
         message:
-          '不回应名单未保存：请填有效的 QQ 号和群号（5～12 位数字），每人只添加一次，并明确选择所有群或指定群；最多 100 人、每人 100 个群。',
+          '不回应名单未保存：请填有效的 用户和会话 ID，每人只添加一次，并明确选择所有群或指定群；最多 100 人、每人 100 个群。',
       })
     const expected = body?._groupSettingsBase
     if (body) delete body._groupSettingsBase
@@ -134,6 +145,6 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
         log.debug('建调试会话失败：', error.message)
       }
     }
-    return { ...(await overview()), ...saveReceipt(), message: '保存好了' + debugNote }
+    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: mods.summarizeModules?.() }), message: '保存好了' + debugNote }
   })
 }

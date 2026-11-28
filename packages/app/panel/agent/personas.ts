@@ -180,7 +180,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const text = String(b.text || '').slice(0, 4000)
     const others = (Array.isArray(b.others) ? b.others : []).map((x) => String(x).slice(0, 30)).slice(0, 20)
     const system =
-      '你在帮人改一个 QQ 聊天角色的人设。人设按【标题】分节，你一次只改其中一节。' +
+      '你在帮人改一个聊天角色的人设。人设按【标题】分节，你一次只改其中一节。' +
       '只输出这一节改好后的正文：不要写标题，不要加粗、不要 Markdown 标题，不要任何解释。原来是「- 」开头的条目就继续用条目，一条一行、短句。'
     const ask = [
       `角色：${String(b.name || '她').slice(0, 30)}`,

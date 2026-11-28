@@ -21,12 +21,16 @@ const MOD_STATE = (m) => {
 function ModuleRow({ m, draft, setModules, toast, reload }) {
   const s = MOD_STATE(m)
   const [open, setOpen] = useState(false)
+  const [saving, setSaving] = useState(null)
   const setMod = async (patch) => {
-    const r = await post('/save', { modules: { [m.id]: { ...((draft.modules || {})[m.id] || {}), ...patch } } })
-    if (r.ok === false) return toast(r.message, 'err')
-    toast(patch.enabled === false ? `「${m.name}」关掉了` : patch.enabled ? `「${m.name}」打开了` : '好了', 'ok')
-    setModules(r.modules)
-    reload()
+    setSaving(patch.enabled === false ? '停用中…' : patch.enabled ? '启用中…' : '切换中…')
+    try {
+      const r = await post('/save', { modules: { [m.id]: patch } })
+      if (r.ok === false) throw new Error(r.message || '保存失败')
+      if (r.modules) setModules(r.modules)
+      await reload()
+    } catch (error) { toast(error.message, 'err') }
+    finally { setSaving(null) }
   }
   const act = async (path, body, okMsg) => {
     const r = await post(path, body)
@@ -62,8 +66,9 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
         m.hasUser && m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/community/remove', '卸载'), title: '从市场卸载，源码和本地改动会归档到 modules/.trash' }, '卸载') : null,
         m.hasUser && !m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/remove', m.builtin ? '删除副本' : '删除'), title: m.builtin ? '删掉你复制 / 改的版本，之后用回内置模块' : '删掉 modules/' + m.id + ' 和它的缓存' }, m.builtin ? '删除副本' : '删除') : null)),
     h('div', { className: 'side' },
-      h(Switch, { on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
-      m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
+      saving && h('span', { role: 'status', className: 'ab-muted ab-small' }, saving),
+      h(Switch, { disabled: Boolean(saving), on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
+      m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { disabled: Boolean(saving), on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
 }
 
 /** 模拟测试：不上真实平台试模块。发出去的只截下来看，不真发。 */
@@ -112,7 +117,7 @@ function Simulate({ toast }) {
 
 /** 写模块的教程：随插件带着，连不上 GitHub 也能看；复制后可以直接粘给 DSH。 */
 
-const TUTORIAL_URL = 'https://github.com/aureth-labs/dsh-aurabot-qq-mods/blob/main/docs/TUTORIAL.md'
+const TUTORIAL_URL = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2/blob/beta/packages/sdk/API.md'
 
 function ModuleTutorial({ toast }) {
   const [text, setText] = useState('')

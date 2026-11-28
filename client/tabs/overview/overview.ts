@@ -120,36 +120,26 @@ const MANAGE_FEATURES = [
   { key: 'autotelic', label: '自驱引擎（实验）', desc: '观察→回味→决策→行动→沉淀，v5 重写，实验性功能。', tab: 'autotelic', flag: 'ext.autotelic.enabled', cli: 'autotelic' },
 ]
 
-function Manage({ st, boot, toast, go, reload, draft }) {
+function Manage({ st, boot, toast, go, onModuleChange }) {
   const mods = (boot && boot.modules) || st.modules || []
   // 启用/停用沿用现有保存流程：成功才用回执里的模块表刷新导航，失败就地提示
   const [pending, setPending] = useState({})
-  const settled = (id, on) => { const m = mods.find((x) => x && x.id === id); return Boolean(m) && (on ? Boolean(m.running) : !m.running) }
-  useEffect(() => {
-    const ids = Object.keys(pending)
-    if (!ids.length) return
-    const done = ids.filter((id) => settled(id, pending[id].on) || Date.now() - pending[id].at > 60_000)
-    if (done.length) {
-      setPending((p) => { const n = { ...p }; for (const id of done) delete n[id]; return n })
-      return
-    }
-    const timer = setTimeout(() => reload(), 1500)
-    return () => clearTimeout(timer)
-  }, [pending, mods])
-  const setEnabled = async (id, on) => {
-    setPending((p) => ({ ...p, [id]: { on, at: Date.now() } }))
-    const r = await post('/save', { modules: { [id]: { ...((draft.modules || {})[id] || {}), enabled: on } } })
-    if (r.ok === false) {
-      setPending((p) => { const n = { ...p }; delete n[id]; return n })
-      return toast(r.message || '没改成', 'err')
-    }
-    reload()
+  const setEnabled = async (id, on, from) => {
+    setPending(p => ({ ...p, [id]: { on, from } }))
+    try {
+      const result = await post('/save', { modules: { [id]: { enabled: on } } })
+      if (result.ok === false) throw new Error(result.message || '没改成')
+      onModuleChange(result)
+      const updated = result.modules?.find(m => m.id === id)
+      if (updated?.error) toast(updated.error, 'err')
+    } catch (error) { toast(error.message, 'err') }
+    finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
   }
   const find = (id) => mods.find((m) => m && m.id === id)
   const rows = MANAGE_FEATURES.map((f) => {
     const ids = Array.isArray(f.cli) ? f.cli : [f.cli]
     const ms = ids.map(find).filter(Boolean)
-    const cfgOn = f.flag ? getPath(st.config, f.flag) !== false && Boolean(getPath(st.config, f.flag)) : true
+    const cfgOn = !f.flag || getPath(st.config, f.flag) !== false
     const anyRunning = ms.some((m) => m.running)
     const anyError = ms.find((m) => m.availability === 'error')
     const userOff = ms.length ? ms.every((m) => m.enabled === false) : false
@@ -166,7 +156,7 @@ function Manage({ st, boot, toast, go, reload, draft }) {
     else if (limited && anyRunning) { kind = 'blocked'; reason = '已启用，但当前连接的平台不支持（需要 ' + plats.join(' / ') + '）' }
     else if (userOff || !cfgOn) { kind = 'off' }
     const wait = ms.map((m) => pending[m.id]).find(Boolean)
-    if (wait) { kind = wait.on ? 'ok' : 'off'; reason = '' }
+    if (wait) { kind = wait.from; reason = '' }
     const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok', '可用'], blocked: ['warn', '受限'], off: ['', '已停用'], absent: ['', '未安装'] }[kind]
     return { f, kind, reason, badge, ms, userOff, wait }
   })
@@ -182,7 +172,7 @@ function Manage({ st, boot, toast, go, reload, draft }) {
     ms.length ? h('span', { style: { flexShrink: 0 } }, h(Switch, {
       on: wait ? wait.on : ms.some((m) => m.enabled !== false),
       disabled: Boolean(wait),
-      onChange: (v) => setEnabled(ms[0].id, v),
+      onChange: (v) => setEnabled(ms[0].id, v, kind),
       title: '启用 / 停用这个功能',
     })) : null),
   h('div', { className: 'ab-manage-desc' }, f.desc),

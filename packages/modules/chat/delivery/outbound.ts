@@ -148,6 +148,7 @@ export function createOutbound(deps: OutboundDeps) {
         if (sentIds.size > 500) sentIds.delete(sentIds.values().next().value)
       }
       bump('sent')
+      if (message.some(part => part.type === 'voice')) bump('voice')
       recordDeliveryTypes(chatId, message)
       if (outputScope.getStore()?.chatId === chatId) outputScope.getStore().sent++
       settleOutbound(verdict, 'sent')
@@ -227,7 +228,6 @@ export function createOutbound(deps: OutboundDeps) {
     try {
       const r = await sendSegments(chatId, [voicePart(b64)], `[语音·${engine}] ${body.slice(0, 40)}`, { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS })
       if (r || !getConfig().enabled) {
-        bump('voice')
         if (extras && getConfig().voice.emojiSeparate !== false) {
           try {
             if (getConfig().enabled && !opts.simulate) await pause(1200)
@@ -278,7 +278,6 @@ export function createOutbound(deps: OutboundDeps) {
     if (isDisposed()) return null
     const b64 = readFileSync(file).toString('base64')
     const r = await sendSegments(chatId, [voicePart(b64)], note || '[语音]')
-    if (r || !getConfig().enabled) bump('voice')
     if (!r && getConfig().enabled) throw new Error('网关没接受这条语音')
     return r
   }
@@ -384,7 +383,7 @@ export function createOutbound(deps: OutboundDeps) {
     const receipt = await sendSegments(chatId, [...quote(replyId), ...mention(userId), element], `[表情] ${item.name || item.md5.slice(0, 8)}`, { isCurrent })
     if (!isCurrent() || !reallySent(receipt)) return false
     stickers.markUsed?.(item.md5)
-    bump('stickers')
+    if (!activeCapture()) bump('stickers')
     return true
   }
 

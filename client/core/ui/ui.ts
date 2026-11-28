@@ -645,16 +645,17 @@ function Choices({ value, options, onChange }) {
 }
 
 
-const QFACE_IMG = (id) => 'https://koishi.js.org/QFace/assets/qq_emoji/' + id + '/png/' + id + '.png'
-
-function FaceMapCard({ modules = [] }) {
-  const source = modules.flatMap((m) => m.routes || []).find((path) => /\/faces$/.test(path))
+function FaceMapCard({ sources = [] }) {
+  const [selected, setSelected] = useState('')
+  const current = sources.find(row => row.route === selected) || sources[0]
+  const source = current?.route
   const [data, setData] = useState(null)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('all')
   const [copied, setCopied] = useState('')
   useEffect(() => {
     let alive = true
+    setData(null)
     if (!source) return
     get(source)
       .then((r) => { if (alive && r && r.ok !== false) setData(r) })
@@ -665,7 +666,7 @@ function FaceMapCard({ modules = [] }) {
   const faces = data ? data.faces || [] : []
   const emojis = data ? data.emojis || [] : []
   const all = [
-    ...faces.map((x) => ({ kind: 'face', name: String(x.name), id: String(x.id), label: String(x.name) })),
+    ...faces.map((x) => ({ image: x.image, kind: 'face', name: String(x.name), id: String(x.id), label: String(x.name) })),
     ...emojis.map((x) => ({ kind: 'emoji', name: String(x.name), id: String(x.id), label: x.char + ' ' + x.name })),
   ]
   const key = String(q || '').trim().toLowerCase()
@@ -678,7 +679,8 @@ function FaceMapCard({ modules = [] }) {
   }
   return h(Card, {
     title: '可用映射' + (all.length ? '（' + all.length + ' 条）' : ''),
-    desc: '两种编号混着用都行。点一行复制编号，填进贴表情或让她自己挑。',
+    desc: '来自 ' + current.platform + ' · ' + current.label + '。点一行复制表情编号。',
+    right: sources.length > 1 ? h(Select, { value: source, options: sources.map(x => ({ value: x.route, label: x.label })), onChange: setSelected }) : null,
   },
     h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' } },
       h(Seg, {
@@ -711,9 +713,9 @@ function FaceMapCard({ modules = [] }) {
               style: { display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', font: 'inherit', fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.22)', background: 'rgba(127,127,127,.06)', color: 'inherit', cursor: 'pointer', textAlign: 'left' },
             },
               h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-                x.kind === 'face'
+                x.kind === 'face' && x.image
                   ? h('img', {
-                      src: QFACE_IMG(x.id), alt: '', width: 18, height: 18, loading: 'lazy',
+                      src: x.image, alt: '', width: 18, height: 18, loading: 'lazy',
                       style: { flex: '0 0 auto', width: 18, height: 18, objectFit: 'contain' },
                       onError: (e) => { e.currentTarget.style.visibility = 'hidden' },
                     })
@@ -808,4 +810,4 @@ function usePersisted(key, initial) {
  * 渲染走 smDraw（原版算法）；这里只负责状态、交互和侧栏清单。
  */
 
-export { h, cx, CSS, useStyle, Switch, Row, Card, Btn, nextSelectId, Select, Choices, QFACE_IMG, FaceMapCard, Range, Seg, Empty, ListArea, useField, Fold, usePersisted }
+export { h, cx, CSS, useStyle, Switch, Row, Card, Btn, nextSelectId, Select, Choices, FaceMapCard, Range, Seg, Empty, ListArea, useField, Fold, usePersisted }

@@ -11,6 +11,18 @@ function object(value: unknown): value is Settings {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+export function normalizeRoomSettings(value: unknown) {
+  if (!object(value)) return {}
+  return Object.fromEntries(Object.entries(value).filter(([key, patch]) => {
+    if (!object(patch)) return false
+    try {
+      const scope = JSON.parse(key)
+      return Array.isArray(scope) && scope.length === 3 && ['group', 'private', 'channel'].includes(scope[1]) &&
+        [scope[0], scope[2]].every(id => typeof id === 'string' && id.trim()) && JSON.stringify(scope) === key
+    } catch { return false }
+  }))
+}
+
 // Only configured leaves override the shared form. Permissions and the override table are separate.
 function changes(base: Settings, next: Settings) {
   const patch: Settings = {}

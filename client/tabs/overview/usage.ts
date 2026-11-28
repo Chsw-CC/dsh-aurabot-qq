@@ -1,4 +1,5 @@
 import { useEffect, useState } from '../../core/ui/react.ts'
+import { DateRange } from './date-range.ts'
 import { API } from '../../core/api/api.ts'
 import { fmtTokens } from '../../core/ui/format.ts'
 import { Btn, Card, Seg, h } from '../../core/ui/ui.ts'
@@ -30,14 +31,7 @@ export function UsageSummary() {
   const current = value?.current
   return h(Card, { title: 'Token 用量', right: h(Btn, { small: true, onClick: () => refresh(n => n + 1) }, '刷新') },
     h(Seg, { value: range, onChange: setRange, options: choices.map(([value, label]) => ({ value, label })) }),
-    range === 'custom' && h('div', { className: 'ab-range-dates' },
-      h('label', null, h('span', null, '开始日期'), h('input', { type: 'date', value: from, min: earliest, max: today(), onChange: e => {
-        const day = e.target.value
-        setFrom(day)
-        if (day > to) setTo(day)
-      } })),
-      h('span', { 'aria-hidden': true }, '—'),
-      h('label', null, h('span', null, '结束日期'), h('input', { type: 'date', value: to, min: from || earliest, max: today(), onChange: e => setTo(e.target.value) }))),
+    range === 'custom' && h(DateRange, { from, to, min: earliest, max: today(), onChange: (a, b) => { setFrom(a); setTo(b) } }),
     invalid ? h('p', { role: 'alert' }, '请填写有效的起止日期。') : current ? h('div', null,
       h('div', { className: 'ab-usage-total', title: exact(current.totalTokens) + ' Tokens' }, h('strong', null, fmtTokens(current.totalTokens)), ' Tokens'),
       h('p', { className: 'ab-muted' }, exact(current.runs), ' 次调用 · 缓存命中率 ', hit(current)),
