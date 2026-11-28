@@ -6,6 +6,47 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createConversationArchive, queriesFor, retrieve, packEvidence, recentWithin } from '../src/chat/conversation-context.js'
 
+test('拒收输入重启后仍不参与上下文或召回，保留同毫秒的下一条和其他聊天', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'aurabot-rejected-'))
+  let archive = createConversationArchive({ directory })
+  for (const chat of ['group:a', 'group:b']) {
+    archive.append(chat, { role: 'user', id: 'old', at: 41, text: 'Coffee旧约定' })
+    archive.append(chat, { role: 'user', id: 'bad', contextId: 'rejected', at: 42, text: 'Coffee失败输入' })
+    archive.append(chat, { role: 'user', id: 'new', contextId: 'later', at: 42, text: 'Coffee新消息' })
+  }
+  assert.match(archive.recall('group:a', 'Coffee', { recentMessages: [] }).text, /失败输入/)
+  archive.excludeContext('group:a', 'rejected')
+  archive.excludeContext('group:a', 'rejected')
+  const recall = archive.recall('group:a', 'Coffee', { recentMessages: [] }).text
+  assert.doesNotMatch(recall, /失败输入/)
+  assert.match(recall, /新消息/)
+  archive = createConversationArchive({ directory })
+  assert.deepEqual(archive.recent('group:a').map(x => x.id), ['old', 'new'])
+  assert.deepEqual(archive.recent('group:b').map(x => x.id), ['old', 'bad', 'new'])
+  assert.doesNotMatch(archive.recall('group:a', 'Coffee', { recentMessages: [] }).text, /失败输入/)
+})
+
+test('别名拒收记号会失效主键已缓存的召回片段，读取别名不改写日志', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'aurabot-rejected-alias-'))
+  const chat = 'private:10001', alias = 'qq:private:10001'
+  const opts = { directory, aliasesFor: id => id === chat ? [alias] : [] }
+  const archive = createConversationArchive(opts)
+  archive.append(alias, { role: 'user', id: 'good', at: 10, text: 'Coffee旧消息' })
+  archive.append(alias, { role: 'user', id: 'bad', contextId: 'rejected', at: 11, text: 'Coffee拒收消息' })
+  const aliasKey = createHash('sha256').update('default\0' + alias).digest('hex')
+  const aliasPath = join(directory, aliasKey + '.jsonl')
+  const before = readFileSync(aliasPath, 'utf8')
+  assert.match(archive.recall(chat, 'Coffee', { recentMessages: [] }).text, /拒收消息/)
+
+  archive.excludeContext(alias, 'rejected')
+  assert.deepEqual(archive.recent(chat).map(x => x.id), ['good'])
+  const recall = archive.recall(chat, 'Coffee', { recentMessages: [] }).text
+  assert.doesNotMatch(recall, /拒收消息/)
+  assert.match(recall, /旧消息/)
+  assert.equal(readFileSync(aliasPath, 'utf8'), before)
+  assert.deepEqual(createConversationArchive(opts).recent(chat).map(x => x.id), ['good'])
+})
+
 test('省略说法可以借助多轮用户线索，明确转题不会带入旧主题', () => {
   const recent = [{ role: 'user', text: 'Coffee温控怎么调' }, { role: 'assistant', text: '试试低一点的水温' }, { role: 'user', text: '嗯' }]
   assert.ok(queriesFor('那后来呢', recent).some(q => q.includes('Coffee')))

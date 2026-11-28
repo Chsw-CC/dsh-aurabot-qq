@@ -63,7 +63,7 @@ function loadPanel() {
   const source = CLIENT()
   const marker = '    exports.apply = apply'
   assert.ok(source.includes(marker), 'client.js 的导出锚点变了，测试要跟着改')
-  const inject = '    exports.panelTest = { AurabotPage, Overview, TABS, pollPanel }\n' + marker
+  const inject = '    exports.panelTest = { AurabotPage, Overview, TABS, pollPanel, ReplyDraftStatus }\n' + marker
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
@@ -639,6 +639,57 @@ test('其它轻量页签无需读取完整状态或概览摘要', async () => {
     assert.doesNotMatch(text(p.render().tree), /正在读取详情/)
   }
   assert.ok(!requests.some(url => url.endsWith('/state') || url.includes('/panel/overview?')))
+})
+
+test('同一会话的稿件状态合并读取、忽略普通会话并在卸载时取消旧请求', async () => {
+  const p = loadPanel()
+  const requests = []
+  p.env.fetch = async (url, { signal }) => {
+    const response = Promise.withResolvers()
+    requests.push({ url, signal, ...response })
+    return response.promise
+  }
+  function tail(sessionId, index, source = 'aurabot') {
+    return {
+      sessionId,
+      turn: { turn: index, start: { seq: index * 10 }, end: { seq: index * 10 + 9 } },
+      useChat: select => select({
+        locations: { getTurn: () => [index] },
+        nodes: new Map([[index, { data: { source: { kind: source } } }]]),
+      }),
+    }
+  }
+  const render = tails => {
+    p.React.reset()
+    return text(tails.map(props => p.expand(p.panelTest.ReplyDraftStatus(props))))
+  }
+  assert.equal(render([tail('ordinary', 1, 'user'), { ...tail('legacy', 1), useChat: undefined }]), '')
+  assert.equal(p.tickTimeout(16), 0)
+
+  const tails = Array.from({ length: 40 }, (_, index) => tail('aurabot-session', index))
+  assert.equal(render(tails), '')
+  assert.equal(p.tickTimeout(16), 1)
+  assert.deepEqual(requests.map(({ url }) => url), ['/aurabot/api/reply-status?sessionId=aurabot-session'])
+  const row = { seq: 15, state: 'edited', reason: 'edited', before: 100, after: 50 }
+  requests[0].resolve(reply({ ok: true, statuses: [row] }))
+  await flush()
+  assert.match(render(tails), /精简稿.*100 → 50 字符/)
+  assert.equal(p.tickTimeout(16), 0)
+
+  render([...tails, tail('aurabot-session', 40)])
+  assert.equal(p.tickTimeout(16), 1)
+  p.React.unmount()
+  assert.equal(requests[1].signal.aborted, true)
+  assert.equal(render([tail('aurabot-session', 1)]), '')
+  assert.equal(p.tickTimeout(16), 1)
+  requests[1].resolve(reply({ ok: true, statuses: [row] }))
+  await flush()
+  assert.equal(render([tail('aurabot-session', 1)]), '')
+  assert.equal(requests[2].signal.aborted, false)
+  requests[2].resolve(reply({ ok: true, statuses: [{ ...row, state: 'original', reason: 'timeout' }] }))
+  await flush()
+  assert.match(render([tail('aurabot-session', 1)]), /原稿.*精简等待超时/)
+  p.React.unmount()
 })
 
 test('轻量页签显示已知 SnowLuma 缓存状态，缓存失效时隐藏', async () => {

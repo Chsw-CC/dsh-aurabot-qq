@@ -6561,9 +6561,19 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               h(Btn, { small: true, onClick: doPreview, disabled: busy === 'preview' }, busy === 'preview' ? '预览中…' : '预览'),
               h('span', { className: 'ab-muted ab-small' }, s && s.running ? '上一轮还没结束' : '')),
             showPv && pv ? h('div', { className: 'ab-note', style: { marginTop: 8 } },
-              h('div', { className: 'ab-small' }, '素材 ' + pv.materialCount + ' 条 · 候选 ' + pv.candidates.length + ' 个（阈值 ' + pv.thresholds.minCuriosity + '）'),
-              pv.candidates.map((c) => h('div', { key: c.title, className: 'ab-small', style: { marginTop: 4 } }, '✓ 「' + c.title + '」 ' + c.score.toFixed(2) + ' — ' + c.reason)),
-              pv.rejected.slice(0, 3).map((x, i) => h('div', { key: i, className: 'ab-small ab-muted', style: { marginTop: 2 } }, '✗ 「' + x.title + '」 ' + x.score.toFixed(2) + ' — ' + x.why)),
+              // v5 的 /autotelic/preview 换了形状（observe / recent / schedule / nextFireAt），
+              // 旧渲染直接读 pv.candidates.length 会整页崩（真机抓过：Cannot read properties of undefined）。
+              // 两套形状都认：有 v5 标记走新文案，老接口按原样渲染，字段一律判空。
+              pv.v5
+                ? h('div', null,
+                  h('div', { className: 'ab-small' }, '最近注意到 ' + ((pv.observe && pv.observe.total) || 0) + ' 条 · 下次回味 ' + (pv.nextFireAt ? timeAgo(pv.nextFireAt) + '（' + new Date(pv.nextFireAt).toLocaleString() + '）' : '还没排')
+                    + (pv.schedule ? ' · 今日 ' + (pv.schedule.countToday || 0) + ' / ' + (pv.schedule.maxPerDay || 0) + ' 轮' : '')),
+                  (pv.recent || []).slice(0, 5).map((x) => h('div', { key: x.id, className: 'ab-small', style: { marginTop: 4 } }, '· [' + (x.tag || x.source || '观察') + '] ' + clipText(x.text, 90))),
+                  pv.hint ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 4 } }, pv.hint) : null)
+                : h('div', null,
+                  h('div', { className: 'ab-small' }, '素材 ' + (pv.materialCount || 0) + ' 条 · 候选 ' + (pv.candidates || []).length + ' 个' + (pv.thresholds ? '（阈值 ' + (pv.thresholds.minCuriosity != null ? pv.thresholds.minCuriosity : '?') + '）' : '')),
+                  (pv.candidates || []).map((c) => h('div', { key: c.title, className: 'ab-small', style: { marginTop: 4 } }, '✓ 「' + c.title + '」 ' + (c.score != null ? c.score.toFixed(2) : '?') + ' — ' + (c.reason || ''))),
+                  (pv.rejected || []).slice(0, 3).map((x, i) => h('div', { key: i, className: 'ab-small ab-muted', style: { marginTop: 2 } }, '✗ 「' + x.title + '」 ' + (x.score != null ? x.score.toFixed(2) : '?') + ' — ' + (x.why || '')))),
               // 预审否决（账本里记着的，2026-11-05 少爷定）：让她「想办但被拦下」的东西看得见
               (s && s.screenVetoes && s.screenVetoes.length)
                 ? h('div', { style: { marginTop: 8, paddingTop: 8, borderTop: '1px dashed var(--ab-line, #dbe5ea)' } },
@@ -13887,9 +13897,102 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       )
     }
 
+    const replyStatusSessions = new Map()
+
+    function queueReplyStatuses(sessionId, entry) {
+      if (entry.timer !== null || entry.controller || entry.denied || entry.checked >= entry.wanted) return
+      // Let the visible turns of one session mount before issuing their shared request.
+      entry.timer = setTimeout(async () => {
+        entry.timer = null
+        const controller = new AbortController()
+        const through = entry.wanted
+        entry.controller = controller
+        const r = await panelGet('/reply-status?sessionId=' + encodeURIComponent(sessionId), { controller })
+        if (replyStatusSessions.get(sessionId) !== entry) return
+        entry.controller = null
+        entry.checked = through
+        if (r?.code === 'AUTH') {
+          entry.denied = true
+          entry.rows = []
+        } else if (!controller.signal.aborted && r?.ok === true && Array.isArray(r.statuses)) {
+          entry.rows = r.statuses
+          const latest = entry.rows.at(-1)?.seq
+          if (Number.isSafeInteger(latest)) entry.checked = Math.max(entry.checked, latest)
+        }
+        for (const notify of entry.listeners) notify()
+        queueReplyStatuses(sessionId, entry)
+      }, 16)
+    }
+
+    function watchReplyStatus(sessionId, start, end, receive) {
+      let entry = replyStatusSessions.get(sessionId)
+      if (!entry) {
+        entry = { checked: -1, wanted: -1, rows: [], listeners: new Set(), controller: null, timer: null, denied: false }
+        replyStatusSessions.set(sessionId, entry)
+      }
+      let last = null
+      const notify = () => {
+        const row = entry.rows.findLast(value => value?.seq >= start && value.seq <= end) || null
+        if (last?.seq === row?.seq && last?.state === row?.state && last?.reason === row?.reason
+          && last?.before === row?.before && last?.after === row?.after && last?.elapsedMs === row?.elapsedMs) return
+        last = row
+        receive(row)
+      }
+      entry.wanted = Math.max(entry.wanted, end)
+      entry.listeners.add(notify)
+      notify()
+      queueReplyStatuses(sessionId, entry)
+      return () => {
+        entry.listeners.delete(notify)
+        if (entry.listeners.size) return
+        replyStatusSessions.delete(sessionId)
+        clearTimeout(entry.timer)
+        entry.controller?.abort()
+      }
+    }
+
+    function ReplyDraftBadge({ sessionId, start, end }) {
+      const [result, setResult] = useState(null)
+      const identity = JSON.stringify([sessionId, start, end])
+      useEffect(() => {
+        setResult(null)
+        return watchReplyStatus(sessionId, start, end, value => setResult(value ? { identity, value } : null))
+      }, [identity])
+      if (result?.identity !== identity) return null
+      const status = result.value
+      const reasons = {
+        edited: '已采用精简后的回复', 'below-threshold': '篇幅较短，无需精简',
+        timeout: '精简等待超时，保留原稿', cancelled: '精简被取消，保留原稿',
+        'editor-failed': '精简服务出错，保留原稿', incomplete: '未取得完整精简结果',
+        'not-shorter': '精简结果没有更短', empty: '精简结果为空', 'empty-delivery': '精简结果没有可发送内容',
+        'voice-lost': '精简结果未保留语音', 'media-changed': '精简结果改变了附件',
+        'reply-target-changed': '精简结果改变了引用对象', 'mention-target-changed': '精简结果改变了提醒对象',
+        'no-model': '没有可用的精简模型', 'not-edited': '本条未经过精简', 'not-applied': '精简结果未用于本条回复',
+      }
+      return h('details', { className: 'ab-reply-status', style: { marginTop: 6, fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' } },
+        h('summary', { style: { cursor: 'pointer' } }, status.state === 'edited' ? '精简稿' : '原稿'),
+        h('div', { style: { marginTop: 4 } }, reasons[status.reason] || '本条保留原稿', ' · ',
+          status.before === status.after ? status.after + ' 字符' : status.before + ' → ' + status.after + ' 字符',
+          Number.isFinite(status.elapsedMs) ? ' · ' + (status.elapsedMs / 1000).toFixed(1) + ' 秒' : ''))
+    }
+
+    function ScopedReplyDraftStatus({ sessionId, turn, start, end, useChat }) {
+      const eligible = useChat(snapshot => snapshot.locations?.getTurn?.(turn)?.some(key =>
+        snapshot.nodes?.get(key)?.data?.source?.kind === 'aurabot') === true)
+      return eligible ? h(ReplyDraftBadge, { sessionId, start, end }) : null
+    }
+
+    function ReplyDraftStatus({ sessionId, turn, useChat }) {
+      const start = turn?.start?.seq, end = turn?.end?.seq
+      if (!sessionId || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start
+        || !Number.isSafeInteger(turn.turn) || typeof useChat !== 'function') return null
+      return h(ScopedReplyDraftStatus, { sessionId, turn: turn.turn, start, end, useChat })
+    }
+
     function apply(ctx) {
       const slots = ctx.get('slots')
       if (slots === undefined) return
+      slots.inject('conversation.chat.turnTail', () => slots.register({ name: 'conversation.chat.turnTail', id: 'aurabot-reply-status', order: 11, select: props => props }, ReplyDraftStatus))
       // 写法同 DSH 自带的「自动化任务」（order 10）和「插件」（order 0）：排在它们后面
       slots.inject('main', () => slots.register({ name: 'main', key: PANEL_ID }, AurabotPage))
       slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 20, label: () => 'Aurabot' }, WhaleIcon))

@@ -1,4 +1,5 @@
 import { identityNote, flatHistory as flatLegacyHistory, requestIdentity } from './identity.js'
+import { resolveReplyTargets } from './reply-targets.js'
 import { ignoredGroupMember } from './member-filter.js'
 import { preserveReplyStickers } from './sticker-policy.js'
 import { isSlashCommand } from './commands.js'
@@ -153,6 +154,19 @@ function chatImageRefs(segs, cap = 4) {
     if (out.length >= cap) break
   }
   return out
+}
+
+/** 网关回报本号代发的群消息时，将未由插件发送过的正文补入上下文。 */
+export function selfEchoEntry(msg, { sentIds, now = Date.now() } = {}) {
+  if (!msg || msg.kind !== 'group') return null
+  const text = String(msg.text || '').trim()
+  if (!text) return null
+  const mid = String(msg.messageId || '')
+  if (mid && mid !== '0' && sentIds?.has(mid)) return null
+  return {
+    t: now, uid: msg.userId, nick: '你（本号）', text, at: false, mid, direct: false,
+    replyId: msg.replyId, images: [], stickers: [], voicePromise: null, voiceText: '', self: true,
+  }
 }
 
 export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, gateway: initialGateway = null, identity = null, handover = null, platformLabel: platformLabelInjected = null, routeOwner: routeOwnerInjected = null, resolveOwnerRoute: resolveOwnerRouteInjected = null, onOwnerAccountLinked = null, resolveSharedPrimary = null, isDefaultQqTransportPaused: isDefaultQqTransportPausedInjected = null }) {
@@ -561,12 +575,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   const SESSION_BACKOFF_MS = [1, 5, 15, 30, 60].map((minutes) => minutes * 60_000)
   const SYSTEM_STUCK_GRACE_MS = 5 * 60_000
   const SYSTEM_BACKOFF = [2, 5, 15, 30, 60, 120].map((minutes) => minutes * 60_000)
-  const groupBuf = new Map() // groupId → [{t, uid, nick, text, at, replyId, quote}]
+  const groupContextKey = (chatId) => normalizeChatId(chatId) || String(chatId || '')
+  const groupBuf = new Map() // chatId → [{t, uid, nick, text, at, replyId, quote}]
   const quoteCache = new Map() // chatId|replyId → { ok, who, uid, text, images, stickers, records, isBot }  引用消息解析缓存
   const groupInterjects = new Map() // groupId → [t]  她主动开口（插话、接话）的时间
   const groupSaid = new Map() // groupId → [t]  她每次在群里说话的时间（刹车用）
   const groupMusts = new Map() // groupId → [t]  她因被 @/叫到而必回的时间（每小时必回上限用；主人触发的不计入）
-  const groupRefs = new Map() // groupId → { 编号: { mid, uid } }  上一段提示词里的编号，引用回复用
+  const groupRefs = new Map() // chatId → { 编号: { mid, uid } } 上一段提示词的编号
   const groupEngaged = new Map() // groupId → 加入话题到什么时候（毫秒）
   const groupEngagedRun = new Map() // groupId → 没人叫她、连着接了几次话
   const ENGAGE_MS = 3 * 60_000
@@ -4646,9 +4661,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
 
     // 一段只有一个人明确 @ / 引用她时，第一条回复引用并 @ 那个人；多人同时叫她不猜。
     // 模型明确选了引用编号时尊重它，不再自动引用另一条。
-    const refs = inGroup ? groupRefs.get(chatGid) || {} : {}
-    const explicit = items.some((item) => item.replyTo)
-    const firstSendable = items.findIndex((item) => item.kind === 'text' || item.kind === 'voice' || item.kind === 'image' || (item.kind === 'sticker' && cfg.stickers.enabled && Boolean(item.value && typeof item.value === 'object' ? item.value : stickers.match(item.value))))
+    const refs = inGroup ? opts.replyRefs || groupRefs.get(groupContextKey(chatId)) || {} : {}
+    const targets = replyTargets(items, { refs, autoReply: opts.autoReply })
     const missedAt = [] // 写了 @ 却没对上群里人的名字
     const failures = []
     const interacted = new Set()
@@ -4667,10 +4681,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           return
         }
         const it = items[i]
-        const selected = it.replyTo ? refs[it.replyTo] : (!explicit && i === firstSendable ? opts.autoReply : null)
-        const replyId = selected?.mid
-        // 她自己引用了 @ 她的人就照常 @；自动回复只有一个人说话时才有（#160）
-        const userId = selected && (selected.direct || opts.autoReply?.uid === selected.uid) ? selected.uid : undefined
+        const { replyId, userId, sourceUserId } = targets[i]
         if (it.replyTo && !replyId) log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
         // 这条真发出去没有，看 outputScope 的 sent 计数有没有涨（sendSegments 只在真发/捕获时计数；
         // dry-run 与总开关关闭都不涨 → sentTexts 为空，她没说出口的话不能算说过）。#211 review 二轮。
@@ -4756,7 +4767,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           }
           if (outputScope.getStore().sent > sentBefore) {
             sentItems.push(it)
-            if (selected?.uid) interacted.add(String(selected.uid))
+            if (sourceUserId) interacted.add(String(sourceUserId))
             if ((it.kind === 'text' || it.kind === 'voice') && String(it.value || '').trim()) sentTexts.push(it.value)
           } else if (failures.length === failLenBefore) {
             if (opts.isCurrent && !opts.isCurrent()) {
@@ -4769,7 +4780,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           await runItem()
           if (outputScope.getStore().sent > sentBefore) {
             sentItems.push(it)
-            if (selected?.uid) interacted.add(String(selected.uid))
+            if (sourceUserId) interacted.add(String(sourceUserId))
             if ((it.kind === 'text' || it.kind === 'voice') && String(it.value || '').trim()) sentTexts.push(it.value)
           }
           if (i < items.length - 1 && !opts.simulate) await pause(bubbleDelay(items[i + 1].kind === 'text' ? items[i + 1].value : '') * mood().delay)
@@ -4876,8 +4887,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (src && src.kind === 'user') st.directOwner = true
       const direct = textOf(event.data && event.data.message)
       if (direct) {
-        if (st.lastText) st.prevText = st.lastText
+        if (st.lastText) { st.prevText = st.lastText; st.prevInputMessageId = st.lastInputMessageId }
         st.lastText = direct.slice(-600)
+        st.lastInputMessageId = event.data?.id
         const acc = ownerAccountForChat(chatId)
         st.speakers = acc ? [acc] : []
         st.senders = new Set(acc ? [acc] : [])
@@ -4938,8 +4950,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           // 这里再记一次会让每个中间段在聊天流水里出现两遍，发送失败时还会把没发出去的话算成说过。
           log.debug(`${chatId}：分条发出上一段（${prev.length} 字）`)
           const onDelivered = st.onDelivered
+          const replyRefs = st.replyRefs
           const incomingReply = Boolean(st.turnToken)
-          chainSend(chatId, () => deliver(chatId, prev, { own: true, interim: true, onDelivered, incomingReply }), '分条发送出错：')
+          chainSend(chatId, () => deliver(chatId, prev, { own: true, interim: true, onDelivered, replyRefs, incomingReply }), '分条发送出错：')
         }
       }
       return
@@ -5023,6 +5036,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const sys = st.system
       const wantVoice = Boolean(st.wantVoice)
       const autoReply = st.autoReply
+      const replyRefs = st.replyRefs
       const onDelivered = st.onDelivered
       st.onDelivered = st.pendingOnDelivered || null
       st.pendingOnDelivered = null
@@ -5035,7 +5049,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const onTurnEnd = st.onTurnEnd
       st.onTurnEnd = st.pendingOnTurnEnd || null
       st.pendingOnTurnEnd = null
-      st.autoReply = null
+      st.autoReply = st.pendingAutoReply || null
+      st.pendingAutoReply = null
+      st.replyRefs = st.pendingReplyRefs || null
+      st.pendingReplyRefs = null
       st.text = ''
       st.markerRetried = false
       // 上一轮还在跑时新消息已经排队给「下一轮」：这一轮 turn/end 不能把下一轮的说话人清掉（#90）
@@ -5075,7 +5092,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // 发完再放开：发送期间来的消息也攒到下一段。
       // 没有中间段在发的时候就走原来的路径（同步开始、release 跟着这一条走），时序和以前一模一样；
       // 只有前面真有中间段没发完时才排队，保证最后一段一定是最后一条（#214 review）。
-      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, userText: st.lastText || '', own: true, onDelivered, fromThinking, incomingReply: Boolean(turnToken), ...(proactive ? { proactive: true, origin: 'speak-up' } : {}) })
+      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, replyRefs, userText: st.lastText || '', own: true, onDelivered, fromThinking, incomingReply: Boolean(turnToken), ...(proactive ? { proactive: true, origin: 'speak-up' } : {}) })
         .then((result) => {
           try {
             onTurnEnd?.({
@@ -5997,6 +6014,30 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
   }
 
+  function rememberGroupSelfEcho(msg, groupKey = groupContextKey(msg.chatId)) {
+    const echo = selfEchoEntry(msg, { sentIds: sentIdsByScope.get(sentScopeOf(msg.chatId)) })
+    if (!echo) return
+    const buf = groupBuf.get(groupKey) || []
+    if (echo.mid && echo.mid !== '0' && buf.some((row) => row.mid === echo.mid)) return
+    buf.push(echo)
+    while (buf.length > 40) buf.shift()
+    groupBuf.set(groupKey, buf)
+  }
+
+  /** 网关记录 QQ 本号在群里的发言，仅补群上下文。 */
+  function onGatewaySelfSent(ev) {
+    if (disposed || getConfig().enabled === false || ev?.platform !== defaultPlatform() || ev.chat?.kind !== 'group') return
+    const addr = parseChatId(ev.chatId)
+    if (addr?.platform !== ev.platform || addr.instance !== ev.instance || addr.kind !== 'group'
+        || addr.id !== String(ev.chat.id) || !/^[1-9]\d*$/.test(addr.id) || isDefaultQqPaused(ev.chatId)) return
+    if (gateway?.caps?.(ev.chatId)?.listenAllInGroup === false) return
+    const account = gateway?.instances?.().find((run) => run.instance === ev.instance)?.self?.account
+    if (!account || !Array.isArray(ev.parts)) return
+    const { text } = renderParts(ev.parts)
+    const replyId = segmentsOf(ev.raw).find((segment) => segment.type === 'reply')?.data?.id
+    rememberGroupSelfEcho({ chatId: ev.chatId, kind: addr.kind, userId: String(account), text, messageId: ev.messageId, replyId })
+  }
+
   /** G3/F2：网关入站（与 onMessage 并列的入口；走同一套后续逻辑） */
   async function onGatewayMessage(m, opts = {}) {
     if (disposed || !m) {
@@ -6077,7 +6118,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
     // F2：收不到群里非 @ 消息的平台，只处理被叫到的消息，不建立群缓冲和群记忆。
     if (msg.kind === 'group' && gateway?.caps?.(msg.chatId)?.listenAllInGroup === false && !msg.mentionedMe) return settleFiltered('group-not-mentioned')
-    if (parseSelf && msg.userId === parseSelf) return settleFiltered('self-echo')
+    const groupKey = groupContextKey(msg.chatId)
+    if (parseSelf && msg.userId === parseSelf) {
+      rememberGroupSelfEcho(msg, groupKey)
+      return settleFiltered('self-echo')
+    }
     if (ignoredGroupMember(cfg, msg, identity)) return settleFiltered('group-member-ignored')
     if (!gw && msg.messageId && msg.messageId !== '0') {
       const { parts: inParts } = segmentsToGatewayParts(segmentsOf(event))
@@ -6105,12 +6150,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     // 群里的每条消息都记进缓冲（给上下文和「群里在不在聊」用）
     let groupEntry = null
     if (msg.kind === 'group') {
-      const buf = groupBuf.get(msg.groupId) || []
+      const buf = groupBuf.get(groupKey) || []
       const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
-      groupEntry = { t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: msg.mentioned, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
+      groupEntry = { chatId: msg.chatId, t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: msg.mentioned, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
       buf.push(groupEntry)
       while (buf.length > 40) buf.shift()
-      groupBuf.set(msg.groupId, buf)
+      groupBuf.set(groupKey, buf)
     }
 
     if (await handleBindCodeCommand(msg)) return settleFiltered('bind-code-command')
@@ -6199,7 +6244,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           return ownerStillCurrent()
         }, ownerStillCurrent)
         if (disposed || (sensitiveCommand && !ownerStillCurrent())) return settleFiltered('disposed-or-unauthorized')
-        if (reply !== null && reply !== undefined && groupEntry) groupBuf.set(msg.groupId, (groupBuf.get(msg.groupId) || []).filter((entry) => entry !== groupEntry))
+        if (reply !== null && reply !== undefined && groupEntry) groupBuf.set(groupKey, (groupBuf.get(groupKey) || []).filter((entry) => entry !== groupEntry))
         if (reply) {
           log.info(sensitiveCommand || `QQ 命令 ${msg.text.trim().slice(0, 30)} → ${reply.split('\n')[0]}`)
           await sendSegments(msg.chatId, [{ type: 'text', data: { text: reply } }], sensitiveCommand || reply.slice(0, 60), {
@@ -6274,7 +6319,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
     if (disposed || wasCleared()) return settleFiltered('disposed-or-cleared')
     if ((msg.kind === 'private' || msg.mentioned || msgIsOwner) && isSlashCommand(msg.text)) {
-      if (groupEntry) groupBuf.set(msg.groupId, (groupBuf.get(msg.groupId) || []).filter((entry) => entry !== groupEntry))
+      if (groupEntry) groupBuf.set(groupKey, (groupBuf.get(groupKey) || []).filter((entry) => entry !== groupEntry))
       await sendSegments(msg.chatId, [{ type: 'text', data: { text: '没有识别到这个聊天命令，没有执行任何操作。' } }], '未识别的聊天命令')
       return settleFiltered('unknown-command')
     }
@@ -6301,11 +6346,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (groupEntry.voiceText) msg.wakeText = groupEntry.voiceText
       }
       // 群里最近在聊的（窗口内最后几条）和她有多相关
-      const recentTexts = (groupBuf.get(msg.groupId) || []).filter((x) => now - x.t < pol.activeWindowSec * 1000).slice(-6).map((x) => x.text)
+      const gbuf = (groupBuf.get(groupKey) || []).filter((entry) => !entry.self && !entry.inputRejected)
+      const recentTexts = gbuf.filter((x) => now - x.t < pol.activeWindowSec * 1000).slice(-6).map((x) => x.text)
       let memScore = 0
       try { memScore = typeof memoryScore === 'function' ? memoryScore(recentTexts.join(' ')) : 0 } catch (error) {}
       // 这一条之前最近一条是不是她说的：判断「人呢」是不是在追问她（#182）
-      const gbuf = groupBuf.get(msg.groupId) || []
       const priorMsg = gbuf.length >= 2 ? gbuf[gbuf.length - 2] : null
       const lastBotAt = (groupSaid.get(msg.groupId) || []).at(-1) || 0
       const decision = decideGroupReply({
@@ -6322,7 +6367,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         text: msg.wakeText,
         now,
         hour: new Date().getHours(),
-        recentTimes: (groupBuf.get(msg.groupId) || []).map((x) => x.t),
+        recentTimes: gbuf.map((x) => x.t),
         interjectTimes: groupInterjects.get(msg.groupId) || [],
         botReplyTimes: groupSaid.get(msg.groupId) || [],
         mustTimes: groupMusts.get(msg.groupId) || [],
@@ -6354,10 +6399,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       text = await expandForwards(msg, text)
       if (disposed) return
       msg.forwardExpanded = true
-      if (msg.kind === 'group') {
-        const last = (groupBuf.get(msg.groupId) || []).findLast?.((x) => x.uid === msg.userId)
-        if (last) { last.text = text; last.forwardExpanded = true }
-      }
+      if (groupEntry) { groupEntry.text = text; groupEntry.forwardExpanded = true }
     }
     const voiceText = cfg.voice.asr && msg.records.length
       ? (groupEntry?.voicePromise ? await groupEntry.voicePromise : await transcribe(msg))
@@ -6369,8 +6411,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
     if (voiceText && msg.kind === 'group') {
       // 群消息的文字在 groupBuf 里，语音转出来的字补进去，拼提示词时才看得到
-      const last = (groupBuf.get(msg.groupId) || []).findLast?.((x) => x.uid === msg.userId)
-      if (last) last.text = text
+      if (groupEntry) groupEntry.text = text
     }
     // 引用消息：私聊现在就把被引用的内容取出来拼进正文；群聊留给 groupPrompt 懒加载（没交给她就白取）
     const quoted = msg.kind === 'private' && msg.replyId ? await quotedInfo(msg.replyId, msg) : null
@@ -6465,7 +6506,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   async function expandForwards(msg, text, { timeoutMs = 15000 } = {}) {
     const cid = msg?.chatId ? (normalizeChatId(msg.chatId) || String(msg.chatId)) : ''
     const addr = cid ? parseChatId(cid) : null
-    const useGatewayFwd = Boolean(gateway && (addr?.platform !== defaultPlatform() || gateway.caps?.(cid) !== null || !onebot))
+    const useGatewayFwd = Boolean(gateway && (!isDefaultInstanceChat(cid, addr?.platform) || gateway.caps?.(cid) !== null || !onebot))
     if (useGatewayFwd) {
       if (!gateway.features?.(cid)?.['message.forward.expand']) return String(text ?? '')
       const bodies = []
@@ -6614,7 +6655,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   /** 群聊这一段的提示词：之前的几句当背景，上次交给她之后群里新说的话全部列出来，让她看完整段再回。 */
   async function groupPrompt(chat, mode, imageRoom = 0, refOffset = 0) {
     const name = await groupName(chat.chatId || chat.groupId)
-    const buf = groupBuf.get(chat.groupId) || []
+    const groupKey = groupContextKey(chat.chatId)
+    const buf = (groupBuf.get(groupKey) || []).filter((x) => !x.inputRejected)
     // 时间戳可能同一毫秒：直接取上一轮之后的消息，避免紧接着到达的消息丢失。
     const fresh = buf.filter((x) => !x.fed).slice(-20)
     const older = buf.filter((x) => x.fed).slice(-8)
@@ -6650,10 +6692,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (x.mid && x.mid !== '0') refs[i + 1 + refOffset] = { mid: x.mid, uid: x.uid, direct: Boolean(x.direct) }
       return `[${i + 1 + refOffset}] ${line(x)}`
     })
-    groupRefs.set(chat.groupId, refs)
-    const query = fresh.map((x) => x.text).filter(Boolean).join('\n')
+    groupRefs.set(groupKey, refs)
+    const query = fresh.filter((x) => !x.self).map((x) => x.text).filter(Boolean).join('\n')
     // 按每个人最后一次发言的先后排列，供记忆挑选最近的说话人。
-    const speakers = [...new Set(fresh.map((x) => String(x.uid || '')).filter(Boolean).reverse())].reverse()
+    // 本号代发的消息不是「说话人」，挑最近说话人时要跳过
+    const speakers = [...new Set(fresh.filter((x) => !x.self).map((x) => String(x.uid || '')).filter(Boolean).reverse())].reverse()
     const hint = mode === 'interject' ? '（没人叫你。只有你对这个话题真有话说、能自然接上时才插一句：接着话题说，别突然开新话题；接不上就只回 [沉默]）'
       : mode === 'engaged' ? engagedHint(groupEngagedRun.get(chat.groupId) || 0)
       : '（有人在叫你，看完这一段再回；不是主人又不想理，就只回 [沉默]）'
@@ -6697,9 +6740,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         extraImages = await freshGroupImages(fresh, Math.max(0, imageRoom - quotedImages.length), chat.chatId)
       }
     }
-    const archiveMessages = fresh.filter(x => x.text).map(x => ({ role: 'user', text: x.text,
+    const archiveMessages = fresh.filter(x => x.text).map(x => ({ role: x.self ? 'assistant' : 'user', text: x.text,
       speakerId: String(x.uid || ''), at: x.t, id: x.mid && x.mid !== '0' ? 'qq:' + chat.groupId + ':' + x.mid : randomUUID() }))
-    return { text: text + mediaNote, query, speakers, autoReply: pickAutoReply(fresh), directRequester: pickDirectRequester(fresh), images: [...quotedImages, ...extraImages], archiveMessages, freshCount: fresh.length }
+    return { contextEntryIds: [...older, ...fresh].map(x => x.contextEntryId ||= randomUUID()), text: text + mediaNote, query, speakers, replyRefs: refs, autoReply: pickAutoReply(fresh), directRequester: pickDirectRequester(fresh), images: [...quotedImages, ...extraImages], archiveMessages, freshCount: fresh.length }
   }
 
   /** 群聊这一段里别人发的图：按时间顺序最多取 2 张交给识图模型，拼成一句话。 */
@@ -6846,9 +6889,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (p.chat.kind === 'group') {
       p.retryContent = content
       p.retryArchiveMessages = p.archiveMessages
+      p.retryContextEntryIds = p.contextEntryIds
       p.retryQuery = p.query
       p.retrySpeakers = p.speakers
-      p.retryRefs = groupRefs.get(p.chat.groupId) || {}
+      p.retryRefs = p.replyRefs || groupRefs.get(groupContextKey(chatId)) || {}
       p.images = [] // 已在 retryContent 里，下次只追加新来的图片
     }
     const next = pending.get(chatId)
@@ -6937,9 +6981,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const freshContent = [{ type: 'text', text: gp.text + notes + hint }, ...p.images, ...(gp.images || [])]
       // groupPrompt 会把消息标为已喂给她；失败重试时仍要带上上次的内容和图片。
       // 编号也一起保留，新消息接着编号，避免旧消息的引用误指到新消息。
-      if (p.retryRefs) groupRefs.set(p.chat.groupId, { ...p.retryRefs, ...groupRefs.get(p.chat.groupId) })
+      p.replyRefs = p.retryRefs ? { ...p.retryRefs, ...gp.replyRefs } : gp.replyRefs
+      if (p.retryRefs) groupRefs.set(groupContextKey(chatId), p.replyRefs)
       const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
       content = p.retryContent ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])] : freshContent
+      p.contextEntryIds = [...new Set([...(p.retryContextEntryIds || []), ...gp.contextEntryIds])]
       p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
       p.speakers = [...new Set([...(p.retrySpeakers || []), ...gp.speakers])]
       p.autoReply = gp.autoReply
@@ -6963,6 +7009,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         queryText: query,
         speakers: p.speakers,
         autoReply: p.autoReply,
+        replyRefs: p.replyRefs,
+        contextEntryIds: p.contextEntryIds,
         turnToken,
         archiveMessages: p.archiveMessages,
         directRequester: p.directRequester,
@@ -7409,15 +7457,21 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (turnToken && !groupChatAllowed(chat.chatId)) throw new Error('群响应模式已切换，取消旧群消息提交')
     assertActive(); opts.assertAuthorized?.(); assertMemoryCurrent()
     startTyping(key, chat)
-    if (chat.kind !== 'system' && archiveChatId && getConfig().conversationContext?.enabled === true) {
+    const archiveContextId = archiveChatId && chat.kind !== 'system' && getConfig().conversationContext?.enabled === true ? randomUUID() : ''
+    if (archiveContextId) {
       try {
         const messages = opts.archiveMessages || [{ role: 'user', text: userText, speakerId: senderId || '' }]
-        for (const message of messages) conversationArchive(archiveNamespace).append(archiveChatId, message)
+        for (const message of messages) conversationArchive(archiveNamespace).append(archiveChatId, { ...message, contextId: archiveContextId })
       } catch (error) { log.warn('对话记忆保存失败：', error.message) }
     }
     // 告诉同一会话里的其他插件是谁在说（#145）：说话的全是主人才标 owner，混着别人或不知道是谁都是 guest。
     // chat 标私聊还是群聊：群里主人说话也是 owner，但回复全群都看得到，要不要放私事由插件自己判断
-    const message = { id: randomUUID(), role: 'user', content: admitted, source: { kind: SOURCE_KIND, speaker: { role: requestSource.role, chat: chat.kind } } }
+    const message = { id: randomUUID(), role: 'user', content: admitted, source: {
+      kind: SOURCE_KIND,
+      speaker: { role: requestSource.role, chat: chat.kind },
+      contextEntryIds: opts.contextEntryIds || [],
+      ...(archiveContextId ? { archiveNamespace, archiveChatId, archiveContextId } : {}),
+    } }
     // 所有异步准备完成后，按实际投递路径登记轮次状态；中间不能再 await，
     // 否则上一轮可能先结束，把待登记的回执接走或清掉（#90）。
     // 空闲 agent 的 steer 不会开启新一轮，必须改用 followup。
@@ -7448,12 +7502,18 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       else st.directRequester = opts.directRequester || null
     }
     // 上一句也留着：这一句太短（「嗯嗯」「然后呢」）时一起拿去想起相关的事
-    if (st.lastText) st.prevText = st.lastText
+    if (st.lastText) { st.prevText = st.lastText; st.prevInputMessageId = st.lastInputMessageId }
     st.lastText = userText.slice(-600)
     st.speakers = opts.speakers || (senderId ? [String(senderId), ...(opts.extraSenders || []).map(String)] : [])
     if (opts.wantVoice) st.wantVoice = true
     if (!steer) {
-      st.autoReply = opts.autoReply || null
+      if (queuedNextTurn) {
+        st.pendingAutoReply = opts.autoReply || null
+        st.pendingReplyRefs = opts.replyRefs || null
+      } else {
+        st.autoReply = opts.autoReply || null
+        st.replyRefs = opts.replyRefs || null
+      }
       // 回执跟着它所属的轮次走；排队的主动搭话不能算到上一轮。
       if (queuedNextTurn) st.pendingOnDelivered = opts.onDelivered || null
       else st.onDelivered = opts.onDelivered || null
@@ -7474,6 +7534,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         try { onTurnEnd(result) } catch (error) { log.debug('本轮结束回执出错：', error.message) }
       }
     }
+    st.lastInputMessageId = message.id
     turnState.set(key, st)
     outputSources.set(chat.chatId, sources)
     const baselineSeq = Number.isInteger(agent?.session?.seq) && agent.session.seq >= 0 ? agent.session.seq : 0
@@ -7993,6 +8054,40 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     return mounted.has(sessionKey(sessionId))
   }
 
+  /** 已被宿主拒绝的输入不应重新进入提示词或对话归档。 */
+  function discardRejectedInputs(sessionId, events) {
+    if (sharedOwns(sessionId)) return
+    const chatId = chatOfSession(sessionId)
+    if (!chatId) return
+    const sources = events.map((event) => event.data?.source).filter((source) => source?.kind === SOURCE_KIND)
+    const entryIds = new Set(sources.flatMap((source) => Array.isArray(source.contextEntryIds) ? source.contextEntryIds : []))
+    for (const row of groupBuf.get(groupContextKey(chatId)) || []) {
+      if (entryIds.has(row.contextEntryId)) row.inputRejected = true
+    }
+    const st = turnState.get(sessionKey(sessionId))
+    const messageIds = new Set(events.map((event) => event.data?.id).filter(Boolean))
+    if (st && messageIds.has(st.lastInputMessageId)) {
+      st.lastText = ''
+      st.lastInputMessageId = ''
+    }
+    if (st && messageIds.has(st.prevInputMessageId)) {
+      st.prevText = ''
+      st.prevInputMessageId = ''
+    }
+    const archiveChatId = archiveChatIdFor(chatId)
+    if (!archiveChatId) return
+    for (const source of sources) {
+      if (source.archiveChatId && archiveChatIdFor(source.archiveChatId) !== archiveChatId) continue
+      if (typeof source.archiveNamespace !== 'string' || typeof source.archiveContextId !== 'string' || !source.archiveContextId) continue
+      conversationArchive(source.archiveNamespace).excludeContext(archiveChatId, source.archiveContextId)
+    }
+  }
+
+  function replyTargets(items, options = {}) {
+    return resolveReplyTargets(items, { ...options, canSendSticker: (value) =>
+      getConfig().stickers.enabled && Boolean(value && typeof value === 'object' ? value : stickers.match?.(value)) })
+  }
+
   function releaseSessionBindings(sessionId) {
     const key = sessionKey(sessionId)
     const rec = mounted.get(key)
@@ -8436,6 +8531,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     onMessage: trackQqEvent(onMessage),
     /** G3：网关入站入口。收到 InboundMessage 走这条；未装网关时等价于不接线，行为不变。 */
     onGatewayMessage: trackQqEvent(onGatewayMessage),
+    onGatewaySelfSent,
     /** 迁移期专用回放入口：即使默认 QQ 仍处于迁移暂停期，也仅允许由迁移事务按序回放缓冲消息并拿回持久化回执。 */
     deliverMigrationInbound: (m, migrationReceipt) => onGatewayMessage(m, { migrationReceipt, allowPausedReplay: true }),
     onGatewayRecall: (chatIdOrHint, messageId) => evictMessageCaches(chatIdOrHint, messageId),
@@ -8507,6 +8603,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     turnHasOwner,
     turnSenders,
     resetChat,
+    discardRejectedInputs,
     resetPersonChat,
     memoryResetAt,
     filterHistory,
@@ -8522,6 +8619,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     personaOf,
     busy: hubBusy,
     isOwnedSession,
+    isSharedSession: sharedOwns,
+    replyTargets,
     canSeeImages: canSeeFor,
     resetSessions,
     lastTextOf: (sessionId) => turnState.get(sessionKey(sessionId))?.lastText || '',

@@ -16,7 +16,7 @@ async function waitFor(predicate, message) {
   assert.fail(message)
 }
 
-async function startHost(t, { legacyQqEnabled = false } = {}) {
+async function startHost(t, { legacyQqEnabled = false, groups = [] } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-qq-owner-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   const oldWorkspace = process.env.AURABOT_WORKSPACE
@@ -51,6 +51,7 @@ async function startHost(t, { legacyQqEnabled = false } = {}) {
     legacyQqEnabled,
     setupDone: true,
     dryRun: false,
+    allow: { groups },
     gateway: 'onebot',
     botQQ,
     ownerQQ,
@@ -68,6 +69,36 @@ async function startHost(t, { legacyQqEnabled = false } = {}) {
   await host.ready
   return { host, fake, legacy, managed, botQQ, ownerQQ, platform, dataDir }
 }
+
+test('网关 QQ 本号群消息只补进对应群上下文，不触发回复', async (t) => {
+  const { host, fake, managed, botQQ, ownerQQ } = await startHost(t, { groups: ['555', '556'] })
+  await waitFor(() => host.gateway?.instances().some((entry) => entry.instance === 'qq' && entry.self?.account === botQQ), '网关 QQ 未通过登录核对')
+  const text = (value) => ({ type: 'text', data: { text: value } })
+  const mentionBot = { type: 'at', data: { qq: botQQ } }
+  const echo = '本号在 QQ 前台说的测试文字'
+  const groupEvent = (groupId, userId, messageId, message) => ({
+    message_type: 'group', group_id: Number(groupId), user_id: Number(userId), message_id: messageId,
+    sub_type: 'normal', sender: { user_id: Number(userId), nickname: '群成员', role: 'member' }, message,
+  })
+  let selfEvents = 0
+  const offEvent = host.gateway.onEvent((event) => { if (event.type === 'self-sent') selfEvents++ })
+  t.after(offEvent)
+  const self = { ...groupEvent('555', botQQ, 9101, [text(echo)]), post_type: 'message_sent' }
+  managed.push(self)
+  managed.push(self)
+  await waitFor(() => selfEvents === 2, '网关没有收到两次本号事件')
+  assert.equal(fake.turns.length, 0)
+  assert.equal(managed.sent('send_group_msg').length, 0)
+
+  managed.push(groupEvent('556', ownerQQ, 9102, [mentionBot, text('另一个群的问题')]))
+  await waitFor(() => fake.turns.length === 1, '另一个群没有启动回复')
+  assert.doesNotMatch(fake.turns[0].userText, new RegExp(echo))
+
+  managed.push(groupEvent('555', ownerQQ, 9103, [mentionBot, text('本群的问题')]))
+  await waitFor(() => fake.turns.length === 2, '本群没有启动回复')
+  assert.equal(fake.turns[1].userText.split(echo).length - 1, 1)
+  assert.match(fake.turns[1].userText, /你（本号）/)
+})
 
 test('默认 QQ 由网关托管时，旧入口和总开关均不会启动直连', async (t) => {
   const { host, fake, legacy, managed, botQQ, ownerQQ } = await startHost(t)

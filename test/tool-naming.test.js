@@ -50,6 +50,7 @@ const MODULE_FILES = new Map([
   ['video', 'src/modules/video/index.js'],
   ['group-admin', 'src/modules/group-admin/index.js'],
   ['image-recovery', 'src/modules/image-recovery/index.js'],
+  ['input-rejection-notice', 'src/modules/input-rejection-notice/index.js'],
 ])
 
 const REGEX_PRECEDING_KEYWORDS = new Set([

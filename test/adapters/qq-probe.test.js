@@ -509,6 +509,13 @@ test('入站翻译与 parseMessageEvent 逐字段一致（text / wakeText / ment
   }
 })
 
+test('分享卡片的结构化链接和正文均保留查询参数', () => {
+  const { event } = CORPUS.find(({ name }) => name === '分享卡片')
+  const inbound = fromOneBotEvent(event, { selfId: SELF })
+  assert.equal(inbound.parts.find(part => part.type === 'card')?.url, 'https://b23.tv/x?a=1')
+  assert.match(renderParts(inbound.parts).text, /https:\/\/b23\.tv\/x\?a=1/)
+})
+
 test('入站：契约要的字段齐全（messageId 非空、at 毫秒、chat/sender/parts/raw）', () => {
   for (const { name, event } of CORPUS) {
     const m = fromOneBotEvent(event, { selfId: SELF })

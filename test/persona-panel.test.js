@@ -66,7 +66,7 @@ function setup(t) {
   }
   const cfg = normalize({ ownerQQ: OWNER, allow: { private: [ALICE, BOB, '424242'] }, memory: { dailyConsolidate: false } })
   const identity = makeTestIdentity(OWNER, 'qq', { legacyIds: [OWNER, ALICE, BOB, CHARLIE, '424242'] })
-  const make = () => createMemoryStore({ getConfig: () => cfg, hub, log, identity })
+  const make = (dsh) => createMemoryStore({ getConfig: () => cfg, hub, log, identity, dsh })
   const state = () => readMemoryState(dir)
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
@@ -484,4 +484,72 @@ test('待重写的人物小档案仍显示旧正文，不因重写失败变空�
   const detail = mem.personaPerson(ALICE)
   assert.equal(detail.person.text, '旧档案')
   assert.equal(detail.person.stale, true)
+})
+
+test('手填字段记成 ownerFields，画像作废重建也不丢（#590）', async (t) => {
+  const s = setup(t)
+  const mem = s.make()
+  assert.equal(mem.savePersonaPerson(ALICE, { style: '说话很轻', persona: '安静', handle: '先问再答' }).ok, true)
+  let state = s.state()
+  assert.deepEqual(new Set(state.profiles[ALICE].ownerFields), new Set(['style', 'persona', 'handle']))
+
+  // 记忆变动 → 画像作废，手填字段要留下，自动字段被清掉
+  mem.update('alice-fact', { text: '阿明开始学油画' })
+  state = s.state()
+  const after = state.profiles[ALICE]
+  assert.equal(after.style, '说话很轻', '手填的说话方式不能被作废丢掉')
+  assert.equal(after.persona, '安静')
+  assert.equal(after.handle, '先问再答')
+  assert.deepEqual(after.ownerFields, state.profiles[ALICE].ownerFields)
+
+  // 面板读到的是手填内容，不是「还不了解」
+  const person = s.make().personaPerson(ALICE).person
+  assert.equal(person.style, '说话很轻')
+  assert.equal(person.persona, '安静')
+
+  // 清空等于交还给自动整理
+  assert.equal(mem.savePersonaPerson(ALICE, { style: '' }).ok, true)
+  state = s.state()
+  assert.equal(state.profiles[ALICE].style, '')
+  assert.ok(!(state.profiles[ALICE].ownerFields || []).includes('style'))
+  assert.ok((state.profiles[ALICE].ownerFields || []).includes('persona'))
+})
+
+test('最后一条事实过期时，自动整理保留手填档案', async (t) => {
+  const s = setup(t)
+  const mem = s.make()
+  const text = '主人写的小档案'
+  assert.equal(mem.savePersonaPerson(ALICE, { text }).ok, true)
+  assert.equal(mem.update('alice-fact', { validUntil: s.now - 100 }).ok, true)
+  assert.equal(s.state().dirtyProfiles[ALICE], true)
+
+  assert.equal(await mem.buildProfile(ALICE), false)
+  const state = s.state()
+  assert.equal(state.profiles[ALICE].text, text)
+  assert.deepEqual(state.profiles[ALICE].ownerFields, ['text'])
+  assert.equal(state.dirtyProfiles[ALICE], undefined)
+})
+
+test('自动整理在途时保存的手填档案不会被迟到的模型结果覆盖', async (t) => {
+  const s = setup(t)
+  const { promise: started, resolve: signalStarted } = Promise.withResolvers()
+  const { promise: pending, resolve: finish } = Promise.withResolvers()
+  const { ctx } = createFakeDsh({ brain: async () => '' })
+  ctx.llm.stream = async function* () {
+    signalStarted()
+    await pending
+    yield { type: 'text-delta', text: '自动整理的小档案' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+  const mem = s.make(ctx)
+  const building = mem.buildProfile(ALICE)
+  const text = '在面板刚保存的档案'
+  try {
+    assert.equal(await Promise.race([started.then(() => true), building.then(() => false)]), true)
+    assert.equal(mem.savePersonaPerson(ALICE, { text }).ok, true)
+  } finally {
+    finish()
+  }
+  assert.equal(await building, false)
+  assert.equal(s.state().profiles[ALICE].text, text)
 })

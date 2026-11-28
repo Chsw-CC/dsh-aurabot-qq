@@ -2,9 +2,10 @@
 // Source-grounded conversation recall. Generated replies remain labelled replies,
 // never promoted to facts about a person. This module makes no model/network calls.
 import { randomUUID, createHash } from 'node:crypto'
-import { existsSync, closeSync, openSync, readSync, mkdirSync, appendFileSync, writeFileSync, renameSync } from 'node:fs'
+import { existsSync, closeSync, openSync, readSync, readFileSync, mkdirSync, appendFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { writeJsonAtomicFsync } from '../core/store.js'
 
 const POINTER = /然后|后来|那个|这个|那件|这件|当时|刚才|继续|上次|之前|还记得|接着|\b(it|that|then|continue|previous|earlier)\b/i
 const RESET = /^(换个话题|另一个问题|不说这个|先不聊|new topic\b)/i
@@ -123,6 +124,21 @@ export function createConversationArchive({ directory, namespace = 'default', no
   const ID_WORDS = 1 << 14
   let generation = 0
   const keyFor = chatId => createHash('sha256').update(namespace + '\0' + String(chatId)).digest('hex')
+  const exclusionsFor = key => join(directory, key + '.excluded.json')
+  const validContextId = id => typeof id === 'string' && id.length > 0
+
+  function readExcludedIds(filePath) {
+    let text
+    try { text = readFileSync(filePath, 'utf8') }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error }
+    let ids
+    try { ids = JSON.parse(text) }
+    catch { throw new Error('Conversation exclusions are corrupt; preserving source') }
+    if (!Array.isArray(ids) || !ids.every(validContextId)) {
+      throw new Error('Conversation exclusions are corrupt; preserving source')
+    }
+    return ids
+  }
 
   function* readJournal(filePath) {
     let fd
@@ -165,7 +181,7 @@ export function createConversationArchive({ directory, namespace = 'default', no
 
   function rememberTail(value, message) {
     const bytes = 2 * String(message.text || '').length + 2 * String(message.id || '').length
-      + 2 * String(message.speakerId || '').length + 128
+      + 2 * String(message.speakerId || '').length + 2 * String(message.contextId || '').length + 128
     value.messages.push(message)
     value.sizes.push(bytes)
     value.bytes += bytes
@@ -194,7 +210,8 @@ export function createConversationArchive({ directory, namespace = 'default', no
     }
     const journal = join(directory, key + '.jsonl'), checkpoint = join(directory, key + '.json')
     const value = {
-      journal, checkpoint, messages: [], sizes: [], bytes: 0, start: 0, count: 0,
+      journal, checkpoint, exclusions: exclusionsFor(key), excluded: new Set(),
+      messages: [], sizes: [], bytes: 0, start: 0, count: 0,
       generation: ++generation, hint: new Uint32Array(ID_WORDS), tailIds: new Set(), sources: [],
     }
     const aliasIds = []
@@ -207,7 +224,12 @@ export function createConversationArchive({ directory, namespace = 'default', no
         aliasIds.push(alias)
       }
     }
-    value.sources = [...aliasIds.map(a => join(directory, keyFor(a) + '.jsonl')), journal]
+    const aliasKeys = aliasIds.map(keyFor)
+    value.sources = [...aliasKeys.map(aliasKey => join(directory, aliasKey + '.jsonl')), journal]
+    value.exclusionSources = [...aliasKeys.map(exclusionsFor), value.exclusions]
+    for (const source of value.exclusionSources) {
+      for (const contextId of readExcludedIds(source)) value.excluded.add(contextId)
+    }
     const sources = value.sources.filter(existsSync)
     const seenIds = sources.length > 1 ? new Set() : null
     // Retain only a bounded tail per source, then sort the alias tails by
@@ -234,7 +256,7 @@ export function createConversationArchive({ directory, namespace = 'default', no
     while (cache.size > MAX_CACHED_CHATS) cache.delete(cache.keys().next().value)
     return value
   }
-  function append(chatId, { role, text, id = randomUUID(), speakerId = '', at = now(), contextAt = at }) {
+  function append(chatId, { role, text, id = randomUUID(), speakerId = '', at = now(), contextAt = at, contextId }) {
     if (!['user', 'assistant'].includes(role)) throw new Error('Invalid conversation role')
     const value = state(chatId), body = String(text || '').trim()
     if (!body || value.tailIds.has(id)) return false
@@ -244,6 +266,7 @@ export function createConversationArchive({ directory, namespace = 'default', no
       }
     }
     const message = { id, role, text: body, speakerId: String(speakerId), at: Number(at) || now(), contextAt: Number(contextAt) || Number(at) || now() }
+    if (validContextId(contextId)) message.contextId = contextId
     mkdirSync(directory, { recursive: true })
     appendFileSync(value.journal, JSON.stringify(message) + '\n', { encoding: 'utf8', mode: 0o600 })
     indexId(value.hint, id, true)
@@ -258,10 +281,11 @@ export function createConversationArchive({ directory, namespace = 'default', no
   function recent(chatId, limit = 32) {
     const count = Math.max(0, Math.min(256, Math.trunc(Number(limit) || 0)))
     if (!count) return []
-    const rows = state(chatId).messages
+    const { messages: rows, excluded } = state(chatId)
     const result = []
     for (let i = rows.length - 1; i >= 0 && result.length < count; i--) {
-      if (visible(chatId, rows[i])) result.push({ ...rows[i] })
+      const row = rows[i]
+      if (!excluded.has(row.contextId) && visible(chatId, row)) result.push({ ...row })
     }
     return result.reverse()
   }
@@ -304,7 +328,7 @@ export function createConversationArchive({ directory, namespace = 'default', no
     for (let i = entry.consumed; i < value.messages.length; i++) {
       const m = value.messages[i]
       entry.consumed = i + 1
-      if (!visible(chatId, m)) continue
+      if (value.excluded.has(m.contextId) || !visible(chatId, m)) continue
       const size = JSON.stringify(m).length + JSON.stringify(m.id).length + 2
       const block = entry.block
       if (block.length && (m.at - block.at(-1).at > 30 * 60_000 || (m.role === 'user' && block.length >= 8) || entry.serializedSize + size > recordBudget)) emit()
@@ -343,5 +367,19 @@ export function createConversationArchive({ directory, namespace = 'default', no
     const hits = retrieve(queriesFor(query, recentMessages), docs, { limit: 6 })
     return packEvidence(hits, render, maxCharacters)
   }
-  return { append, recent, recall, episodes }
+  function excludeContext(chatId, contextId) {
+    if (!validContextId(contextId)) return
+    const value = state(chatId)
+    const next = new Set(readExcludedIds(value.exclusions))
+    if (next.has(contextId)) return
+    next.add(contextId)
+    writeJsonAtomicFsync(value.exclusions, [...next])
+    // Rebuild episode entries on next access, including other cached views that read this alias.
+    for (const cached of cache.values()) {
+      if (!cached.exclusionSources.includes(value.exclusions)) continue
+      cached.excluded.add(contextId)
+      cached.generation = ++generation
+    }
+  }
+  return { append, recent, recall, episodes, excludeContext }
 }

@@ -22,6 +22,7 @@ import { loadConfig, saveConfig, commitConfig, configRevision, normalize, public
 import { quietWindowOf } from './core/time-window.js'
 import { createLogger } from './core/logger.js'
 import { encodeResponse } from './core/http-compress.js'
+import { createReplyStatus } from './core/reply-status.js'
 import { registerSecret, redact } from './core/redact.js'
 import { createOneBotClient } from './onebot/client.js'
 import { createOutbox } from './onebot/outbox.js'
@@ -1087,6 +1088,9 @@ export function apply(ctx, opts = {}) {
           if (dangerGuard.handleReply(`private:${ev.user_id}`, ev.user_id, text)) return
           if (approvalRelay?.handleReply(`private:${ev.user_id}`, ev.user_id, text)) return
         }
+        hub.onMessage(ev).catch((error) => log.error('处理消息出错：', error.message))
+      } else if (ev.message_type === 'group') {
+        // 网关上报的本号群消息（reportSelfMessage）：交给中枢补进群聊上下文，不触发回复
         hub.onMessage(ev).catch((error) => log.error('处理消息出错：', error.message))
       }
     } else if (ev.post_type === 'notice' && ev.notice_type === 'bot_offline') {
@@ -3096,7 +3100,9 @@ export function apply(ctx, opts = {}) {
     const offEvent = gw.onEvent?.((ev) => {
       if (!ev) return
       if (qqOwnershipTransfer && ev.instance === defaultPlatform) return
-      if (ev.type === 'recall' && ev.messageId) {
+      if (ev.type === 'self-sent') {
+        hub?.onGatewaySelfSent?.(ev)
+      } else if (ev.type === 'recall' && ev.messageId) {
         hub?.onGatewayRecall?.(ev.chatId || '', ev.messageId)
       } else if (ev.type === 'native' && ev.name === 'im.message.recalled_v1') {
         const mid = ev.raw?.event?.message_id
@@ -3462,6 +3468,25 @@ export function apply(ctx, opts = {}) {
     getConfig,
   }
   mods = createModules({ ctx, core, getConfig, setConfig, logger, version: VERSION, builtins: BUILTINS, personaMemoryRuntime })
+  const replyStatus = createReplyStatus({ chatOfSession: id => hub.chatOfSession(id), log })
+  mods.listen('reply/status', value => replyStatus.report(value))
+  ctx.effect(() => () => replyStatus.dispose(), 'aurabot: 回复稿件标识')
+  route('/reply-status', async (req, res) => {
+    if (!responseWritable(res)) return
+    const q = query(req)
+    const controller = new AbortController()
+    const disconnect = () => controller.abort()
+    res.once?.('close', disconnect)
+    try {
+      const options = { signal: controller.signal }
+      if (q.startSeq == null && q.endSeq == null) {
+        return { ok: true, statuses: await replyStatus.readSession(q.sessionId, options) }
+      }
+      return { ok: true, status: await replyStatus.read(q.sessionId, q.startSeq, q.endSeq, options) }
+    } finally {
+      res.removeListener?.('close', disconnect)
+    }
+  })
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, identity, resolveOwnerRoute, routeOwner, log: logger.child('bridge'), version: VERSION, apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
@@ -3942,6 +3967,7 @@ export function apply(ctx, opts = {}) {
   // ---------- 盯会话：一轮结束就发回 QQ ----------
   ctx.effect(() => {
     const off = ctx.on('session/event', (session, event) => {
+      try { replyStatus.onEvent(session, event) } catch {}
       try {
         hub.onSessionEvent(session, event)
       } catch (error) {

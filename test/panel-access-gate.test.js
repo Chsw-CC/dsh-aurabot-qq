@@ -71,11 +71,18 @@ test('面板闸：外网来源被 403 拦下（P1-2 回归：看 socket 不看 X
 
 test('面板闸：覆盖所有管理面，不只是 /panel/*（P1-1 回归）', async () => {
   // 这些是首审实测能 200 的核心管理接口，现在必须一起拦
-  const paths = ['/state', '/save', '/logs', '/modules', '/bridge/token', '/commands', '/snowluma/password']
+  const paths = ['/state', '/save', '/logs', '/modules', '/bridge/token', '/commands', '/snowluma/password', '/reply-status?sessionId=unowned']
   for (const p of paths) {
     const r = await fake.call(p, null, {}, '203.0.113.7')
     assert.equal(r.status, 403, `${p} 属于管理面，外网来源必须拒绝`)
   }
+})
+
+test('稿件状态的批量和旧版查询都忽略不属于 Aurabot 的会话', async () => {
+  const batched = await fake.call('/reply-status?sessionId=unowned')
+  assert.deepEqual(batched.json(), { ok: true, statuses: [] })
+  const individual = await fake.call('/reply-status?sessionId=unowned&startSeq=1&endSeq=2')
+  assert.deepEqual(individual.json(), { ok: true, status: null })
 })
 
 test('面板闸：/ext 与 /asset 不受限制（客户端跨机直连的正当通道）', async () => {
