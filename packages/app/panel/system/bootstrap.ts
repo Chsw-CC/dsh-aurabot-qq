@@ -3,8 +3,10 @@ import { browserStatus } from '../../../../src/core/runtime/browser.ts'
 
 const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
 
-export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; reason?: string }>) {
+export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nickname?: string; avatar?: string; reason?: string }>) {
   return rows.map((row) => ({
+    ...(row.nickname && { nickname: row.nickname }),
+    ...(row.avatar && { avatar: row.avatar }),
     platform: row.platform,
     instanceId: row.instance,
     id: row.id,

@@ -172,7 +172,7 @@ test('AurabotPage ready 帧：整树渲染无 ReferenceError/TypeError（抓 dra
   assert.ok(tree && typeof tree === 'object' && tree.type, 'ready 帧要返回元素树')
   const t = text(tree)
   assert.ok(!t.includes('正在读取面板'), 'ready 帧不该还是骨架占位')
-  assert.match(t, /大肥鱼/, 'ready 帧要渲染出面板主体（人格名）')
+  assert.match(t, /机器人账号/, 'ready 帧要渲染账号列表')
   assert.match(t, /总开关/, 'ready 帧要渲染出概览开关区')
 })
 

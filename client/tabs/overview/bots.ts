@@ -126,6 +126,19 @@ function BindOwner({ row, owners, toast, reload }) {
     h(Btn, { small: true, disabled: busy || !owner.trim(), onClick: bind }, busy ? '绑定中…' : '绑定主人'))
 }
 
+export function AccountCards({ rows, go, right }) {
+  return h('section', { className: 'ab-accounts', 'aria-label': '机器人账号' },
+    h('header', null, h('h2', null, '机器人账号'), right),
+    rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
+      const name = row.nickname || row.selfId || row.instanceId || row.platform
+      return h('button', { type: 'button', className: 'ab-account', key: JSON.stringify([row.instanceId, row.platform, row.id]), onClick: () => go('bots') },
+        h('span', { className: 'ab-account-avatar' }, Array.from(name)[0],
+          row.avatar && h('img', { key: row.avatar, src: row.avatar, alt: '', referrerPolicy: 'no-referrer', onError: e => { e.currentTarget.hidden = true } })),
+        h('span', { className: 'ab-account-name' }, h('b', null, name), h('small', null, [row.platform, row.selfId || row.instanceId].filter(Boolean).join(' · '))),
+        h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[row.status]) }), STATUS_TEXT[row.status] || row.status))
+    })) : h(Btn, { small: true, onClick: () => go('bots') }, '添加第一个机器人'))
+}
+
 function BotList({ rows, owners, toast, reload }) {
   const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   if (!rows.length) return h('div', { className: 'ab-muted ab-small' }, '还没有机器人。')

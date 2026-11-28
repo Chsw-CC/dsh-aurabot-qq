@@ -23,11 +23,14 @@ interface ConnectionInfo {
   platform: string
   id: string
   selfId: string
+  nickname?: string
+  avatar?: string
   status: string
   reason?: string
 }
 
 interface Entry {
+  profile?: { nickname?: string; avatar?: string }
   reason?: string
   instance?: string
   platform: string
@@ -83,11 +86,23 @@ export class AdapterRegistry {
       this.failures.delete(instance)
       this.connecting.set(attempt, { instance, platform, signal })
     }
+    let profileRevision = 0
+    const refreshProfile = () => {
+      const current = entry
+      const revision = ++profileRevision
+      if (!current || current.bot.status !== 'online') return
+      void Promise.resolve().then(() => current.bot.getSelf()).then(user => {
+        if (closed || revision !== profileRevision || signal.aborted || !user) return
+        current.profile = { nickname: user.nick || user.name, avatar: user.avatar }
+        this.changed()
+      }).catch(() => {})
+    }
     const connection = await startAdapter(this.deps.bots, spec, config, runtime, {
       platform, wrapBot: this.deps.wrapBot,
       active: () => !signal.aborted,
       statusChanged: reason => {
         if (!entry) return
+        refreshProfile()
         entry.reason = reason ? redact(reason).slice(0, 400) : undefined
         this.changed()
       },
@@ -122,6 +137,7 @@ export class AdapterRegistry {
     }
     entry = { platform, bot, instance, handle, name: spec.name || platform, startedAt: Date.now() }
     this.entries.set(key, entry)
+    refreshProfile()
     this.changed()
     try {
       for (const action of pending.splice(0)) deliver(action)
@@ -146,8 +162,8 @@ export class AdapterRegistry {
   }
 
   connections(): ConnectionInfo[] {
-    const online = [...this.entries.values()].map(({ instance, platform, bot, reason }) => ({
-      instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
+    const online = [...this.entries.values()].map(({ instance, platform, bot, reason, profile }) => ({
+      ...profile, instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
     }))
     const pending = [...this.connecting.values()].filter(row => !row.signal.aborted).map(({ instance, platform }) => ({
       instance, platform, id: '', selfId: '', status: 'connecting',

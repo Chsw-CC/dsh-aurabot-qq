@@ -191,7 +191,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         return [resource(message)]
       }
       case 'user.get':
-        return userOf(String(body.user_id || ''), undefined)
+        return String(body.user_id) === selfId ? botUser : userOf(String(body.user_id || ''), undefined)
       case 'friend.list':
         return [...users.values()]
       case 'guild.get':

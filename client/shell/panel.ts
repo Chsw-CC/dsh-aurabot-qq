@@ -5,8 +5,8 @@ import { NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroup
 import { Btn, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
-import { Connect, avatarSrc, pickAvatar } from '../tabs/chat/connect.ts'
-import { Bots } from '../tabs/overview/bots.ts'
+import { Connect } from '../tabs/chat/connect.ts'
+import { AccountCards, Bots } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
 import { MemoryTab } from '../tabs/memory/memory.ts'
@@ -355,7 +355,7 @@ function AurabotPage() {
         h('div', { className: 'ab-hero' },
           h('div', { className: 'ab-avatar', style: { display: 'grid', placeItems: 'center', fontSize: 34 } }, '🐋'),
           h('div', { className: 'ab-hero-main' },
-            h('h1', null, '大肥鱼'),
+            h('h1', null, 'AuraBot'),
             h('div', { className: 'ab-sub' }, boot && boot.version ? 'Aurabot v' + boot.version + ' · 正在读取面板…' : '正在读取面板…'),
             h('div', { className: 'ab-pills' },
               h('span', { className: 'ab-pill' }, h('i', { className: 'ab-dot' }), bootErr ? '还没就绪' : '读取中'))),
@@ -381,7 +381,6 @@ function AurabotPage() {
   const online = rows.filter((row) => row.stage === 'connected')
   const conn = online.length > 0
   const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: '没有机器人在线' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
-  const persona = st.personas.find((p) => p.id === cfg.persona.current)
   const props = { st, boot, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
@@ -453,19 +452,10 @@ function AurabotPage() {
         curTab.id === 'overview' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
           h('label', { className: 'ab-switch-row' }, h('span', null, '总开关'), h(Switch, { on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
-      curTab.id !== 'overview' ? null : h('div', { className: 'ab-hero' },
-        h('button', { type: 'button', className: 'ab-avatar-btn', title: '点击换头像', onClick: () => pickAvatar(toast, reload) }, h('img', { className: 'ab-avatar', src: avatarSrc(st), alt: '头像' }), h('span', { className: 'ab-avatar-tip' }, '换头像')),
-        h('div', { className: 'ab-hero-main' },
-          h('h1', null, '大肥鱼'),
-          h('div', { className: 'ab-sub' }, [persona?.name || '默认人格', st.mood.label].filter(Boolean).join(' · ')),
-          h('div', { className: 'ab-pills' },
-            h('span', { className: 'ab-pill' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
-            h('span', { className: 'ab-pill' }, `机器人 ${online.length}/${rows.length} 在线`),
-            h('span', { className: 'ab-pill' }, 'Aurabot v' + st.version),
-            lastSyncAt ? h('span', { className: 'ab-pill', title: '面板状态上次成功刷新的时间' }, '状态 ' + timeAgo(lastSyncAt)) : null)),
-        h('div', { className: 'ab-hero-side' },
-          h('div', { className: 'ab-switch-row' }, h('span', null, '总开关'), h(Switch, { on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })),
-          h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '调试日志'), h(Switch, { on: cfg.debug, onChange: (v) => toggleRun('debug', v), title: '开：日志页显示 debug 级别的输出；关：只显示 info / warn / error' })))),
+      curTab.id === 'overview' && h(AccountCards, { rows, go, right: h('div', { className: 'ab-account-controls' },
+        lastSyncAt ? h('small', { className: 'ab-muted' }, timeAgo(lastSyncAt) + '更新') : null,
+        h('label', null, '总开关', h(Switch, { on: cfg.enabled, title: '总开关', onChange: v => quickToggle('enabled', v) })),
+        h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
         h('h2', { className: 'ab-view-title' }, curTab.label),

@@ -100,6 +100,32 @@ export const consoleTheme = `
 .ab-root .ab-toast{animation:ab-toast .34s var(--ab-spring) both}
 @keyframes ab-toast{from{opacity:0;transform:translate(-50%,10px) scale(.96)}to{opacity:1}}
 .ab-root .ab-savebar{animation:ab-enter .3s var(--ab-ease) both;backdrop-filter:saturate(1.6) blur(14px)}
+.ab-accounts{padding:16px 20px;border:1px solid var(--ab-hair);border-radius:14px;background:var(--ab-card)}
+.ab-accounts header,.ab-account-controls,.ab-account-controls label,.ab-account-status{display:flex;align-items:center;gap:8px}
+.ab-accounts header{justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+.ab-accounts h2{font-size:17px;margin:0}
+.ab-account-controls{flex-wrap:wrap;gap:14px;font-size:12px;color:var(--ab-sub)}
+.ab-account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+.ab-account{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--ab-hair);border-radius:11px;background:var(--ab-card-2);color:inherit;text-align:left;cursor:pointer;font:inherit}
+.ab-account:hover{border-color:var(--ab-sea)}
+.ab-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;overflow:hidden;background:var(--ab-accent-wash);color:var(--ab-deep);font-size:18px}
+.ab-account-avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ab-account-name{display:grid;min-width:0;flex:1}
+.ab-account-name>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-account small,.ab-account-status{font-size:12px;color:var(--ab-sub)}
+.ab-message-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.ab-message-stat{padding:14px 18px;border:1px solid var(--ab-hair);border-radius:12px;background:var(--ab-card)}
+.ab-message-stat>span,.ab-message-stat summary>span{display:block;color:var(--ab-sub);font-size:13px}
+.ab-message-stat strong,.ab-usage-total strong{display:block;font-size:28px;line-height:1.35;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.ab-root .ab-message-stat summary{display:block;position:relative}
+.ab-root .ab-message-stat summary:before{position:absolute;right:0;top:45%}
+.ab-message-stat dl{display:grid;grid-template-columns:1fr auto;gap:6px;margin:12px 0 0;border-top:1px solid var(--ab-hair);padding-top:10px}
+.ab-message-stat dd{margin:0}
+.ab-usage-total{display:flex;align-items:baseline;gap:7px;margin-top:14px}
+.ab-range-dates{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:var(--ab-sub);margin:12px 0}
+.ab-range-dates label{display:grid;gap:2px;padding:5px 10px;background:var(--ab-card-2);border:1px solid var(--ab-hair);border-radius:9px;font-size:11px}
+.ab-range-dates input{font:inherit;font-size:14px;color:var(--ab-ink);background:transparent;border:0;max-width:100%}
+.ab-range-dates label:focus-within{outline:2px solid var(--ab-sea)}
 .ab-list{display:grid}
 .ab-list-row{display:flex;align-items:center;gap:12px;padding:10px 2px;border-bottom:1px solid var(--ab-hair)}
 .ab-list-row:last-of-type{border-bottom:0}

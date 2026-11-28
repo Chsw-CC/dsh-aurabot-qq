@@ -117,7 +117,7 @@ export class OneBotBot extends Bot {
     const info = await this.callApi('get_login_info')
     const id = String(info?.user_id ?? this.selfId)
     if (id) this.setSelfId(id)
-    return { id, name: String(info?.nickname ?? ''), raw: info }
+    return { id, name: String(info?.nickname ?? ''), avatar: id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=100' : undefined, raw: info }
   }
 
   async getUser(userId: string): Promise<User> {

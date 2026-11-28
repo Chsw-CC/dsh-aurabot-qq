@@ -54,5 +54,9 @@ export function createStats ({ file, log }) {
     schedule()
   }
 
-  return { get value () { return value }, bump, save }
+  return { get value () {
+    const today = new Date().toDateString()
+    if (value.day !== today) value = empty(today)
+    return value
+  }, bump, save }
 }
