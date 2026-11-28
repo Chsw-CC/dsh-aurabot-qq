@@ -60,6 +60,7 @@ import { createModules, API_VERSION } from '../../src/core/module/index.ts'
 import { createCommunity } from '../../src/core/module/market/community.ts'
 import { createApprovalRelay } from '../../src/security/approval.ts'
 import { captureSystemPrompt } from '../../src/security/leak-guard.ts'
+import { applyPendingReset } from './backup/reset.ts'
 import { applyPendingRestore, pendingModules, setPendingModules } from './backup/backup.ts'
 import { cleanText } from '../../src/core/support/util/text.ts'
 import { createBridge } from '../../src/core/runtime/bridge.ts'
@@ -90,9 +91,11 @@ export function isChatSession(hub, session) {
 }
 
 export function apply(ctx) {
+  const previousData = applyPendingReset()
   const debugSwitch = { on: false }
   const logger = createLogger({ dsh: ctx, debugEnabled: () => debugSwitch.on })
   const log = logger.child('core')
+  if (previousData) log.info('数据已重置，原目录已归档：' + previousData)
   ensureDevBuild(log)
   const bootId = randomUUID()
   // 核心配置与面板路由就绪前，三条轻量 GET（/panel/bootstrap|pulse|config）回 503 BOOTSTRAPPING。
@@ -330,8 +333,8 @@ export function apply(ctx) {
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
-  registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
-  registerBootstrap({ getConfig, connections: () => adapterRegistry.connections(), mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
+  const configuredConnections = registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
 
@@ -496,7 +499,7 @@ export function apply(ctx) {
       startedAt: STARTED_AT,
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),
-      connections: connectionRows(Boolean(cfg.enabled), adapterRegistry.connections()),
+      connections: connectionRows(Boolean(cfg.enabled), configuredConnections()),
       faceMaps: adapterRegistry.connections().filter(row => row.status === 'online' && mods?.services.has(faceService(row.platform, row.instance))).map(row => {
         const [moduleId, instance] = row.instance.split('@')
         return { label: row.nickname || row.selfId || row.id, platform: row.platform, route: '/ext/' + moduleId + (instance ? '/i/' + instance : '') + '/faces' }

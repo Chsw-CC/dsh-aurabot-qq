@@ -9,6 +9,7 @@ interface CatalogOptions {
   errors: ReadonlyMap<string, ModuleError>
   routes: ReadonlyMap<string, { id: string }>
   userSeen: ReadonlyMap<string, unknown>
+  installed: ReadonlyMap<string, UserModule>
   discover: () => UserModule[]
   isUserOn: () => boolean
   routesAtRoot: (id: string) => boolean
@@ -24,6 +25,7 @@ export function createModuleCatalog({
   errors,
   routes,
   userSeen,
+  installed,
   discover,
   isUserOn,
   routesAtRoot,
@@ -146,11 +148,10 @@ export function createModuleCatalog({
   function summarizeModules() {
     const instances = instancesByModule()
     const liveIds = [...live.values()].map((rec) => rec.moduleId)
-    const users = new Map(discover().map(source => [source.id, source]))
-    const ids = new Set([...builtinDefs.keys(), ...users.keys(), ...userSeen.keys(), ...liveIds])
+    const ids = new Set([...builtinDefs.keys(), ...installed.keys(), ...userSeen.keys(), ...liveIds])
     const modules = [...ids].sort().map((id) => {
       const b = builtinDefs.get(id)
-      const u = users.get(id)
+      const u = installed.get(id)
       const seen = u || userSeen.get(id)
       const rec = live.get(id)
       const instanceRecs = instances.get(id) ?? []

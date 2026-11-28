@@ -426,7 +426,8 @@ function AurabotPage() {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
     return m.tab
   }
-  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:') && !(m.kind === 'adapter' && draft.modules?.[m.id]?.baseDisabled)).map((m) => ({
+  const accounts = new Set((st.connections || []).map(row => row.instanceId))
+  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
     label: m.name,
     ext: m.id,
@@ -478,6 +479,14 @@ function AurabotPage() {
   return h('div', { className: 'ab-root' },
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
+        remove: async m => {
+          if (dirty) return toast('请先保存或撤销当前更改', 'err')
+          const instance = m.instance ? m.id + '@' + m.instance : m.id
+          if (!window.confirm('删除适配器实例 ' + instance + ' 并断开这个机器人？')) return
+          const result = await post('/panel/connect/remove', { instance })
+          if (!result.ok) return toast(result.message, 'err')
+          await reload(); await loadConfigDraft(); go('bots'); toast('机器人已移除', 'ok')
+        },
         add: async m => {
           if (dirty) return toast('请先保存或撤销当前更改', 'err')
           const result = await post('/modules/instance/copy', { id: m.id, instance: m.instance })

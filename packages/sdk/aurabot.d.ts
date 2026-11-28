@@ -579,6 +579,7 @@ export interface Ctx {
   emit(event: string, ...args: any[]): void
   on(event: 'message', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void
+  /** before-send 监听器返回 false 时取消本次发送。 */
   on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown): () => void
   on(event: NoticeName, fn: (notice: PlatformNotice) => unknown): () => void
   on(event: string, fn: (...args: any[]) => unknown): () => void

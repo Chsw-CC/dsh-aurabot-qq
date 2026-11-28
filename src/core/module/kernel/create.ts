@@ -30,7 +30,7 @@ import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
 import { INSTANCE_RE, STABLE_ROUTES, BUILTIN_DIR, API_VERSION, instanceKey, stampOfTarget, SNAP, scanUser, userDir, ID_RE, idDir } from '../loader.ts'
-import type { ModuleDef, ModuleRecord, ModuleError } from '../loader.ts'
+import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 export * from './util.ts'
 import { createApi } from './api.ts'
@@ -48,8 +48,11 @@ import { ServiceError, ServiceRegistry } from '../../service/registry.ts'
 export function createModules({ ctx, core, getConfig, setConfig, logger, version, builtins, personaMemoryRuntime, deliverModule = undefined, chatLog = undefined, initialServices = {} }) {
   const log = logger.child('modules')
   const importer = createImporter(userDir())
-  const builtinDefs = new Map<string, ModuleDef>((builtins as ModuleDef[]).map((d) => [d.id, d]))
+  const builtinDefs = new Map<string, ModuleDef>((builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]))
   const fields = new Map<string, SettingsField[]>()
+  for (const [id, def] of builtinDefs) {
+    if (isSchema(def.config)) fields.set(id, def.config.toSettings())
+  }
   const definitions = new Map<string, ModuleDef>()
   const live = new Map<string, ModuleRecord>() // id → 运行中的模块（见 start）
   const errors = new Map<string, ModuleError>() // id → { message, at }  启动失败 / 加载失败
@@ -78,7 +81,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id] })
   const isEnabled = (id) => modCfg(id).enabled !== false
   const isUserOn = () => !getConfig().safeMode
-  const adapterCatalog = createAdapterCatalog(builtinDefs, live, isUserOn, id => Boolean(modCfg(id).useBuiltin))
+  const installed = new Map<string, UserModule>()
+  const adapterCatalog = createAdapterCatalog(builtinDefs, live, installed, isUserOn, id => Boolean(modCfg(id).useBuiltin))
   const instancesOf = (id) => {
     // 实例配置和插件设置放在一起（ext.<id>.instances），不是 modules.<id>（那个只管启停）
     const raw = getConfig().ext?.[id]?.instances
@@ -110,7 +114,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
 
   const probes = serviceHealth(live, getConfig)
-  const { status, summarizeModules } = createModuleCatalog({ serviceState: probes.state, live, errors, routes, userSeen, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+  const { status, summarizeModules } = createModuleCatalog({ serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
   const { buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, log, note)
@@ -397,6 +401,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let knownPackages = ''
   async function syncPass() {
     const discovered = scanUser()
+    installed.clear()
+    for (const source of discovered) installed.set(source.id, source)
     const inventory = JSON.stringify(discovered.map(source => source.id).sort())
     if (inventory !== knownPackages) { knownPackages = inventory; bumpNavigation() }
     const users = isUserOn() ? discovered : []

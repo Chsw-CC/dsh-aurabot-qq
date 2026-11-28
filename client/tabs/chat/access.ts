@@ -232,6 +232,30 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   )
 }
 
+function ResetData({ toast }) {
+  const [pending, setPending] = useState(false)
+  const [confirming, setConfirming] = useState(false)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { get('/data/reset').then(r => setPending(Boolean(r.pending))).catch(() => toast('读取数据重置状态失败', 'err')) }, [])
+  const submit = async cancel => {
+    setBusy(true)
+    try {
+      const r = await post('/data/reset', cancel ? { cancel: true } : { confirmation: text })
+      if (!r.ok) return toast(r.message, 'err')
+      setPending(r.pending); setConfirming(false); setText('')
+      toast(r.pending ? '重启 AuraBot 后生效' : '已取消重置', 'ok')
+    } catch { toast('重置请求失败，请刷新后查看状态', 'err') } finally { setBusy(false) }
+  }
+  return h(Card, { title: '重置全部数据', desc: '下次启动 AuraBot 时重新初始化账号、插件、配置、人格、记忆和聊天记录。原数据目录整体归档在同级目录，外部工作区保留。' },
+    pending ? h(Row, { label: '等待重启 AuraBot' }, h(Btn, { disabled: busy, onClick: () => submit(true) }, '取消重置'))
+      : confirming ? h(Row, { label: '输入「重置全部数据」以确认' },
+        h('input', { className: 'ab-input', autoFocus: true, 'aria-label': '重置确认文字', value: text, onChange: e => setText(e.target.value) }),
+        h(Btn, { kind: 'ghost', onClick: () => { setConfirming(false); setText('') } }, '取消'),
+        h(Btn, { kind: 'danger', disabled: busy || text !== '重置全部数据', onClick: () => submit(false) }, '确认重置'))
+      : h(Btn, { kind: 'danger', onClick: () => setConfirming(true) }, '重置全部数据'))
+}
+
 function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
   const netInput = (key, fallback) => h('input', { className: 'ab-input sm', type: key === 'host' ? 'text' : 'number', 'aria-label': { host: '监听地址', portStart: '起始端口', portEnd: '结束端口' }[key], value: draft.consoleNetwork?.[key] ?? fallback,
     onChange: e => setDraft(setPath(draft, 'consoleNetwork.' + key, key === 'host' || !e.target.value ? e.target.value : Number(e.target.value))) })
@@ -286,6 +310,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
     ),
     h(WhitelistLevel, { draft, setDraft }),
     h(CommandList, { st, go }),
+    h(ResetData, { toast }),
   )
 }
 

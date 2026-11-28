@@ -22,6 +22,8 @@ function record(value: unknown): Data {
 }
 const fail = (message: string) => ({ ok: false, message })
 export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError }: Options) {
+  let catalogRevision = -1
+  let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
     const rows = adapterRegistry.connections()
     for (const { instance, reason } of mods.failedAdapters()) {
@@ -29,7 +31,12 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
         rows.push({ instance, platform: '', id: '', selfId: '', status: 'error', reason: redact(reason).slice(0, 400) })
     }
     const cfg = getConfig()
-    for (const adapter of mods.adapterCatalog.list()) {
+    const revision = mods.navigationRevision()
+    if (catalogRevision !== revision) {
+      catalog = mods.adapterCatalog.list()
+      catalogRevision = revision
+    }
+    for (const adapter of catalog) {
       const base = record(cfg.ext[adapter.id])
       const instances = Array.isArray(base.instances) ? base.instances.map(record) : []
       const enabled = cfg.modules[adapter.id]?.enabled
@@ -161,4 +168,5 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const bot = connections().find((b) => b.instance === key && (!b.platform || b.platform === platform))
     return { ok: true, state: bot?.status || 'waiting', instance: key, platform }
   })
+  return connections
 }

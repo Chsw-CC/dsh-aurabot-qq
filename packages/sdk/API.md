@@ -195,7 +195,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | --- | --- |
 | `before-parse` | 解析入站消息前按注册顺序调用，可异步替换 `draft.elements` |
 | `message` | 指令和中间件之前收到 `Session` |
-| `before-send` | 参数含 `bot`、`target`、`elements`；返回 `true` 取消此次发送 |
+| `before-send` | 参数含 `bot`、`target`、`elements`；返回 `false` 取消此次发送，未返回值时继续 |
 | `send` | 发送成功后；平台返回消息 ID 时写入 `messageId`，拆成多条时每个 ID 触发一次 |
 | `guild-member-added / removed / updated` | 成员变更，带 `botId`、`guildId`、`userId` 与平台资源 `data` |
 | `friend-request / guild-request / guild-member-request` | 好友、邀请或入群申请，附言在 `data.message` |

@@ -12,6 +12,9 @@ export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig
   function state(id: string) {
     const rec = live.get(id)
     if (!Object.hasOwn(sections, id) && rec?.def?.kind !== 'service' && typeof rec?.exports?.testService !== 'function') return undefined
+    if (typeof rec?.exports?.serviceReady === 'function') {
+      try { return rec.exports.serviceReady() ? 'ready' : 'failed' } catch { return 'failed' }
+    }
     const result = rec && probes.get(rec)
     return result && result.settings === snapshot(id) ? result.status : 'untested'
   }

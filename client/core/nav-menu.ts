@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from './ui/react.ts'
 import { h } from './ui/ui.ts'
 
-export function useNavMenu({ select, rename, add, toast }) {
+export function useNavMenu({ select, rename, add, remove, toast }) {
   const [menu, setMenu] = useState(null)
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState('')
@@ -80,6 +80,7 @@ export function useNavMenu({ select, rename, add, toast }) {
       action(menu.plugin ? '跳转到插件配置项' : '打开全局设置', () => select({ id: menu.plugin?.tab || 'global' })),
     ] : [
       renameButton,
+      menu.plugin?.kind === 'adapter' && action('删除此适配器', () => remove(menu.plugin)),
       menu.plugin?.reusable && action('复制配置', () => { select({ id: menu.plugin.tab }); add(menu.plugin) }),
     ]))
   return { events, content }

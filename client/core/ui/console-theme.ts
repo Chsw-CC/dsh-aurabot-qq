@@ -1,19 +1,19 @@
 export const consoleTheme = `
 .ab-root{
-  --ab-bg:light-dark(#edf0f5,#171b25);
+  --ab-bg:light-dark(#f6f4fb,#171b25);
   --ab-canvas:var(--ab-bg);
   --ab-card:light-dark(#fff,#232836);
   --ab-card-2:light-dark(#f5f7fa,#2a3040);
-  --ab-ink:light-dark(#364159,#e2e7f2);
+  --ab-ink:light-dark(#3d3951,#e2e7f2);
   --ab-text:var(--ab-ink);
-  --ab-sub:light-dark(#586780,#b3bdd1);
-  --ab-dim:light-dark(#69788e,#99a7c0);
-  --ab-sea:light-dark(#087da8,#67d3ff);
-  --ab-deep:light-dark(#096184,#a5e5fa);
-  --ab-accent-wash:light-dark(#e4f4fb,#193c50);
+  --ab-sub:light-dark(#645c72,#b3bdd1);
+  --ab-dim:light-dark(#70697b,#99a7c0);
+  --ab-sea:light-dark(#7451a7,#67d3ff);
+  --ab-deep:light-dark(#60418f,#a5e5fa);
+  --ab-accent-wash:light-dark(#eee7fa,#193c50);
   --ab-rail:var(--ab-card);
-  --ab-hair:light-dark(#d9dfeb,#384253);
-  --ab-hair-2:light-dark(#c2ccdc,#546177);
+  --ab-hair:light-dark(#e3deeb,#384253);
+  --ab-hair-2:light-dark(#cfc6dc,#546177);
   --ab-line:var(--ab-hair);
   --ab-line-2:var(--ab-hair-2);
   --ab-lift:0 2px 7px rgb(25 42 67 / .055);
@@ -217,7 +217,9 @@ export const consoleTheme = `
   .ab-root .ab-plugin-controls>.ab-btn.danger{justify-content:center}
   .ab-root .ab-plugin-controls>input,.ab-root .ab-plugin-controls>.ab-small{grid-column:1/-1}
   .ab-root .ab-field-reset{width:38px;height:38px}
-  .ab-root .ab-plugin-controls>label{font-size:12px}
+  .ab-root .ab-plugin-controls>label{font-size:12px;order:-2}
+  .ab-root .ab-plugin-controls>.ab-reset-picker{order:-1}
+  .ab-root .ab-plugin-controls>.ab-btn{min-height:36px;justify-content:center}
   .ab-root .ab-plugin-controls>.ab-reset-picker,.ab-root .ab-plugin-controls>label,.ab-root .ab-plugin-controls>.ab-btn.danger{min-height:40px}
   .ab-topbar{position:static;min-height:38px;margin:0;padding:0 2px;background:transparent}
   .ab-topbar:not(:has(.ab-switch-row)){display:none}
@@ -273,7 +275,33 @@ export const consoleTheme = `
   .ab-root .ab-chat-settings .ab-grp-row>.ab-row,.ab-root .ab-card .ab-row{display:flex;flex-direction:column;align-items:stretch;gap:7px;text-align:left}
   .ab-root .ab-card .ab-row>.ab-label{flex:0 0 auto;width:100%;align-self:stretch;box-sizing:border-box;text-align:left}
   .ab-root .ab-chat-settings .ab-grp-row>.ab-row>.ab-ctl,.ab-root .ab-card .ab-row>.ab-ctl{width:100%;flex:none;align-self:stretch;justify-content:flex-start}
-  .ab-root .ab-card .ab-setting-actions{width:100%;justify-content:space-between}
+  .ab-root .ab-card .ab-row .ab-setting-actions{width:100%;justify-content:space-between}
+  .ab-root .ab-card>.ab-flex>.ab-setting-actions{width:auto;margin-left:auto;flex:none}
+}
+
+.ab-root .ab-brand{display:flex;align-items:center;gap:10px;font-size:20px;letter-spacing:-.04em}
+.ab-brand svg{box-sizing:content-box;padding:6px;border-radius:12px;background:var(--ab-accent-wash);color:var(--ab-sea)}
+.ab-root .ab-content{container:ab-content / inline-size}
+.ab-root .ab-card{border-radius:16px;box-shadow:0 2px 8px color-mix(in srgb,var(--ab-ink) 4%,transparent)}
+.ab-root .ab-card>h3{letter-spacing:-.02em}
+.ab-root .ab-tree-head svg:first-child{stroke:var(--ab-sea)}
+.ab-root .ab-tree-item[aria-current=page]{color:var(--ab-deep);background:var(--ab-accent-wash);border-color:transparent}
+.ab-root .ab-preference-rows{display:grid}
+.ab-root .ab-preference-rows>.ab-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:12px 22px;padding:14px 0}
+.ab-root .ab-preference-rows>.ab-row>.ab-label{padding:0;min-width:0;width:auto}
+.ab-root .ab-preference-rows .ab-label small{max-width:60ch;line-height:1.55}
+.ab-root .ab-preference-rows>.ab-row>.ab-ctl{min-width:0;width:auto;justify-content:flex-end;gap:7px}
+.ab-root .ab-stat{background:var(--ab-card-2);border-color:transparent;box-shadow:none}
+.ab-memory-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+@container ab-content (max-width:520px){
+  .ab-root .ab-memory-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ab-memory-stats>.ab-stat:last-child{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .ab-memory-stats>.ab-stat:last-child .l{order:-1}
+}
+.ab-root .ab-stat .n{color:var(--ab-deep)}
+@container ab-content (max-width:720px){
+  .ab-root .ab-preference-rows>.ab-row{grid-template-columns:minmax(0,1fr);gap:8px}
+  .ab-root .ab-preference-rows>.ab-row>.ab-ctl{justify-content:flex-start}
 }
 @media(prefers-reduced-motion:reduce){
   .ab-root *,.ab-root *::before,.ab-root *::after,.ab-drawer::backdrop{animation:none!important;transition:none!important}

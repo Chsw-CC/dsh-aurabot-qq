@@ -177,6 +177,11 @@ const sortMarketModules = (list, mode) => {
   return arr
 }
 
+const marketCategory = m => m.kind === 'adapter' ? 'adapter' : m.category
+const marketName = m => marketCategory(m) === 'adapter'
+  ? 'Adapter-' + String(m.name || m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
+  : m.name
+
 function Market({ st, toast, reload, go }) {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState('')
@@ -277,12 +282,12 @@ function Market({ st, toast, reload, go }) {
   const stats = (data && data.downloads) || {}
   const counts = { all: list.length, installed: list.filter((m) => m.installed).length, update: list.filter((m) => m.update).length }
   const word = q.trim().toLowerCase()
-  const cats = [...new Set(['adapter', ...list.map((m) => m.category).filter(Boolean)])]
+  const cats = [...new Set(['adapter', ...list.map(marketCategory).filter(Boolean)])]
   // 安装量只能从 GitHub 读，读不到时热度排序不可用；最新发布/最近更新不受影响
   const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
   const timeMode = effectiveSort === 'latest' || effectiveSort === 'updated' ? effectiveSort : ''
-  const filtered = list.filter((m) => (!cat || m.category === cat) && (show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update)) && (!word || (m.name + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(word)))
+  const filtered = list.filter((m) => (!cat || marketCategory(m) === cat) && (show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update)) && (!word || (marketName(m) + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(word)))
   const shown = sortMarketModules(filtered, effectiveSort)
   const missingTimes = timeMode ? shown.filter((m) => !marketTimeOf(m, timeMode)).length : 0
   const dateTextOf = (m) => { const t = marketTimeOf(m, timeMode || 'latest'); return t ? new Date(t).toISOString().slice(0, 10) : '' }
@@ -297,15 +302,15 @@ function Market({ st, toast, reload, go }) {
     const settings = m.installed ? openSettings(m) : null
     const note = [m.delisted ? '已从市场下架' : '', m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
     const url = repoUrl(m)
+    const displayName = marketName(m)
     const title = url
-      ? h('a', { href: url, target: '_blank', rel: 'noreferrer', title: '打开仓库主页', style: { color: 'inherit', textDecoration: 'none' } }, m.name)
-      : m.name
+      ? h('a', { href: url, target: '_blank', rel: 'noreferrer', title: '打开仓库主页', style: { color: 'inherit', textDecoration: 'none' } }, displayName)
+      : displayName
     return h('div', { key: m.id, className: 'ab-card', style: { display: 'flex', flexDirection: 'column' } },
       h('h3', null, title, m.update ? h('span', { className: 'ab-badge' }, '可更新') : null),
       h('div', { className: 'ab-small ab-muted' }, 'v' + (m.installed || m.version) + (m.update ? ' → v' + m.version : '')
-        + (m.kind === 'adapter' ? ' · 适配器' : '')
         + (Number(m.api) >= 2 ? ' · 接口 v2' : '')
-        + (CATEGORY_LABEL[m.category] ? ' · ' + CATEGORY_LABEL[m.category] : '')
+        + (CATEGORY_LABEL[marketCategory(m)] ? ' · ' + CATEGORY_LABEL[marketCategory(m)] : '')
         + (m.author ? ' · ' + m.author : '') + (m.license ? ' · ' + m.license : '')),
       canHot ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 2 } }, '下载 ' + num(m.downloads) + ' 次' + (m.delisted ? '' : ' · 含更新')) : null,
       timeMode && dateTextOf(m) ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 2 } }, (timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)) : null,
@@ -464,9 +469,11 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
     field: s, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
     onChange: value => setSettings({ [s.key]: value }),
   })
+  const visible = (m.settings || []).filter(s => fieldVisible(s, draftSettings))
   return h('div', { className: 'ab-grid' },
-    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : '插件配置', desc: m.description, right: embedded && h('code', null, m.id) },
-      (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
+    (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : '插件配置', desc: m.description, right: embedded && h('code', null, m.id) },
+      !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
+      visible.map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint !== s.label ? s.hint : undefined }, field(s))),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }

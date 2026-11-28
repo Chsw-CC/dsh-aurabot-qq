@@ -6,6 +6,7 @@ import { namedModuleDef, type ModuleDef } from '../src/core/module/loader.ts'
 import * as satoriPlugin from './adapters/satori/src/plugin.ts'
 import * as outboundFilter from './modules/outbound-filter/index.ts'
 import * as llm from './modules/llm/index.ts'
+import * as browser from './modules/browser/index.ts'
 import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
 import * as chat from './modules/chat/index.ts'
@@ -27,6 +28,7 @@ import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
+  ['browser', browser],
   ['outbound-filter', outboundFilter],
   ['llm', llm],
   ['persona', persona],

@@ -1,3 +1,4 @@
+import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
@@ -8,6 +9,19 @@ import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/
 
 export function registerConfigRoutes({ bootId, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
+
+  route('/data/reset', async req => {
+    if (req.method === 'GET') return { ok: true, pending: resetPending() }
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const body = await readBody(req)
+    if (body?.cancel === true) cancelReset()
+    else {
+      if (body?.confirmation !== '重置全部数据') return { ok: false, message: '请输入完整确认文字' }
+      scheduleReset()
+    }
+    log.info(resetPending() ? '已预约重置全部数据' : '已取消数据重置')
+    return { ok: true, pending: resetPending() }
+  })
 
   // JSON Pointer（RFC 6901）小工具：保存回执按 /voice/enabled 这类路径逐字段确认（方案 §2.2）。
   const pointerGet = (obj, pointer) =>

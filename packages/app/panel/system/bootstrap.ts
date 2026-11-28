@@ -1,7 +1,6 @@
 import { cpus, freemem, totalmem } from 'node:os'
 import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 import { configRevision, publicConfig } from '../../../../src/core/config/index.ts'
-import { browserStatus } from '../../../../src/core/runtime/browser.ts'
 
 const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
 
@@ -100,7 +99,7 @@ export function registerBootstrap({
   })
   // 本机找到的浏览器：扫码登录 B 站 / 网易云时用，面板「浏览器」页展示
   route('/panel/browser', async () => {
-    return { ok: true, ...browserStatus() }
+    return { ok: true, ...(mods.use('browser')?.status() ?? { found: false, candidates: [], message: '浏览器插件已停用' }) }
   })
   route('/panel/config', async (req, res) => {
     if (bootstrapping(res)) return

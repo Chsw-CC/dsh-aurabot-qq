@@ -36,7 +36,10 @@ export function createModuleEvents(note: Note) {
     }
   }
   async function claim(event: string, ...args: unknown[]) {
-    for (const item of subscriptions.get(event) ?? []) if (await invoke(item, event, args)) return true
+    for (const item of subscriptions.get(event) ?? []) {
+      const result = await invoke(item, event, args)
+      if (event === 'before-send' ? result === false : Boolean(result)) return true
+    }
     return false
   }
   async function filter<T>(event: string, value: T, ...args: unknown[]) {

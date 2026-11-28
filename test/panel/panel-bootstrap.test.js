@@ -30,7 +30,7 @@ before(async () => {
   // 保证「轻量 GET 无探测」的断言干净——有探测也打不出去，但配合 fetch 计数一起验。
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
-    setupDone: true,
+    modules: { 'broken-mod': { enabled: true } },
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerName: '主人',
     allow: { private: [OWNER], groups: [] },
@@ -217,7 +217,7 @@ test('保存回执：值相同 → unchangedPaths + 版本不递增（不重复�
 
 test('保存回执：校验失败 → committed/unchanged 都是空数组 + 当前版本', async () => {
   const revBefore = (await jsonOf('/panel/pulse')).configRevision
-  const r = (await fake.call('/save', { memory: { passiveGroups: '不是群号' } })).json()
+  const r = (await fake.call('/save', { memory: { passiveGroups: ['channel/../other'] } })).json()
   assert.equal(r.ok, false)
   assert.equal(r.code, 'invalid_passive_groups')
   assert.deepEqual(r.committedPaths, [], '校验失败不能有任何 committedPaths')
@@ -318,7 +318,7 @@ test('首屏摘要只读取内存，不触发插件发现或工具构造', async
   const record = {key:'example',moduleId:'example',source:'user',def,tools:[forbidden]}
   const catalog = createModuleCatalog({
     live: new Map([[record.key,record]]), errors:new Map(), routes:new Map(), userSeen:new Map(),
-    builtinDefs:new Map(), discover:forbidden, isUserOn:()=>true, routesAtRoot:()=>false,
+    builtinDefs:new Map(), installed:new Map(), discover:forbidden, isUserOn:()=>true, routesAtRoot:()=>false,
     modCfg:()=>({}), revision:()=>7,
   })
   const summary = catalog.summarizeModules()

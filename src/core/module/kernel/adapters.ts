@@ -1,4 +1,4 @@
-import { scanUser, type ModuleDef, type ModuleRecord } from '../loader.ts'
+import type { UserModule, ModuleDef, ModuleRecord } from '../loader.ts'
 import { isSchema, type SettingsField } from '../../config/shape/schema.ts'
 import { normalizePluginEdit } from './settings.ts'
 import type { RawConfig } from '../../config/state/shared.ts'
@@ -19,12 +19,13 @@ function describe(def: ModuleDef) {
 export function createAdapterCatalog(
   builtins: ReadonlyMap<string, ModuleDef>,
   live: ReadonlyMap<string, ModuleRecord>,
+  installed: ReadonlyMap<string, UserModule>,
   allowUser: () => boolean,
   useBuiltin: (id: string) => boolean,
 ) {
   function candidates() {
     return allowUser()
-      ? scanUser().filter((source) => !(builtins.has(source.id) && useBuiltin(source.id)))
+      ? [...installed.values()].filter((source) => !(builtins.has(source.id) && useBuiltin(source.id)))
       : []
   }
   function list() {

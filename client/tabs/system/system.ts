@@ -222,10 +222,16 @@ function Backup({ toast, st }) {
 
 /** 浏览器：需要浏览器的功能（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）走哪个浏览器。 */
 
-function Browser({ draft, setDraft }) {
+function Browser({ draft, setDraft, st }) {
+  const plugin = st.modules?.find(m => m.id === 'browser')
   const on = (draft.browser && draft.browser.useDshSidebar) === true
   const [found, setFound] = useState(null)
-  useEffect(() => { get('/panel/browser').then(setFound).catch(() => setFound({ found: false, candidates: [], message: '读取失败' })) }, [])
+  useEffect(() => {
+    let active = true
+    get('/panel/browser').then(status => { if (active) setFound(status) })
+      .catch(() => { if (active) setFound({ found: false, candidates: [], message: '读取失败' }) })
+    return () => { active = false }
+  }, [plugin?.running, plugin?.serviceState])
   const list = (found && found.candidates) || []
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '本机浏览器', desc: '需要浏览器的功能默认用 puppeteer-finder 找到的本机 Chrome / Edge，每个功能独立窗口、独立登录资料。' },

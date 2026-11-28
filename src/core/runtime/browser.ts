@@ -20,8 +20,8 @@ export function findBrowsers(refresh = false): BrowserCandidate[] {
 
 export function findBrowser(refresh = false) { return findBrowsers(refresh)[0]?.path ?? null }
 
-export function browserStatus() {
-  const candidates = findBrowsers()
+export function browserStatus(refresh = false) {
+  const candidates = findBrowsers(refresh)
   return { found: Boolean(candidates.length), path: candidates[0]?.path || '', candidates,
     message: candidates.length ? '' : '请在本机安装 Chrome 或 Edge，也可用 AURABOT_BROWSER 指定可执行文件。' }
 }
