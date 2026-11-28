@@ -363,7 +363,7 @@ type MemoryConfig = Replace<typeof DEFAULTS.memory, {
 export type AurabotConfig = Replace<typeof DEFAULTS, {
   communityMigrated: Record<string, string>
   /** 主人授权修订号：只有落盘的权威配置才带，用来判「换了主人」。 */
-  ownerAuthorization?: { owner: string; revision: string }
+  ownerAuthorization?: { scopeHash: string; revision: string }
   group: GroupConfig
   mood: MoodConfig
   chat: ChatConfig

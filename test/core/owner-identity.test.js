@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { loadConfig, saveConfig, mergeFromPanel, normalize, publicConfig } from '../../src/core/config/index.ts'
+import { loadConfig, saveConfig, mergeFromPanel, normalize, ownerAuthorizationRevision, publicConfig } from '../../src/core/config/index.ts'
 import { isOwnerOf, ownerId } from '../../src/core/config/owners.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -27,6 +27,16 @@ test('主人按平台与实例区分，面板换主人保留其他平台与限�
   assert.equal(isOwnerOf(mixed, { platform: 'matrix', bot: { id: 'work' }, userId: matrix.userId }), true)
   assert.equal(isOwnerOf(mixed, matrix.userId, 'matrix', 'home'), false)
   assert.equal(isOwnerOf(mixed, matrix.userId, 'matrix'), false)
+  const revision = ownerAuthorizationRevision(mixed)
+  assert.ok(revision)
+  const reordered = saveConfig({ ...mixed, owners: [matrix, ...cfg.owners].map(row => ({ ...row, note: '备注' })) }, mixed)
+  assert.equal(ownerAuthorizationRevision(reordered), revision)
+  const rebound = saveConfig({ ...mixed, owners: [...cfg.owners, { ...matrix, botId: 'home' }] }, reordered)
+  assert.notEqual(ownerAuthorizationRevision(rebound), revision)
+  const revoked = saveConfig({ ...rebound, owners: cfg.owners }, rebound)
+  const regranted = saveConfig(mixed, revoked)
+  assert.notEqual(ownerAuthorizationRevision(regranted), revision)
+  assert.equal(ownerAuthorizationRevision(loadConfig()), ownerAuthorizationRevision(regranted))
   const changed = saveConfig(mergeFromPanel(mixed, { owners: [{ platform: 'qq', userId: '789' }, matrix] }), mixed)
   assert.equal(ownerId(changed), '789')
   assert.equal(isOwnerOf(changed, matrix.userId, 'matrix', 'work'), true)

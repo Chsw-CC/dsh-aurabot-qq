@@ -88,7 +88,7 @@ test('恢复整机备份后，同一主人的旧模块授权代次失效', async
   api.applyPendingRestore(124)
 
   const restored = loadConfig()
-  assert.equal(restored.ownerQQ, cfg.ownerQQ)
+  assert.deepEqual(restored.owners, cfg.owners)
   assert.equal(ownerAuthorizationRevision(restored), '')
   const renewed = ownerAuthorizationRevision(saveConfig(restored, restored))
   assert.ok(renewed)

@@ -1,5 +1,4 @@
-import { ownerId } from '../owners.ts'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson } from '../../store/index.ts'
 import { normalize } from './normalize.ts'
 import type { AurabotConfig } from '../shape/defaults.ts'
@@ -10,10 +9,17 @@ export function loadConfig() {
   return normalize(readJson(FILE(), {}))
 }
 
-export function ownerAuthorizationRevision(cfg) {
+type OwnerConfig = Partial<Pick<AurabotConfig, 'owners' | 'ownerAuthorization'>>
+
+function ownerScopeHash(cfg: OwnerConfig): string {
+  if (!cfg.owners?.length) return ''
+  const scopes = cfg.owners.map(({ platform, botId, userId }) => JSON.stringify([platform, botId ?? null, userId])).sort()
+  return createHash('sha256').update(JSON.stringify(scopes)).digest('hex')
+}
+
+export function ownerAuthorizationRevision(cfg: OwnerConfig): string {
   const binding = cfg.ownerAuthorization
-  const owner = ownerId(cfg)
-  return owner && binding?.owner === owner && typeof binding.revision === 'string'
+  return binding?.scopeHash && binding.scopeHash === ownerScopeHash(cfg) && typeof binding.revision === 'string'
     && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(binding.revision) ? binding.revision : ''
 }
 
@@ -38,10 +44,10 @@ export function saveConfig(cfg, previous = loadConfig()) {
   })()
   const c = normalize(input)
   // Only the previous authoritative configuration can carry an authorization forward.
-  const owner = ownerId(c)
-  if (owner) {
-    const revision = owner === ownerId(previous) ? ownerAuthorizationRevision(previous) : ''
-    c.ownerAuthorization = { owner, revision: revision || randomUUID() }
+  const scopeHash = ownerScopeHash(c)
+  if (scopeHash) {
+    const revision = previous?.ownerAuthorization?.scopeHash === scopeHash ? ownerAuthorizationRevision(previous) : ''
+    c.ownerAuthorization = { scopeHash, revision: revision || randomUUID() }
   } else delete c.ownerAuthorization
   writeJson(FILE(), withVectorMode(c))
   return c

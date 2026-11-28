@@ -104,7 +104,7 @@ export function apply(ctx) {
   } catch (error) { log.error('恢复备份失败：', error.message) }
   let cfg = loadConfig()
   debugSwitch.on = Boolean(cfg.debug)
-  if (ownerId(cfg) && !ownerAuthorizationRevision(cfg)) {
+  if (cfg.owners.length && !ownerAuthorizationRevision(cfg)) {
     try { cfg = commitConfig(cfg, cfg) }
     catch { log.warn('初始化主人授权记录失败，本次启动使用会话授权') }
   }
