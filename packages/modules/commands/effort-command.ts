@@ -1,15 +1,4 @@
-import { modelKey, chatKey, effortId, chatEffortFor } from '../../../src/core/config/chat-effort.ts'
-
-function saveEffort(cfg, chatId, model, effort, setConfig) {
-  const chatEfforts = { ...cfg.chatEfforts }
-  const models = { ...chatEfforts[chatId] }
-  const key = modelKey(model)
-  if (effort) models[key] = effort
-  else delete models[key]
-  if (Object.keys(models).length) chatEfforts[chatId] = models
-  else delete chatEfforts[chatId]
-  setConfig({ ...cfg, chatEfforts })
-}
+import { saveEffort, chatKey, effortId, chatEffortFor } from '../../../src/core/config/chat-effort.ts'
 
 export async function runEffortCommand(arg, msg, { getConfig, setConfig, hub, reasoningFor, canChange = (_cfg?: unknown) => true }) {
   const chatId = msg.chatId

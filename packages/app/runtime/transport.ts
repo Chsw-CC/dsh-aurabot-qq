@@ -117,8 +117,9 @@ export function createTransport({
         log.warn('适配器事件 ' + event + ' 处理出错', String(error))
       }
     },
-    wrapBot: (bot) =>
+    wrapBot: (bot, _spec, instanceId) =>
       wrapAdapterBot(bot, {
+        instanceId,
         events: sendEvents,
         allowed: () => allowed(bot),
         log: (message) => log.info(message),

@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, getCached, post } from '../../core/api/api.ts'
 import { setPath, timeAgo } from '../../core/ui/format.ts'
@@ -15,7 +16,7 @@ function PaintGallery({ draft, setDraft, toast }) {
   }
   useEffect(() => { load() }, [shown])
   const del = async (file) => {
-    if (!confirm('删掉这张画？\n' + file)) return
+    if (!await confirmAction('删掉这张画？\n' + file)) return
     const r = await post('/image/gallery/delete', { file }).catch(() => ({ ok: false }))
     toast(r.message || (r.ok ? '删掉了' : '删除失败'), r.ok ? 'ok' : 'err')
     load()

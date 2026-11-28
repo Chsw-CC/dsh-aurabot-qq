@@ -193,6 +193,8 @@ export interface Session {
    * 以当前会话身份再发一遍：过指令 / 中间件 / 模型三段，该发出去的真发。
    * 等价于「用户又发了这句话」，不是本地空跑。递归深度限 1。
    */
+  prompt(timeoutMs?: number, options?: { signal?: AbortSignal }): Promise<string | null>
+  promptMessage(timeoutMs?: number, options?: { signal?: AbortSignal; accept?: (session: Session) => boolean }): Promise<Session | null>
   execute(text: string): Promise<PipelineResult>
 }
 
@@ -344,9 +346,10 @@ export interface ChatModelChoice {
 }
 
 export interface ChatModelConfig {
-  list(): Promise<Array<ChatModelChoice & { name: string }>>
+  list(): Promise<Array<ChatModelChoice & { name: string; reasoning?: { efforts: string[]; default?: string } | null }>>
   get(target: Target, selfId: string): ChatModelChoice | null
   set(target: Target, selfId: string, choice: ChatModelChoice | null): void
+  setEffort(target: Target, selfId: string, choice: ChatModelChoice, effort: string): void
 }
 
 export interface LlmFacade {
@@ -440,7 +443,7 @@ export interface RoomMemory {
 
 /** `persona` 服务：当前人格。 */
 export interface PersonaService {
-  current(): { id: string; name: string; body: string }
+  current(target?: Target): { id: string; name: string; body: string }
 }
 
 /** 适配器提供的表情表：服务名用 faceService(platform, botId)。 */
@@ -474,6 +477,7 @@ export interface ChatFacade {
   logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
   deleteChatLog(day: string): void
   forgetChatLog(userId: string, query?: string, room?: string): number | undefined
+  chatLogRevision(): number
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any
@@ -539,6 +543,24 @@ export interface Services {
  * 插件上下文。注册的东西随模块卸载自动回收：
  * 定时器、中间件、指令、工具、路由、页面、服务、机器人，一个都不用自己清。
  */
+export interface BrowserPage {
+  goto(url: string, options?: object): Promise<unknown>
+  setContent(html: string, options?: object): Promise<void>
+  evaluate<T>(fn: () => T): Promise<Awaited<T>>
+  screenshot(options?: object): Promise<Uint8Array | string>
+  title(): Promise<string>
+  url(): string
+  close(): Promise<void>
+}
+
+export interface ManagedBrowser {
+  readonly connected: boolean
+  newPage(): Promise<BrowserPage>
+  pages(): Promise<BrowserPage[]>
+  version(): Promise<string>
+  close(): Promise<void>
+}
+
 export interface Ctx {
   readonly instanceId: string
   readonly id: string
@@ -601,7 +623,16 @@ export interface Ctx {
   readonly voice: any
   readonly sing: any
   readonly database: any
-  readonly ffmpeg: any
+  /** 返回原生 Puppeteer Browser，可在调用处指定 puppeteer-core 的 Browser 类型。 */
+  readonly puppeteer: {
+    executablePath(): string
+    launch<B = ManagedBrowser>(options?: object): Promise<B>
+    touch(page: object): void
+  } | null
+  readonly ffmpeg: {
+    path(): string
+    run(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; cwd?: string }): Promise<{ stdout: Uint8Array; stderr: Uint8Array }>
+  } | null
 
   /** 宿主注入的消息元素工厂，无需导入。 */
   readonly h: ElementFactory

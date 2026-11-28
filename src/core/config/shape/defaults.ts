@@ -22,8 +22,11 @@ export interface ImageCustomParam { key: string; value: string }
 export type TabPrefs = Record<string, unknown>
 /** 单个模块的开关项。 */
 export interface ModuleSwitch {
+  removed?: boolean
   enabled?: boolean
   baseDisabled?: boolean
+  baseCreationId?: string
+  instanceBotIds?: string[]
   useBuiltin?: boolean
   /** 替换内置模块时记下的内置版本：内置更新了就提醒一声。 */
   forkedFrom?: string
@@ -66,7 +69,7 @@ export const DEFAULTS = {
   security: { dangerConfirm: true, ssrfMode: 'strict' },
   // 浏览器（全局）：useDshSidebar = 需要浏览器的模块（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）
   // 连 DSH 侧边浏览器的共享实例（ego，画面在 DSH 右侧实时可见），不为每个模块各开一个独立窗口。
-  browser: { useDshSidebar: false },
+  browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10 },
   update: { unstable: false },
   modelConfirmed: false,
   model: { provider: '', model: '', reasoningEffort: 'low' },
@@ -78,7 +81,7 @@ export const DEFAULTS = {
   imageGen: {
     enabled: false,
     provider: 'openai', // openai / custom / minimax；codex = 实验性订阅接法（需单独登录）
-    baseUrl: '',
+    baseUrl: 'https://ntmd.cn/v1',
     baseUrlOptions: [] as BaseUrlOption[], // 面板「服务地址」下拉里用户自己添加的常用地址（官方推荐的赞助商地址固定第一项，不存这里）
     apiKey: '',
     model: '',

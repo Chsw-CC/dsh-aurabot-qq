@@ -1,4 +1,5 @@
 import findChrome from 'puppeteer-finder'
+import { isAbsolute } from 'node:path'
 import { executable } from './executable.ts'
 
 export interface BrowserCandidate { path: string; source: string }
@@ -20,8 +21,13 @@ export function findBrowsers(refresh = false): BrowserCandidate[] {
 
 export function findBrowser(refresh = false) { return findBrowsers(refresh)[0]?.path ?? null }
 
-export function browserStatus(refresh = false) {
-  const candidates = findBrowsers(refresh)
+export function browserStatus(refresh = false, configured = '') {
+  const selected = configured.trim()
+  const detected = findBrowsers(refresh)
+  if (selected && (!isAbsolute(selected) || !executable(selected))) {
+    return { found: false, path: '', candidates: detected, message: '自定义路径没有可执行的浏览器，请检查路径或留空自动检测。' }
+  }
+  const candidates = selected ? [{ path: selected, source: 'config' }, ...detected.filter(candidate => candidate.path !== selected)] : detected
   return { found: Boolean(candidates.length), path: candidates[0]?.path || '', candidates,
     message: candidates.length ? '' : '请在本机安装 Chrome 或 Edge，也可用 AURABOT_BROWSER 指定可执行文件。' }
 }

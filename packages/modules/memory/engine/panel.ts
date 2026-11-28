@@ -58,9 +58,11 @@ export function createPanelViews(deps: PanelViewDeps) {
     for (const g of s.gists || []) if (g.kind === 'gist') ensure(g.about)
     for (const [qq, at] of spoken) if (people.has(qq)) people.get(qq).lastActive = at
     // 画像的 at 是整理时间，不是发言时间；用仍保留的聊天流水补上最近活跃时间。
-    if (people.size) for (const [qq, activity] of socialHistory()) {
-      const p = people.get(qq)
+    for (const [qq, activity] of socialHistory()) {
+      const p = people.get(qq) || (activity.interactions && canProfile(qq) ? ensure(qq) : null)
       if (!p) continue
+      if (!p.name) p.name = activity.name || ''
+      p.platforms = [...activity.platforms]
       p.interactions = activity.interactions
       p.lastInteraction = activity.lastInteraction
       p.closeness = Math.log2(1 + activity.interactions) * 4 + (activity.lastInteraction ? 2 / (1 + Math.max(0, Date.now() - activity.lastInteraction) / (7 * 86400_000)) : 0)
@@ -245,6 +247,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   function chats() {
     const s = load()
     const ids = new Set([...Object.keys(s.chats || {}), ...Object.keys(s.insights || {}), ...Object.keys(s.styles || {})])
+    for (const [user, activity] of socialHistory()) if (remembers(user)) for (const room of activity.rooms || []) ids.add(room)
     return [...ids].filter((id) => isSharedRoom(id)).map((chatId) => {
       const c = (s.chats || {})[chatId] || {}
       return { ...c, chatId, name: hub?.groupNames?.get?.(roomId(chatId)) || c.name || (s.insightNames || {})[chatId] || '', insights: insightsOf(chatId), styles: styleOf(chatId) }

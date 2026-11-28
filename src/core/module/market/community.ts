@@ -7,7 +7,8 @@ import type { AurabotConfig } from '../../config/index.ts'
 import type { AreaLogger } from '../../support/log/logger.ts'
 import { API_VERSION, ID_RE, idDir, userDir } from '../loader.ts'
 import { readManifest } from '../manifest.ts'
-import { MAX_ZIP_BYTES, parseCatalog, REGISTRY_URL, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
+import { parseCatalog, REGISTRY_URL, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
+import { fetchMarketBytes, proxyOptions } from './transport.ts'
 import { readZip } from './zip.ts'
 
 export { REGISTRY_URL, PAGES_URL } from './catalog.ts'
@@ -52,22 +53,22 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   let progress: Progress | null = null
   const registry = () => registryUrl || String(getConfig().ext?.market?.registryUrl || process.env.AURABOT_REGISTRY_URL || REGISTRY_URL).trim()
 
-  async function fetchResponse(url: string, timeout: number) {
-    const get = () => fetcher(url, { signal: AbortSignal.timeout(timeout), headers: { 'cache-control': 'no-cache' } })
-    let response: Response
-    try { response = await get() } catch {
-      await new Promise(done => setTimeout(done, retryMs))
-      response = await get()
-    }
-    if (!response.ok) throw new Error('市场请求失败，HTTP ' + response.status)
-    return response
-  }
-
+  const transport = () => proxyOptions(getConfig().ext?.market)
   async function loadIndex(force: boolean) {
     const url = registry()
-    if (!force && cache?.url === url && Date.now() - cache.at < 300_000) return cache.index
-    const index = parseCatalog(await (await fetchResponse(url, 20_000)).json())
-    cache = { index, url, at: Date.now() }
+    const options = transport()
+    const key = JSON.stringify([url, options])
+    if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
+    const parse = (bytes: Buffer) => parseCatalog(JSON.parse(bytes.toString('utf8')))
+    const read = () => fetchMarketBytes(fetcher, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
+    let bytes: Buffer
+    try { bytes = await read() } catch (error) {
+      if (!(error instanceof TypeError)) throw error
+      await new Promise(done => setTimeout(done, retryMs))
+      bytes = await read()
+    }
+    const index = parse(bytes)
+    cache = { index, url: key, at: Date.now() }
     return index
   }
 
@@ -88,36 +89,21 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       return { ...entry, name: entry.displayName || entry.name, installed, foreign: !installed && existsSync(idDir(entry.id)),
         update: Boolean(installed && compareVersions(entry.version, installed) > 0), blocked: blocked(index, entry) }
     })
-    const ids = new Set(entries.map(entry => entry.id))
-    const delisted = mods.status().flatMap(m => {
-      const source = ids.has(m.id) ? undefined : readSource(m.id)
-      return source ? [{ id: m.id, name: m.name, version: source.version, installed: source.version, delisted: true, description: m.description }] : []
-    })
     const revoked = (index.revoked || []).flatMap(r => {
       const installed = readSource(r.id)?.version
       return installed && r.versions.includes(installed) ? [{ id: r.id, version: installed, reason: r.reason }] : []
     })
-    return { list: [...entries, ...delisted], revoked, generatedAt: index.generatedAt, downloads: { at: 0, source: '' } }
+    return { list: entries, revoked, generatedAt: index.generatedAt, downloads: { at: 0, source: '' } }
   }
 
   async function download(entry: CommunityModuleEntry, registryUrl: string) {
     const { url, size, sha256 } = entry.artifact
     progress = { id: entry.id, name: entry.displayName || entry.name, stage: 'download', total: size, received: 0 }
     const mirror = entry.artifact.mirror
-    let response: Response
-    if (mirror) {
-      try { response = await fetchResponse(new URL(mirror,registryUrl).href, 120_000) }
-      catch { response = await fetchResponse(url, 120_000) }
-    } else response = await fetchResponse(url, 120_000)
-    if (!response.body) throw new Error('安装包为空')
-    const chunks: Uint8Array[] = []
-    for await (const chunk of response.body) {
-      progress.received += chunk.byteLength
-      if (progress.received > size || progress.received > MAX_ZIP_BYTES) throw new Error('安装包大小与索引不符')
-      chunks.push(chunk)
-    }
-    const bytes = Buffer.concat(chunks)
-    if (bytes.length !== size || createHash('sha256').update(bytes).digest('hex') !== sha256) throw new Error('安装包校验不通过')
+    const urls = mirror ? [new URL(mirror, registryUrl).href, url] : [url]
+    const bytes = await fetchMarketBytes(fetcher, urls, transport(), 'archive', 120_000, size, data => {
+      if (data.length !== size || createHash('sha256').update(data).digest('hex') !== sha256) throw Error('安装包校验失败：大小或 SHA-256 与索引不符')
+    }, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
     return readZip(bytes)
   }
 
@@ -159,7 +145,8 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       const { manifest, error } = readManifest(stage)
       if (!manifest || error) throw new Error(error || '发行包清单无效')
       const pkg = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
-      if (pkg.name !== entry.name || pkg.type !== 'module' || manifest.version !== entry.version || pkg.aurabot.api !== entry.api) throw new Error('安装包内容和索引对不上')
+      if (manifest.version !== entry.version) throw new Error(`市场索引标注 ${entry.name}@${entry.version}，下载包内为 ${pkg.name}@${manifest.version}。请等待市场重新同步后再试。`)
+      if (pkg.name !== entry.name || pkg.type !== 'module' || pkg.aurabot.api !== entry.api) throw new Error('发行包的名称、模块类型或接口版本与索引不符')
       writeFileSync(join(stage, SOURCE_FILE), JSON.stringify({ id, version: entry.version, sha256: entry.artifact.sha256, source: entry.source, installedAt: new Date().toISOString() }))
       const upgrading = existsSync(target)
       const previousSwitch = getConfig().modules[id]

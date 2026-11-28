@@ -1,3 +1,4 @@
+import { RegexTools } from './regex-tools.ts'
 import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch, h } from '../../core/ui/ui.ts'
 
@@ -75,6 +76,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
         h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '添加一项'))
     }
     input = h('div', { className: 'ab-schema-list' },
+      field.role === 'regex' && h(RegexTools, { patterns: rows, append: rule => onChange([...rows, rule]) }),
       rows.map((row, index) => h('div', { key: index, className: 'ab-schema-item' },
         h(SchemaField, {
           field: { ...item, default: Array.isArray(field.default) && index < field.default.length ? field.default[index] : item.default,
@@ -106,7 +108,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
         ),
     )
   } else if (field.type === 'switch' || field.type === 'boolean') {
-    input = h(Switch, { on: value === true, onChange })
+    input = h(Switch, { on: value === true, onChange, title: label })
   } else if (field.type === 'select' && field.role === 'radio') {
     input = h('div', { className: 'ab-flex', role: 'radiogroup', 'aria-label': label }, (field.options || []).map(option => {
       const choice = typeof option === 'string' ? { value: option, label: option } : option
@@ -137,6 +139,15 @@ function FieldInput({ field, value, onChange, saved }: Props) {
       placeholder: secret && saved ? '已保存，留空保留' : field.placeholder,
       onChange: (e) => onChange(number && e.target.value !== '' ? Number(e.target.value) : e.target.value),
     })
+  }
+  if (field.role === 'link' && field.type !== 'password') {
+    let href = ''
+    try {
+      const url = new URL(String(value || ''))
+      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) href = url.href
+    } catch {}
+    return h('div', { className: 'ab-flex', style: { flex: 1, minWidth: 0 } }, input,
+      href && h('a', { href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': '访问' + label, title: '访问链接' }, '↗'))
   }
   if (saved && field.type === 'password' && (field.fields || field.item)) {
     return h('div', { className: 'ab-grid' }, h('small', null, '已保存。编辑后将整体替换此组配置。'), input)

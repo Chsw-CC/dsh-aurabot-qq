@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, Fragment } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { fmtBytes, fmtDur, setPath, timeAgo } from '../../core/ui/format.ts'
@@ -84,7 +85,7 @@ function RemoteBackup({ toast, st, onRestored }) {
     } finally { setRemoteBusy(false) }
   }
   const restoreRemote = async (name) => {
-    if (!confirm('从 WebDAV 拉回并导入「' + name + '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换。')) return
+    if (!await confirmAction('从 WebDAV 拉回并导入「' + name + '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换。')) return
     setRestoring(true)
     try {
       const r = await call('/backup/remote/restore', { name })
@@ -135,7 +136,7 @@ function RemoteBackup({ toast, st, onRestored }) {
     h('div', { className: 'ab-flex', style: { marginTop: 10, alignItems: 'center' } },
       h('span', { className: 'ab-flex' },
         h(Btn, { small: true, kind: 'primary', disabled: running, onClick: async () => after(await call('/backup/remote/config', saveBody())) }, '保存设置'),
-        h(Btn, { small: true, disabled: running, onClick: async () => { if (!confirm('现在就把最新备份推到 ' + (webdav ? 'WebDAV' : 'Gitee') + '？（不会重新打包，推 backups 里最新的一份）')) return; after(await call('/backup/push')) } }, running ? '推送中…' : '立即推送'))),
+        h(Btn, { small: true, disabled: running, onClick: async () => { if (!await confirmAction('现在就把最新备份推到 ' + (webdav ? 'WebDAV' : 'Gitee') + '？（不会重新打包，推 backups 里最新的一份）')) return; after(await call('/backup/push')) } }, running ? '推送中…' : '立即推送'))),
     job && job.error ? h('div', { className: 'ab-note err', style: { marginTop: 10 } }, '推送失败：' + job.error) : null,
     job && job.result ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 10 } }, '上次推送：' + job.result.message) : null,
     webdav ? h('div', { style: { marginTop: 14 } },
@@ -186,7 +187,7 @@ function Backup({ toast, st }) {
   const after = (r) => { toast(r.ok ? (r.message || ('备份已导入（' + r.files + ' 个文件），重启 DSH 后换上')) : r.message, r.ok ? 'ok' : 'err'); load() }
   const upload = async (file) => {
     if (!file) return
-    if (!confirm('导入「' + file.name + '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换，原来的文件留在 backups 文件夹。')) return
+    if (!await confirmAction('导入「' + file.name + '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换，原来的文件留在 backups 文件夹。')) return
     setBusy(true)
     try { after(await fetch(API + '/backup/upload', { method: 'POST', headers: { 'x-aurabot-backup': '1' }, body: file }).then((r) => r.json())) } catch (e) { toast(e.message) } finally { setBusy(false) }
   }
@@ -214,7 +215,7 @@ function Backup({ toast, st }) {
           onDrop: (e) => { e.preventDefault(); setOver(false); upload(e.dataTransfer.files[0]) } }, busy ? '导入中…' : '把备份 zip 拖到这里，或点这里选择文件'),
         h('div', { key: 'p', className: 'ab-flex', style: { marginTop: 10 } },
           h('input', { className: 'ab-input', placeholder: '文件很大时填完整路径，如 D:\\aurabot-backup.zip', value: path, onChange: (e) => setPath(e.target.value) }),
-          h(Btn, { small: true, disabled: busy || !path.trim(), onClick: async () => { if (!confirm('导入这个备份？重启 DSH 后会替换这台电脑上的数据。')) return; setBusy(true); try { after(await call('/backup/restore-path', { path })) } finally { setBusy(false) } } }, '导入')),
+          h(Btn, { small: true, disabled: busy || !path.trim(), onClick: async () => { if (!await confirmAction('导入这个备份？重启 DSH 后会替换这台电脑上的数据。')) return; setBusy(true); try { after(await call('/backup/restore-path', { path })) } finally { setBusy(false) } } }, '导入')),
       ]),
     h(Card, { title: '不会带过去的', desc: '这些要在新电脑上重新弄一下。' },
       h('div', { className: 'ab-small ab-muted' }, 'DSH 自己的设置和模型密钥、各平台协议端的登录、聊天工作区以外的 DSH 会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境和桌宠的 Electron 要重新安装；数据目录以外的路径（比如 ffmpeg、本地图片文件夹）在新电脑上要重新填。')))
@@ -223,6 +224,7 @@ function Backup({ toast, st }) {
 /** 浏览器：需要浏览器的功能（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）走哪个浏览器。 */
 
 function Browser({ draft, setDraft, st }) {
+  const f = useField(draft, setDraft)
   const plugin = st.modules?.find(m => m.id === 'browser')
   const on = (draft.browser && draft.browser.useDshSidebar) === true
   const [found, setFound] = useState(null)
@@ -231,14 +233,18 @@ function Browser({ draft, setDraft, st }) {
     get('/panel/browser').then(status => { if (active) setFound(status) })
       .catch(() => { if (active) setFound({ found: false, candidates: [], message: '读取失败' }) })
     return () => { active = false }
-  }, [plugin?.running, plugin?.serviceState])
+  }, [plugin?.running, plugin?.serviceState, st.config.browser?.executablePath])
   const list = (found && found.candidates) || []
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '本机浏览器', desc: '需要浏览器的功能默认用 puppeteer-finder 找到的本机 Chrome / Edge，每个功能独立窗口、独立登录资料。' },
-      h(Row, { label: '当前使用', hint: '可用环境变量 AURABOT_BROWSER 指定其他可执行文件' },
+      h(Row, { label: '当前使用' },
         found == null ? h('span', { className: 'ab-small ab-muted' }, '检测中…')
           : found.found ? h('code', { className: 'ab-small', style: { wordBreak: 'break-all' } }, found.path)
             : h('span', { className: 'ab-small', style: { color: 'var(--ab-warn)' } }, found.message || '没找到浏览器')),
+      h(Row, { label: '浏览器路径', hint: '留空时自动寻找 Chrome 或 Edge。' },
+        f.text('browser.executablePath', { size: 'wide', placeholder: '自动检测' })),
+      h(Row, { label: '闲置页面回收（分钟）', hint: '插件打开的页面在此期间没有导航或操作时会自动关闭。' },
+        f.num('browser.idleMinutes', { min: 1, max: 1440 })),
       list.length > 1 ? h(Row, { label: '其他候选' }, h('div', { className: 'ab-small ab-muted' }, list.slice(1).map((c) => h('div', { key: c.path }, c.path + '（' + c.source + '）')))) : null),
     h(Card, { title: '使用 DSH 侧边浏览器（不推荐）', right: h(Switch, { on, onChange: (v) => setDraft(setPath(draft, 'browser.useDshSidebar', v)) }),
       desc: '改用 DSH 的共享侧边浏览器。它的登录资料和你电脑上的浏览器不共享，各平台都要在里面重新登录；一般保持关闭即可。' }),

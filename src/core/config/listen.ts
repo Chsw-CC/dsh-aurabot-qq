@@ -1,16 +1,21 @@
 import { isIP } from 'node:net'
 
-export const consoleNetworkDefaults = { host: '127.0.0.1', portStart: 8787, portEnd: 8796 }
+export const consoleNetworkDefaults = { host: '127.0.0.1', portStart: 8777, portEnd: 8797 }
 
 export function validPortRange(start: unknown, end: unknown) {
   return Number.isInteger(start) && Number.isInteger(end) && Number(start) >= 1 &&
     Number(end) <= 65535 && Number(end) - Number(start) >= 9
 }
 
-export function consoleNetwork(value: Partial<typeof consoleNetworkDefaults> = {}) {
-  const { host, portStart, portEnd } = { ...consoleNetworkDefaults, ...value }
+export function runtimePort() {
+  const index = process.argv.lastIndexOf('--port')
+  const n = Number(process.env.AURABOT_CONSOLE_PORT || (index >= 0 ? process.argv[index + 1] : '') || process.env.DSH_PORT)
+  return Number.isInteger(n) && n > 0 && n <= 65535 ? n : 8787
+}
+
+export function consoleNetwork(value: Partial<typeof consoleNetworkDefaults> = {}, port = runtimePort()) {
+  const host = value.host || consoleNetworkDefaults.host
   const address = host === 'localhost' ? '127.0.0.1' : host
-  if (!isIP(address) || address === '0.0.0.0' || address === '::') throw new Error('监听地址请填写 localhost 或本机网卡的具体 IP 地址')
-  if (!validPortRange(portStart, portEnd)) throw new Error('端口范围须在 1 至 65535 之间，且至少包含 10 个端口')
-  return { host: address, portStart, portEnd }
+  if (!isIP(address) || address === '::') throw new Error('无效的监听地址')
+  return { host: address, portStart: Math.max(1, port - 10), portEnd: Math.min(65535, port + 10) }
 }

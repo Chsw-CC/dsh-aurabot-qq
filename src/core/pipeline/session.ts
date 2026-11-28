@@ -10,6 +10,7 @@ import type { Target, TargetType } from '../../types/core/target.ts'
 import { acknowledged, withSendSession } from '../bot/send-events.ts'
 import { targetOfBot } from '../bot/index.ts'
 import type { InboundMessage } from '../../types/adapter/adapter.ts'
+import { waitForMessage } from './prompt.ts'
 import { h, isElement, normalize, toText } from '../message/element/element.ts'
 
 export type { SessionInit, SessionLike } from '../../types/core/session.ts'
@@ -159,6 +160,16 @@ export class Session implements SessionLike {
    * 以当前会话身份本地跑一遍管线：等价于「这条消息又发了一次」。
    * 会经过指令 / 中间件 / 模型三段，该发出去的就真发。
    */
+  promptMessage(timeoutMs = 30000, options: { signal?: AbortSignal; accept?: (session: SessionLike) => boolean } = {}) {
+    if (!this.pipeline) throw Error('当前会话没有消息管线')
+    return waitForMessage(this.pipeline, this, timeoutMs, options)
+  }
+
+  async prompt(timeoutMs = 30000, options: { signal?: AbortSignal } = {}) {
+    const reply = await this.promptMessage(timeoutMs, options)
+    return reply?.content ?? null
+  }
+
   async execute(text: string): Promise<PipelineResult> {
     if (!this.pipeline) throw new Error('当前会话没有挂管线，execute 不可用')
     return this.pipeline.execute(this, text)

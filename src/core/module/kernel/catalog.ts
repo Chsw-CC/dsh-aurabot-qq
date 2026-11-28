@@ -13,7 +13,7 @@ interface CatalogOptions {
   discover: () => UserModule[]
   isUserOn: () => boolean
   routesAtRoot: (id: string) => boolean
-  modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string }
+  modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string; removed?: boolean }
   revision: () => number
   commandsOf: (id: string) => string[]
 }
@@ -52,7 +52,7 @@ export function createModuleCatalog({
       ...builtinDefs.keys(),
       ...[...new Set([...users.keys(), ...moduleIds])].filter((id) => !builtinDefs.has(id)).sort(),
     ]
-    return ids.map((id) => {
+    return ids.filter(id => !modCfg(id).removed).map((id) => {
       const b = builtinDefs.get(id)
       const u = users.get(id)
       const rec = live.get(id)
@@ -66,6 +66,7 @@ export function createModuleCatalog({
         id,
         name: def.name || id,
         description: def.description || '',
+        usage: def.usage || '',
         version: def.version || '',
         kind: def.kind || 'plugin',
         serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
@@ -149,7 +150,7 @@ export function createModuleCatalog({
     const instances = instancesByModule()
     const liveIds = [...live.values()].map((rec) => rec.moduleId)
     const ids = new Set([...builtinDefs.keys(), ...installed.keys(), ...userSeen.keys(), ...liveIds])
-    const modules = [...ids].sort().map((id) => {
+    const modules = [...ids].filter(id => !modCfg(id).removed).sort().map((id) => {
       const b = builtinDefs.get(id)
       const u = installed.get(id)
       const seen = u || userSeen.get(id)

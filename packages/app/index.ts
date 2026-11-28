@@ -91,10 +91,14 @@ export function isChatSession(hub, session) {
 }
 
 export function apply(ctx) {
-  const previousData = applyPendingReset()
+  let previousData: string | undefined
+  let resetError = ''
+  try { previousData = applyPendingReset() }
+  catch (error) { resetError = error instanceof Error ? error.message : String(error) }
   const debugSwitch = { on: false }
   const logger = createLogger({ dsh: ctx, debugEnabled: () => debugSwitch.on })
   const log = logger.child('core')
+  if (resetError) log.error('数据重置未完成：' + resetError)
   if (previousData) log.info('数据已重置，原目录已归档：' + previousData)
   ensureDevBuild(log)
   const bootId = randomUUID()
@@ -288,7 +292,7 @@ export function apply(ctx) {
     pipeline,
     // S8：适配器插件化。插件调 ctx.adapter(spec, config) 就能挂一个平台上来
     adapters: {
-      start: (spec, config, signal?: AbortSignal, instance?: string) => adapterRegistry.start(spec, config, signal, instance),
+      start: (spec, config, signal?: AbortSignal, instance?: string, scoped?: boolean) => adapterRegistry.start(spec, config, signal, instance, scoped),
       list: () => adapterRegistry.list(),
       connections: () => adapterRegistry.connections(),
     },
@@ -580,7 +584,7 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ bootId, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
+  registerConfigRoutes({ bootId, resetError, restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {
@@ -630,7 +634,7 @@ export function apply(ctx) {
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
   registerBridgeRoutes({ http, getConfig, bridge })
-  registerModelRoutes({ http, listModels, generate })
+  registerModelRoutes({ http, listModels, generate, getConfig })
   const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log })
 
   backup?.scheduleRemoteBackup() // 云备份：到点自动打包推送（配置里关着就是空操作）

@@ -1,10 +1,10 @@
 // 本地接口 · 翻唱换声：把分离好的人声换成你自己训练的音色（替换内置的 Applio / RVC 推理）。
 // 适合：自己训练了 so-vits-svc / DDSP-SVC / 别的 RVC 版本的模型，或者想用自己的推理参数。
-// 下载歌曲、分离人声、混音、发语音条还是插件来做，这里只管「人声 → 换成她的声音」这一步。
+// 未部署内置分离环境时，inputKind 为 song，脚本读取原曲并负责分离、换声和混音；可根据 clip 和 maxDurationSec 输出选段。
 // 约定见同目录的「README-本地接口.md」。改完保存就生效，不用重启 DSH。
 //
 // 输入：{ input, output, pitch, voice, voiceFile, indexFile, log }
-//   input     分离出来的人声（wav）
+//   input     原曲（inputKind 为 song），或已经分离的人声
 //   output    换好声音后要写到的路径（wav）
 //   pitch     变调半音（她是女声、原唱是男声时一般 +12）
 //   voice     面板里选的音色名（没导入过音色就是空的）

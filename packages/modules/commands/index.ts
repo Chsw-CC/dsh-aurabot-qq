@@ -13,6 +13,8 @@ export const version = '2.0.0'
 
 export const description = '主人可以在聊天中查看运行状态、调整回复方式和保存记忆。'
 
+export const usage = BUILTIN.map(item => '- `/' + item.name + '` · ' + item.description).join('\n')
+
 export const Config = Schema.object({
   registerCommands: Schema.boolean().default(true).description('注册主人命令'),
 })

@@ -1,9 +1,12 @@
+import { PluginUsage } from './plugin-usage.ts'
+import { internalFeatures } from '../../core/nav.ts'
+import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { copy } from '../../core/ui/format.ts'
-import { PanelBoundary } from '../../core/nav.ts'
+import { pluginSettingsTab, PanelBoundary } from '../../core/nav.ts'
 import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 
 // ---------------- 扩展：模块 ----------------
@@ -46,8 +49,8 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
     return r
   }
   const remove = async (path, action) => {
-    if (!confirm(`${action}「${m.name}」？` + (m.builtin ? '删掉后会用回内置版本。' : ''))) return
-    const purge = confirm('把它的数据和设置也清掉吗？确定=一起清掉；取消=留着')
+    const purge = await confirmRemoval(m.name, m.builtin ? '移除本地副本后会使用内置版本。' : '模块目录和本地改动将移到回收目录。')
+    if (purge === null) return
     await act(path, { id: m.id, purge }, action === '卸载' ? '卸载好了' : m.builtin ? '副本删掉了，现在用内置的' : '删掉了')
   }
   const what = [m.tools.length ? '工具：' + m.tools.join('、') : '', m.commands.length ? '命令：' + m.commands.map((c) => '/' + c).join(' ') : ''].filter(Boolean).join('　')
@@ -144,7 +147,7 @@ function ModuleTutorial({ toast }) {
 
 const CAP_LABEL = { network: '联网', filesystem: '读写本机文件', process: '启动其他程序', 'dynamic-code': '动态执行代码', 'plugin-config': '读写插件配置（含账号 Cookie）', 'plugin-internals': '使用插件内部接口' }
 
-const CATEGORY_LABEL = { adapter: '适配器', platform: '逛平台', social: '聊天互动', creative: '创作', desktop: '桌面', manage: '管理', tool: '工具' }
+const CATEGORY_LABEL = { builtin: '内置插件', adapter: '适配器', platform: '逛平台', social: '聊天互动', creative: '创作', desktop: '桌面', manage: '管理', tool: '工具' }
 
 const capText = (m) => (m.capabilities || []).map((c) => CAP_LABEL[c] || c)
 /**
@@ -177,8 +180,8 @@ const sortMarketModules = (list, mode) => {
   return arr
 }
 
-const marketCategory = m => m.kind === 'adapter' ? 'adapter' : m.category
-const marketName = m => marketCategory(m) === 'adapter'
+const marketCategory = m => m.builtin ? 'builtin' : m.kind === 'adapter' ? 'adapter' : m.category
+const marketName = m => m.kind === 'adapter' || m.category === 'adapter'
   ? 'Adapter-' + String(m.name || m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
   : m.name
 
@@ -193,14 +196,23 @@ function Market({ st, toast, reload, go }) {
   const load = (force?) => get('/modules/community' + (force ? '?force=1' : '')).then(setData)
   useEffect(() => { load() }, [])
   // 模块市场地址：下拉选官方源（GitHub / Gitee 镜像）或自定义。拉当前值与可选源，改完可保存或恢复默认。
+  const [builtins, setBuiltins] = useState([])
+  const loadBuiltins = () => get('/modules/builtins').then(r => setBuiltins(r.list || []))
+  useEffect(() => { loadBuiltins() }, [])
   const [regUrl, setRegUrl] = useState('')
   const [regDef, setRegDef] = useState('')
   const [regSources, setRegSources] = useState([])
+  const [proxyEnabled, setProxyEnabled] = useState(true)
+  const [proxySources, setProxySources] = useState([])
+  const [proxies, setProxies] = useState([])
   const [regMode, setRegMode] = useState('')
   const loadReg = () => get('/panel/market/registry').then((r) => {
     if (!r.ok) return
     setRegUrl(r.registryUrl || '')
     setRegDef(r.default || '')
+    setProxyEnabled(r.proxyEnabled !== false)
+    setProxySources(r.proxySources || [])
+    setProxies(r.proxies || [])
     setRegMode('')
     if (Array.isArray(r.sources) && r.sources.length) setRegSources(r.sources)
   })
@@ -228,7 +240,7 @@ function Market({ st, toast, reload, go }) {
     setBusy('reg')
     try {
       const value = typeof override === 'string' ? override : String(regUrl).trim()
-      const r = await post('/panel/market/registry', { registryUrl: value })
+      const r = await post('/panel/market/registry', { registryUrl: value, proxyEnabled, proxies })
       if (!r.ok) toast(r.message || '没成功', 'err')
       else { toast(r.message || '保存好了', 'ok'); loadReg(); load(true) }
     } catch (e) { toast(e.message) } finally { setBusy('') }
@@ -266,23 +278,35 @@ function Market({ st, toast, reload, go }) {
   }
   const install = async (m) => {
     const caps = capText(m).join('、') || '无'
-    const why = '来源：社区模块库 dsh-aurabot-qq-mods\n版本：' + m.version + '\n作者：' + m.author + '\n能力：' + caps + '\n\n能力声明不是沙箱：模块和插件在同一进程运行。继续吗？'
-    if (!confirm((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why)) return
-    if (m.replacesBuiltin && !confirm('「' + m.name + '」会替换同名内置模块，确定吗？')) return
+    const why = '模块：' + m.id + '\n版本：' + m.version + '\n作者：' + m.author + '\n能力：' + caps + '\n\n能力声明不是沙箱：模块和插件在同一进程运行。继续吗？'
+    if (!await confirmAction((m.installed ? '更新' : '安装') + '「' + m.name + '」？\n\n' + why)) return
+    if (m.replacesBuiltin && !await confirmAction('「' + m.name + '」会替换同名内置模块，确定吗？')) return
     setBusy(m.id)
     try { await done(await post('/modules/community/install', { id: m.id, confirmReplace: Boolean(m.replacesBuiltin) })) } finally { setBusy('') }
   }
   const remove = async (m) => {
-    if (!confirm('卸载「' + m.name + '」？\n模块目录和本地改动会移到 modules/.trash。')) return
-    const purge = confirm('把模块数据和设置也清掉吗？\n确定 = 清除数据和设置\n取消 = 保留数据和设置，重装还能用')
+    const purge = await confirmRemoval(m.name, '模块目录和本地改动将移到回收目录。')
+    if (purge === null) return
     setBusy(m.id)
     try { await done(await post('/modules/community/remove', { id: m.id, purge })) } finally { setBusy('') }
   }
-  const list = (data && data.list) || []
+  const changeBuiltin = async m => {
+    const purge = m.installed ? await confirmRemoval(m.name, '可从模块市场重新安装。清理仅作用于插件专属数据目录与配置。') : false
+    if (purge === null) return
+    setBusy(m.id)
+    try {
+      const result = await post('/modules/builtins/install-state', { id: m.id, installed: !m.installed, purge })
+      toast(result.message, result.ok ? 'ok' : 'err')
+      await loadBuiltins()
+      await reload()
+    } catch (error) { toast(error.message, 'err') }
+    finally { setBusy('') }
+  }
+  const list = cat === 'builtin' ? builtins : (data && data.list) || []
   const stats = (data && data.downloads) || {}
   const counts = { all: list.length, installed: list.filter((m) => m.installed).length, update: list.filter((m) => m.update).length }
   const word = q.trim().toLowerCase()
-  const cats = [...new Set(['adapter', ...list.map(marketCategory).filter(Boolean)])]
+  const cats = [...new Set(['adapter', ...((data && data.list) || []).map(marketCategory).filter(Boolean), 'builtin'])]
   // 安装量只能从 GitHub 读，读不到时热度排序不可用；最新发布/最近更新不受影响
   const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
@@ -293,35 +317,32 @@ function Market({ st, toast, reload, go }) {
   const dateTextOf = (m) => { const t = marketTimeOf(m, timeMode || 'latest'); return t ? new Date(t).toISOString().slice(0, 10) : '' }
   const repoUrl = (m) => /^https?:\/\//i.test(String(m.source || '')) ? m.source : ''
   const num = (n) => (Number(n) >= 10000 ? (Number(n) / 10000).toFixed(1).replace(/\.0$/, '') + ' 万' : String(Number(n) || 0))
-  const openSettings = (m) => {
-    const running = (st.modules || []).find((x) => x.id === m.id)
-    return running && running.tab ? () => go(running.tab) : null
-  }
   const chip = (id, label) => h('button', { key: id, type: 'button', className: cx('ab-chip', show === id && 'on'), onClick: () => setShow(id) }, label, h('span', { className: 'n' }, counts[id]))
   const card = (m) => {
-    const settings = m.installed ? openSettings(m) : null
-    const note = [m.delisted ? '已从市场下架' : '', m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
+    const settings = m.installed ? () => go(pluginSettingsTab(m.id, m.kind, st)) : null
+    const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
     const url = repoUrl(m)
     const displayName = marketName(m)
     const title = url
-      ? h('a', { href: url, target: '_blank', rel: 'noreferrer', title: '打开仓库主页', style: { color: 'inherit', textDecoration: 'none' } }, displayName)
+      ? h('a', { href: url, target: '_blank', rel: 'noreferrer', title: '查看插件的 package.json', style: { color: 'inherit', textDecoration: 'none' } }, displayName)
       : displayName
     return h('div', { key: m.id, className: 'ab-card', style: { display: 'flex', flexDirection: 'column' } },
       h('h3', null, title, m.update ? h('span', { className: 'ab-badge' }, '可更新') : null),
-      h('div', { className: 'ab-small ab-muted' }, 'v' + (m.installed || m.version) + (m.update ? ' → v' + m.version : '')
+      h('div', { className: 'ab-small ab-muted' }, 'v' + (m.builtin ? m.version : m.installed || m.version) + (m.update ? ' → v' + m.version : '')
         + (Number(m.api) >= 2 ? ' · 接口 v2' : '')
         + (CATEGORY_LABEL[marketCategory(m)] ? ' · ' + CATEGORY_LABEL[marketCategory(m)] : '')
         + (m.author ? ' · ' + m.author : '') + (m.license ? ' · ' + m.license : '')),
-      canHot ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 2 } }, '下载 ' + num(m.downloads) + ' 次' + (m.delisted ? '' : ' · 含更新')) : null,
+      canHot ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 2 } }, '下载 ' + num(m.downloads) + ' 次' + ' · 含更新') : null,
       timeMode && dateTextOf(m) ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 2 } }, (timeMode === 'updated' ? '最近更新 ' : '发布于 ') + dateTextOf(m)) : null,
-      h('p', { className: 'ab-desc', style: { margin: '8px 0' } }, m.description),
+      m.description ? h('p', { className: 'ab-desc', style: { margin: '8px 0' } }, m.description) : null,
       capText(m).length ? h('div', { className: 'ab-small ab-muted', style: { marginBottom: 10 } }, '会用到：' + capText(m).join('、')) : null,
       note ? h('div', { className: 'ab-note warn', style: { marginBottom: 10 } }, note) : null,
       h('div', { className: 'ab-flex', style: { marginTop: 'auto' } },
-        !m.installed && !m.foreign && !m.delisted ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => install(m) }, busy === m.id ? progText('安装') : '安装') : null,
-        m.update ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => install(m) }, busy === m.id ? progText('更新') : '更新') : null,
-        settings ? h(Btn, { small: true, onClick: settings }, '去设置') : null,
-        m.installed ? h(Btn, { small: true, kind: 'ghost', disabled: Boolean(busy), onClick: () => remove(m) }, '卸载') : null))
+        !m.installed && !m.foreign ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => m.builtin ? changeBuiltin(m) : install(m) }, busy === m.id ? progText('安装') : '安装') : null,
+        m.update ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => m.builtin ? changeBuiltin(m) : install(m) }, busy === m.id ? progText('更新') : '更新') : null,
+        m.installed ? h(Btn, { small: true, kind: 'ghost', disabled: Boolean(busy), onClick: () => m.builtin ? changeBuiltin(m) : remove(m) }, '卸载') : null,
+        settings ? h('span', { style: { marginInlineStart: 'auto' } }, h(Btn, { small: true, onClick: settings }, '配置')) : null))
+
   }
   return h('div', { className: 'ab-grid' },
     progBar,
@@ -332,10 +353,14 @@ function Market({ st, toast, reload, go }) {
           h('select', { className: 'ab-select', 'aria-label': '模块市场索引源', value: regPreset, onChange: (e) => pickSource(e.target.value) },
             regList.map((s) => h('option', { key: s.id, value: s.id }, s.label))),
           h('input', { className: 'ab-input', style: { flex: '1 1 320px', minWidth: 220 }, value: regUrl, placeholder: regDef || 'https://…/registry/index.json', onChange: (e) => { setRegMode('custom'); setRegUrl(e.target.value) } }))),
+      h(Row, { label: '并行使用下载代理', hint: '公开 GitHub 地址同时尝试直连和所选代理，采用首个通过校验的结果。' }, h(Switch, { on: proxyEnabled, onChange: setProxyEnabled, title: '使用代理访问和下载插件' })),
+      proxyEnabled && h(Row, { label: '代理线路' }, h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, proxySources.map(({ id, label }) =>
+        h('label', { key: id, className: 'ab-market-proxy' }, h('input', { type: 'checkbox', checked: proxies.includes(id),
+          onChange: e => setProxies(previous => e.target.checked ? [...previous, id] : previous.filter(key => key !== id)) }), ' ' + label)))),
       h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-        h(Btn, { small: true, disabled: busy === 'reg', onClick: () => saveReg() }, busy === 'reg' ? '保存中…' : '保存地址'),
+        h(Btn, { small: true, disabled: busy === 'reg', onClick: () => saveReg() }, busy === 'reg' ? '保存中…' : '保存市场设置'),
         h(Btn, { small: true, disabled: busy === 'reg' || regPreset === 'github', onClick: () => { setRegMode('github'); setRegUrl(regDef || ''); saveReg(regDef || '') } }, '恢复默认 GitHub 源'))),
-    h(Card, { title: '模块市场', desc: '给ta装更多本事。模块由社区提供、维护者审核后上架；它们和插件在同一进程运行，能接触账号配置，装之前看清下面列的能力。下载次数来自模块库 GitHub Releases（更新也算一次），只是热度参考。', right: h(Btn, { small: true, kind: 'ghost', onClick: () => load(true) }, '刷新') },
+    h(Card, { title: '搜索与筛选', right: h(Btn, { small: true, kind: 'ghost', onClick: () => load(true) }, '刷新') },
       h('div', { className: 'ab-flex' },
         h('input', { className: 'ab-input', placeholder: '搜模块', value: q, onChange: (e) => setQ(e.target.value) }),
         chip('all', '全部'), chip('installed', '已安装'), chip('update', '可更新'),
@@ -346,8 +371,8 @@ function Market({ st, toast, reload, go }) {
       stats.failed && list.length ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '这次没读到下载次数（GitHub 接口连不上或额度用完了），按热度排不了，可以改用「最新发布 / 最近更新」。') : null,
       missingTimes ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。') : null,
       ((data && data.revoked) || []).map((r) => h('div', { key: r.id, className: 'ab-note err', style: { marginTop: 10 } }, '「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'))),
-    !data ? h(Empty, { icon: '⏳', text: '加载中…' }) : null,
-    data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message) : null,
+    (!data && cat !== 'builtin') ? h(Empty, { icon: '⏳', text: '加载中…' }) : null,
+    cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message) : null,
     data && data.ok !== false && !shown.length ? h(Empty, { icon: '🐟', text: list.length ? '没有符合条件的模块' : '市场里还没有模块' }) : null,
     shown.length ? h('div', { className: 'ab-grid ab-market-grid' }, shown.map(card)) : null,
     h(ModuleTutorial, { toast }))
@@ -365,7 +390,7 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
   useEffect(() => { if (data && st.modules) setData((d) => ({ ...d, list: st.modules })) }, [JSON.stringify(st.modules)])
   const setModules = (list) => list && setData((d) => ({ ...d, list }))
   if (!data) return h(Empty, { icon: '⏳', text: '加载中…' })
-  const list = data.list || []
+  const list = (data.list || []).filter(m => !internalFeatures.has(m.id))
   const builtin = list.filter((m) => m.builtin)
   const mine = list.filter((m) => !m.builtin && !m.community)
   const fromCommunity = list.filter((m) => m.community)
@@ -379,16 +404,12 @@ function Modules({ st, draft, setDraft, toast, reload, go }) {
     reload()
   }
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '插件运行方式', desc: 'v2 插件（export function apply(ctx)）怎么跑。改完点下面的「保存设置」生效。' },
-      h(Row, {
-        label: '指令处理完，还继续走中间件',
-        hint: '开发中：默认关——指令回完这条就结束，不再进中间件和模型。'
-          + '打开后指令也照样往下传，适合「指令只做副作用、回复交给中间件」的写法；'
-          + '副作用是有人发了正好和指令同名的内容时，指令会把消息「抢走」。',
-      }, f.sw('middlewareAfterCommand'))),
-    h(Card, { title: '已安装', right: h(Btn, { small: true, kind: 'primary', onClick: () => go('market') }, '逛模块市场'), desc: 'ta的每项本事都是一个模块：能单独关掉；能复制一份来改，改了就替换内置的；也能自己写新模块，让ta学会你想要的任何事。自己写的东西放在下面这个文件夹，插件升级不会动；改完保存几秒内自动生效，不用重启。不会写代码？点「复制给 DSH 的话」，粘给 DSH，说你想要什么。' },
-      h('div', { className: 'ab-flex' },
-        h('code', { className: 'ab-small', style: { wordBreak: 'break-all', flex: 1 } }, data.dir),
+    h(Card, { className: 'ab-wide-options', title: '插件运行方式' },
+      h(Row, { label: '指令处理后继续执行中间件', hint: '默认在指令回复后结束。开启后，后续中间件和模型仍可处理同一条消息。' },
+        f.sw('middlewareAfterCommand'))),
+    h(Card, { className: 'ab-wide-options', title: '已安装', right: h(Btn, { small: true, onClick: () => go('market') }, '逛模块市场') },
+      h('div', { className: 'ab-module-directory' },
+        h('code', { className: 'ab-small' }, data.dir),
         h(Btn, { small: true, onClick: () => post('/modules/open').then((r) => toast(r.message)) }, '打开文件夹'),
         h(Btn, { small: true, onClick: () => copy(data.prompt, toast, '复制好了，粘给 DSH，把【】里那句换成你想要的') }, '复制给 DSH 的话'),
         h(Btn, { small: true, kind: 'ghost', onClick: async () => { const r = await post('/modules/reload', {}); setModules(r.list); toast(r.message) } }, '重新检查')),
@@ -491,6 +512,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
       h(SchemaRows, { fields: visible, render: field }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
+    m.usage && h(PluginUsage, { usage: m.usage }),
     m.running && m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }
 

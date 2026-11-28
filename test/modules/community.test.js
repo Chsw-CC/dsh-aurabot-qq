@@ -125,3 +125,18 @@ test('保留本地同名插件，网络错误可以重试', async () => {
   await assert.rejects(offline.list(),/offline/)
   assert.equal(attempts,2)
 })
+
+test('代理竞速只接受与受信 GitHub 索引一致的响应', async () => {
+  const { fetchMarketBytes } = await import('../../src/core/module/market/transport.ts')
+  const url = 'https://raw.githubusercontent.com/example/market/main/market.json'
+  const bytes = Buffer.from('{"schema":2}')
+  const sha = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex')
+  const fetcher = async (input, { signal }) => {
+    if (input.startsWith('https://api.github.com/')) return Response.json({ sha })
+    if (input === url) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(Error('aborted')), { once: true }))
+    if (input.startsWith('https://hk.')) return new Response(bytes)
+    return new Response('{"schema":2,"forged":true}')
+  }
+  const value = await fetchMarketBytes(fetcher, [url], { proxies: ['edgeone', 'hk'] }, 'index', 1000, 4096, JSON.parse)
+  assert.deepEqual(value, bytes)
+})

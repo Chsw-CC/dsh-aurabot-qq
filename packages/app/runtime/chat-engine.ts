@@ -124,7 +124,7 @@ export function createChatEngines({ registry, create, log }) {
     getOwnPropertyDescriptor: (_target, prop) => {
       const name = String(prop)
       if (!names().includes(name)) return undefined
-      const value = VALUES.has(name) ? router[name] : (...args) => router[name](...args)
+      const value = VALUES.has(name) ? router[name] : (...args) => router[name]?.(...args)
       return { configurable: true, enumerable: true, writable: false, value }
     },
     get(_target, prop) {
@@ -142,6 +142,8 @@ export function createChatEngines({ registry, create, log }) {
       if (name === 'onSessionEvent') return (session, event) => { for (const hub of all()) hub.onSessionEvent(session, event) }
       if (name === 'onMessage') return (session, deleted) => hubFor(session.bot)?.onMessage(session, deleted)
       if (name === 'onNotice') return (bot, notice) => hubFor(bot)?.onNotice(notice)
+      if (name === 'chatLogOf' || name === 'chatLogDays') return (...args) => any()?.[name](...args) ?? []
+      if (name === 'chatLogRevision') return () => all().reduce((revision, hub) => revision + 1 + (hub.chatLogRevision?.() ?? 0), 0)
       if (name === 'busy') return () => all().some(hub => hub.busy())
       if (name === 'sessions') return () => Object.assign({}, ...all().map(hub => hub.sessions()))
       if (name === 'sessionHealth') return () => all().flatMap(hub => hub.sessionHealth())

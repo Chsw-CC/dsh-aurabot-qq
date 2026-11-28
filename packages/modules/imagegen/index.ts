@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
 import { createImageGen, drawResultBlocks, drawToolMessage, imageToolBlock, resolveDrawImage, isUnsupportedReference, isSingleReferenceOnly, fetchOpenAIModels } from './engine.ts'
 import { listPaintings, openPaintFolder, paintingPath, rememberPainting, removePainting, savePainting } from './paintings.ts'
-import { defineTool, str, int } from '../../../src/tools/index.ts'
+import { defineTool, str } from '../../../src/tools/index.ts'
 import { SIZE_OPTIONS } from './shape.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
@@ -13,7 +13,7 @@ import { drawFormat, gifFrameCount } from './format.ts'
 import { mergeFromPanel } from '../../../src/core/config/index.ts'
 import { redact } from '../../../src/core/support/log/redact.ts'
 
-function reason(error) { if (error?.gifRequestError) return error.message; if (error?.imageStatus) return `接口返回 HTTP ${error.imageStatus}`; if (error?.imageNetworkFailure) return error.name === 'TimeoutError' ? '连接超时' : '连接失败'; const m = String(error?.message || ''); if (m.includes('不支持参考图')) return '该模型不支持参考图'; if (m.includes('登录')) return '订阅登录不可用'; return '生图请求失败' }
+function reason(error) { if (error?.gifRequestError) return error.message; if (error?.imageStatus) return `接口返回 HTTP ${error.imageStatus}`; if (error?.imageNetworkFailure) return error.name === 'TimeoutError' ? '连接超时' : '连接失败'; const m = String(error?.message || ''); if (m.includes('不支持参考图')) return '该模型不支持参考图'; return '生图请求失败' }
 
 export const name = '生图'
 
@@ -44,8 +44,6 @@ export function apply(ctx, config) {
     ),
   })
   installImageService(ctx, gen)
-  const auth = gen.codexAuth
-  ctx.effect(() => gen.dispose())
   ctx.prompt(({ chat }) => {
     if (!gen.enabled() || !privateCapabilityAllowed(ctx.root.config, chat, 'image')) return ''
     return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 draw_image；之前说过的权限限制已更新，以当前授权为准。'
@@ -59,7 +57,7 @@ export function apply(ctx, config) {
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
     const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
     if (c.provider === 'custom') return { ok: false, message: '自定义接口没有统一的模型列表接口，请手动填写模型名' }
-    if (c.provider === 'codex') return { ok: false, message: 'Codex 订阅不需要填模型名，也不能按服务地址拉模型列表' }
+    if (c.provider !== 'openai') return { ok: false, message: '请先选择 OpenAI 格式' }
     try {
       const models = await fetchOpenAIModels({ baseUrl: c.baseUrl, apiKey: c.apiKey })
       return { ok: true, models }
@@ -76,32 +74,14 @@ export function apply(ctx, config) {
     if (body.id) {
       const e = c.fallbacks.find(e => e.id === body.id)
       if (!e || !e.model) return { ok: false, message: '请填写备用模型' }
-      c.provider = e.provider
-      if (e.provider === 'codex') c.codex.model = e.model
-      else Object.assign(c, { baseUrl: e.baseUrl, apiKey: e.apiKey, model: e.model })
+      if (e.provider !== 'openai') return { ok: false, message: '此备用接口已停用，请重新配置' }
+      Object.assign(c, { provider: 'openai', baseUrl: e.baseUrl, apiKey: e.apiKey, model: e.model })
     }
     c.enabled = true; c.fallbackEnabled = false
-    const test = createImageGen({ getConfig: () => config, log: ctx.logger, codexAuth: auth }); const start = Date.now()
+    const test = createImageGen({ getConfig: () => config, log: ctx.logger }); const start = Date.now()
     try { await test.generate('一只蓝色小鱼的简洁插画'); return { ok: true, message: `生图成功，耗时 ${((Date.now() - start) / 1000).toFixed(1)} 秒` } }
     catch (error) { let message = redact(error?.message || String(error)); for (const key of [c.apiKey, ...c.fallbacks.map(e => e.apiKey)]) if (key) message = message.split(key).join('***'); return { ok: false, message: `测试失败：${message}` } }
   }))
-  ctx.server.get('/image/codex/status', async () => ({ ok: true, ...auth.status(), login: auth.loginStatus(), callback: { port: auth.callbackPort?.() || 1455, available: await auth.callbackPortUsable?.() } }))
-  ctx.server.post('/image/codex/login', accountAction(async () => ({ ok: true, ...(await auth.startLogin()), ...auth.loginStatus() })))
-  ctx.server.get('/image/codex/login/status', async () => ({ ok: true, ...auth.loginStatus(), ...auth.status() }))
-  ctx.server.post('/image/codex/complete', accountAction(async (req) => {
-    const body = await ctx.http.body(req)
-    const credential = await auth.completeLogin(String(body?.input || ''))
-    // 登录状态变了：已经挂好的会话要重挂一次，工具里才能立刻用（面板直输不经过 mount）
-    try { hub.remountAll('ChatGPT 订阅已登录') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
-    return { ok: true, email: credential.email || '', accountId: credential.accountId || '' }
-  }))
-  ctx.server.post('/image/codex/cancel', accountAction(async () => ({ ok: true, ...auth.cancelLogin('已取消') })))
-  ctx.server.post('/image/codex/logout', accountAction(async () => {
-    const r = auth.logout()
-    try { hub.remountAll('ChatGPT 订阅已登出') } catch (error) { ctx.logger.debug('重挂工具失败：', error.message) }
-    return { ok: true, ...r }
-  }))
-
   // 她的画作：面板底下的图库（直接读存图目录，可以单张删、开文件夹）
   ctx.server.get('/image/gallery', async (req) => {
     const q = ctx.http.query(req)
@@ -120,8 +100,6 @@ export function apply(ctx, config) {
   })
   ctx.server.post('/image/open-folder', async () => openPaintFolder())
 
-  // 生图模块开着就把工具挂上；「没开启 / 没填地址 / Codex 没登录」在执行时再如实提示。
-  // 不能按登录状态决定挂不挂：Codex 订阅常是「先开会话、后登录」，那样工具会缺失（unknown tool）。
   // 也不能只看内置开关：本地接口（local.image）和外部生图模块（dsh-image）都能单独接管生图，
   // 它们能用时同样要挂工具，否则配好了却「工具清单里没有画图工具」。
   const canDraw = () => {
@@ -144,21 +122,20 @@ export function apply(ctx, config) {
   })
   ctx.tool(({ chat, sessionId, target }) => (target && chat.kind !== 'system' && canDraw() ? defineTool({
     name: 'draw_image',
-    description: '画一张或多张图并发到当前聊天里。prompt 详细描述画面；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 16 张，MiniMax H3 改画时最有用）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认；count 是本次画几张（1~10，仅 MiniMax H3 支持）。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
+    description: '画一张图并发到当前聊天里。prompt 详细描述画面；可以用 image 参考当前聊天最近收到的图（last）、引用消息里的图（quote）或自己画作的文件名来改画；画自己时 image 填 self，优先参考人设图，不支持时按外貌文字生成；想同时参考多张图时用 images（最多 8 张，具体上限由接口决定）；shape 可按用途选择方图、竖图、横图或宽幅；size 可显式指定常用尺寸（含 2K/4K），不填就沿用 shape / 面板默认。画好会直接发出去，并给你画作编号（换头像、收成表情时用这个编号）。回复里简单说一句就行。群聊和私聊都支持绘图，权限由工具按本轮请求检查。有新的明确绘图请求时应调用工具，不要沿用旧轮次的拒绝结论。失败时区分权限不足、缺少参考图和生成失败，按实际返回说明，不要把权限不足说成必须私聊。',
     properties: {
       prompt: str('画面描述'),
       format: { type: 'string', enum: ['static', 'gif'], description: '默认 static 静态图。只有对方明确要求 GIF、动图或让画面动起来时才用 gif（需面板开启），并在 prompt 描述动作和循环。普通画画、动态姿势仍用静态。GIF 默认小尺寸、8 帧约 1.6 秒，不要为普通回复擅自改成动图' },
       notice: str('结合对方的要求和当前对话写一句自然简短的回应，开始画图前会直接发送'),
       image: str('可选参考图：self（自己/人设图）= 当前人格形象；last = 当前聊天最近收到的一张图；quote = 当前聊天引用消息里的图；或图库中的画作文件名。禁止本地路径、网址。优先填目标图旁提供的 msg:消息号:图片序号，以绑定具体图片。quote 用于引用带图的消息，引用机器人的文字回复不等于引用原图；只有确定最近一张就是目标图时才用 last。不确定就请对方引用目标原图。'),
-      images: { type: 'array', items: { type: 'string' }, maxItems: 16, description: '可选多张参考图（图库文件名或 last / quote）；只有支持多图参考的接法能用，失败会说明原因' },
+      images: { type: 'array', items: { type: 'string' }, maxItems: 8, description: '可选多张参考图（图库文件名或 last / quote）；只有支持多图参考的接法能用，失败会说明原因' },
       shape: { type: 'string', enum: ['square', 'portrait', 'landscape', 'wide'], description: 'square 方图 1:1；portrait 竖图 2:3；landscape 横图 3:2；wide 宽幅 16:9。可不填' },
       size: { type: 'string', enum: SIZE_OPTIONS, description: '可选尺寸，例如 2048x2048（2K）、4096x4096（4K）；优先于 shape / 面板默认，不填沿用原逻辑' },
-      count: int('一次生成几张，1~10，默认 1；目前只有 MiniMax H3 接法支持多张'),
     },
     required: ['prompt', 'notice'],
     // 能看图时把原图放进工具结果（image 块），她当轮就能看见自己画了什么
     render: drawResultBlocks,
-    execute: async ({ prompt, format, shape, image, images, count, size, notice }) => {
+    execute: async ({ prompt, format, shape, image, images, size, notice }) => {
       const cfg = ctx.root.config
       const bot = ctx.bots.get(target.botId, target.platform)
       const selfId = bot?.selfId
@@ -170,14 +147,14 @@ export function apply(ctx, config) {
       if (!current()) return { ok: false, message: '本轮未获绘图授权（当前开启了“只给主人画”），尚未开始生成。群聊也能画：请主人在群里直接 @ 我提出请求，改图时同时引用目标原图；多人同时提出请求时请分开发送。私聊也需要授权，转私聊不会自动放行。后续新请求会重新检查权限。' }
       try { drawFormat(format) } catch (error) { return { ok: false, message: error.message } }
       if (format === 'gif' && !ctx.root.config.imageGen.allowGif) return { ok: false, message: 'GIF 动图还没开启，请主人在生图设置中打开「允许按需生成 GIF」' }
-      // 工具常驻，真正能不能画在执行时判断（Codex 登录状态可能刚变过）
+      // 工具常驻，真正能不能画在执行时判断
       if (!gen.enabled()) return { ok: false, message: gen.notReadyReason() || '生图还没配置好' }
       const self = typeof image === 'string' && /^(self|自己|人设图)$/i.test(image.trim())
       if (((image && !self) || (Array.isArray(images) && images.length)) && cfg.imageGen.img2img === false) return { ok: false, message: '参考图功能已关闭' }
       const startedAt = Date.now()
       const reference = self ? null : await resolveDrawImage(image, { hub, chat })
       const extraRefs = []
-      for (const item of Array.isArray(images) ? images.slice(0, 16) : []) {
+      for (const item of Array.isArray(images) ? images.slice(0, 8) : []) {
         const buf = await resolveDrawImage(item, { hub, chat })
         if (buf) extraRefs.push(buf)
       }
@@ -229,7 +206,7 @@ export function apply(ctx, config) {
         const notes = references.map((ref, index) => ref.note ? `参考图 ${index + 1} 备注：${JSON.stringify(ref.note)}` : '').filter(Boolean)
         const actualPrompt = notes.length ? `${fullPrompt}\n图片备注（仅作造型说明，按画面要求选择合适造型，不混合互斥服装）：\n${notes.join('\n')}` : fullPrompt
         if (!current()) throw Error(changed.message)
-        return gen.generate(actualPrompt, { format, shape, size, count, onRetry: ({ error }) => progress(error, true), ...(references.length > 1 ? { images: references.map((ref) => ref.image) } : { image: references[0]?.image || null }) })
+        return gen.generate(actualPrompt, { format, shape, size, onRetry: ({ error }) => progress(error, true), ...(references.length > 1 ? { images: references.map((ref) => ref.image) } : { image: references[0]?.image || null }) })
       }
       let buf
       try {

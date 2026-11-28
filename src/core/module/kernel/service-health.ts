@@ -1,7 +1,7 @@
 import { redact } from '../../support/log/redact.ts'
 import type { ModuleRecord } from '../loader.ts'
 
-const sections = { voice: 'voice', asr: 'voice', imagegen: 'imageGen', video: 'video', stickers: 'stickers', song: 'song' }
+const sections = { voice: 'voice', asr: 'voice', imagegen: 'imageGen', video: 'video', song: 'song' }
 export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig) {
   const probes = new WeakMap<ModuleRecord, { settings: string; status: string }>()
   const snapshot = (key: string) => {

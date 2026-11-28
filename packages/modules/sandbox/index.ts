@@ -12,7 +12,7 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = 'sandbox'
-  const server = createSandboxServer({ ...settings, platform, ...consoleNetwork(ctx.root.config.consoleNetwork), log: message => ctx.logger.info(message) })
+  const server = createSandboxServer({ ...settings, platform, ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''

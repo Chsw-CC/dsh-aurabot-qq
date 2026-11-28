@@ -24,6 +24,7 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     get lastOwnerChatAt() { return Number(hub().lastOwnerChatAt) || 0 },
     get lastBotToOwner() { return hub().lastBotToOwner ?? { at: 0, text: '' } },
     stats: () => hub().stats?.() ?? {},
+    chatLogRevision: () => hub().chatLogRevision?.() ?? 0,
     lastPrivateAt: (userId: string) => Number(hub().lastPrivateAt?.(userId)) || 0,
     memoryResetAt: (userId: string) => Number(hub().memoryResetAt?.(userId)) || 0,
     chatCooldown: (room: string) => hub().chatCooldown?.(room) ?? null,

@@ -77,7 +77,8 @@ export function useNavMenu({ select, rename, add, remove, toast }) {
         if (!menu.tab.page) url.searchParams.set('aurabotTab', menu.tab.id)
         if (['http:', 'https:'].includes(url.protocol)) window.open(url.href, '_blank', 'noopener,noreferrer')
       }),
-      action(menu.plugin ? '跳转到插件配置项' : '打开全局设置', () => select({ id: menu.plugin?.tab || 'global' })),
+      menu.plugin ? action('跳转到插件配置项', () => select({ id: menu.plugin.tab }))
+        : !menu.tab.page && action('打开全局设置', () => select({ id: 'global' })),
     ] : [
       renameButton,
       menu.plugin?.kind === 'adapter' && action('删除此适配器', () => remove(menu.plugin)),

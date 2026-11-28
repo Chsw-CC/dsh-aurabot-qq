@@ -1,6 +1,8 @@
+import { internalFeatures } from '../../core/nav.ts'
+import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { targetKey } from '../../../src/core/pipeline/target.ts'
-import { pluginTab, pluginEnabled, togglePlugin } from '../../core/nav.ts'
+import { pluginSettingsTab, pluginEnabled, togglePlugin } from '../../core/nav.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from '../../core/ui/script-takeover.ts'
@@ -38,7 +40,7 @@ function ClaimBanner({ st, toast }) {
   if (done || !st.persona?.claimPending) return null
   const claim = async () => {
     const name = ((st.personas || []).find((p) => p.id === id) || {}).name || id
-    if (!confirm('把升级前的记忆和会话认领给「' + name + '」？之后其他人格从下一轮起用自己的记忆和会话（一开始是空的）。只能认领一次。')) return
+    if (!await confirmAction('把升级前的记忆和会话认领给「' + name + '」？之后其他人格从下一轮起用自己的记忆和会话（一开始是空的）。只能认领一次。')) return
     const r = await post('/persona/data-owner', { id })
     toast(r.message || (r.ok ? '认领好了' : '没认领成功'), r.ok ? 'ok' : 'err')
     if (r.ok) setDone(true)
@@ -112,7 +114,7 @@ function Overview({ st, toast, go }) {
         ),
         h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '想看ta和每个人聊了什么、调了什么工具：点 DSH 侧栏「Aurabot」工作区里对应的会话，也可以直接在会话里插话。'),
         h('div', { className: 'ab-flex', style: { marginTop: 10 } },
-          h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('把现在所有聊天会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有会话')),
+          h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!await confirmAction('把现在所有聊天会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有会话')),
       ),
     ),
     h(RecentLogs, { go }),
@@ -136,7 +138,19 @@ function Manage({ st, toast, go, onModuleChange }) {
     } catch (error) { toast(error.message, 'err') }
     finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
   }
-  const rows = mods.map(mod => {
+  const uninstall = async mod => {
+    const builtin = mod.builtin && !mod.hasUser
+    const purge = await confirmRemoval(mod.name, builtin ? '可从模块市场重新安装。清理仅作用于插件专属数据目录与配置。' : '插件源码将归档到 modules/.trash。')
+    if (purge === null) return
+    try {
+      const path = builtin ? '/modules/builtins/install-state' : mod.community ? '/modules/community/remove' : '/modules/remove'
+      const result = await post(path,
+        { id: mod.id, installed: false, purge })
+      if (result.ok) onModuleChange({ ...result, modules: result.modules || result.list })
+      toast(result.message, result.ok ? 'ok' : 'err')
+    } catch (error) { toast(error.message, 'err') }
+  }
+  const rows = mods.filter(mod => !internalFeatures.has(mod.id)).map(mod => {
     const enabled = pluginEnabled(mod)
     const wait = pending[mod.id]
     const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
@@ -168,18 +182,20 @@ function Manage({ st, toast, go, onModuleChange }) {
           group.label, h('small', null, group.items.length)))),
       h('input', { type: 'search', className: 'ab-input', 'aria-label': '搜索插件', placeholder: '搜索插件…', value: query, onChange: e => setQuery(e.target.value) })),
     h('div', { className: 'ab-manager-heading', 'aria-hidden': true },
-      h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '启用')),
+      h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '操作')),
     h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, enabled, kind, script, badge, wait, needsAttention }) =>
       h('li', { key: mod.id, className: 'ab-manager-row' },
         h('button', { type: 'button', className: 'ab-manager-name', title: '打开' + mod.name + '设置',
-          onClick: () => go(pluginTab(mod.id)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
+          onClick: () => go(pluginSettingsTab(mod.id, mod.kind, st)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
         h('div', { className: 'ab-manager-description' }, mod.description && h('p', null, mod.description),
           h(ScriptTakeover, { script }), mod.error && h('p', { className: 'ab-manager-error' }, mod.error),
           kind === 'blocked' && h(Btn, { small: true, onClick: () => go('logs') }, '查看日志')),
         h('span', { className: 'ab-manager-status', role: 'status' },
           h('i', { className: wait ? 'ab-spin' : cx('ab-dot', badge[0]), 'aria-hidden': true }), badge[1]),
-        h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
-          title: (enabled ? '停用' : '启用') + mod.name })))),
+        h('div', { className: 'ab-manager-actions' }, h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
+          title: (enabled ? '停用' : '启用') + mod.name }),
+          (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
+            disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载'))))),
     !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }
 
@@ -190,7 +206,7 @@ function Manage({ st, toast, go, onModuleChange }) {
 
 function About({ st }) {
   const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'
-  const mods = 'https://github.com/aureth-labs/dsh-aurabot-qq-mods'
+  const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
   const gh = (name) => h('a', { key: 'gh-' + name, href: 'https://github.com/' + name, target: '_blank', rel: 'noreferrer' }, '@' + name)
   // 兜底名单：接口读不到时用这份；平时优先用 /about/contributors 动态拉取（GitHub contributors）
   const fallbackCoders = ['accomplish07zrh-eng', 'baihengaead', 'RookieApe-tao', 'GitNekopedia', 'Chsw-CC', 'chsw', 'Emotionana', 'Nightc-c', 'Fallen-plum-blossom']
@@ -214,7 +230,7 @@ function About({ st }) {
     h('div', { className: 'who' },
       h('a', { className: 'nm', href: 'https://github.com/' + n, target: '_blank', rel: 'noreferrer', title: n }, '@' + n)))
   const fold = (title, open, children) => h('details', { key: title, className: 'ab-about-sum' },
-    h('summary', null, title, h('i', { className: 'chev', 'aria-hidden': true }, '▶')),
+    h('summary', null, title),
     h('div', { className: 'inner' }, children))
   return h('div', { className: 'ab-grid' },
     h(Card, { className: 'ab-about-lead', title: 'Aurabot · 住在聊天里的 AI 伙伴「大肥鱼」🐟', desc: 'v' + st.version + ' · 面板 API v' + (st.apiVersion || '?') },
@@ -222,9 +238,9 @@ function About({ st }) {
       h('div', { className: 'ab-flex', style: { marginTop: 14 } },
         h('a', { key: 'repo', className: 'ab-btn sm', href: repo, target: '_blank', rel: 'noreferrer' }, 'GitHub 主仓库'),
         h('a', { key: 'mods', className: 'ab-btn sm', href: mods, target: '_blank', rel: 'noreferrer' }, '模块仓库'),
-        h('a', { key: 'doc', className: 'ab-btn sm', href: repo + '/blob/main/docs/USER-MANUAL.md', target: '_blank', rel: 'noreferrer' }, '用户手册'),
+        h('a', { key: 'doc', className: 'ab-btn sm', href: 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/', target: '_blank', rel: 'noreferrer' }, '用户手册'),
       ),
-      h('p', { className: 'ab-muted ab-small', style: { marginTop: 10, marginBottom: 0 } }, '项目分两个仓库：主仓 dsh-aurabot-qq 放插件本体；模块仓 dsh-aurabot-qq-mods 放模块市场的社区模块和桌宠素材包。'),
+      h('p', { className: 'ab-muted ab-small', style: { marginTop: 10, marginBottom: 0 } }, '社区插件的源码与安装说明可以在模块仓库中查看。'),
     ),
     h(Card, { className: 'ab-about-lead', title: '加入我们', desc: '交流、报 bug、提代码都在这儿。' },
       h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', gap: 12 } },
@@ -262,7 +278,7 @@ function About({ st }) {
           ['参考插件', h('span', { key: 'yuu' }, gh('Yuuyuko-uu'), ' 的 dsh-qq-bridge / speak-up / mood / memory（MIT，只借鉴踩坑经验）')],
           ['其他署名', h('span', { key: 'tp' }, 'qq-bridge / QSH、surfcore purpose-engine 等，见 THIRD-PARTY-NOTICES.md')],
         ]),
-        h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '素材包体积大（50MB+），不进本仓库：放独立模块仓 ', h('a', { href: mods, target: '_blank', rel: 'noreferrer' }, 'aureth-labs/dsh-aurabot-qq-mods'), ' 的 pet-pack/，插件缺包时会按设置里的地址自动下载落位。'),
+        h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '素材包体积大（50MB+），不进本仓库：放独立模块仓 ', h('a', { href: 'https://github.com/aureth-labs/dsh-aurabot-qq-mods', target: '_blank', rel: 'noreferrer' }, '桌宠素材仓库'), ' 的 pet-pack/，插件缺包时会按设置里的地址自动下载落位。'),
       )),
   )
 }

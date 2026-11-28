@@ -127,9 +127,10 @@ export interface ChatModelChoice {
 }
 
 export interface ChatModelConfig {
-  list(): Promise<Array<ChatModelChoice & { name: string }>>
+  list(): Promise<Array<ChatModelChoice & { name: string; reasoning?: { efforts: string[]; default?: string } | null }>>
   get(target: Target, selfId: string): ChatModelChoice | null
   set(target: Target, selfId: string, choice: ChatModelChoice | null): void
+  setEffort(target: Target, selfId: string, choice: ChatModelChoice, effort: string): void
 }
 
 export interface LlmFacade {
@@ -185,6 +186,7 @@ export interface ChatFacade {
   logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
   deleteChatLog(day: string): void
   forgetChatLog(userId: string, query?: string, room?: string): number | undefined
+  chatLogRevision(): number
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any
@@ -313,7 +315,18 @@ export interface PluginPage {
  * `ctx.config` 是本插件自己的配置（面板按 config.ts 的 Schema 渲染）；
  * `ctx.root.config` 是全局配置。两者都是活对象，改配置后读到的就是最新值。
  */
+export interface FfmpegService {
+  path(): string
+  run(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; cwd?: string }): Promise<{stdout: Uint8Array; stderr: Uint8Array}>
+}
+
 export interface PluginContext extends ScopeFactory {
+  readonly puppeteer: {
+    executablePath(): string
+    launch(options?: import('puppeteer-core').LaunchOptions): Promise<import('puppeteer-core').Browser>
+    touch(page: import('puppeteer-core').Page): void
+  } | null
+  readonly ffmpeg: FfmpegService | null
   readonly instanceId: string
   readonly id: string
   readonly version: string

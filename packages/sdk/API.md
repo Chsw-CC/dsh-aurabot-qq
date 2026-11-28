@@ -97,7 +97,7 @@ ctx.tool((where) => ({
 | `ctx.think(prompt, options?)` / `ctx.thinkCooldown(key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
 | `ctx.ask(options)` | 直接问一次模型（无人格、无会话） |
 | `ctx.llm.generate / polish / rewrite / summarize` | 由 `llm` 服务提供的文本能力；失败抛错 |
-| `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型 |
+| `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型。模型目录的 reasoning.efforts 列出支持的档位，用 setEffort(target, selfId, choice, effort) 保存选择 |
 | `ctx.sendTo(target, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
 | `ctx.broadcast(targets, content)` | 批量发送，返回每个目标的结果 |
 | `ctx.proactive.submit(input)` / `statusOf(id)` | 主动消息排队，交给档位与预算决定何时发 |
@@ -249,3 +249,23 @@ export async function apply(ctx, config) {
 - 入口写 `.ts`，同目录的 `aurabot.d.ts` 提供 `ctx`、`session`、`h` 的补全。
 - 保存即热重载（监听整个插件文件夹）。
 - 日志在 `<数据目录>/data/logs/`。
+
+交互式指令可调用 `await session.prompt(30000, { signal })` 等待同一机器人、会话、发送者的下一条文字。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
+
+### 浏览器服务
+
+启用浏览器服务后，插件可通过 `ctx.puppeteer.executablePath()` 取得当前可执行文件，并通过 `ctx.puppeteer.launch(options)` 启动独立浏览器。启动参数及返回的 Browser 和 Page 沿用 Puppeteer 接口。需要完整类型的插件可以安装开发依赖 `puppeteer-core@24`，并使用 `ctx.puppeteer.launch<import('puppeteer-core').Browser>()`。
+
+```ts
+if (!ctx.puppeteer) return
+const browser = await ctx.puppeteer.launch({ headless: true })
+try {
+  const page = await browser.newPage()
+  await page.setContent('<title>AuraBot</title>')
+  ctx.logger.info(await page.title())
+} finally {
+  await browser.close()
+}
+```
+
+控制台可设置浏览器路径与闲置回收时间，默认 10 分钟。页面导航及鼠标、键盘操作会更新活动时间。执行较长的后台任务时可调用 `ctx.puppeteer.touch(page)` 更新活动时间。

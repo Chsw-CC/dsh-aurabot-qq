@@ -32,3 +32,29 @@ test('fallback preserves reference image and explicit size', async () => {
     assert.deepEqual(Buffer.from(await body.get('image').arrayBuffer()), png)
   }
 })
+
+test('changing image service origins requires a key for the new destination', () => {
+  const c = config()
+  c.imageGen.apiKey = 'primary-test-key'
+  const draft = publicConfig(c).imageGen
+  draft.baseUrl = 'https://ntmd.cn/v1'
+  draft.fallbacks[0].baseUrl = 'https://replacement.invalid/v1'
+  const saved = mergeFromPanel(c, { imageGen: draft }).imageGen
+  assert.equal(saved.apiKey, '')
+  assert.equal(saved.fallbacks[0].apiKey, '')
+  assert.equal(mergeFromPanel(c, { imageGen: { baseUrl: 'https://one.invalid/v2' } }).imageGen.apiKey, 'primary-test-key')
+  assert.equal(normalize({ imageGen: { apiKey: 'previous-key' } }).imageGen.baseUrl, '')
+  assert.equal(normalize({}).imageGen.baseUrl, 'https://ntmd.cn/v1')
+})
+
+test('retired image protocols cannot send image requests or switch to a fallback', async () => {
+  for (const provider of ['codex', 'minimax']) {
+    const c = config()
+    c.imageGen.provider = provider
+    let calls = 0
+    const gen = createImageGen({ getConfig: () => c, log, fetchImpl: async () => { calls++; throw new Error('unexpected request') } })
+    assert.equal(gen.enabled(), false)
+    await assert.rejects(gen.generate('test'), /选择 OpenAI/)
+    assert.equal(calls, 0)
+  }
+})

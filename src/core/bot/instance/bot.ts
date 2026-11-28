@@ -4,6 +4,7 @@ import { degrade, isElement, normalize } from '../../message/element/element.ts'
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../message/element/voice-element.ts'
 
 export interface WrapAdapterBotOptions {
+  instanceId?: string
   allowed: () => boolean
   log: (message: string) => void
   events?: ReturnType<typeof createSendEvents>
@@ -44,6 +45,7 @@ export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): Bo
   }
 
   const overrides = {
+    ...(options.instanceId && { id: options.instanceId }),
     supports,
     sendMessage: (channelId: string, content: unknown, sendOptions?: SendOptions) =>
       send('sendMessage', channelId, content, sendOptions),

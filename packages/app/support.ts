@@ -26,7 +26,7 @@ export function underTest() {
  * - 不想要它：AURABOT_DEV_WATCH=0
  */
 export function ensureDevBuild(log) {
-  if (process.env.AURABOT_DEV_WATCH === '0') return
+  if (process.env.AURABOT_DEV !== '1' || process.env.AURABOT_DEV_WATCH === '0') return
   // 测试会并行 import 本模块：每个进程都去起一个编译器，跑一轮就攒下几十个常驻进程。
   // 后台编译只服务于「真在开面板写前端」，测试里一律不起。
   if (underTest()) return

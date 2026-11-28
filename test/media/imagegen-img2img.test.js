@@ -117,27 +117,6 @@ test('custom 没有有效 {image} 占位时拒绝请求，服务拒绝参考图�
   assert.equal(calls, 1)
 })
 
-test('Codex 现有 JSON 文生图保持原形；参考图明确拒绝，连认证也不调用', async () => {
-  let access = 0, requests = 0
-  const cfg = config({ provider: 'codex' })
-  const gen = createImageGen({ getConfig: () => cfg, log,
-    codexAuth: { status: () => ({ loggedIn: true }), ensureAccess: async () => { access++; return { access: 'token', accountId: 'account' } } },
-    fetchImpl: async (url, init) => {
-      requests++
-      assert.equal(url, 'https://chatgpt.com/backend-api/codex/images/generations')
-      assert.equal(init.headers['content-type'], 'application/json')
-      assert.equal(JSON.parse(init.body).prompt, '水彩，猫')
-      assert.equal(JSON.parse(init.body).image, undefined)
-      return result()
-    },
-  })
-  await assert.rejects(gen.generate('猫', { image: PNG }), unsupported)
-  assert.equal(access, 0)
-  assert.equal(requests, 0)
-  assert.deepEqual(await gen.generate('猫'), PNG)
-  assert.equal(requests, 1)
-})
-
 test('本地 call(image) 收到纯 base64 image 和原有 prompt / size；无图时不增加字段', async () => {
   const seen = [], cfg = config()
   const local = { active: () => true, call: async (slot, args) => { seen.push({ slot, args }); return PNG } }
@@ -476,4 +455,17 @@ test('标签紧贴对应图片，发送者/编号只进入新消息，未知来�
   s.prompt([{ type: 'image', name: 'qqref-603-1' }], groupChat)
   assert.equal(s.tool.description, description)
   assert.equal(JSON.stringify(s.tool.parameters), parameters)
+})
+
+test('构图：OpenAI 兼容接口用真实尺寸（1024x1536 / 1536x1024）', async () => {
+  const seen = []
+  const fetchImpl = async (url, init) => { seen.push({ url, body: JSON.parse(init.body) }); return new Response(JSON.stringify({ data: [{ b64_json: b64 }] }), { status: 200 }) }
+  const cfg = normalize({ imageGen: { enabled: true, provider: 'openai', baseUrl: 'https://api.example.com/v1', model: 'img-1', size: '1024x1024' } })
+  const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl })
+  await gen.generate('猫', { shape: 'portrait' })
+  assert.equal(seen[0].body.size, '1024x1536')
+  await gen.generate('猫', { shape: 'landscape' })
+  assert.equal(seen[1].body.size, '1536x1024')
+  await gen.generate('猫')
+  assert.equal(seen[2].body.size, '1024x1024', '没指定就用面板的兜底尺寸')
 })

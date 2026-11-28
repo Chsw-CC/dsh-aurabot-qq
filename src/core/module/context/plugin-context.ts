@@ -159,6 +159,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   getter('voice', () => services?.get('voice') ?? null)
   getter('sing', () => services?.get('sing') ?? null)
   getter('database', () => services?.get('database') ?? null)
+  getter('puppeteer', () => services?.get('puppeteer') ?? null)
   getter('ffmpeg', () => services?.get('ffmpeg') ?? null)
   value('defineTool', (spec: any) => api.defineTool(spec))
   value('prompt', (fn: any) => api.context(fn))

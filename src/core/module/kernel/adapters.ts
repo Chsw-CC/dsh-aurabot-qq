@@ -22,16 +22,17 @@ export function createAdapterCatalog(
   installed: ReadonlyMap<string, UserModule>,
   allowUser: () => boolean,
   useBuiltin: (id: string) => boolean,
+  removed: (id: string) => boolean = () => false,
 ) {
   function candidates() {
     return allowUser()
-      ? [...installed.values()].filter((source) => !(builtins.has(source.id) && useBuiltin(source.id)))
+      ? [...installed.values()].filter((source) => !removed(source.id) && !(builtins.has(source.id) && useBuiltin(source.id)))
       : []
   }
   function list() {
     const packages = new Map(
       [...builtins]
-        .filter(([, def]) => def.kind === 'adapter')
+        .filter(([id, def]) => def.kind === 'adapter' && !removed(id))
         .map(([id, def]) => [id, describe(def)]),
     )
     for (const source of candidates()) {

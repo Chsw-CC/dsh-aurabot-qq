@@ -55,10 +55,10 @@ const faceColor = (qq) => FACES[[...String(qq)].reduce((n, c) => n + c.charCodeA
 
 function PersonFace({ p, big }) {
   const [broken, setBroken] = useState(false)
-  useEffect(() => { setBroken(false) }, [p.qq])
+  useEffect(() => { setBroken(false) }, [p.qq, p.platforms?.join(',')])
   const name = personName(p)
   return h('span', { className: cx('ab-pm-face', big && 'big'), style: { background: faceColor(p.qq) }, 'aria-hidden': 'true' },
-    broken ? [...name][0] || '?' : h('img', { src: 'https://q1.qlogo.cn/g?b=qq&s=100&nk=' + encodeURIComponent(p.qq), alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setBroken(true) }))
+    broken || p.platforms?.length !== 1 || p.platforms[0] !== 'qq' ? [...name][0] || '?' : h('img', { src: 'https://q1.qlogo.cn/g?b=qq&s=100&nk=' + encodeURIComponent(p.qq), alt: '', loading: 'lazy', referrerPolicy: 'no-referrer', onError: () => setBroken(true) }))
 }
 
 export { MEMORY_CAPACITY_DEFAULT, MEMORY_PAGE_SIZE, memoryCapacity, resizeMemoryCapacity, SOURCE, PERSON_FIELDS, personName, memoryDate, gistSource, gistLevel, memoryEnded, FACES, faceColor, PersonFace }

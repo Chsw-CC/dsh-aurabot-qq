@@ -8,7 +8,6 @@ import { getPath, isChatId, ownerIds, pct, setPath } from '../../core/ui/format.
 import { modOn, pluginTab } from '../../core/nav.ts'
 import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 import { PersonMemoryReset } from '../persona/persona-graph.ts'
-import { NoticeWorkspaces } from '../persona/persona.ts'
 
 import { chatSettingsKey, roomSettings, roomSettingsDiff } from '../../../src/chat/policy/room-settings.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'
@@ -234,6 +233,7 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
 
 function ResetData({ toast }) {
   const [pending, setPending] = useState(false)
+  const [restarting, setRestarting] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -241,14 +241,19 @@ function ResetData({ toast }) {
   const submit = async cancel => {
     setBusy(true)
     try {
-      const r = await post('/data/reset', cancel ? { cancel: true } : { confirmation: text })
+      const r = await post('/data/reset', cancel ? { cancel: true } : { confirmation: pending ? '重置全部数据' : text })
       if (!r.ok) return toast(r.message, 'err')
       setPending(r.pending); setConfirming(false); setText('')
-      toast(r.pending ? '重启 AuraBot 后生效' : '已取消重置', 'ok')
+      if (r.restarting) {
+        sessionStorage.setItem('aurabot.reset-boot', r.bootId)
+        setRestarting(true)
+        window.dispatchEvent(new Event('aurabot:reset'))
+      }
+      toast(r.restarting ? '正在重置并重新加载 AuraBot' : r.pending ? '已预约重置，等待宿主重新加载插件' : '已取消重置', 'ok')
     } catch { toast('重置请求失败，请刷新后查看状态', 'err') } finally { setBusy(false) }
   }
-  return h(Card, { title: '重置全部数据', desc: '下次启动 AuraBot 时重新初始化账号、插件、配置、人格、记忆和聊天记录。原数据目录整体归档在同级目录，外部工作区保留。' },
-    pending ? h(Row, { label: '等待重启 AuraBot' }, h(Btn, { disabled: busy, onClick: () => submit(true) }, '取消重置'))
+  return h(Card, { title: '重置全部数据', desc: '确认后归档现有数据并自动重新加载 AuraBot。账号、配置、市场插件和聊天记录将恢复到初始状态。' },
+    restarting ? h('p', { role:'status' }, '正在重新加载，完成后将返回概览…') : pending ? h(Row, { label: '有一条待执行的重置请求' }, h(Btn, { disabled: busy, onClick: () => submit(false) }, '重置并重新加载'), h(Btn, { disabled: busy, onClick: () => submit(true) }, '取消重置'))
       : confirming ? h(Row, { label: '输入「重置全部数据」以确认' },
         h('input', { className: 'ab-input', autoFocus: true, 'aria-label': '重置确认文字', value: text, onChange: e => setText(e.target.value) }),
         h(Btn, { kind: 'ghost', onClick: () => { setConfirming(false); setText('') } }, '取消'),
@@ -257,22 +262,24 @@ function ResetData({ toast }) {
 }
 
 function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
-  const netInput = (key, fallback) => h('input', { className: 'ab-input sm', type: key === 'host' ? 'text' : 'number', 'aria-label': { host: '监听地址', portStart: '起始端口', portEnd: '结束端口' }[key], value: draft.consoleNetwork?.[key] ?? fallback,
-    onChange: e => setDraft(setPath(draft, 'consoleNetwork.' + key, key === 'host' || !e.target.value ? e.target.value : Number(e.target.value))) })
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
     h(Card, { title: '监听地址与端口', desc: '使用本项目的 dev 或 start 命令启动时生效。DSH 桌面端管理自己启动的控制台。' },
         h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),
-        h(Row, { label: '控制台监听地址' }, netInput('host', '127.0.0.1')),
-        h(Row, { label: '控制台端口范围', hint: '起止均包含在内，至少保留 10 个端口。' },
-          h('div', { className: 'ab-flex' }, netInput('portStart', 8787), '至', netInput('portEnd', 8796)))),
+        h(Row, { label: '控制台监听地址' }, h(Seg, { value: draft.consoleNetwork?.host === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
+          options: [{ value:'127.0.0.1', label:'Localhost' }, { value:'0.0.0.0', label:'0.0.0.0' }],
+          onChange: host => setDraft(setPath(draft, 'consoleNetwork.host', host)) }))),
     h(Card, { title: '主人', desc: '绑定平台机器人与主人账号。' },
       h(Row, { label: '主人' }, h(OwnersField, { st, draft, setDraft })),
+    ),
+    h(Card, { title: '称呼与指令' },
       h(Row, { label: '指令前缀' }, h(SchemaField, { field: prefixField, value: draft.commandPrefixes.map(prefix => ({ prefix: prefix ?? '' })),
         onChange: rows => setDraft(setPath(draft, 'commandPrefixes', rows.map(row => row.prefix || null))) })),
       h(Row, { label: '群聊唤醒词', hint: '每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。' }, f.list('wakeWords', { placeholder: '主人' })),
       h(Row, { label: 'ta怎么称呼你' }, f.text('ownerName', { placeholder: '主人' })),
+    ),
+    h(Card, { title: '主人授权' },
       h(Row, { label: '主人私聊的权限', hint: '群聊永远没有电脑操作权限，这里管不到群。' },
         h('div', { style: { width: '100%' } },
           h(Choices, { value: draft.ownerLevel, onChange: (v) => setDraft(setPath(draft, 'ownerLevel', v)), options: [
@@ -281,6 +288,8 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
             { value: 'chat', label: '纯聊天', desc: '什么工具都没有，只聊天' },
           ] }),
           h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '切换后会给主人私聊换一个新的 DSH 会话（旧的还在侧栏里）。'))),
+    ),
+    h(Card, { title: '待办通知' },
       h(Row, { label: '上报给主人', hint: '有会话在等授权、等你选东西时，ta 会用自己的话提醒你一句。' }, f.sw('notice.enabled')),
       h(Row, { label: '要授权时提醒', hint: '工具卡住、等你点批准的时候。' }, f.sw('notice.approval')),
       h(Row, { label: '要选选项时提醒', hint: '需要你选东西的时候。' }, f.sw('notice.question')),
@@ -294,9 +303,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
           onChange: (e) => setDraft(setPath(draft, 'notice.windowSec', e.target.value)),
         }),
         h('span', { className: 'ab-muted' }, ' 秒')),
-      h(NoticeWorkspaces, { toast }),
       h(Row, { label: '在聊天里批准', hint: '回复「确认」批准这一次、回复「取消」拒绝；超时按不批。只认你的私聊回复，DSH 也能同时点。' }, f.sw('approvalViaChat')),
       h(Row, { label: '等多久算超时（秒）', hint: '在聊天里等你回复的时长，默认 300（5 分钟）。' }, f.num('approvalTimeoutSec', { min: 30, max: 1800 }), h('span', { className: 'ab-muted' }, ' 秒')),
+    ),
+    h(Card, { title: '任务执行' },
       h(Row, { label: '长任务模式', hint: '只在「完整」权限下生效。打开后ta能把命令放到后台跑、跑完自动回来告诉你，也能设定时任务；工具多一点，回话会稍慢。切换后同样换新会话。' },
         h(Choices, { value: draft.longTasks ? 'on' : 'off', onChange: (v) => setDraft(setPath(draft, 'longTasks', v === 'on')), options: [
           { value: 'off', label: '关', desc: '工具少一点，回话快一点' },
@@ -502,11 +512,14 @@ function Group({ draft, setDraft, st }) {
   return h('div', { className: 'ab-grid ab-chat-settings' },
     h(Seg, { value: section, onChange: setSection, options: [{ value: 'all', label: '所有群默认' }, { value: 'single', label: '单个会话' }] }),
     section === 'all' ? h(ChatSettingsForm, { draft, setDraft }) : h(Card, { title: '单独配置会话', desc: '选择平台并填写群号或频道 ID。可用 group:、channel: 或 private: 指定类型。未改动的配置跟随共用设置。' },
-      h('form', { className: 'ab-binding-form', onSubmit: event => { event.preventDefault(); if (key) setEditing(key) } },
+      h('form', { className: 'ab-binding-form', onSubmit: event => { event.preventDefault(); if (!key) return
+        if (!Object.hasOwn(profiles, key)) setDraft({ ...draft, chatRooms: { ...profiles, [key]: {} } })
+        setEditing(key)
+        setChannel('') } },
         h('label', null, '平台', h('input', { className: 'ab-input', list: 'ab-chat-platforms', required: true, value: platform, onChange: e => setPlatform(e.target.value) })),
         h('datalist', { id: 'ab-chat-platforms' }, [...new Set((st.connections || []).map(row => row.platform).filter(Boolean))].map(p => h('option', { key: p, value: p }))),
         h('label', null, '会话 ID', h('input', { className: 'ab-input', required: true, value: channel, placeholder: 'channel:general', onChange: e => setChannel(e.target.value) })),
-        h('button', { type: 'submit', className: 'ab-btn primary', disabled: !key }, '配置')),
+        h('button', { type: 'submit', className: 'ab-btn primary', disabled: !key }, key && Object.hasOwn(profiles, key) ? '编辑会话' : '添加会话')),
       Object.keys(profiles).map(key => h(Row, { key, label: label(key) }, h(Btn, { small: true, onClick: () => setEditing(key) }, '配置')))))
 }
 

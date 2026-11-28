@@ -1,3 +1,4 @@
+import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -92,11 +93,13 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     }))
     const settings = suffix ? { ...old, instances: remaining } : { instances: remaining }
     const baseDisabled = !suffix || Boolean(cfg.modules[id]?.baseDisabled)
-    const modules = { ...cfg.modules, [id]: { ...cfg.modules[id], baseDisabled, enabled: cfg.modules[id]?.enabled === true && (!baseDisabled || remaining.length > 0) } }
+    const modules = { ...cfg.modules, [id]: { ...cfg.modules[id], baseDisabled, instanceBotIds: cfg.modules[id]?.instanceBotIds?.filter(key => key !== instance), enabled: cfg.modules[id]?.enabled === true && (!baseDisabled || remaining.length > 0) } }
     const botIds = new Set([instance, ...connections().filter(row => row.instance === instance).map(row => row.id)])
     const platforms = new Set(connections().filter(row => row.instance === instance).map(row => row.platform))
+    const removedScope = (scope: { botId?: string; platform: string }) => scope.botId && botIds.has(scope.botId) && (scope.botId === instance || platforms.has(scope.platform))
     setConfig({ ...cfg, modules, ext: { ...cfg.ext, [id]: settings },
-      owners: cfg.owners.filter(owner => !(owner.botId && botIds.has(owner.botId) && (owner.botId === instance || platforms.has(owner.platform)))) })
+      ...(cfg.persona && { persona: { ...cfg.persona, bindings: (cfg.persona.bindings || []).filter(row => !removedScope(row)) } }),
+      owners: cfg.owners.filter(owner => !removedScope(owner)) })
     await mods.sync()
     return { ok: true }
   })
@@ -126,7 +129,17 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       (!adapter.platforms.includes('*') && !adapter.platforms.includes(platform))
     )
       return fail('平台与适配器不匹配')
-    if (body.ownerId !== undefined) return fail('请在机器人上线后绑定主人')
+    const requestId = body.requestId
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/i.test(requestId))) return fail('无效的接入请求')
+    const ownerIds: string[] = []
+    if (body.newAccount === true) {
+      if (!Array.isArray(body.ownerIds) || !body.ownerIds.length) return fail('请至少填写一个主人 ID')
+      for (const raw of body.ownerIds) {
+        if (typeof raw !== 'string' || !raw.trim() || raw.length > 256 || /[\p{Cc}]/u.test(raw)) return fail('请输入有效的主人 ID')
+        if (!ownerIds.includes(raw.trim())) ownerIds.push(raw.trim())
+      }
+      if (typeof body.persona !== 'string' || !listPersonas().some(card => card.id === body.persona)) return fail('请选择可用的角色卡')
+    }
     if (instance && (!adapter.reusable || !INSTANCE_RE.test(instance)))
       return fail('此适配器不支持该实例名')
     const cfg = getConfig()
@@ -142,9 +155,16 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (keys.has('platform')) input.platform = platform
     const old = record(cfg.ext[id])
     const rows = Array.isArray(old.instances) ? old.instances.map(record) : []
-    if (body.newAccount === true && (cfg.modules[id]?.baseDisabled && rows.length > 0 && adapter.reusable || adapterRegistry.connections().some(row => row.instance === id) || (cfg.modules[id]?.enabled === true && adapter.fields.some(f => Object.hasOwn(old, f.key))))) {
+    const baseTaken = !cfg.modules[id]?.baseDisabled && (adapterRegistry.connections().some(r => r.instance === id) ||
+      adapter.fields.some(f => Object.hasOwn(old, f.key)) || cfg.modules[id]?.enabled === true)
+    if (body.newAccount === true && typeof requestId === 'string') {
+      const replay = cfg.modules[id]?.baseCreationId === requestId && !cfg.modules[id]?.baseDisabled ? id
+        : rows.some(row => row.id === 'bot-' + requestId) ? instanceKey(id, 'bot-' + requestId) : ''
+      if (replay) return { ok: true, instance: replay, platform }
+    }
+    if (body.newAccount === true && (baseTaken || rows.length > 0)) {
       if (!adapter.reusable) return fail('此适配器只支持一个账号')
-      if (!instance) instance = 'bot-' + randomUUID().slice(0, 8)
+      if (!instance) instance = 'bot-' + (requestId || randomUUID().slice(0, 8))
     }
     if (body.newAccount === true && instance && rows.some(row => row.id === instance)) return fail('实例名已被使用')
     const row = rows.find((r) => (r.id ?? r.name) === instance)
@@ -152,7 +172,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const settings = instance
       ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
       : input
-    const patch = { modules: { [id]: { enabled: true, ...(!instance && { baseDisabled: false }) } }, ext: { [id]: settings } }
+    const patch = { modules: { [id]: { enabled: true, ...(!instance && { baseDisabled: false, ...(typeof requestId === 'string' && { baseCreationId: requestId }) }) } }, ext: { [id]: settings } }
     const next = mergeFromPanel(cfg, patch, new Map(mods.fields).set(id, adapter.fields))
     const result = adapter.validate(instanceSettings(next.ext[id], adapter.fields, instance))
     if (result && !result.ok) return fail(result.error || '适配器配置无效')
@@ -162,6 +182,13 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       return fail(error instanceof Error ? error.message : '适配器配置无效')
     }
     const key = instance ? instanceKey(id, instance) : id
+    if (body.newAccount === true) {
+      next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
+      const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))
+      next.owners = [...others, ...ownerIds.map(userId => ({ platform, botId: key, userId }))]
+      const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === key && !b.type))
+      next.persona = { ...next.persona, bindings: [...bindings, { platform, botId: key, persona: String(body.persona) }] }
+    }
     if (!isDeepStrictEqual(cfg, next)) setConfig(next)
     else if (connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(id).catch(onReloadError)
 

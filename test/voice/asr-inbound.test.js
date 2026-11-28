@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Session } from '../../src/core/pipeline/session.ts'
+import { Pipeline } from '../../src/core/pipeline/index.ts'
 import { apply } from '../../packages/modules/asr/index.ts'
 import { buildWav } from '../../src/core/message/media/wav.ts'
 import { h, toText } from '../../src/core/message/element/element.ts'
@@ -29,7 +31,7 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   const ctx = { root: { config: { voice: { asr: true }, local: {}, enabled: true } }, config: { enabled: true },
     ...hostCtx(), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
     effect: fn => { cleanup = fn }, provide() {}, get() {}, on: (name, fn) => { assert.equal(name, 'before-parse'); hook = fn } }
-  let command, middleware
+  let command
   ctx.config.registerCommands = true
   ctx.command = name => {
     assert.equal(name, 'asr')
@@ -37,7 +39,6 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   }
   const cleanupFns = []
   ctx.effect = fn => { cleanupFns.push(fn); cleanup = () => cleanupFns.forEach(f => f()) }
-  ctx.middleware = fn => { middleware = fn }
   apply(ctx)
   const draft = url => ({ platform: bot.platform, botId: bot.id, type: 'private', userId: 'listener', elements: [h.voice(url)] })
   const url = 'data:audio/wav;base64,' + audio.toString('base64')
@@ -48,12 +49,14 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   assert.equal(toText(h.parse(h.stringify(el))), '明天是周五')
   assert.deepEqual(readFileSync(fileURLToPath(el.attrs.url)), audio)
   const sent = []
-  const session = { ...first, channelId: 'dm', bot, send: async text => sent.push(text) }
-  await command({ session })
-  let forwarded = false
-  await middleware({ ...session, bot: { ...bot, id: 'other' } }, () => { forwarded = true })
-  assert.ok(forwarded)
-  await middleware(session, () => assert.fail('指令请求的语音应由识别指令接收'))
+  const pipeline = new Pipeline()
+  bot.sendPrivateMessage = async (_id, text) => { sent.push(text); return { messageId: '1' } }
+  const session = new Session({ ...first, channelId: 'dm', bot, pipeline })
+  pipeline.command('asr', s => command({ session: s }))
+  await pipeline.dispatch(session.withContent('/asr'))
+  const other = new Session({ ...first, channelId: 'dm', bot: { ...bot, id: 'other' }, pipeline })
+  assert.equal((await pipeline.dispatch(other)).handled, false)
+  assert.equal((await pipeline.dispatch(session)).handled, true)
   assert.deepEqual(sent, ['请在一分钟内发送一条语音。', '你是不是在说“明天是周五”？'])
   await hook(draft(el.attrs.url))
   assert.equal(readdirSync(join(root, 'media', 'voice')).length, 1)

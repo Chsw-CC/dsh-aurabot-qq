@@ -18,6 +18,7 @@ export interface ModuleDef {
   id: string
   name?: string
   description?: string
+  usage?: string
   version?: string
   api?: number
   /** 插件类型：`plugin` 普通插件 / `adapter` 适配器插件。 */
@@ -201,7 +202,8 @@ export function namedModuleDef(mod) {
   if (!apply) return undefined
   const raw = {
     name: mod.name,
-    description: mod.description ?? mod.usage,
+    description: mod.description,
+    usage: typeof mod.usage === 'string' ? mod.usage : undefined,
     version: mod.version,
     kind: mod.kind,
     reusable: mod.reusable,

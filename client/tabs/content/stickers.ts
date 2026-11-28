@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { accountName } from '../../core/ui/bot-account.ts'
 import { useState, useEffect, useRef } from '../../core/ui/react.ts'
 import { API, bustCache, get, getCached, post } from '../../core/api/api.ts'
@@ -181,7 +182,7 @@ function Library({ scope, toast }) {
     if (!picked.length) return
     const n = picked.length
     const ask = dropRemote ? '删掉选中的 ' + n + ' 张表情？（平台收藏里也会一起删）' : '删掉选中的 ' + n + ' 张表情？（只删本地库，平台收藏保留）'
-    if (!confirm(ask)) return
+    if (!await confirmAction(ask)) return
     const r = await post(scoped('/sticker/delete-batch'), { md5s: picked, remote: dropRemote })
     toast(r.message || (r.ok ? '删掉了 ' + n + ' 张' : '没删成'), r.ok ? 'ok' : 'err')
     if (r.ok) { removeStickers(picked); setPicked([]) }
@@ -281,7 +282,7 @@ function StickerCell({ it, scoped, onChanged, onDeleted, onEdited, toast, pickin
       onBlur: () => { if (!picking && name !== (it.name || '')) save({ name }, '名字') } }),
     h('input', { className: 'tg', value: tags, placeholder: '加标签，空格隔开', title: '标签，空格或逗号隔开，最多 5 个', readOnly: Boolean(picking), tabIndex: picking ? -1 : undefined, onChange: (e) => setTags(e.target.value),
       onBlur: () => { if (!picking && tags.trim() !== tagText) save({ tags: tags.split(/[\s,，、#]+/).map((x) => x.trim()).filter(Boolean).slice(0, 5) }, '标签') } }),
-    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!confirm('删掉这张表情？（平台收藏里也会删）')) return; const r = await post(scoped('/sticker/delete'), { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
+    picking ? null : h('button', { type: 'button', className: 'ab-btn sm danger x', title: '删除', onClick: async () => { if (!await confirmAction('删掉这张表情？（平台收藏里也会删）')) return; const r = await post(scoped('/sticker/delete'), { md5: it.md5 }); if (r.ok) { if (onDeleted) onDeleted(it.md5); else onChanged() } } }, '✕'),
   )
 }
 

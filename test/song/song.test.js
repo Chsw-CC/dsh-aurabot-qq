@@ -430,3 +430,29 @@ test('翻唱完成的心情原因带上当前聊天，避免原因在所有聊�
   assert.deepEqual(calls, [[8, '唱完了「小幸运」', 'group:12345#qq/adapter-qq-onebot-v11']])
   assert.doesNotThrow(() => nudgeMoodAfterSong(null, '小幸运', 'private:1#qq/adapter-qq-onebot-v11'))
 })
+
+test('本地翻唱脚本可在空环境中接收原曲，优先于第三方制作服务', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-song-script-'))
+  t.after(() => cleanupDir(root))
+  const audio = join(root, 'input.wav')
+  writeFileSync(audio, 'local song fixture')
+  const cfg = normalize({ song: { root, enabled: true } })
+  const { promise: delivered, resolve, reject } = Promise.withResolvers()
+  const service = studio.createSongStudio({
+    getConfig: () => cfg, workDir: join(root, 'jobs'), log: { info() {}, warn() {}, debug() {} },
+    renderer: () => ({ render() { throw Error('unexpected remote renderer') } }),
+    local: { active: slot => slot === 'song', async call(slot, options) {
+      assert.equal(slot, 'song')
+      assert.equal(options.inputKind, 'song')
+      assert.equal(options.input, audio)
+      writeFileSync(options.output, 'converted')
+      return options.output
+    } },
+    sendVoiceFile: (_id, file) => { resolve(readFileSync(file, 'utf8')); return true },
+    say: ({ why }) => reject(Error(why)),
+  })
+  t.after(() => service.dispose())
+  assert.equal(service.status().ready, true)
+  assert.equal(service.request({ file: audio, chatId: 'local' }).ok, true)
+  assert.equal(await delivered, 'converted')
+})

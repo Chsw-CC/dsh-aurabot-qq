@@ -63,6 +63,11 @@ export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | nu
     delete p[`${k}Set`]
     delete p[`${k}Hint`]
   }
+  const imageOrigin = cfg => {
+    const target = cfg.provider === 'custom' ? cfg.custom?.url : cfg.baseUrl
+    try { return new URL(target).origin } catch { return String(target || '') }
+  }
+  if (isObj(incoming?.imageGen) && !incoming.imageGen.apiKey && imageOrigin(next.imageGen) !== imageOrigin(current.imageGen)) next.imageGen.apiKey = ''
   if (isObj(incoming?.imageGen) && Array.isArray(incoming.imageGen.fallbacks)) {
     const old = new Map((current.imageGen?.fallbacks || []).map(e => [e.id, e]))
     next.imageGen.fallbacks = (incoming.imageGen.fallbacks as Array<Partial<ImageFallback> | null>).map(e => ({
@@ -70,7 +75,7 @@ export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | nu
       provider: e?.provider ?? '',
       baseUrl: e?.baseUrl ?? '',
       model: e?.model ?? '',
-      apiKey: e?.apiKey === null ? '' : (e?.apiKey || old.get(e?.id ?? '')?.apiKey || ''),
+      apiKey: e?.apiKey === null ? '' : (e?.apiKey || (old.has(e?.id ?? '') && imageOrigin(old.get(e.id)) === imageOrigin(e) ? old.get(e.id)?.apiKey : '') || ''),
     }))
   }
   // 主人的抖音 secUid / uid / 昵称只能由「核对」写入，面板存配置时保留原值

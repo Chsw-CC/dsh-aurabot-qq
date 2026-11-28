@@ -13,7 +13,7 @@ export interface SettingsField {
   key: string
   label?: string
   type: FieldType
-  role?: 'table' | 'radio'
+  role?: 'table' | 'radio' | 'link' | 'regex'
   rows?: [number, number]
   default?: unknown
   hint?: string
@@ -45,7 +45,7 @@ export class SchemaNode<T = unknown> {
   private desc = ''
   private label = ''
   private multiline = false
-  private fieldRole?: 'table' | 'radio'
+  private fieldRole?: 'table' | 'radio' | 'link' | 'regex'
   private rows?: [number, number]
   private visibilityKey?: string
   private isHidden = false
@@ -106,6 +106,8 @@ export class SchemaNode<T = unknown> {
   }
 
   role(name: string, options?: { rows?: [number, number] }): this {
+    if (name === 'link' && this.kind === 'string') this.fieldRole = 'link'
+    if (name === 'regex' && this.kind === 'array' && this.item?.kind === 'string') this.fieldRole = 'regex'
     if (name === 'table' && this.kind === 'array') this.fieldRole = 'table'
     if (name === 'radio' && this.kind === 'union') this.fieldRole = 'radio'
     if (name === 'textarea' && options?.rows) {

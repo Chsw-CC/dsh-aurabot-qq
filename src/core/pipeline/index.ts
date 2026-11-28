@@ -10,6 +10,8 @@
 // 顺序按名字定位，不用数字：before / after 指向已注册的中间件名，或三个段名本身。
 // 类型声明在 src/types/plugin/pipeline.ts，这里只留实现。
 
+import type { SessionLike } from '../../types/core/session.ts'
+import { deliverMessage, runInteractiveCommand } from './prompt.ts'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type {
   CommandGrant,
@@ -175,6 +177,7 @@ export class Pipeline {
   }
 
   async dispatch(session: PipelineSession): Promise<PipelineResult> {
+    if (!this.executing.getStore() && deliverMessage(this, session as SessionLike)) return { handled: true, by: 'middleware' }
     // ① 指令段
     const parsed = this.findCommand(session)
     if (parsed) {
@@ -182,8 +185,8 @@ export class Pipeline {
       if (!this.allowed(session, this.infoOf(parsed.command))) {
         if (parsed.prefixed) return { handled: true, by: 'command' }
       } else try {
-        const value = await handler(session, parsed.args, parsed.command)
-        if (!this.config.middlewareAfterCommand) return { handled: true, by: 'command', value }
+        const { waiting, value } = await runInteractiveCommand(() => handler(session, parsed.args, parsed.command), error => this.report('command', error))
+        if (waiting || !this.config.middlewareAfterCommand) return { handled: true, by: 'command', value }
       } catch (error) {
         this.report('command', error)
         return { handled: true, by: 'command', error: messageOf(error) }

@@ -3,9 +3,11 @@
 import { fileURLToPath } from 'node:url'
 import { readManifest } from '../src/core/module/manifest.ts'
 import { namedModuleDef, type ModuleDef } from '../src/core/module/loader.ts'
+import * as telegramPlugin from './adapters/telegram/src/plugin.ts'
 import * as satoriPlugin from './adapters/satori/src/plugin.ts'
 import * as outboundFilter from './modules/outbound-filter/index.ts'
 import * as llm from './modules/llm/index.ts'
+import * as ffmpeg from './modules/ffmpeg/index.ts'
 import * as browser from './modules/browser/index.ts'
 import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
@@ -29,6 +31,7 @@ import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
   ['browser', browser],
+  ['ffmpeg', ffmpeg],
   ['outbound-filter', outboundFilter],
   ['llm', llm],
   ['persona', persona],
@@ -60,7 +63,10 @@ const ONEBOT: ModuleDef = {
 const SATORI: ModuleDef = { ...namedModuleDef(satoriPlugin)!, id: 'adapter-satori', version: '0.1.0', platforms: ['*'],
   packageDir: fileURLToPath(new URL('./adapters/satori/', import.meta.url)) }
 
-export const BUILTINS: ModuleDef[] = [ONEBOT, SATORI, ...entries.map(([id, mod]) => {
+const TELEGRAM: ModuleDef = { ...namedModuleDef(telegramPlugin)!, id: 'shangxueink/adapter-telegram', version: '2.0.0-beta.2',
+  platforms: ['telegram'], packageDir: fileURLToPath(new URL('./adapters/telegram/', import.meta.url)) }
+
+export const BUILTINS: ModuleDef[] = [ONEBOT, SATORI, TELEGRAM, ...entries.map(([id, mod]) => {
   const def = namedModuleDef(mod)
   if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
   const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))

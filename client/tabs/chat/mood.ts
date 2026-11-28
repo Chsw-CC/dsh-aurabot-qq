@@ -159,7 +159,7 @@ function Mood({ st, draft, setDraft, toast }) {
   const moodCard = !modOn(st, 'mood') ? h(ModOff, { name: '心情' }) : h(Card, { title: '心情', right: f.sw('mood.enabled'), desc: '被夸、被哄、被凶都会影响ta的心情（对ta说的话、主人的话影响更大），过一阵子慢慢回到平常。心情好时ta话多、更爱发表情和语音、回得快、群里更爱插话；心情差时话少、回得慢、少发表情，还会带点小脾气。' },
       h('div', { className: 'ab-flex', style: { marginBottom: 8 } }, h('b', null, emotionSource.label || '平平常常'), h('span', { className: 'ab-muted' }, (emotionSource.value ?? 60) + ' / 100'), emotionSource.reason ? h('span', { className: 'ab-muted ab-small' }, '· 因为' + emotionSource.reason) : null),
       h('div', { className: 'ab-mood' }, h('i', { style: { width: Math.max(4, emotionSource.value ?? 60) + '%' } })),
-      h('div', { style: { marginTop: 10 } },
+      h('div', { className: 'ab-mood-options' },
         h(Row, { label: '多久回到平常', hint: '半衰期，心情数值和下面每种情绪都用它' }, f.range('mood.halfLifeHours', 0.5, 24, 0.5, (v) => v + ' 小时')),
         h(Row, { label: '平常是多少', hint: '基线：没人说话时心情会慢慢往这个值靠（默认 60）' }, f.range('mood.base', 10, 90, 1, (v) => v + ' / 100')),
         h(Row, { label: '聊天流水留多久', hint: '默认留 7 天，刚说过的话靠它想起来；0 = 整理完就删；-1 = 永久保留；其他数字 = 留这么多天。留得越久，本机存的聊天原文越多' }, f.num('memory.keepChatlogDays', { min: -1, max: 3650 })),

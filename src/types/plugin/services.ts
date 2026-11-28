@@ -21,5 +21,5 @@ export interface RoomMemory {
 }
 
 export interface PersonaService {
-  current(): { id: string; name: string; body: string }
+  current(target?: Target): { id: string; name: string; body: string }
 }

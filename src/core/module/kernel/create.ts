@@ -78,11 +78,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let disposed = false
   const dependencies = trackDependencies(services, live, errors, stop, sync, error => log.warn(String(error)))
 
-  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id] })
-  const isEnabled = (id) => modCfg(id).enabled !== false
+  const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
+  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(coreModules.has(id) && { enabled: true, removed: false }) })
+  const isEnabled = (id) => modCfg(id).enabled !== false && !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
-  const adapterCatalog = createAdapterCatalog(builtinDefs, live, installed, isUserOn, id => Boolean(modCfg(id).useBuiltin))
+  const adapterCatalog = createAdapterCatalog(builtinDefs, live, installed, isUserOn, id => Boolean(modCfg(id).useBuiltin), id => Boolean(modCfg(id).removed))
   const instancesOf = (id) => {
     // 实例配置和插件设置放在一起（ext.<id>.instances），不是 modules.<id>（那个只管启停）
     const raw = getConfig().ext?.[id]?.instances
@@ -237,7 +238,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         pipeline: core.pipeline,
         llm: core.llm,
         tts: core.tts,
-        startAdapter: core.adapters && ((spec, config, signal) => core.adapters.start(spec, config, signal, rec.key)),
+        startAdapter: core.adapters && ((spec, config, signal) => core.adapters.start(spec, config, signal, rec.key, def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key))),
         services,
         registerPage: (page) => registerPage(rec, page),
         nativePreview: id === 'memory' && personaMemoryRuntime
@@ -714,6 +715,29 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return { ok: true, archive, message: `删掉了，源码和本地改动已移到 ${archive}。${dataStatus}。${fallback}` }
   }
 
+  const builtinInventory = () => [...builtinDefs.values()].filter(def => !coreModules.has(def.id)).map(def => ({
+    id: def.id, name: def.name || def.id, description: def.description || '', version: def.version || version,
+    builtin: true, installed: !modCfg(def.id).removed, category: 'builtin', kind: def.kind || 'plugin',
+  }))
+
+  async function setBuiltinInstalled(id: string, installed: boolean, purge: boolean) {
+    if (!builtinDefs.has(id) || coreModules.has(id)) return { ok: false, message: '不能更改此内核功能' }
+    if (scanUser().some(entry => entry.id === id)) return { ok: false, message: '请先卸载同名的外部插件' }
+    if (Boolean(modCfg(id).removed) === !installed) return { ok: true, message: '安装状态已同步' }
+    const cfg = getConfig()
+    const item = !installed && purge ? {} : cfg.modules?.[id]
+    const ext = { ...cfg.ext }
+    if (!installed && purge) delete ext[id]
+    if (!installed) stopModule(id)
+    setConfig({ ...cfg, ext, modules: { ...cfg.modules, [id]: { ...item, enabled: false, removed: !installed } } })
+    bumpNavigation()
+    await sync()
+    if (!installed && purge) rmSync(dataDir('modules-data', id), { recursive: true, force: true })
+    const message = (installed ? '已重新安装' : '已卸载') + '内置插件「' + id + '」'
+    log.info(message)
+    return { ok: true, message }
+  }
+
   const { installDocs, promptFor } = createDocs({ userDir, version })
 
   const publicHandle = { use: exportsOf, has: hasModule, list: () => status().map(({ id, name, running }) => ({ id, name, running })), emit }
@@ -728,7 +752,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
       }
     },
-    testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
+    builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
     stopDisabled,
     stop: (id, options) => stopModule(id, options),

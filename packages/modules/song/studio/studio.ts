@@ -84,7 +84,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     // 换声交给本地脚本时，不需要内置的 Applio / 预训练文件 / 音色模型（下载、分离、混音还是插件做）
     const localSong = Boolean(local?.active('song'))
     const external = Boolean(renderer()?.render)
-    const localReady = localSong ? ['python', 'separator', 'ffmpeg', 'separatorModel'].every((k) => parts[k]) : Object.values(parts).every(Boolean) && voices.length > 0
+    const localReady = localSong || (Object.values(parts).every(Boolean) && voices.length > 0)
     return {
       enabled: cfg().enabled,
       ready: external || localReady,
@@ -100,7 +100,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       current: current ? { ...current } : null,
       queue: queue.map((q) => ({ query: q.query, chatId: q.chatId, ...(q.clip ? { clip: q.clip } : {}) })),
       history: history.slice(0, 10),
-      message: external ? '制作服务已就绪' : !voices.length ? '还没有音色：在下面「音色模型」里导入你有权使用的 RVC 模型（.pth 或 zip）' : localReady ? (cfg().enabled ? '可以点歌了' : '准备好了，打开开关就能用') : '还差一些组件，点「一键安装」',
+      message: localSong ? '本地脚本已接管翻唱' : external ? '制作服务已就绪' : !voices.length ? '还没有音色：在下面「音色模型」里导入你有权使用的 RVC 模型（.pth 或 zip）' : localReady ? (cfg().enabled ? '可以点歌了' : '准备好了，打开开关就能用') : '还差一些组件，点「一键安装」',
     }
   }
 
@@ -432,11 +432,11 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     return { vocals: join(dir, vocals), inst: join(dir, inst) }
   }
 
-  async function convert(vocals, dir, voice, pitch) {
+  async function convert(vocals, dir, voice, pitch, jobOptions = {}) {
     const p = P()
     const out = join(dir, 'vocals_rvc.wav')
     if (local?.active('song')) {
-      const r = await local.call('song', { input: vocals, output: out, pitch, voice: voice?.id || '', voiceFile: voice?.pth || '', indexFile: voice?.index || '' })
+      const r = await local.call('song', { input: vocals, output: out, pitch, ...jobOptions, voice: voice?.id || '', voiceFile: voice?.pth || '', indexFile: voice?.index || '' })
       const file = (typeof r === 'string' ? r : r?.file || r?.output) || out
       if (!existsSync(file)) throw new Error('本地换声脚本没写出文件：' + file)
       return file
@@ -525,6 +525,15 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     current.stage = '下载歌曲'
     const song = job.file || (await download(job, dir))
     current.title = job.title || job.query
+    const parts = local?.active('song') ? status().parts : null
+    if (parts && !(parts.python && parts.separator && parts.ffmpeg && parts.separatorModel)) {
+      current.stage = '使用本地脚本翻唱'
+      const file = await convert(song, dir, voice, pitch, {
+        inputKind: 'song', clip: job.clip, maxDurationSec: Number(c.maxVoiceSec) || 120,
+        acapella: job.acapella, autoPitch: auto,
+      })
+      return { file, dir, pitch, voice: voice?.id }
+    }
     // 同一首歌、同一个音色、音高和截取方式做过的，直接复用
     // v3：副歌定位从固定 30% 改成音频分析，旧缓存（可能截在非副歌处）一律不用
     // v2：0.6.2 起才检查有没有人声，之前缓存的可能是只有伴奏的成品，一律不用
@@ -610,7 +619,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
         if (job.destination && !job.destination.current()) throw new SongDeliveryError('接收账号或点歌权限已变更')
       }
       check()
-      const provider = renderer()
+      const provider = local?.active('song') ? null : renderer()
       const r = provider?.render
         ? await provider.render({ song: job.query, songId: job.songId, file: job.file, pitch: job.pitch, voice: job.voice, clip: job.clip, acapella: job.acapella }, { signal })
         : await process1(job)

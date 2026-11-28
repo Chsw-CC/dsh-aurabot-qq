@@ -9,11 +9,10 @@ export async function readConsoleNetwork(env) {
   let settings
   try { settings = JSON.parse(await readFile(join(data, 'config.json'), 'utf8')).consoleNetwork }
   catch (error) { if (error.code !== 'ENOENT') throw error }
-  const network = consoleNetwork(settings)
-  if (!env.DSH_PORT) return network
-  const port = Number(env.DSH_PORT)
+  const port = Number(env.DSH_PORT ?? 8787)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('DSH_PORT 无效')
-  return { ...network, portStart: port, portEnd: port === 0 ? 0 : Math.min(65535, port + network.portEnd - network.portStart) }
+  return { ...consoleNetwork(settings, port || 8787), preferredPort: port }
+
 }
 
 export async function availablePort(host, first, last) {

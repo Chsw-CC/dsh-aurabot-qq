@@ -195,27 +195,6 @@ test('custom GET 的图片参数放在 fragment 之前，能力声明与实际�
   assert.equal(new URL(request.url).hash, '#preview')
 })
 
-test('Codex self 走文字生成，不向订阅接口传图', async (t) => {
-  sandbox(t)
-  // 使用假本地生图激活工具，再切换到 Codex；认证和请求均替换为测试实现。
-  const cfg = cfgOf()
-  const active = { value: true }
-  const x = setup(cfg, { local: { active: () => active.value } })
-  active.value = false
-  cfg.imageGen.provider = 'codex'
-  t.mock.method(x.gen.codexAuth, 'ensureAccess', async () => ({ access: 'test', accountId: 'test' }))
-  t.mock.method(x.gen.codexAuth, 'status', () => ({ loggedIn: true }))
-  const seen = []
-  t.mock.method(globalThis, 'fetch', async (url, init) => { seen.push({ url, body: JSON.parse(init.body) }); return response() })
-  const out = await x.tool.execute({ prompt: '散步', image: 'self' })
-  assert.equal(out.ok, true, out.message)
-  assert.equal(seen.length, 1)
-  assert.match(seen[0].url, /codex\/images\/generations/)
-  assert.match(seen[0].body.prompt, /蓝色短发/)
-  assert.equal(seen[0].body.image, undefined)
-  assert.match(out.message, /形象一致性有限/)
-})
-
 test('仅明确不支持参考图才文字重试；其他错误不重试', async (t) => {
   sandbox(t)
   for (const status of [404, 401, 429, 500]) {

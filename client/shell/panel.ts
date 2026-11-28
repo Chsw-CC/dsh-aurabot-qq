@@ -1,7 +1,10 @@
+import { internalFeatures } from '../core/nav.ts'
+import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
+import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
-import { PANEL_READ_TIMEOUT, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
+import { PANEL_READ_TIMEOUT, get, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import { pluginEnabled, pluginTab, pagePlugin, NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
@@ -29,12 +32,65 @@ function PanelLayout({ navigation, children }) {
   return h('div', { className: 'ab-wrap' }, navigation, h('main', { className: 'ab-content' }, children))
 }
 
+function describeChanges(base, draft) {
+  const changes: string[] = []
+  function visit(before, after, path: string[]) {
+    if (JSON.stringify(before) === JSON.stringify(after) || changes.length >= 12) return
+    if (before && after && typeof before === 'object' && typeof after === 'object' && !Array.isArray(after)) {
+      for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) visit(before[key], after[key], [...path, key])
+      return
+    }
+    const known = [before, after].every(v => typeof v === 'boolean' || typeof v === 'number')
+    const display = value => typeof value === 'boolean' ? (value ? '开启' : '关闭') : String(value)
+    changes.push(path.join(' › ') + (known ? '：' + display(before) + ' → ' + display(after) : ' · 已更改'))
+  }
+  visit(base, draft, [])
+  return changes.join('\n')
+}
+
 function AurabotPage() {
   useStyle()
+  const [appearance, setAppearance] = useState(initialAppearance)
+  const changeAppearance = next => {
+    setAppearance(next)
+    try { localStorage.setItem('aurabot.appearance', JSON.stringify(next)) } catch {}
+  }
   const [st, setSt] = useState(null)
   const [err, setErr] = useState('')
   const [draft, setDraft] = useState(null)
   const [tab, setTab] = useState(() => { try { return new URLSearchParams(location.search).get('aurabotTab') || localStorage.getItem('aurabot.tab') || 'overview' } catch (e) { return 'overview' } })
+  useEffect(() => {
+    let live = true
+    let timer
+    const checkReset = async () => {
+      const original = sessionStorage.getItem('aurabot.reset-boot')
+      if (original) {
+        try {
+          const result = await get('/data/reset')
+          if (!live) return
+          if (result.resetError) {
+            sessionStorage.removeItem('aurabot.reset-boot')
+            await askDialog({ title: '重置未完成', message: result.resetError, accept: '知道了' })
+            if (live) location.reload()
+            return
+          }
+          if (result.ok && result.bootId !== original && !result.pending) {
+            sessionStorage.removeItem('aurabot.reset-boot')
+            const url = new URL(location.href)
+            url.searchParams.set('aurabotTab', 'overview')
+            localStorage.setItem('aurabot.tab', 'overview')
+            location.replace(url)
+            return
+          }
+        } catch {}
+      }
+      if (live && original) timer = setTimeout(checkReset, 1000)
+    }
+    window.addEventListener('aurabot:reset', checkReset)
+    checkReset()
+    return () => { live = false; clearTimeout(timer); window.removeEventListener('aurabot:reset', checkReset) }
+  }, [])
+
   const [aliases, setAliases] = useState((): Record<string, string> => {
     try {
       const saved = JSON.parse(localStorage.getItem('aurabot.plugin-aliases') || '{}')
@@ -59,8 +115,8 @@ function AurabotPage() {
   const [memoryView, setMemoryView] = useState(() => {
     try {
       const v = localStorage.getItem('aurabot.memory-view')
-      return v === 'entries' || v === 'person' ? v : 'starmap'
-    } catch (e) { return 'starmap' }
+      return v === 'entries' ? v : 'person'
+    } catch (e) { return 'person' }
   })
   const pickMemoryView = (v) => { setMemoryView(v); try { localStorage.setItem('aurabot.memory-view', v) } catch (e) {} }
   const [boot, setBoot] = useState(null)         // /panel/bootstrap 成功摘要
@@ -223,7 +279,20 @@ function AurabotPage() {
     tick()
     return () => { stopped = true; clear(); document.removeEventListener('visibilitychange', onVis) }
   }, [ready])
-  const go = (id) => { setTab(id); try { localStorage.setItem('aurabot.tab', id) } catch (e) {} }
+  const navigating = useRef(false)
+  const go = async (id) => {
+    if (id === tab || navigating.current) return
+    if (dirtyRef.current) {
+      navigating.current = true
+      try {
+        const choice = await askDialog({ title: (curTab.label || '当前页面') + '有未保存的更改',
+          message: describeChanges(draftBaseRef.current, draft), accept: '保存并离开', discard: '撤销并离开' })
+        if (choice.action === 'cancel') return
+        if (choice.action === 'accept' && !await save()) return
+        if (choice.action === 'discard') discardDraft()
+      } finally { navigating.current = false }
+    }
+    setTab(id); try { localStorage.setItem('aurabot.tab', id) } catch (e) {} }
 
   // 未保存标记对的是「草稿基线」（/panel/config 快照），不再是 /state 的配置——
   // pulse 和 /save 返回的配置只更新展示，不回灌草稿，也不做基线。
@@ -376,7 +445,7 @@ function AurabotPage() {
     const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
     const shellTabs = TABS
     const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
-    return h('div', { className: 'ab-root' },
+    return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
       h(PanelLayout, { navigation: h(NavBar, { tabs: shellTabs, cur: shellCur, go, mark: () => null }) },
         h('div', { className: 'ab-hero' },
           h('div', { className: 'ab-avatar', style: { display: 'grid', placeItems: 'center', fontSize: 34 } }, '🐋'),
@@ -427,7 +496,7 @@ function AurabotPage() {
     return m.tab
   }
   const accounts = new Set((st.connections || []).map(row => row.instanceId))
-  const extTabs = mods.filter(m => pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
+  const extTabs = mods.filter(m => !internalFeatures.has(m.id) && pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
     label: m.name,
     ext: m.id,
@@ -460,7 +529,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, bindings: PersonaBindings, access: Access, group: Group, model: Model, voice: VoiceTab,
-    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, about: About, backup: Backup,
+    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
@@ -476,13 +545,13 @@ function AurabotPage() {
     if (id === 'imagegen' && JSON.stringify((draft.ext || {})['dsh-image']) !== JSON.stringify((base.ext || {})['dsh-image'])) return true
     return (TAB_KEYS[id] || []).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(base[k]))
   }
-  return h('div', { className: 'ab-root' },
+  return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
         remove: async m => {
           if (dirty) return toast('请先保存或撤销当前更改', 'err')
           const instance = m.instance ? m.id + '@' + m.instance : m.id
-          if (!window.confirm('删除适配器实例 ' + instance + ' 并断开这个机器人？')) return
+          if (!await confirmAction('删除适配器实例 ' + instance + ' 并断开这个机器人？')) return
           const result = await post('/panel/connect/remove', { instance })
           if (!result.ok) return toast(result.message, 'err')
           await reload(); await loadConfigDraft(); go('bots'); toast('机器人已移除', 'ok')
@@ -534,7 +603,7 @@ function AurabotPage() {
           : h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
               displayedCommands.map(name => h('code', { key: name }, '/' + name)))),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
-          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, reloadAccounts: async () => { await reload(); await loadConfigDraft() }, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
+          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts: async () => { await reload(); await loadConfigDraft() }, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
       dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),

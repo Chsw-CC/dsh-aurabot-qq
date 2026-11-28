@@ -1,3 +1,5 @@
+import { NoticeWorkspaces } from '../persona/persona.ts'
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState } from '../../core/ui/react.ts'
 import { API, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, h, useField } from '../../core/ui/ui.ts'
@@ -13,6 +15,7 @@ function Connect({ st, draft, setDraft, toast, reload }) {
   const rows = st.connections || []
   const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   return h('div', { className: 'ab-grid' },
+    h(NoticeWorkspaces, { toast }),
     h(Card, { title: '聊天会话放在哪', desc: '每个私聊 / 群都是 DSH 工作区下的一个会话，她在会话里读写文件也在这个文件夹。改了以后新开的会话放到新位置；已有的会话还在原来的地方，想全部挪过去就在「概览」点「重新开始所有会话」。' },
       h(Row, { label: '工作区文件夹', hint: '填完整路径（比如 D:\\Aurabot\\chats）；留空 = 默认位置' }, f.text('workspaceDir', { size: 'wide', placeholder: st.workspaceDir || '' })),
       h('div', { className: 'ab-muted ab-small' }, '现在用的：' + (st.workspaceDir || '—') + (st.workspaceReal && st.workspaceReal !== st.workspaceDir ? '（文件实际在 ' + st.workspaceReal + '）' : '')),
@@ -39,7 +42,7 @@ function Connect({ st, draft, setDraft, toast, reload }) {
             } }, '验证并保存'),
             h(Btn, { small: true, kind: 'ghost', disabled: !String(curPubBase).trim(), title: '服务器自己打不通自己的公网地址（hairpin NAT）时用：不验证直接保存', onClick: async () => {
               const addr = String(curPubBase).trim()
-              if (!window.confirm(`确定跳过验证保存「${addr}」吗？\n\n若该地址指向本机/内网（局域网自测），保存会记入审计日志；公网部署请务必用 https 公网域名。`)) return
+              if (!await confirmAction(`确定跳过验证保存「${addr}」吗？\n\n若该地址指向本机/内网（局域网自测），保存会记入审计日志；公网部署请务必用 https 公网域名。`)) return
               const r = await post('/panel/pet/public-base', { publicBaseUrl: addr, force: true, confirm: true })
               toast(r.message || (r.ok ? '已保存' : '没成功'), r.ok ? 'ok' : 'err')
               if (r.ok) { setPubBase(null); reload() }
@@ -74,7 +77,7 @@ function AvatarCard({ st, toast, reload }) {
   const custom = st.avatar && st.avatar.custom
   const sync = (st.modules || []).flatMap((m) => m.routes || []).find((path) => /\/avatar$/.test(path) && path.startsWith('/ext/'))
   const push = async () => {
-    if (!confirm('把这张图设成机器人号在平台上的头像？')) return
+    if (!await confirmAction('把这张图设成机器人号在平台上的头像？')) return
     const blob = await (await fetch(avatarSrc(st))).blob()
     const data = await new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob) })
     const r = await post(sync, { data })

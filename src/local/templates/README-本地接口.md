@@ -7,7 +7,7 @@
 |---|---|---|
 | `tts.mjs` | 语音合成（她发的语音条） | 每次她要发语音 |
 | `image.mjs` | 生图 | 她调用画图工具时 |
-| `song-convert.mjs` | 翻唱里「人声 → 她的声音」这一步 | 每次翻唱（下载、分离、混音、发送还是插件做） |
+| `song-convert.mjs` | 翻唱里「人声 → 她的声音」这一步 | 每次翻唱；无内置分离环境时脚本接收原曲并制作出可发送的成品 |
 | `video.mjs` | 生成视频 | 调用视频生成服务时 |
 | `asr.mjs` | 别人发来的语音条转文字 | 收到语音条时最先试 |
 
@@ -41,6 +41,8 @@
 多图脚本声明 `export const supportsImages = true`，可选 `export const maxReferenceImages = 4`（1–8，未声明取 8）。多图请求通过 `images: string[]` 接收纯 base64 数组；单图时也会补充单元素 `images`。旧 `supportsImage` 脚本仍只收 `image`。外貌文字及实际传入图片的备注已加入 `prompt`。脚本应使用所有传入图片，不静默丢弃。
 
 ### song-convert.mjs
+
+未部署内置分离器时，也可以直接使用本地脚本。此时 `inputKind: "song"`，`input` 是完整原曲，脚本负责截取 `clip`、分离及混音，以 `maxDurationSec` 限制成品时长。已部署分离器时仍提供分离后的人声。
 - 参数：`{ input, output, pitch, voice, voiceFile, indexFile, log }`
   - `input`：分离出来的人声 wav；`output`：要写出的 wav 路径
   - `pitch`：变调半音；`voice`：面板里选的音色名；`voiceFile` / `indexFile`：导入过的 .pth / .index 路径（可能为空）

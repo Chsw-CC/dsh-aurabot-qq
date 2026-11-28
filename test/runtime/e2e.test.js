@@ -1006,7 +1006,7 @@ test('试运行/调试下生图仍算画好了：存盘、有编号，只是没�
   }
 })
 
-test('生图工具常驻：Codex 未登录时工具仍在，执行时提示去登录', async () => {
+test('生图工具常驻：旧订阅接口停用后提示选择支持的接口', async () => {
   // 上一次生图那一轮的会话
   const turn = [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image'))
   const agent = turn && fake.agents.get(turn.sessionId)
@@ -1014,14 +1014,14 @@ test('生图工具常驻：Codex 未登录时工具仍在，执行时提示去�
   const prevProvider = (await fake.call('/state')).json().config.imageGen.provider || 'openai'
   try {
     await fake.call('/save', { imageGen: { enabled: true, provider: 'codex' } })
-    assert.ok(agent.tools.has('draw_image'), 'Codex 没登录也要先挂上工具，不能报 unknown tool')
+    assert.ok(agent.tools.has('draw_image'), '已开启的生图工具应可说明配置问题')
     const before = fake.turns.length
     mock.push(priv(OWNER, text('画一只鲸鱼')))
     await until(() => fake.turns.slice(before).some((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image')), 15000)
     const t = fake.turns.slice(before).find((x) => (x.toolCalls || []).some((c) => c.name === 'draw_image'))
     const call = t.toolCalls.find((c) => c.name === 'draw_image')
-    assert.equal(call.result.ok, false, '没登录时调用应失败')
-    assert.match(String(call.result.message), /登录/, '要告诉她是去登录，而不是工具不存在')
+    assert.equal(call.result.ok, false, '旧接口应停止生成')
+    assert.match(String(call.result.message), /OpenAI 格式或自定义接口/, '应引导选择受支持的接口')
   } finally {
     await fake.call('/save', { imageGen: { provider: prevProvider, enabled: true } })
   }

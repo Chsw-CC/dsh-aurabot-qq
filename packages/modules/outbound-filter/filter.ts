@@ -1,6 +1,5 @@
 import type { Element, Ctx } from '../../sdk/aurabot.d.ts'
 
-const fold = (text: string) => text.normalize('NFKC').toLowerCase()
 const metadata = ['alt', 'title', 'name', 'filename', 'href', 'url', 'src']
 
 function searchable(elements: Element[]) {
@@ -39,10 +38,7 @@ export function apply(ctx: Ctx) {
     }
     if (invalid) return false
     const content = searchable(elements)
-    const folded = content.map(fold)
-    const keywords = (ctx.config.keywords ?? []).map(word => fold(word.trim())).filter(Boolean)
-    if (keywords.some(word => folded.some(field => field.includes(word))) ||
-        expressions.some(pattern => content.some(field => pattern.test(field)))) {
+    if (expressions.some(pattern => content.some(field => pattern.test(field) || pattern.test(field.normalize('NFKC'))))) {
       ctx.logger.warn('已拦截含敏感内容的出站消息（' + platform + ' / ' + botId + '）')
       return false
     }

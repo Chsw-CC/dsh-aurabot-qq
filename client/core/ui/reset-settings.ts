@@ -1,3 +1,4 @@
+import { confirmRemoval } from './dialog.ts'
 import { pluginEnabled, togglePlugin } from '../nav.ts'
 import { useState } from './react.ts'
 import { navIcon } from './icons.ts'
@@ -79,10 +80,11 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
     } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
   }
   const uninstall = async () => {
-    if (!confirm('卸载「' + mod.name + '」？将保留插件数据与配置。')) return
+    const purge = await confirmRemoval(mod.name, '插件将从当前安装列表移除。')
+    if (purge === null) return
     setBusy(true)
     try {
-      const result = await post(mod.community ? '/modules/community/remove' : '/modules/remove', { id: mod.id })
+      const result = await post(mod.community ? '/modules/community/remove' : '/modules/remove', { id: mod.id, purge })
       if (!result.ok) throw Error(result.message)
       onModuleChange({ modules: result.modules || result.list })
       await reload()
@@ -93,7 +95,8 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   return h('div', { className: 'ab-plugin-controls' },
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
-    mod.serviceState && h(Btn, { small: true, disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
+    mod.serviceState === 'untested' && mod.running && h('small', { className: 'ab-muted' }, '尚未验证服务，请点击测试'),
+    mod.serviceState && h(Btn, { kind: 'primary', disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
       busy ? '处理中…' : mod.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
     h('label', null, '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),

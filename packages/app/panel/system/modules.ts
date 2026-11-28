@@ -8,6 +8,7 @@ import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mergeFromPanel } from '../../../../src/core/config/index.ts'
+import { MARKET_PROXIES, proxyOptions } from '../../../../src/core/module/market/transport.ts'
 import { REGISTRY_URL, PAGES_URL } from '../../../../src/core/module/market/community.ts'
 
 export function registerModuleRoutes({
@@ -59,6 +60,13 @@ export function registerModuleRoutes({
       return { ok: false, message: error.message, list: [] }
     }
   })
+  route('/modules/builtins', () => ({ ok: true, list: mods.builtinInventory() }))
+  route('/modules/builtins/install-state', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const { id, installed, purge } = await readBody(req)
+    if (typeof installed !== 'boolean') return { ok: false, message: '安装状态无效' }
+    return { ...(await mods.setBuiltinInstalled(id, installed, purge === true)), modules: mods.status() }
+  })
   route('/modules/tutorial', async () => {
     try {
       return { ok: true, text: readFileSync(join(PKG, 'sdk', 'API.md'), 'utf8') }
@@ -102,18 +110,21 @@ export function registerModuleRoutes({
           ok: false,
           message: '要填 http(s):// 开头的完整地址，如 https://example.com/registry/index.json',
         }
-      setConfig(mergeFromPanel(getConfig(), { ext: { market: { registryUrl: u } } }))
+      const options = proxyOptions({ ...getConfig().ext?.market, ...b })
+      setConfig(mergeFromPanel(getConfig(), { ext: { market: { registryUrl: u, ...options } } }))
       log.info(`面板已保存模块市场地址｜${u || '（留空，回到内置 GitHub 索引）'}`)
       return {
         ok: true,
         registryUrl: community.registryUrl(),
-        message: u ? '已换成自定义模块市场地址' : '已恢复内置 GitHub 索引地址',
+        message: '已保存市场设置',
       }
     }
     return {
       ok: true,
       registryUrl: community.registryUrl(),
       default: REGISTRY_URL,
+      ...proxyOptions(getConfig().ext?.market),
+      proxySources: MARKET_PROXIES.map(({ id, label }) => ({ id, label })),
       sources: [
         { id: 'github', label: 'GitHub 官方源', url: REGISTRY_URL, note: '默认；海外直连，国内偶尔慢' },
         { id: 'pages', label: 'GitHub Pages', url: PAGES_URL, note: '市场构建发布的同版索引' },

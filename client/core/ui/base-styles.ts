@@ -55,6 +55,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-pool>summary{cursor:pointer;font-weight:600}.ab-pool[open]>summary{margin-bottom:10px}
 @media (max-width:640px){.ab-voice-services .ab-row .ab-ctl{width:100%}}
 .ab-voice-options>summary{padding:8px 0;cursor:pointer;font-weight:560}
+.ab-market-proxy{display:inline-flex;gap:6px;align-items:center;min-height:32px;padding:3px 9px;border:1px solid var(--ab-line);border-radius:9px;cursor:pointer}
+.ab-market-proxy input{accent-color:var(--ab-brand);margin:0}
+.ab-market-proxy:has(:checked){background:var(--ab-foam-2)}
+.ab-market-proxy:focus-within{outline:2px solid var(--ab-brand);outline-offset:2px}
 .ab-market-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr))}
 .ab-market-grid>.ab-card{content-visibility:auto;contain-intrinsic-block-size:auto 180px}
 .ab-permission-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,2fr);gap:12px;align-items:start}
@@ -503,7 +507,15 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-mod .what{color:var(--ab-dim);font-size:11.5px;margin-top:4px;word-break:break-word}
 .ab-mod .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .ab-mod .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
-.ab-manager{--manage-cols:minmax(10rem,1fr) minmax(0,2.35fr) minmax(9rem,.62fr) 48px;background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:15px;overflow:hidden;color:var(--ab-ink)}
+.ab-guide{display:grid;gap:14px}
+.ab-guide-progress{display:flex;gap:4px}.ab-guide-progress i{height:3px;border-radius:2px;background:var(--ab-hair);flex:1}.ab-guide-progress .filled{background:var(--ab-sea)}
+.ab-guide h3{display:flex;gap:10px;align-items:center;margin:4px 0;font-size:17px}.ab-guide h3 small{font-size:12px;color:var(--ab-sub);font-weight:500}
+.ab-guide-fields{display:grid;gap:8px}.ab-guide-option{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--ab-hair);border-radius:9px;cursor:pointer}.ab-guide-option:has(:checked){background:var(--ab-accent-wash);border-color:var(--ab-sea)}.ab-guide-fields .ab-textarea{width:100%;box-sizing:border-box}
+.ab-guide .ab-schema-form>.ab-row{grid-template-columns:minmax(0,1fr);gap:5px}.ab-root .ab-guide .ab-schema-form>.ab-row>.ab-ctl{justify-content:flex-start}
+.ab-guide-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;border-top:1px solid var(--ab-hair);padding-top:12px}.ab-guide-actions a{margin-right:auto;font-size:13px}
+.ab-add-bot .ab-guide-actions{position:sticky;bottom:-22px;z-index:1;background:var(--ab-card);margin:0 -22px -22px;padding:10px 22px 14px}
+.ab-add-bot .ab-guide .ab-schema-form>.ab-row{padding-block:9px}
+.ab-manager{--manage-cols:minmax(10rem,1fr) minmax(0,2.35fr) minmax(8rem,.62fr) 100px;background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:15px;overflow:hidden;color:var(--ab-ink)}
 .ab-manager-bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 20px}
 .ab-manager-filters{display:flex;align-items:center;flex-wrap:wrap;gap:3px}
 .ab-manager-filters button,.ab-manager-name{font:inherit;border:0;background:transparent;cursor:pointer;color:inherit}
@@ -525,7 +537,9 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-manager-description p{margin:0}
 .ab-manager-description .ab-manager-error{color:var(--ab-err)}
 .ab-manager-status{justify-self:start;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;color:var(--ab-sub);font-size:12px}
-.ab-manager-row>.ab-switch{justify-self:center}
+.ab-manager-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px}
+.ab-manager-uninstall{background:none;border:0;color:var(--ab-sub);padding:5px 2px;font:inherit;font-size:12px;cursor:pointer}
+.ab-manager-uninstall:hover,.ab-manager-uninstall:focus-visible{color:var(--ab-err);text-decoration:underline}
 .ab-manager-empty{padding:28px 16px;text-align:center;color:var(--ab-sub)}
 @container ab-content (max-width:800px){
   .ab-manager-bar{padding:12px;gap:9px}
@@ -536,7 +550,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
   .ab-manager-name{grid-area:name}
   .ab-manager-description{grid-area:desc}
   .ab-manager-description:empty{display:none}
-  .ab-manager-row>.ab-switch{grid-area:toggle;justify-self:end}
+  .ab-manager-actions{grid-area:toggle;justify-self:end}
   .ab-manager-status{grid-area:status}
 }
 @container ab-content (max-width:540px){

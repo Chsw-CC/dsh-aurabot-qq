@@ -75,5 +75,7 @@ export interface SessionLike {
    * 以当前会话身份再发一遍这条消息：会走指令 / 中间件 / 模型三段，该发出去的真发。
    * 等价于「用户又发了这句话」，不是「本地跑一下不发」。
    */
+  prompt(timeoutMs?: number, options?: { signal?: AbortSignal }): Promise<string | null>
+  promptMessage(timeoutMs?: number, options?: { signal?: AbortSignal; accept?: (session: SessionLike) => boolean }): Promise<SessionLike | null>
   execute(text: string): Promise<PipelineResult>
 }

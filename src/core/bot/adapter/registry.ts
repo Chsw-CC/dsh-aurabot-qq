@@ -13,7 +13,7 @@ export interface AdapterRegistryDeps {
   /** 适配器的非消息事件（加群、撤回……）。 */
   onEvent?: (platform: string, event: string, payload: unknown, bot: BotLike) => void
   /** 宿主统一包装 bot 的发送方法。 */
-  wrapBot?: (bot: BotLike, spec: AdapterSpec) => BotLike
+  wrapBot?: (bot: BotLike, spec: AdapterSpec, instanceId?: string) => BotLike
   /** 文字转语音，给 `<voice>要念的话</voice>` 用。 */
   speak?: (text: string) => Promise<string>
 }
@@ -53,7 +53,7 @@ export class AdapterRegistry {
   }
 
   /** 插件入口：`ctx.adapter(spec, config)` 最终走这里。 */
-  async start(spec: AdapterSpec, config?: unknown, owner?: AbortSignal, instance?: string): Promise<AdapterHandle> {
+  async start(spec: AdapterSpec, config?: unknown, owner?: AbortSignal, instance?: string, scoped = false): Promise<AdapterHandle> {
     // 平台名可能是运行期才知道的（Satori 这种协议层适配器）
     const resolved = spec?.resolvePlatform?.(config)
     const platform = String(resolved || spec?.platform || '').trim()
@@ -97,8 +97,9 @@ export class AdapterRegistry {
         this.changed()
       }).catch(() => {})
     }
+    const wrapBot = this.deps.wrapBot
     const connection = await startAdapter(this.deps.bots, spec, config, runtime, {
-      platform, wrapBot: this.deps.wrapBot,
+      platform, wrapBot: wrapBot && ((bot, spec) => wrapBot(bot, spec, scoped ? instance : undefined)),
       active: () => !signal.aborted,
       statusChanged: reason => {
         if (!entry) return
@@ -108,7 +109,8 @@ export class AdapterRegistry {
       },
     }).catch(error => {
       if (instance && !signal.aborted) {
-        const failure = { instance, platform, id: '', selfId: '', status: 'error', reason: redact(error?.message ?? error).slice(0, 400) }
+        this.deps.log('适配器 ' + instance + ' 连接失败：' + redact(error?.message ?? error).slice(0, 400))
+        const failure = { instance, platform, id: '', selfId: '', status: 'error', reason: '连接失败，请查看适配器日志' }
         this.failures.set(instance, failure)
         signal.addEventListener('abort', () => {
           if (this.failures.get(instance) === failure) this.failures.delete(instance)

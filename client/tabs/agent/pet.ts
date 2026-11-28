@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { timeAgo } from '../../core/ui/format.ts'
@@ -353,7 +354,7 @@ function PetPanel({ toast }) {
         : null,
       h('div', { className: 'ab-flex' },
         h(Btn, { small: true, kind: 'ghost', disabled: busy === 'rt', onClick: async () => {
-          if (!confirm('轮换后旧令牌立即失效，所有桌宠客户端都要重新下载客户端包才能连上。确定轮换？')) return
+          if (!await confirmAction('轮换后旧令牌立即失效，所有桌宠客户端都要重新下载客户端包才能连上。确定轮换？')) return
           setBusy('rt')
           try { const r = await post('/panel/pet/rotate-token'); toast(r.message || (r.ok ? '已轮换' : '没成功'), r.ok ? 'ok' : 'err'); load() } catch (e) { toast(e.message) } finally { setBusy('') }
         } }, busy === 'rt' ? '轮换中…' : '轮换令牌'),

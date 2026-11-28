@@ -1,3 +1,4 @@
+import { confirmAction, askText } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useMemo } from '../../core/ui/react.ts'
 import { bustCache, get, getCached, post } from '../../core/api/api.ts'
 import { timeAgo } from '../../core/ui/format.ts'
@@ -10,8 +11,8 @@ function PersonaMemory({ toast }) {
   return h('div', { className: 'ab-pm' },
     h('div', { className: 'ab-pm-head' },
       h(Seg, { value: page, onChange: setPage, options: [{ value: 'wall', label: '人物墙' }, { value: 'graph', label: '关系星图' }, { value: 'chats', label: '群印象' }, { value: 'timeline', label: '时间轴' }] })),
-    h(MemoryPlatforms),
-    page === 'wall' ? h(PersonaWall, { toast }) : page === 'graph' ? h(PersonaGraph, { toast }) : page === 'chats' ? h(PersonaChats, { toast }) : h(PersonaTimeline, { toast }))
+    page === 'wall' ? h(PersonaWall, { toast }) : page === 'graph' ? h(PersonaGraph, { toast }) : page === 'chats' ? h(PersonaChats, { toast }) : h(PersonaTimeline, { toast }),
+    h(MemoryPlatforms))
 }
 
 function MemoryPlatforms() {
@@ -163,7 +164,7 @@ function PersonaWall({ toast }) {
           h('span', { className: 'who' },
             h('span', { className: 'name' }, h('span', null, personName(p)), p.isOwner ? h('span', { className: 'ab-pm-own' }, '主人') : null),
             h('span', { className: 'line', style: { display: 'block' } }, p.persona || p.style || p.text || `记得 ${p.notes} 件事`),
-            (p.tags || []).length ? h('span', { className: 'line', style: { display: 'block' } }, p.tags.join(' · ')) : null)))
+            (p.platforms?.length || p.tags?.length) ? h('span', { className: 'line', style: { display: 'block' } }, [...(p.platforms || []), ...(p.tags || [])].join(' · ')) : null)))
           : h(Empty, { text: '没找到这个人' }))),
     selected ? h(PersonaDetail, { key: selected, qq: selected, toast, back: () => setSelected(''), onChanged: load }) : h('div', { className: 'ab-pm-detail' }, h(Empty, { text: '选一个人看看' })))
 }
@@ -171,7 +172,7 @@ function PersonaWall({ toast }) {
 function PersonMemoryReset({ qq, toast, onDone }) {
   const [busy, setBusy] = useState(false)
   const reset = async () => {
-    if (busy || !confirm(`清理 ${qq} 的记忆并重开私聊？\n相关记忆会被删除，清理前的消息将退出机器人上下文。旧会话仍可在聊天平台和 DSH 中查看，权限设置会保留。`)) return
+    if (busy || !await confirmAction(`清理 ${qq} 的记忆并重开私聊？\n相关记忆会被删除，清理前的消息将退出机器人上下文。旧会话仍可在聊天平台和 DSH 中查看，权限设置会保留。`)) return
     setBusy(true)
     try {
       const result = await post('/persona/person/reset', { qq })
@@ -244,7 +245,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   }
   const editRelation = async (r) => {
     setRelationEdit(r.id)
-    const text = window.prompt('按「主语 关系 宾语」修改这条关系，例如：大肥鱼 是 主人的猫', r.text)
+    const text = await askText('按「主语 关系 宾语」修改这条关系，例如：大肥鱼 是 主人的猫', r.text)
     if (text == null) { setRelationEdit(null); return }
     const parts = String(text).trim().split(/\s+/)
     if (parts.length < 3) { toast('要写成「主语 关系 宾语」', 'err'); setRelationEdit(null); return }
@@ -258,20 +259,20 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   }
   const rebuild = async () => {
     if (!(data.notesLive > 0)) return toast('还没有能用来重写小档案的事实', 'err')
-    if (changed && !confirm('重写会放弃还没保存的修改，继续吗？')) return
+    if (changed && !await confirmAction('重写会放弃还没保存的修改，继续吗？')) return
     const r = await post('/profiles/rebuild', { qq })
     toast(r.message, r.ok ? 'ok' : 'err')
     await load(!r.ok, Math.max(20, (data.notes || []).length))
   }
   const forgetPerson = async () => {
-    if (!confirm(`删除关于「${personName(p)}」的全部人物记忆？画像、事实、关系、相处经验和标签都会清掉。`)) return
-    if (!confirm('再次确认：删除后无法恢复，过去的原话也会标为已忘，不会重新提炼。继续删除吗？')) return
+    if (!await confirmAction(`删除关于「${personName(p)}」的全部人物记忆？画像、事实、关系、相处经验和标签都会清掉。`)) return
+    if (!await confirmAction('再次确认：删除后无法恢复，过去的原话也会标为已忘，不会重新提炼。继续删除吗？')) return
     const r = await post('/persona/person/delete', { qq })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) { back(); onChanged() }
   }
   const toggleNoMemory = async (enabled) => {
-    const deleteExisting = enabled && confirm('以后不再留下这个人的记忆。要同时删除已有记忆吗？点「确定」删除；点「取消」保留已有记忆，但不再使用。')
+    const deleteExisting = enabled && await confirmAction('以后不再留下这个人的记忆。要同时删除已有记忆吗？点「确定」删除；点「取消」保留已有记忆，但不再使用。')
     const r = await post('/persona/person/no-memory', { qq, enabled, deleteExisting })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) { setEditing(false); await load(); onChanged() }
@@ -318,7 +319,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
       h('span', { className: 'ab-pm-dot', 'aria-hidden': 'true' }),
       h('div', { className: 'main' }, h('div', { className: 'text' }, r.text), h('div', { className: 'sub' }, h('span', null, memoryDate(r.at)), h('span', null, gistSource(r.chatId)))),
       h('div', { className: 'ab-pm-acts' }, h('button', { type: 'button', className: 'ab-pm-link', disabled: relationEdit === r.id, onClick: () => editRelation(r) }, relationEdit === r.id ? '改…' : '改'), h('button', { type: 'button', className: 'ab-pm-link danger', onClick: async () => {
-        if (!confirm('删除这条关系？')) return
+        if (!await confirmAction('删除这条关系？')) return
         const res = await post('/memory/relations/delete', { id: r.id })
         toast(res.message, res.ok ? 'ok' : 'err')
         if (res.ok) await load(true, Math.max(20, (data.notes || []).length))
@@ -346,7 +347,7 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
     else await onChanged()
   }
   const remove = async () => {
-    if (!confirm('删除这条？')) return
+    if (!await confirmAction('删除这条？')) return
     const r = await post('/memory/delete', { id: m.id })
     toast(r.ok ? '删掉了' : r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
@@ -391,7 +392,7 @@ function PersonaFact({ m, tiers = [], toast, onChanged, onDeleted, onEdited, onR
 
 function GistLine({ list, toast, onChanged, onDeleted, showFrom }) {
   const remove = async (g) => {
-    if (!confirm('删除这条' + gistLevel(g) + '？')) return
+    if (!await confirmAction('删除这条' + gistLevel(g) + '？')) return
     const r = await post(g.kind === 'seen' ? '/memory/delete' : '/memory/gists/delete', { id: g.id })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
@@ -454,7 +455,7 @@ function PersonaChatCard({ chat, toast, onChanged }) {
       h('div', { style: { marginTop: 8 } }, h(InsightCard, { p: { key: chat.chatId, list: chat.insights || [] }, style: chat.styles || [], toast, onSaved: onChanged }))),
     h('div', { className: 'foot' }, h('span', null, memoryDate(chat.updatedAt) + ' 更新'),
       h('span', null, h('button', { type: 'button', className: 'ab-pm-link', onClick: () => setEditing(true) }, '编辑'),
-        h('button', { type: 'button', className: 'ab-pm-link danger', onClick: () => { if (confirm('清空这个群的印象？')) return save({ vibe: '', topics: '', impression: '' }) } }, '清空'))))
+        h('button', { type: 'button', className: 'ab-pm-link danger', onClick: async () => { if (await confirmAction('清空这个群的印象？')) return save({ vibe: '', topics: '', impression: '' }) } }, '清空'))))
 }
 
 function PersonaTimeline({ toast }) {

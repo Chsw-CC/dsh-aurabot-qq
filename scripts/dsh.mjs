@@ -46,10 +46,16 @@ if (dev) {
   args.push('--patch', patch)
   process.once('exit', () => { try { unlinkSync(patch); rmdirSync(dir) } catch {} })
 }
-async function startConsole(firstPort) {
-  const port = await availablePort(network.host, firstPort, network.portEnd)
+async function startConsole(firstPort, lastPort = network.portEnd) {
+  let port
+  try { port = await availablePort(network.host, firstPort, lastPort) }
+  catch (error) {
+    if (firstPort >= network.preferredPort && network.portStart < network.preferredPort && lastPort === network.portEnd &&
+        error.message === '配置范围内的控制台端口均被占用') return startConsole(network.portStart, network.preferredPort - 1)
+    throw error
+  }
   const child = spawn(process.execPath, [...args, '--no-open', '--host', network.host, '--port', String(port)],
-    { stdio: ['inherit', 'pipe', 'pipe'], env })
+    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, AURABOT_CONSOLE_PORT: String(port) } })
   children.push(child)
   let conflict = false
   for (const [source, output] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
@@ -63,13 +69,13 @@ async function startConsole(firstPort) {
   }
   console.log(`[dsh] ${dev ? '开发' : '生产'}模式，监听 ${network.host}，端口 ${port || '自动分配'}`)
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
-  if (code && conflict && port && port < network.portEnd) return startConsole(port + 1)
+  if (code && conflict && port && port <= lastPort) return startConsole(port + 1, lastPort)
   return code ?? 0
 }
 
 const stop = () => children.forEach(c => { if (c.exitCode === null) c.kill() })
 process.on('SIGINT', () => { stop(); process.exit(0) })
 process.on('SIGTERM', () => { stop(); process.exit(0) })
-try { process.exitCode = await startConsole(network.portStart) }
+try { process.exitCode = await startConsole(network.preferredPort) }
 catch (error) { console.error('[dsh]', error.message); process.exitCode = 1 }
 finally { stop() }

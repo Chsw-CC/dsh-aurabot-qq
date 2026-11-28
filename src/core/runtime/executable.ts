@@ -1,4 +1,5 @@
 import { accessSync, constants, statSync } from 'node:fs'
+import { dataDir } from '../store/index.ts'
 import { posix, win32 } from 'node:path'
 
 export function executable(file: string) {
@@ -14,6 +15,8 @@ interface SearchOptions {
   exists?: (file: string) => boolean
 }
 
+export const managedFfmpeg = () => dataDir('tools', 'ffmpeg', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+
 export function findFfmpeg(configured = '', { platform = process.platform, pathEnv = process.env.PATH || '', exists = executable }: SearchOptions = {}) {
   const path = platform === 'win32' ? win32 : posix
   const name = platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
@@ -22,6 +25,6 @@ export function findFfmpeg(configured = '', { platform = process.platform, pathE
   if (platform === 'win32') directories.push('C:\\ffmpeg\\bin', 'C:\\Program Files\\ffmpeg\\bin')
   else if (platform === 'darwin') directories.push('/opt/homebrew/bin', '/usr/local/bin', '/usr/bin')
   else directories.push('/usr/local/bin', '/usr/bin')
-  const candidates = [unquote(configured), ...directories.map(dir => path.join(dir, name))]
+  const candidates = [unquote(configured), ...directories.map(dir => path.join(dir, name)), managedFfmpeg()]
   return candidates.find(file => file && exists(file)) || ''
 }

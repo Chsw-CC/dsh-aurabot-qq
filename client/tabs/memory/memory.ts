@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { setPath, timeAgo } from '../../core/ui/format.ts'
@@ -5,11 +6,9 @@ import { MEMORY_PAGE_SIZE, SOURCE, memoryCapacity, memoryEnded, resizeMemoryCapa
 import { ModOff, modOn } from '../../core/nav.ts'
 import { Btn, Card, Empty, Fold, Row, Select, cx, h, useField } from '../../core/ui/ui.ts'
 import { AssocPreview, PersonaMemory, RecallLog } from '../persona/persona-graph.ts'
-import { StarMap } from './starmap.ts'
 
 function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }) {
-  // 归一化：老用户存的 entries/person 继续有效；没存过 / 异常值一律落默认「星图」
-  const view = memoryView === 'entries' || memoryView === 'person' ? memoryView : 'starmap'
+  const view = memoryView === 'entries' ? 'entries' : 'person'
   const tab = (id, label) => h('button', {
     key: id, type: 'button', role: 'tab',
     'aria-selected': view === id,
@@ -17,14 +16,12 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }
     onClick: () => setMemoryView(id),
   }, label)
   const seg = h('div', { className: 'ab-seg', role: 'tablist', 'aria-label': '记忆子视图' },
-    tab('starmap', '星图'), tab('entries', '记忆条目'), tab('person', '人物'))
+    tab('person', '人物'), tab('entries', '记忆条目'))
   return h('div', null,
     h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
     view === 'person'
       ? h(PersonaMemory, { toast })
-      : view === 'entries'
-        ? h(MemoryPage, { st, draft, setDraft, toast, go })
-        : h(StarMap, { toast }))
+      : h(MemoryPage, { st, draft, setDraft, toast, go }))
 }
 
 function MemoryPage({ st, draft, setDraft, toast }) {
@@ -401,7 +398,7 @@ function MemoryInherit({ st, toast, onDone }) {
     setBusy(false)
     if (!plan.ok) return toast(plan.message, 'err')
     const cost = plan.calls ? '要调用模型 ' + plan.calls + ' 次，粗估约 ' + Math.max(1, Math.round(plan.tokens / 1000)) + 'k tokens。' : '这次不用调用模型。'
-    if (!confirm('把「' + plan.fromName + '」的 ' + plan.records + ' 条记忆导入给「' + plan.toName + '」？\n人称要改成「' + plan.toName + '」自己，会调用模型逐条整理，会消耗 token：' + cost + '\n「' + plan.fromName + '」最近一次整理之后的聊天还没变成记忆，不会被继承。')) return
+    if (!await confirmAction('把「' + plan.fromName + '」的 ' + plan.records + ' 条记忆导入给「' + plan.toName + '」？\n人称要改成「' + plan.toName + '」自己，会调用模型逐条整理，会消耗 token：' + cost + '\n「' + plan.fromName + '」最近一次整理之后的聊天还没变成记忆，不会被继承。')) return
     setPreview(null)
     return run(plan, 0, [], { stop: false })
   }

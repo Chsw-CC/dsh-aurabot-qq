@@ -1,3 +1,4 @@
+import { confirmAction } from '../../../../client/core/ui/dialog.ts'
 import { useState, useEffect, Fragment } from '../../../../client/core/ui/react.ts'
 import { API, get, post } from '../../../../client/core/api/api.ts'
 import { fmtBytes, fmtDur, setPath, timeAgo } from '../../../../client/core/ui/format.ts'
@@ -196,7 +197,7 @@ function VoiceImport({ s, toast, onChange }) {
     s.voices.length === 0 ? h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '还没有音色。') :
       h('div', { className: 'ab-list', style: { marginTop: 10 } }, s.voices.map((v) => h('div', { key: v.id, className: 'ab-li' },
         h('div', { className: 'body' }, h('b', null, v.id), v.hasIndex ? h('span', { className: 'ab-muted ab-small' }, ' · 带 index') : null),
-        h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('删掉音色「' + v.id + '」？')) return; const r = await post('/song/voice/delete', { id: v.id }); toast(r.message, r.ok ? 'ok' : 'err'); onChange() } }, '删除')))))
+        h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!await confirmAction('删掉音色「' + v.id + '」？')) return; const r = await post('/song/voice/delete', { id: v.id }); toast(r.message, r.ok ? 'ok' : 'err'); onChange() } }, '删除')))))
 }
 
 export { Song }

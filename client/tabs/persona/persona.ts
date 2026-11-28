@@ -1,3 +1,4 @@
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { setPath } from '../../core/ui/format.ts'
@@ -219,9 +220,23 @@ function PersonaLook({ edit, patch, look, setLook, saved, st, draft, setDraft, t
       h('span', { className: 'ab-muted ab-small' }, modelDirty ? '外貌解析模型已更换，请先点页面底部「保存设置」。' : look.stale ? '图片已更新，可重新生成描述，也可手动修改后保存人格。' : edit.appearanceDirty ? '描述尚未保存，请确认后点「保存人格」。' : '生成结果先填入文本框，确认后点「保存人格」才生效。')))
 }
 
-function Persona({ st, toast, reload, draft, setDraft }) {
+function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, draft, setDraft }) {
   const [list, setList] = useState(st.personas)
   const [current, setCurrent] = useState(st.config.persona.current)
+  const [switching, setSwitching] = useState(false)
+  const chooseDefault = async id => {
+    if (switching || id === current) return
+    setSwitching(true)
+    try {
+      const result = await post('/persona/use', { id })
+      if (!result.ok) return toast(result.message || '默认人格切换失败', 'err')
+      setCurrent(result.current)
+      await refreshConfig()
+      toast('已切换默认人格', 'ok')
+    } catch (error) { toast(error.message, 'err') }
+    finally { setSwitching(false) }
+  }
+
   // 记住上次编辑的人格：切走标签页再回来还编辑同一个，而不是跳回正在用的那个
   const [sel, setSel] = useState(() => { try { return localStorage.getItem('aurabot.persona.sel') || st.config.persona.current } catch (e) { return st.config.persona.current } })
   const [edit, setEdit] = useState(null) // { id, name, tags, secs }
@@ -299,7 +314,7 @@ function Persona({ st, toast, reload, draft, setDraft }) {
   const setSecs = (secs) => patch({ secs })
   const updSec = (k, p) => setSecs(edit.secs.map((s) => (s.k === k ? { ...s, ...p } : s)))
   const moveSec = (i, d) => { const n = edit.secs.slice(); const [x] = n.splice(i, 1); n.splice(i + d, 0, x); setSecs(n) }
-  const delSec = (s) => { if (s.text.trim() && !confirm('删掉「' + (s.title || '未命名') + '」这一节？')) return; setSecs(edit.secs.filter((x) => x.k !== s.k)) }
+  const delSec = async (s) => { if (s.text.trim() && !await confirmAction('删掉「' + (s.title || '未命名') + '」这一节？')) return; setSecs(edit.secs.filter((x) => x.k !== s.k)) }
   const addSec = (title) => setSecs([...edit.secs, psec(title, '')])
   const polish = async (s) => {
     const r = await post('/persona/polish', { name: edit.name, title: s.title === null ? '' : s.title, text: s.text, others: edit.secs.filter((x) => x.k !== s.k).map((x) => (x.title === null ? '开场' : x.title)) })
@@ -319,19 +334,22 @@ function Persona({ st, toast, reload, draft, setDraft }) {
   const suggest = PSEC_SUGGEST.filter((t) => !titles.includes(t))
   return h('div', { className: 'ab-persona' },
     h('div', { className: 'ab-plist' },
+      h('label', { className: 'ab-label' }, h('b', null, '默认人格'),
+        h('select', { className: 'ab-select', style: { width: '100%', marginTop: 6 }, value: current, disabled: switching, onChange: event => chooseDefault(event.target.value) },
+          list.map(p => h('option', { key: p.id, value: p.id }, p.name)))),
       list.map((p) => h('button', { key: p.id, type: 'button', className: cx('ab-pitem', sel === p.id && 'on'), onClick: () => { if (p.id === sel) return; loadSeq.current++; revision.current++; setEdit(null); setSel(p.id) } },
         h('div', { className: 'nm' }, p.name, p.id === current ? h('span', { className: 'ab-badge' }, '默认') : null),
         h('div', { className: 'tg' }, (p.tags || []).join(' · ') || p.id + ' · ' + p.chars + ' 字'))),
       h(Btn, { kind: 'ghost', onClick: () => { const id = 'persona-' + Date.now().toString(36); loadSeq.current++; revision.current++; setEdit({ id, name: '新人格', tags: '', appearance: '', appearanceSource: 'manual', appearanceDirty: false, secs: splitPersona('你是……\n\n【打字习惯】\n- 短句、口语，一次只说一两句。') }); setLook({}); setRestore(null); setSel(id); setDirty(true); setPending({}) } }, '＋ 新建人格'),
 
     ),
-    edit ? h(Card, { title: '编辑人格', desc: '人格写在系统提示词的最前面，按节写更好改。离开不会自动保存；切标签/切页面会先记住草稿，下次进来会问你要不要恢复；输入框里 Ctrl+Z 可撤回。保存后大肥鱼下一轮回复起就按新的来。',
+    edit ? h(Card, { title: '编辑人格', desc: '人格写在系统提示词的最前面，按节写更好改。离开不会自动保存；切标签/切页面会先记住草稿，下次进来会问你要不要恢复；输入框里 Ctrl+Z 可撤回。',
       right: h('div', { className: 'ab-flex' },
         edit.id !== current ? h(Btn, { small: true, kind: 'danger', onClick: async () => {
-          if (!confirm('删掉这个人格？')) return
+          if (!await confirmAction('删掉这个人格？')) return
           // 有自己目录的人格（不是根目录那个，也不在待认领）才有单独的记忆和会话可删
           const own = !st.persona?.claimPending && edit.id !== st.persona?.dataOwner
-          const withData = own && confirm('这个人格的记忆和会话记录也一起删掉吗？删了找不回来。\n选「取消」只删人格，记忆留着，以后用同一个 id 新建人格还能接上。')
+          const withData = own && await confirmAction('这个人格的记忆和会话记录也一起删掉吗？删了找不回来。\n选「取消」只删人格，记忆留着，以后用同一个 id 新建人格还能接上。')
           const r = await post('/persona/delete', { id: edit.id, withData })
           if (r.ok) { try { localStorage.removeItem(personaDraftKey(edit.id)) } catch (e) {} setList(r.list); setSel(current) } else toast(r.message) } }, '删除') : null) },
       restore ? h('div', { className: 'ab-flex', style: { marginTop: 12, padding: '8px 10px', border: '1px solid #4a4a55', borderRadius: 8, background: 'rgba(255,255,255,.04)' } },

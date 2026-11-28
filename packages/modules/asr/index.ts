@@ -5,7 +5,6 @@ import { isSandboxAccount } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { h } from '../../../src/core/message/element/element.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
-import type { SessionLike } from '../../../src/types/core/session.ts'
 import type { Element } from '../../../src/types/core/element.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { readAudio } from '../../../src/core/message/media/audio-input.ts'
@@ -58,27 +57,17 @@ export function apply(ctx: PluginContext) {
     }
   })
   if (ctx.config.registerCommands) {
-    const waiting = new Map<string, ReturnType<typeof setTimeout>>()
-    const keyOf = (s: SessionLike) => JSON.stringify([s.platform, s.bot.id, s.type, s.channelId, s.userId])
-    ctx.effect(() => { for (const timer of waiting.values()) clearTimeout(timer); waiting.clear() })
     ctx.command('asr').alias('语音转文字').description('识别接下来发送的一条语音').action(async ({ session }) => {
       if (!service.active()) return session.send('请先开启语音识别。')
-      const key = keyOf(session)
-      clearTimeout(waiting.get(key))
-      waiting.set(key, setTimeout(() => waiting.delete(key), 60000))
       await session.send('请在一分钟内发送一条语音。')
-    })
-    ctx.middleware(async (incoming, next) => {
-      const session = incoming as unknown as SessionLike
-      const key = keyOf(session)
-      const timer = waiting.get(key)
-      const voice = timer && session.elements.find(el => el.type === 'voice')
-      if (!voice) return next()
-      clearTimeout(timer)
-      waiting.delete(key)
-      const transcript = voice.children.find(el => el.type === 'translateVoice')?.children
+      const reply = await session.promptMessage(60000, {
+        signal: controller.signal, accept: message => message.elements.some(el => el.type === 'voice'),
+      })
+      if (!reply || controller.signal.aborted) return
+      const voice = reply.elements.find(el => el.type === 'voice')
+      const transcript = voice?.children.find(el => el.type === 'translateVoice')?.children
         .filter(el => el.type === 'text').map(el => el.attrs.content).join('')
-      await session.send(transcript && !transcript.startsWith('[语音未能识别') ? '你是不是在说“' + transcript + '”？' : '这条语音没有识别出文字。')
+      await reply.send(transcript && !transcript.startsWith('[语音未能识别') ? '你是不是在说“' + transcript + '”？' : '这条语音没有识别出文字。')
     })
   }
   return { ...asr, async testService() {

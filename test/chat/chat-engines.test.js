@@ -4,6 +4,15 @@ import { createChatEngines } from '../../packages/app/runtime/chat-engine.ts'
 import { createChatFacade } from '../../src/core/module/context/chat-facade.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
 
+test('尚未接入机器人时，人物墙可以查询空的聊天历史', () => {
+  const engines = createChatEngines({ registry: { list: () => [] }, create: () => assert.fail(), log: { info() {} } })
+  const hub = Object.defineProperties({}, Object.getOwnPropertyDescriptors(engines.router))
+  const facade = createChatFacade({ hub })
+  assert.deepEqual(facade.chatLogDays(), [])
+  assert.deepEqual(facade.chatLogOf('2026-11-28'), [])
+  assert.equal(facade.chatLogRevision(), 0)
+})
+
 test('插件的会话时间线排除已撤回消息及其他机器人的流水', () => {
   const target = { platform: 'matrix', botId: 'home', type: 'private', id: 'alex' }
   const room = roomKey(target)

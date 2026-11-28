@@ -1,55 +1,67 @@
-// AurabotPage 整树渲染回归（2026-11-16 dev 线白屏事故固化）
-//
-// 事故：draftBaseRef 声明在移植 dev 线时丢失，白屏——但各页组件级单测全绿，
-// 因为它们只渲染页组件、从不挂载根组件 AurabotPage、不走 ready 分支。
-// 本文件用「vm 跑真 client.js + 假 React 直接实调 AurabotPage()」把根组件两帧都盖住：
-//   ① 首帧（!ready 骨架）：不抛异常、返回元素树；
-//   ② 灌入 st/draft/boot 并把 ready 槽位置真后复渲染：整树无 ReferenceError/TypeError
-//     （抓「声明/引用丢失但单测全绿」的根组件级回归）；
-//   ③ 关键页签逐个切一遍（概览/语音/记忆/内容平台/管理功能），防页面级挂载回归。
-//
-// hook 槽位说明：假 React 的 state 数组与 hook 声明顺序一一对应，AurabotPage 的
-// st=0、err=1、draft=2、tab=3、…、boot=7、bootErr=8、ready=9（persona-panel 旧用例
-// 用 state[3] 断言 tab 也印证这个顺序）。用例里先做槽位哨兵校验，结构变了会明确报错。
+// 使用面板真实的 bootstrap、配置和状态读取流程驱动首帧与就绪帧。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { setImmediate as flush } from 'node:timers/promises'
+import { normalize } from '../../src/core/config/index.ts'
 import { Script } from 'node:vm'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 
 const CLIENT = () => injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS } }')
 
-// ---- 假 React：state 跨渲染保留（驱动 ready 用），hook 序号每次渲染归零 ----
 function makeReact() {
-  let hook = 0
-  const state = []
+  let slots = []
+  let cursor = 0
+  let runningEffects = false
+  const rootSlots = []
+  const slot = initial => {
+    const i = cursor++
+    if (!(i in slots)) slots[i] = initial()
+    return i
+  }
+  const effect = (fn, deps) => {
+    const i = slot(() => undefined)
+    if (runningEffects && (!deps || !slots[i] || deps.some((v, n) => !Object.is(v, slots[i][n])))) {
+      slots[i] = deps
+      fn()
+    }
+  }
   return {
-    state,
-    reset() { hook = 0 },
+    frame(root) { slots = root ? rootSlots : []; cursor = 0; runningEffects = root },
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    Fragment: 'fragment',
-    Component: class {},
-    useState(initial) {
-      const i = hook++
-      if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial
-      return [state[i], (value) => { state[i] = typeof value === 'function' ? value(state[i]) : value }]
+    createContext(value) {
+      const context = { value }
+      context.Provider = { context }
+      return context
     },
-    useEffect(fn) { try { fn() } catch (e) {} }, // 真跑副作用（首轮加载/轮询都从这里出发）
-    useRef: (v) => ({ current: v === undefined ? null : v }),
-    useCallback: (fn) => fn,
-    useMemo: (fn) => fn(),
+    useContext: context => context.value,
+    Fragment: 'fragment',
+    Component: class { constructor(props) { this.props = props } },
+    useState(initial) {
+      const values = slots
+      const i = slot(() => typeof initial === 'function' ? initial() : initial)
+      return [values[i], value => { values[i] = typeof value === 'function' ? value(values[i]) : value }]
+    },
+    useEffect: effect,
+    useLayoutEffect: effect,
+    useId: () => 'field-' + slot(() => null),
+    useRef: value => slots[slot(() => ({ current: value }))],
+    useCallback: fn => fn,
+    useMemo: fn => fn(),
   }
 }
 
 // ---- 加载 client.js：stub fetch/localStorage/document/AbortController 等 ----
-function loadPanel() {
+function loadPanel(tab = 'overview') {
   const source = CLIENT()
   const script = new Script(source, { filename: 'dist/client.js' })
-  const store = new Map()
+  const store = new Map([['aurabot.tab', tab]])
   const calls = []
   const intervals = []
   const timeouts = []
   const React = makeReact()
   const env = {
+    URL, URLSearchParams, location: { search: '', href: 'http://localhost/' },
+    sessionStorage: { getItem: () => null },
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => store.set(k, String(v)),
@@ -57,17 +69,18 @@ function loadPanel() {
     },
     fetch: async (url, opts = {}) => {
       calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
-      return { json: async () => ({ ok: true }) }
+      const path = url.replace('/aurabot/api', '')
+      const payload = { '/panel/bootstrap': minimalBoot, '/state': minimalSt, '/panel/config': { ok: true, config: minimalSt.config } }[path]
+      return { ok: true, status: 200, json: async () => payload || { ok: true } }
     },
-    window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), __ModuleLoader__: { load(value) { env.loader = value } } },
-    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} } },
+    window: { location: new URL('http://localhost/'), addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), __ModuleLoader__: { load(value) { env.loader = value } } },
+    document: { getElementById: () => null, head: { appendChild() {} }, visibilityState: 'visible', addEventListener() {}, removeEventListener() {}, createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} } },
     AbortController: class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} } } abort() { this.signal.aborted = true } },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
     clearInterval: () => {},
     setTimeout: (fn) => { timeouts.push(fn); return timeouts.length },
     clearTimeout: () => {},
     requestAnimationFrame: () => 0,
-    confirm: () => true,
   }
   script.runInNewContext(env)
   assert.ok(env.loader, 'client.js 没有走 ModuleLoader.load')
@@ -76,22 +89,27 @@ function loadPanel() {
   const expand = (node, depth = 0) => {
     if (node == null || typeof node !== 'object' || depth > 24) return node
     if (Array.isArray(node)) return node.map((n) => expand(n, depth))
+    if (node.type?.context) {
+      const context = node.type.context
+      const previous = context.value
+      context.value = node.props.value
+      try { return expand(node.children, depth + 1) }
+      finally { context.value = previous }
+    }
     if (typeof node.type === 'function') {
-      // class 组件（DSH 的 TabBoundary 等）不展开：无法用 hooks 模拟实例化，浅保留即可
-      if (/^\s*class\s/.test(String(node.type))) return node
+      React.frame(false)
       const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
       const merged = Object.assign({}, node.props, kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {})
-      return expand(node.type(merged), depth + 1)
+      return expand(node.type.prototype?.render ? new node.type(merged).render() : node.type(merged), depth + 1)
     }
     return { type: node.type, props: node.props, children: expand(node.children, depth) }
   }
   const render = (comp, props) => {
-    React.reset()
-    calls.length = 0
+    React.frame(true)
     const raw = comp ? panelTest[comp](props || {}) : panelTest.AurabotPage()
     return { raw, tree: expand(raw) }
   }
-  return { panelTest, React, state: React.state, render, calls, store, intervals, timeouts, env }
+  return { panelTest, render, calls }
 }
 
 const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
@@ -100,34 +118,30 @@ const text = (node) => (node == null || node === false || node === true ? '' : t
 const PERSONAS = [{ id: 'dafeiyu', name: '大肥鱼', tags: [] }]
 const minimalSt = {
   ok: true,
-  config: {
+  config: normalize({
     enabled: true, debug: false, safeMode: false, setupDone: true,
     persona: { current: 'dafeiyu' }, personas: PERSONAS,
     allow: { private: [], groups: [] },
     voice: { enabled: true, engine: 'windows' }, stickers: { enabled: true }, imageGen: { enabled: false },
     memory: {}, onebot: {  }, security: {}, modules: {}, song: {}, diary: {}, speakUp: {}, group: {},
-  },
+  }),
   connections: [{ platform: 'qq', instanceId: 'adapter-qq-onebot-v11', id: '', selfId: '', enabled: true, stage: 'disconnected', status: 'error', reason: '' }],
   personas: PERSONAS,
   persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
   modules: [
+    ...['persona', 'chat', 'llm'].map(id => ({ id, name: id, builtin: true, running: 'builtin', enabled: true })),
     { id: 'memory', name: '记忆', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
     { id: 'voice', name: '语音', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
     { id: 'bili', name: 'B站', running: 'builtin', enabled: true, availability: 'ready', platforms: ['qq'] },
     { id: 'douyin', name: '抖音', running: 'user', enabled: true, availability: 'ready', platforms: [] },
     { id: 'heybox', name: '小黑盒', running: null, enabled: false, availability: 'disabled', platforms: [] },
   ],
+  stickers: { count: 0 },
   voice: { edgeInstalled: false },
   mood: { label: '开心' },
   bridge: { http: false }, backup: {}, browser: {}, usage: {}, approvals: { list: [] }, tasks: [],
   chats: [], channels: [],
   stats: {},
-}
-const minimalDraft = {
-  persona: { current: 'dafeiyu' },
-  voice: { enabled: true, engine: 'windows', asr: false, asrApi: {} },
-  memory: {}, stickers: {}, imageGen: {}, onebot: {  }, security: {}, modules: {},
-  song: {}, diary: {}, speakUp: {}, group: {}, bili: {}, douyin: {}, heybox: {}, video: {}, local: {},
 }
 const minimalBoot = {
   ok: true, bootId: '00000000-0000-4000-8000-000000000000', version: 'test',
@@ -144,54 +158,39 @@ test('AurabotPage 首帧（!ready 骨架）：不抛异常、返回元素树、�
   assert.match(text(tree), /正在读取面板/, '骨架帧要有加载占位文案')
 })
 
-// 槽位哨兵：st=0/err=1/draft=2/tab=3/…/boot=7/bootErr=8/ready=9。
-// 结构变了这里会先炸，别硬灌错槽位（那会把「白屏级」bug 变成「断言位置」噪音）。
-function assertHookLayout(p) {
-  const s = p.state
-  assert.equal(s.length >= 12, true, `hook 槽位数量变了（现在 ${s.length} 个），测试的灌状态索引要跟着改`)
-  assert.equal(typeof s[3], 'string', 'state[3] 应是 tab（字符串）；hook 顺序变了要更新本文件的槽位索引')
-  assert.equal(s[7], null, 'state[7] 应是 boot（初始 null）')
-  assert.equal(s[8], null, 'state[8] 应是 bootErr（初始 null）')
-  assert.equal(s[9], false, 'state[9] 应是 ready（初始 false）')
+async function readyPanel(tab) {
+  const panel = loadPanel(tab)
+  panel.render()
+  await flush()
+  for (const endpoint of ['/panel/bootstrap', '/state', '/panel/config']) {
+    assert.ok(panel.calls.some(row => row.url === '/aurabot/api' + endpoint), '启动时应读取 ' + endpoint)
+  }
+  return panel.render().tree
 }
 
-function driveReady(p) {
-  assertHookLayout(p)
-  p.state[0] = minimalSt   // st
-  p.state[2] = minimalDraft // draft
-  p.state[7] = minimalBoot  // boot
-  p.state[9] = true        // ready
-}
-
-test('AurabotPage ready 帧：整树渲染无 ReferenceError/TypeError（抓 draftBaseRef 类根组件回归）', () => {
-  const p = loadPanel()
-  p.render() // 首帧骨架
-  driveReady(p)
-  // 关键路径：ready 分支整树展开（含当前页组件），draftBaseRef 丢失时这里精确复现 ReferenceError
-  const { tree } = p.render()
-  assert.ok(tree && typeof tree === 'object' && tree.type, 'ready 帧要返回元素树')
-  const t = text(tree)
-  assert.ok(!t.includes('正在读取面板'), 'ready 帧不该还是骨架占位')
-  assert.match(t, /机器人账号/, 'ready 帧要渲染账号列表')
-  assert.match(t, /总开关/, 'ready 帧要渲染出概览开关区')
+test('AurabotPage 就绪后展示概览账号与总开关', async () => {
+  const tree = await readyPanel('overview')
+  const content = text(tree)
+  assert.doesNotMatch(content, /正在读取面板/)
+  assert.match(content, /机器人账号/)
+  assert.match(content, /机器人总开关/)
 })
 
-test('AurabotPage 关键页签逐个渲染：概览/连接/人格/聊天/模型/语音/记忆/内容平台/管理功能不炸', () => {
-  const p = loadPanel()
-  p.render()
-  driveReady(p)
-  for (const tab of ['global', 'about', 'overview', 'connect', 'character', 'access', 'group', 'model', 'voice', 'memory', 'content', 'manage']) {
-    p.state[3] = tab
-    const { tree } = p.render()
-    assert.ok(tree && typeof tree === 'object' && tree.type, `页签 ${tab} 渲染要返回元素树`)
-    assert.ok(text(tree).length > 0, `页签 ${tab} 渲染结果为空，疑似页面级挂载回归`)
+test('关键页面在外壳内渲染各自的正文', async () => {
+  for (const [tab, expected] of Object.entries({
+    global: '重置全部数据', about: '核心开发者', overview: '机器人账号', bots: '添加机器人',
+    access: '平台权限', voice: '说话（文字转语音）', memory: '记忆条目', manage: '已停用',
+    connect: '聊天会话放在哪', group: '群聊通用设置', character: '新建人格', model: '按聊天选模型 / 思考强度',
+  })) {
+    const tree = await readyPanel(tab)
+    assert.ok(text(tree).includes(expected), tab + ' 应渲染 ' + expected)
   }
 })
 
 test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在组件」回归）', () => {
   const src = CLIENT()
   const p = loadPanel()
-  const m = src.match(/const body = curTab\.page \? PluginPageFrame : curTab\.ext \? ExtPage : \{[\s\S]*?\n *\}\[curTab\.id\]/)
+  const m = src.match(/const body = [^\n]*?ExtPage : \{[\s\S]*?\n *\}\[curTab\.id\]/)
   assert.ok(m, 'body 映射对象结构变了，测试要跟着改')
   const mapBody = m[0]
   for (const t of p.panelTest.TABS) {

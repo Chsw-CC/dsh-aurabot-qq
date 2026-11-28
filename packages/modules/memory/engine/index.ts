@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { ownerId, isOwnerRoom } from '../../../../src/core/config/owners.ts'
-import { userOf, roomId, isPrivateRoom, isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
+import { userOf, roomOf, roomId, isPrivateRoom, isSharedRoom, sameRoomAccount, sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { dataDir } from '../../../../src/core/store/index.ts'
@@ -104,18 +104,24 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     if (revision !== undefined && historyCache?.revision === revision && historyCache.version === forgetVersion) return historyCache.people
     const people = new Map()
     const ensure = (qq) => {
-      if (!people.has(qq)) people.set(qq, { at: 0, groups: new Set(), interactions: 0, lastInteraction: 0 })
+      if (!people.has(qq)) people.set(qq, { at: 0, name: '', platforms: new Set(), rooms: new Set(), groups: new Set(), interactions: 0, lastInteraction: 0 })
       return people.get(qq)
     }
     for (const day of hub?.chatLogDays?.() || []) for (const row of hub?.chatLogOf?.(day) || []) {
       if (!row || row.kind === 'seen' || row.forgottenAt || String(row.text || '').startsWith('【系统')) continue
-      const privateId = isPrivateRoom(String(row.chatId || '')) ? roomId(row.chatId) : ''
+      const room = roomOf(row.chatId)
+      const privateId = room?.kind === 'private' ? room.id : ''
       const uid = String(row.uid || privateId || '')
       const at = Number(row.t) || 0
       if (row.who !== 'bot' && uid) {
         const p = ensure(uid)
+        if (room) p.platforms.add(room.platform)
+        if (at >= p.at && row.who) p.name = row.who
         p.at = Math.max(p.at, at)
-        if (isSharedRoom(String(row.chatId || ''))) p.groups.add(roomId(row.chatId))
+        if (isSharedRoom(String(row.chatId || ''))) {
+          p.groups.add(roomId(row.chatId))
+          p.rooms.add(row.chatId)
+        }
       }
       const ids = new Set([...(Array.isArray(row.interaction) ? row.interaction.map(String) : []), ...(privateId ? [privateId] : [])])
       for (const qq of ids) {

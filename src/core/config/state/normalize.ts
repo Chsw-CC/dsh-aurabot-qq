@@ -1,3 +1,4 @@
+import { defaultPatterns } from '../shape/outbound-patterns.ts'
 import { mediaLimits } from '../../message/media/limits.ts'
 import { ownersOf } from '../owners.ts'
 import { normalizePools } from './key-pool.ts'
@@ -70,6 +71,7 @@ function normalizeNotice (v: unknown): AurabotConfig['notice'] {
 
 export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
+  if (isObj(raw?.imageGen) && raw.imageGen.apiKey && !raw.imageGen.baseUrl) c.imageGen.baseUrl = ''
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
   const rawMemory = isObj(raw?.memory) ? raw.memory : {} as RawConfig
   c.enabled = bool(c.enabled, false)
@@ -128,6 +130,8 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   // 浏览器后端开关（老配置没有 browser 段也要补出默认值）
   if (!isObj(c.browser)) c.browser = structuredClone(DEFAULTS.browser)
   c.browser.useDshSidebar = bool(c.browser.useDshSidebar, false)
+  c.browser.executablePath = String(c.browser.executablePath || '').trim()
+  c.browser.idleMinutes = num(c.browser.idleMinutes, 10, 1, 1440)
   c.update = { unstable: c.update?.unstable === true }
   c.files.enabled = bool(c.files.enabled, true)
   c.files.maxMB = num(c.files.maxMB, 50, 1, BIG)
@@ -444,7 +448,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const hz = /^([+-]?\d{1,3})\s*Hz$/i.exec(String(c.voice.pitch || '').trim())
   c.voice.pitch = signed(hz ? Math.max(-80, Math.min(80, Number(hz[1]))) : 0, 'Hz')
   c.imageGen.fallbackEnabled = bool(c.imageGen.fallbackEnabled, false)
-  c.imageGen.fallbacks = (Array.isArray(c.imageGen.fallbacks) ? c.imageGen.fallbacks : []).map(e => ({ id: String(e?.id || '').slice(0, 100), provider: e?.provider === 'codex' ? 'codex' : 'openai', baseUrl: String(e?.baseUrl || '').trim(), apiKey: String(e?.apiKey || ''), model: String(e?.model || '').trim() })).filter(e => e.id)
+  c.imageGen.fallbacks = (Array.isArray(c.imageGen.fallbacks) ? c.imageGen.fallbacks : []).map(e => ({ id: String(e?.id || '').slice(0, 100), provider: String(e?.provider || 'openai'), baseUrl: String(e?.baseUrl || '').trim(), apiKey: String(e?.apiKey || ''), model: String(e?.model || '').trim() })).filter(e => e.id)
   c.imageGen.enabled = bool(c.imageGen.enabled, false)
   // 手工改配置文件 / 从旧版复制过来时，常见前后空格和换行：不归一化会让「看起来填了」的地址或
   // 模型名实际带空白，请求失败又很难查。Key 也去掉换行与首尾空格（不改变可见字符）。
@@ -554,6 +558,13 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     m.useBuiltin = bool(m.useBuiltin, false)
   }
   if (!isObj(c.ext)) c.ext = {}
+  const outbound = c.ext['outbound-filter']
+  if (isObj(outbound) && Array.isArray(outbound.keywords)) {
+    const literals = outbound.keywords.filter((word): word is string => typeof word === 'string' && Boolean(word.trim()))
+      .map(word => word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    if (literals.length) outbound.patterns = [...new Set([...(Array.isArray(outbound.patterns) ? outbound.patterns : defaultPatterns), ...literals])]
+    delete outbound.keywords
+  }
   for (const k of Object.keys(c.ext)) if (!isObj(c.ext[k])) delete c.ext[k] // 传 null = 删掉这个模块的设置
   c.safeMode = bool(c.safeMode, false)
   c.bridge.dshTools = bool(c.bridge.dshTools, false)
