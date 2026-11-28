@@ -19,6 +19,7 @@ import {
   deletePersona,
   personaDataDir,
 } from '../../../../src/persona/personas.ts'
+import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { closeMessageLogsUnder } from '../../../../src/core/store/messages.ts'
 import { rmSync } from 'node:fs'
@@ -110,10 +111,28 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     bridge.refresh()
     return { ok: true, persona: p, look: readLook(p.id), message: '人格已保存，下一轮起生效' }
   })
+  route('/persona/bind', async (req, res) => {
+    if (!personaPost(req, res)) return
+    const { platform, botId, type, id, persona } = await readBody(req)
+    if (typeof platform !== 'string' || !platform.trim() || platform.length > 128 ||
+        (botId !== undefined && (typeof botId !== 'string' || botId.length > 256)) ||
+        (type !== undefined && !['private', 'group', 'channel'].includes(type)) ||
+        (type ? typeof id !== 'string' || !id.trim() || id.length > 512 : id !== undefined))
+      return { ok: false, message: '请选择平台并填写有效的目标' }
+    if (persona !== null && (typeof persona !== 'string' || safeId(persona) !== persona || !readPersona(persona)))
+      return { ok: false, message: '角色卡不存在' }
+    const scope: PersonaTarget = { platform: platform.trim(), ...(botId && { botId }), ...(type && { type, id: id.trim() }) }
+    const cfg = getConfig()
+    const bindings = (cfg.persona.bindings || []).filter(row => bindingKey(row) !== bindingKey(scope))
+    if (persona) bindings.push({ ...scope, persona })
+    setConfig({ ...cfg, persona: { ...cfg.persona, bindings } })
+    return { ok: true }
+  })
   route('/persona/delete', async (req) => {
     const b = await readBody(req)
     const id = safeId(b.id)
     if (id === safeId(getConfig().persona.current)) return { ok: false, message: '正在用的人格不能删' }
+    if (getConfig().persona.bindings?.some(row => row.persona === id)) return { ok: false, message: '先在「配置人格」解除这张角色卡的绑定' }
     deletePersona(id)
     // 连数据一起删：只删 persona-data/<id>/。根目录归数据归属人格（还没认领时大家共用），不能删。
     const dir = personaDataDir(getConfig(), id)

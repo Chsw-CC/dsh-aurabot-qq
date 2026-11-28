@@ -100,6 +100,19 @@ export const consoleTheme = `
 .ab-root .ab-toast{animation:ab-toast .34s var(--ab-spring) both}
 @keyframes ab-toast{from{opacity:0;transform:translate(-50%,10px) scale(.96)}to{opacity:1}}
 .ab-root .ab-savebar{animation:ab-enter .3s var(--ab-ease) both;backdrop-filter:saturate(1.6) blur(14px)}
+.ab-bind-canvas{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,10vw,150px);padding:18px 12px;background-color:var(--ab-card-2);background-image:radial-gradient(var(--ab-hair-2) 1px,transparent 1px);background-size:14px 14px;border-radius:12px}
+.ab-bind-col{position:relative;display:grid;align-content:start;gap:14px}
+.ab-bind-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ab-bind-lines path{fill:none;stroke:var(--ab-sea);stroke-width:1.7}
+.ab-bind-node{display:grid;align-content:center;gap:2px;min-width:0;width:100%;min-height:52px;padding:8px 12px;font:inherit;color:var(--ab-ink);background:var(--ab-card);border:1px solid var(--ab-hair-2);border-radius:9px;cursor:pointer;text-align:left;overflow-wrap:anywhere}
+.ab-bind-node[aria-pressed=true],.ab-bind-node:hover{border-color:var(--ab-sea);background:var(--ab-accent-wash)}
+.ab-bind-node small{color:var(--ab-sub);font-size:11px}
+.ab-bind-destination{position:relative}
+.ab-bind-destination .ab-bind-node{padding-right:26px}
+.ab-unlink{position:absolute;right:2px;top:2px;width:26px;height:26px;border:0;background:transparent;color:var(--ab-sub);cursor:pointer}
+.ab-binding-form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.ab-binding-form label{display:grid;gap:4px;font-size:12px;color:var(--ab-sub);min-width:0}
+.ab-binding-form .ab-input{width:145px;max-width:100%}
 .ab-accounts{padding:16px 20px;border:1px solid var(--ab-hair);border-radius:14px;background:var(--ab-card)}
 .ab-accounts header,.ab-account-controls,.ab-account-controls label,.ab-account-status{display:flex;align-items:center;gap:8px}
 .ab-accounts header{justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}

@@ -15,6 +15,7 @@ import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { PluginPageFrame } from '../tabs/system/page.ts'
 import { Mood } from '../tabs/chat/mood.ts'
 import { About, Manage, Overview } from '../tabs/overview/overview.ts'
+import { PersonaBindings } from '../tabs/persona/bindings.ts'
 import { Persona } from '../tabs/persona/persona.ts'
 import { PetPanel } from '../tabs/agent/pet.ts'
 import { Stickers } from '../tabs/content/stickers.ts'
@@ -417,7 +418,7 @@ function AurabotPage() {
   const group = navGroupOf(curTab)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, bindings: PersonaBindings, access: Access, group: Group, model: Model, voice: VoiceTab,
     stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动

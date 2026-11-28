@@ -11,7 +11,8 @@ import { BotRegistry } from '../../../src/core/bot/instance/registry.ts'
 import { Pipeline } from '../../../src/core/pipeline/index.ts'
 import { commandPrefixesOf } from '../../../src/core/config/global.ts'
 import { inboundSession } from '../../../src/core/pipeline/session.ts'
-import { personaNow, personaScope } from '../../../src/persona/personas.ts'
+import { boundPersona } from '../../../src/persona/bindings.ts'
+import { personaScope } from '../../../src/persona/personas.ts'
 import type { InboundMessage } from '../../../src/types/adapter/adapter.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { LlmHandler } from '../../../src/types/plugin/pipeline.ts'
@@ -78,7 +79,7 @@ export function createTransport({
         (userId, level) => directory.authorize(scope, actor, userId, level))
       if (!session.content.trim() && !session.elements.length) return
       session.reparsed = reparsed
-      const result = await personaScope.run(personaNow(getConfig()), async () => {
+      const result = await personaScope.run(boundPersona(getConfig(), session.target), async () => {
         if (hasListeners('message')) await emitAsync('message', session)
         if (closed) return
         const cfg = getConfig()

@@ -8,6 +8,7 @@ import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { defaultEmotions } from '../../../persona/emotions.ts'
 import { DELEGATED_COMMANDS } from '../../../chat/policy/rules/delegation.ts'
 import type { MemberFilterRule } from '../../../chat/inbound/filter/member-filter.ts'
+import type { PersonaBinding } from '../../../persona/bindings.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../global.ts'
 
 /** 面板「服务地址」下拉里用户自添的一项。 */
@@ -106,7 +107,7 @@ export const DEFAULTS = {
     // 自定义异步任务：创建 → 轮询 → 下载；占位符 {prompt} {seconds} {image} {reqid} {taskId}
     custom: { createUrl: '', createMethod: 'POST', headers: '', body: '{"prompt":"{prompt}","duration":{seconds}}', taskIdPath: 'task_id', queryUrl: '', statusPath: 'status', successValue: 'succeeded', failValue: 'failed,cancelled', urlPath: 'content.url', pollMs: 5000 },
   },
-  persona: { current: 'dafeiyu' },
+  persona: { current: 'dafeiyu', bindings: [] as PersonaBinding[] },
   personaLook: { visionModel: { provider: '', model: '' } }, // 留空跟随聊天模型
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
   group: { ...DEFAULT_GROUP_POLICY, privateCommandsEnabled: true, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },

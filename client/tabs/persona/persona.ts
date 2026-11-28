@@ -3,7 +3,6 @@ import { API, get, post } from '../../core/api/api.ts'
 import { setPath } from '../../core/ui/format.ts'
 import { navIcon } from '../../core/ui/icons.ts'
 import { Btn, Card, Empty, Row, Seg, Select, Switch, cx, h } from '../../core/ui/ui.ts'
-import { AvatarCard } from '../chat/connect.ts'
 
 // 人格按【标题】分节：面板里拆开逐节编辑，保存时按原来的写法拼回一整段（文件格式不变）
 const PSEC_HEAD = /^【([^】\n]{1,30})】\s*$/
@@ -321,14 +320,13 @@ function Persona({ st, toast, reload, draft, setDraft }) {
   return h('div', { className: 'ab-persona' },
     h('div', { className: 'ab-plist' },
       list.map((p) => h('button', { key: p.id, type: 'button', className: cx('ab-pitem', sel === p.id && 'on'), onClick: () => { if (p.id === sel) return; loadSeq.current++; revision.current++; setEdit(null); setSel(p.id) } },
-        h('div', { className: 'nm' }, p.name, p.id === current ? h('span', { className: 'ab-badge' }, '正在用') : null),
+        h('div', { className: 'nm' }, p.name, p.id === current ? h('span', { className: 'ab-badge' }, '默认') : null),
         h('div', { className: 'tg' }, (p.tags || []).join(' · ') || p.id + ' · ' + p.chars + ' 字'))),
       h(Btn, { kind: 'ghost', onClick: () => { const id = 'persona-' + Date.now().toString(36); loadSeq.current++; revision.current++; setEdit({ id, name: '新人格', tags: '', appearance: '', appearanceSource: 'manual', appearanceDirty: false, secs: splitPersona('你是……\n\n【打字习惯】\n- 短句、口语，一次只说一两句。') }); setLook({}); setRestore(null); setSel(id); setDirty(true); setPending({}) } }, '＋ 新建人格'),
-      h(AvatarCard, { st, toast, reload }),
+
     ),
     edit ? h(Card, { title: '编辑人格', desc: '人格写在系统提示词的最前面，按节写更好改。离开不会自动保存；切标签/切页面会先记住草稿，下次进来会问你要不要恢复；输入框里 Ctrl+Z 可撤回。保存后大肥鱼下一轮回复起就按新的来。',
       right: h('div', { className: 'ab-flex' },
-        edit.id !== current ? h(Btn, { small: true, onClick: async () => { const r = await post('/persona/use', { id: edit.id }); toast(r.message); refresh(); reload() } }, '设为当前') : null,
         edit.id !== current ? h(Btn, { small: true, kind: 'danger', onClick: async () => {
           if (!confirm('删掉这个人格？')) return
           // 有自己目录的人格（不是根目录那个，也不在待认领）才有单独的记忆和会话可删

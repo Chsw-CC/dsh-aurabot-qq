@@ -2,7 +2,8 @@ import { ownerId } from '../../../src/core/config/owners.ts'
 import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { personaNow, personaScope } from '../../../src/persona/personas.ts'
+import { boundPersona } from '../../../src/persona/bindings.ts'
+import { personaScope } from '../../../src/persona/personas.ts'
 import { createPurpose } from './impl/module/index.ts'
 import { mainBot, openOwnerChannel, ownerTargets } from './owners.ts'
 
@@ -52,7 +53,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       const all = entries()
       for (let n = 0; n < all.length && active; n++) {
         const i = (cursor + n) % all.length
-        if (await all[i].engine.tick()) { cursor = i + 1; return true }
+        if (await personaScope.run(boundPersona(ctx.root.config, all[i].target), () => all[i].engine.tick())) { cursor = i + 1; return true }
       }
     } finally { working = false }
   }
@@ -60,10 +61,11 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   async function fire(reason = '手动', target?: Target) {
     if (!active || !ctx.root.config.enabled || ctx.root.config.debug) return { outcome: 'disabled' }
     if (working) return { outcome: 'skipped-busy' }
-    const engine = select(target)
-    if (!engine) return { outcome: entries().length ? 'select-owner' : 'no-owner' }
+    const all = entries()
+    const row = target ? all.find(entry => targetKey(entry.target) === targetKey(target)) : all.length === 1 ? all[0] : undefined
+    if (!row) return { outcome: all.length ? 'select-owner' : 'no-owner' }
     working = true
-    try { return await personaScope.run(personaNow(ctx.root.config), () => engine.fire(reason)) } finally { working = false }
+    try { return await personaScope.run(boundPersona(ctx.root.config, row.target), () => row.engine.fire(reason)) } finally { working = false }
   }
   return {
     ...primary, select, tick, fire, run: fire,
