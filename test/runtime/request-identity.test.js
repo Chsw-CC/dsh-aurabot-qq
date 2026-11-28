@@ -17,12 +17,23 @@ for (const [ids, role, label] of [
   [[OWNER, GUEST], 'guest', '多人混合请求'],
   [[], 'guest', '来源未确认'],
 ]) test(`可信来源 ${JSON.stringify(ids)}：保留 source 角色契约，提示不包含账号`, () => {
-  const r = requestIdentity(cfg, ids)
+  const r = requestIdentity(cfg, ids, 'group:30000003#qq/test')
   assert.equal(r.role, role)
   assert.ok(r.note.includes(label))
   assert.ok(!r.note.includes(OWNER) && !r.note.includes(GUEST))
   assert.match(r.note, /不是工具执行或授权成功的结果/)
   assert.match(r.note, /过去的拒绝不代表新请求/)
+})
+
+test('来源身份按本次会话的平台和机器人查找全部主人', () => {
+  const config = normalize({ owners: [
+    { platform: 'qq', userId: 'first' }, { platform: 'matrix', botId: 'work', userId: 'alex' },
+  ] })
+  const role = (user, room) => requestIdentity(config, [user], room).role
+  assert.equal(role('alex', 'channel:team#matrix/work'), 'owner')
+  assert.equal(role('alex', 'channel:team#matrix/home'), 'guest')
+  assert.equal(role('first', 'group:team#matrix/work'), 'guest')
+  assert.equal(role('first', 'system:daily'), 'guest')
 })
 
 function setup(t, beforeCall) {
@@ -55,6 +66,29 @@ function setup(t, beforeCall) {
   const chat = { kind: 'group', chatId: 'group:30000003#qq/adapter-qq-onebot-v11', groupId: '30000003' }
   return { hub, fake, captures, previousTexts, send: (uid, opts = {}, text = '执行测试操作') => hub.pushToSession(chat, [{ type: 'text', text }], uid, opts) }
 }
+
+test('宿主回传保留群成员身份，桌面输入只代表本轮的桌面主人', async t => {
+  let sid, forwarded, mixed
+  const s = setup(t, () => {
+    sid = [...s.fake.agents.keys()][0]
+    const snapshot = () => ({
+      senders: s.hub.turnSenders(sid), speakers: s.hub.speakersOf(sid),
+      owner: s.hub.turnHasOwner(sid), allOwners: s.hub.turnSendersAllOwner(sid), last: s.hub.lastTextOf(sid),
+    })
+    const message = { source: { kind: 'aurabot' }, content: [{ type: 'text', text: '宿主包装后的内容' }] }
+    s.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { message } })
+    forwarded = snapshot()
+    s.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '桌面补充' }] } })
+    mixed = snapshot()
+  })
+  await s.send(GUEST, {}, '群成员原文')
+  assert.deepEqual(forwarded, { senders: [GUEST], speakers: [GUEST], owner: false, allOwners: false, last: '群成员原文' })
+  assert.deepEqual(mixed, { ...forwarded, owner: true, last: '桌面补充' })
+  s.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '单独一轮' }] } } })
+  assert.equal(s.hub.turnSendersAllOwner(sid), true)
+  assert.deepEqual(s.hub.turnSenders(sid), [])
+  assert.deepEqual(s.hub.speakersOf(sid), [])
+})
 
 test('群友失败→主人→群友：来源随新请求更新，工具权限不继承，系统和工具前缀不改写', async t => {
   const s = setup(t)

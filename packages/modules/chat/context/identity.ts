@@ -1,8 +1,10 @@
-import { isOwner } from '../../../../src/chat/policy/rules/access.ts'
+import { roomOf } from '../../../../src/core/bot/room.ts'
+import { isOwnerOf } from '../../../../src/core/config/owners.ts'
 
-export function requestIdentity(cfg, senderIds) {
+export function requestIdentity(cfg, senderIds, chatId: string) {
   const ids = senderIds.filter(Boolean).map(String)
-  const ownerCount = ids.filter(id => isOwner(cfg, id)).length
+  const room = roomOf(chatId)
+  const ownerCount = room ? ids.filter(id => isOwnerOf(cfg, id, room.platform, room.botId)).length : 0
   const role = ids.length && ownerCount === ids.length ? 'owner' : 'guest'
   const label = role === 'owner' ? '管理者（程序已核验）'
     : !ids.length ? '来源未确认'

@@ -1,5 +1,4 @@
 import { withChatSettings } from '../context/settings.ts'
-import { ownerId } from '../../../../src/core/config/owners.ts'
 import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { sessionKey, assistantReplyText, SOURCE_KIND } from '../context/context.ts'
 import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
@@ -69,14 +68,18 @@ export function createTurnEvents({
     const st = turnState.get(key) || { lastTurn: -1, text: '', senders: new Set() }
     turnState.set(key, st)
     if (event.type === 'user/message') {
-      const src = event.data && event.data.source
-      if (src && src.kind === 'user') st.directOwner = true
-      const direct = textOf(event.data && event.data.message)
+      const message = event.data?.message ?? event.data
+      const source = event.data?.source ?? message?.source
+      // 平台入站时已记录原文和发言人，宿主回传的内容可能包含注入的上下文。
+      if (source?.kind === SOURCE_KIND) return
+      if (source?.kind === 'user') {
+        st.directOwner = true
+        if (!st.senders.size) st.speakers = []
+      }
+      const direct = textOf(message)
       if (direct) {
         if (st.lastText) st.prevText = st.lastText
         st.lastText = direct.slice(-600)
-        st.speakers = [String(ownerId(getConfig()))]
-        st.senders = new Set([String(ownerId(getConfig()))])
       }
       return
     }

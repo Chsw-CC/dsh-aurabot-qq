@@ -193,7 +193,7 @@ export function createTurnSubmission({
       ]
     }
 
-    const requestSource = requestIdentity(getConfig(), [senderId, ...(opts.extraSenders || [])])
+    const requestSource = requestIdentity(getConfig(), [senderId, ...(opts.extraSenders || [])], chat.chatId)
     if (chat.kind === 'group' || chat.kind === 'private')
       content = [...content, { type: 'text', text: requestSource.note }]
     if (getConfig().ext?.chat?.timeContext !== false) content.push({ type: 'text', text: currentTimeLine() })
