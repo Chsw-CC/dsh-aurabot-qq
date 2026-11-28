@@ -1,4 +1,5 @@
-import { ownerId, ownerRoom } from '../../../src/core/config/owners.ts'
+import { ownerRoom } from '../../../src/core/config/owners.ts'
+import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { targetOfRoom } from '../../../src/core/bot/room.ts'
 import { createHash } from 'node:crypto'
 import { acknowledged } from '../../../src/core/bot/send-events.ts'
@@ -26,23 +27,7 @@ export function mainBot(ctx: PluginContext): BotLike | undefined {
 }
 
 export function ownerTargets(ctx: PluginContext): Target[] {
-  const bots = ctx.bots.list()
-  const config = ctx.root.config
-  const result = new Map<string, Target>()
-  for (const owner of config.owners ?? []) {
-    const candidates = bots.filter(bot => bot.platform === owner.platform && (!owner.botId || owner.botId === bot.id))
-    if (candidates.length !== 1) continue
-    if (!owner.botId) {
-      if (ownerId(config) === owner.userId && candidates[0] !== mainBot(ctx)) continue
-      const connections = ctx.chat.connections()
-      if (connections.filter(row => row.platform === owner.platform).length > 1) continue
-    }
-    const bot = candidates[0]
-    if (bot.status !== 'online' || !bot.selfId) continue
-    const target: Target = { platform: bot.platform, botId: bot.id, type: 'private', id: owner.userId }
-    result.set(targetKey(target), target)
-  }
-  return [...result.values()]
+  return onlineOwnerTargets(ctx.root.config.owners ?? [], ctx.bots.list())
 }
 
 export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLike, active: () => boolean): OwnerChannel {

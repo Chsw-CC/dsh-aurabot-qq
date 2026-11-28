@@ -156,7 +156,7 @@ export function createOutbound(deps: OutboundDeps) {
       reportDelivery(chatId, r, deliveryScope, isCurrent)
       return r
     } catch (error) {
-      if (!sensitive && outbox && isDefiniteFailure(error)) {
+      if (opts.queue !== false && !sensitive && outbox && isDefiniteFailure(error)) {
         const q = outbox.add({
           message, chatId, note, kind: queueKind, ttlMs: queueTtlMs, deliveryScope,
           proactive: opts.proactive ? String(opts.proactiveCause || 'proactive') : '',

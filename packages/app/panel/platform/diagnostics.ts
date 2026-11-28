@@ -1,4 +1,7 @@
-import { ownerRoom } from '../../../../src/core/config/owners.ts'
+import { onlineOwnerTargets } from '../../../../src/core/bot/owner-targets.ts'
+import { isOwnerOf } from '../../../../src/core/config/owners.ts'
+import { reallySent } from '../../../../src/core/message/receipt.ts'
+import { roomKey } from '../../../../src/core/bot/room.ts'
 
 const READY = new Set(['online'])
 
@@ -44,10 +47,26 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
     return ready() ? { ok: true, message: '连上了' } : { ok: false, message: '没连上：' + (connectionProblem() || '机器人还在连接中') }
   })
 
-  route('/test-send', async () => {
-    if (!getConfig().enabled) return { ok: false, message: '先打开总开关' }
-    const r = await hub.sendText(ownerRoom(getConfig()), '【Aurabot 自测】大肥鱼到此一游～')
-    return r ? { ok: true, message: '发给主人了，去看看' } : { ok: false, message: '没发出去（看日志）' }
+  route('/test-send', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const { target } = await readBody(req)
+    const cfg = getConfig()
+    if (!cfg.enabled) return { ok: false, message: '先打开总开关' }
+    if (cfg.debug) return { ok: false, message: '调试模式下不会发送自测消息' }
+    const accounts = connections()
+    const destination = onlineOwnerTargets(cfg.owners, accounts).find(row => target?.type === 'private' &&
+      row.platform === target.platform && row.botId === target.botId && row.id === target.id)
+    if (!destination) return { ok: false, message: '请选择在线机器人已绑定的主人私聊' }
+    const selfId = accounts.find(row => row.platform === destination.platform && row.id === destination.botId)?.selfId
+    const isCurrent = () => {
+      const current = getConfig()
+      const account = connections().find(row => row.platform === destination.platform && row.id === destination.botId)
+      return current.enabled && !current.debug && account?.selfId === selfId && account?.status === 'online' &&
+        isOwnerOf(current, destination.id, destination.platform, destination.botId)
+    }
+    const sent = await hub.sendText(roomKey(destination), '【AuraBot 自测】这条消息来自你选中的机器人。',
+      undefined, undefined, undefined, { isCurrent, queue: false })
+    return reallySent(sent) ? { ok: true, message: '自测消息已发给 ' + destination.id } : { ok: false, message: '未确认消息送达，请查看日志' }
   })
 
   route('/sessions/reset', async () => {

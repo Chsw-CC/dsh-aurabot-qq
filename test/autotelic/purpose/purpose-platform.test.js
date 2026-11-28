@@ -61,6 +61,14 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.doesNotMatch(prompts[0].text, /保密的另一场音乐会/)
   assert.equal(timeline.read(bob, bots[0].selfId, card.id).messages.at(-1).text, sent[0].text)
 
+  const alsoWork = { ...bob, botId: 'work-2' }
+  bots.push({ platform: bob.platform, id: alsoWork.botId, selfId: 'second-login', status: 'online' })
+  delete cfg.owners.find(owner => owner.platform === bob.platform).botId
+  assert.deepEqual(purpose.targets(), [bob, alice, alsoWork])
+  assert.equal((await purpose.fire()).outcome, 'select-owner')
+  assert.equal((await purpose.fire('手动', alsoWork)).outcome, 'sent')
+  assert.deepEqual(sent.pop().target, alsoWork)
+
   const where = { target: bob, chat: { kind: 'private', userId: bob.id } }
   const list = tools(where).find(t => t.name === 'purpose_list_reminders')
   const aliceEngine = purpose.select(alice)

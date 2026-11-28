@@ -1,10 +1,12 @@
+import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
+import { targetKey } from '../../../src/core/pipeline/target.ts'
 import { ResetSettings } from '../../core/ui/reset-settings.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath } from '../../core/ui/format.ts'
 import { LogLine } from '../../core/log.ts'
 import { navIcon } from '../../core/ui/icons.ts'
-import { Btn, Card, Empty, Switch, cx, h } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Select, Switch, cx, h } from '../../core/ui/ui.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
 
@@ -55,10 +57,22 @@ function Overview({ st, toast, go }) {
   const s = st.stats || {}
   const accounts = (st.connections || []).filter(row => row.instanceId !== 'sandbox')
   const connected = accounts.filter(row => row.stage === 'connected')
-  const hasOwner = connected.some(row => cfg.owners?.some(owner => owner.platform === row.platform && (!owner.botId || owner.botId === row.id)))
+  const targets = onlineOwnerTargets(cfg.owners || [], connected)
+  const [recipient, setRecipient] = useState('')
+  const [sending, setSending] = useState(false)
+  const destination = targets.find(target => targetKey(target) === recipient) || (!recipient && targets.length === 1 ? targets[0] : undefined)
+  const hasOwner = targets.length > 0
   const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
   const setup = !modelReady ? { label: '选择聊天模型', tab: 'global' } : !connected.length ? { label: '添加或连接机器人', tab: 'bots' } : { label: '绑定主人 ID', tab: 'bots' }
-  const quick = (p, body = {}) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
+  const quick = (path) => async () => {
+    if (!destination || sending) return
+    setSending(true)
+    try {
+      const result = await post(path, { target: destination })
+      toast(result.message || (result.ok ? '已发送' : '发送失败'), result.ok ? 'ok' : 'err')
+    } catch (error) { toast(error.message || '发送失败', 'err') }
+    finally { setSending(false) }
+  }
   return h('div', { className: 'ab-grid' },
     (!modelReady || !hasOwner) && h(Card, { title: '开始使用', desc: '先选择聊天模型，再登录机器人，最后绑定主人 ID。',
       right: h(Btn, { kind: 'primary', onClick: () => go(setup.tab) }, setup.label) }),
@@ -92,8 +106,10 @@ function Overview({ st, toast, go }) {
         !hasOwner ? h('div', { className: 'ab-grid' },
           h('p', { className: 'ab-muted' }, !accounts.length ? '暂未接入任何平台。先添加适配器并登录机器人。' : !connected.length ? '机器人当前离线。连接后即可发送。' : '在机器人页面绑定主人后，即可发送自测消息。'),
           h(Btn, { small: true, onClick: () => go('bots') }, '前往机器人页面')) : h('div', { className: 'ab-flex' },
-          h(Btn, { kind: 'primary', onClick: quick('/test-send') }, '给主人发一条自测'),
-          h(Btn, { onClick: quick('/purpose/fire') }, '让ta现在来找你'),
+          h(Select, { ariaLabel: '接收自测与主动消息的主人私聊', value: destination ? targetKey(destination) : '', onChange: setRecipient,
+            placeholder: '选择机器人和主人', options: targets.map(t => ({ value: targetKey(t), label: t.platform + ' · ' + t.botId + ' → ' + t.id })) }),
+          h(Btn, { kind: 'primary', disabled: !destination || sending || cfg.debug, onClick: quick('/test-send') }, '给主人发一条自测'),
+          h(Btn, { disabled: !destination || sending || cfg.debug, onClick: quick('/purpose/fire') }, '让ta现在来找你'),
         ),
         h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '想看ta和每个人聊了什么、调了什么工具：点 DSH 侧栏「Aurabot」工作区里对应的会话，也可以直接在会话里插话。'),
         h('div', { className: 'ab-flex', style: { marginTop: 10 } },

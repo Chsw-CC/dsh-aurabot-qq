@@ -50,7 +50,9 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     if (!active || working || !ctx.root.config.enabled || ctx.root.config.debug) return
     working = true
     try {
-      const all = entries()
+      const all = entries().filter(({ target }) =>
+        ctx.root.config.owners.some(owner => owner.platform === target.platform && owner.botId === target.botId && owner.userId === target.id) ||
+        (ctx.chat.connections().filter(row => row.platform === target.platform).length <= 1 && ctx.bots.list().filter(bot => bot.platform === target.platform).length === 1))
       for (let n = 0; n < all.length && active; n++) {
         const i = (cursor + n) % all.length
         if (await personaScope.run(boundPersona(ctx.root.config, all[i].target), () => all[i].engine.tick())) { cursor = i + 1; return true }
