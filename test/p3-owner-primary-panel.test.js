@@ -467,10 +467,12 @@ test('P3-5: 前端 client.js 注册 TAB_KEYS.access、GlobalAccess 主账号与�
   // 此夹具不调度 useEffect，根组件的保存测试直接从已完成配置水合的状态开始。
   const readyMarker = 'const [ready, setReady] = useState(false)'
   const draftBaseMarker = 'const draftBaseRef = useRef(null)'
-  assert.ok(source.includes(readyMarker) && source.includes(draftBaseMarker))
+  const writableMarker = 'const writablePanel = useRef(false)'
+  assert.ok([readyMarker, draftBaseMarker, writableMarker].every(marker => source.includes(marker)))
   const instrumented = source
     .replace(readyMarker, 'const [ready, setReady] = useState(true)')
     .replace(draftBaseMarker, 'const draftBaseRef = useRef(st?.config || null)')
+    .replace(writableMarker, 'const writablePanel = useRef(true)')
     .replace(
       marker,
       '    exports.panelTest = { GlobalAccess, Platforms, AurabotPage }\n' + marker,

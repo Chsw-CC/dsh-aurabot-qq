@@ -70,7 +70,10 @@ function loadPanel() {
   const intervals = []
   const timeouts = new Map()
   let nextTimeout = 0
+  let elapsed = 0
+  const startedAt = Date.UTC(2026, 10, 28, 17)
   const visibilityListeners = new Set()
+  const keydownListeners = new Set()
   const React = makeReact()
   const env = {
     localStorage: {
@@ -82,7 +85,11 @@ function loadPanel() {
       calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
       return { json: async () => ({ ok: true }) }
     },
-    window: { __ModuleLoader__: { load(value) { env.loader = value } } },
+    window: {
+      __ModuleLoader__: { load(value) { env.loader = value } },
+      addEventListener(event, fn) { if (event === 'keydown') keydownListeners.add(fn) },
+      removeEventListener(event, fn) { if (event === 'keydown') keydownListeners.delete(fn) },
+    },
     document: {
       visibilityState: 'visible',
       addEventListener(event, fn) { if (event === 'visibilitychange') visibilityListeners.add(fn) },
@@ -90,9 +97,14 @@ function loadPanel() {
       createElement: () => ({ style: {}, setAttribute() {}, appendChild() {} }), body: { appendChild() {} },
     },
     AbortController,
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [startedAt + elapsed])) }
+      static now() { return startedAt + elapsed }
+    },
+    performance: { now: () => elapsed },
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
     clearInterval: () => {},
-    setTimeout: (fn, delay) => { timeouts.set(++nextTimeout, { fn, delay }); return nextTimeout },
+    setTimeout: (fn, delay) => { timeouts.set(++nextTimeout, { fn, delay, due: elapsed + delay }); return nextTimeout },
     clearTimeout: id => timeouts.delete(id),
     requestAnimationFrame: () => 0,
     confirm: () => true,
@@ -121,10 +133,33 @@ function loadPanel() {
   }
   return {
     panelTest, React, state: React.state, render, expand, calls, store, intervals, env,
+    elapsed: () => elapsed,
+    elapseWithoutTimers(ms) { elapsed += ms },
     refreshVisible() { for (const fn of visibilityListeners) fn() },
+    keydown(event) { for (const fn of keydownListeners) fn({ ...event, preventDefault() {} }) },
+    async advance(ms) {
+      const target = elapsed + ms
+      let count = 0
+      for (;;) {
+        const next = [...timeouts].filter(([, timer]) => timer.due <= target).sort(([, a], [, b]) => a.due - b.due)[0]
+        if (!next) break
+        const [id, timer] = next
+        timeouts.delete(id)
+        elapsed = Math.max(elapsed, timer.due)
+        timer.fn()
+        await new Promise(setImmediate)
+        assert.ok(++count < 100, '计时器应在受控时钟范围内结束')
+      }
+      elapsed = target
+      await new Promise(setImmediate)
+    },
     tickTimeout(delay) {
       const timers = [...timeouts].filter(([, timer]) => timer.delay === delay)
-      for (const [id, timer] of timers) if (timeouts.delete(id)) timer.fn()
+      for (const [id, timer] of timers) {
+        if (!timeouts.delete(id)) continue
+        elapsed = Math.max(elapsed, timer.due)
+        timer.fn()
+      }
       return timers.length
     },
   }
@@ -314,6 +349,204 @@ test('默认概览先显示快捷操作和独立卡片，再填充摘要；打�
 const reply = data => ({ ok: true, json: async () => data })
 const flush = () => new Promise(setImmediate)
 
+function pendingStartup(p = loadPanel()) {
+  const requests = []
+  const boot = []
+  const config = []
+  p.env.fetch = async (url, opts = {}) => {
+    const path = url.replace('/aurabot/api', '')
+    requests.push({ path, method: opts.method || 'GET' })
+    const reads = path === '/panel/bootstrap' ? boot : path === '/panel/config' ? config : null
+    if (!reads) return reply({})
+    const response = Promise.withResolvers()
+    reads.push({ ...response, at: p.elapsed(), signal: opts.signal })
+    return response.promise
+  }
+  return { p, boot, config, requests }
+}
+
+function findButton(node, label) {
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const button = findButton(child, label)
+      if (button) return button
+    }
+  } else if (node && typeof node === 'object') {
+    if (node.type === 'button' && text(node) === label) return node
+    return findButton(node.children, label)
+  }
+}
+
+test('12 次快速打开共用原始超时，忽略取消的传输也能短重试恢复', async () => {
+  const { p, boot, config, requests } = pendingStartup()
+  p.render()
+  for (let i = 1; i < 12; i++) {
+    await p.advance(100)
+    p.React.unmount()
+    await p.advance(100)
+    p.render()
+  }
+  await p.advance(799)
+  assert.equal(p.elapsed(), 2999)
+  assert.equal(boot.length, 1)
+  assert.equal(boot[0].signal.aborted, false)
+  assert.equal(config.length, 0)
+
+  await p.advance(1)
+  assert.equal(boot[0].signal.aborted, true, '挂载次数不会延后最初的 3 秒期限')
+  assert.equal(p.state[11], false)
+  await p.advance(249)
+  assert.equal(boot.length, 1)
+  await p.advance(1)
+  assert.equal(boot.length, 2, '超时后的短重试只能发出一次')
+  assert.equal(boot[1].at, 3250)
+
+  boot[0].resolve(reply({ ...minimalBoot, configRevision: 99 }))
+  await flush()
+  assert.equal(config.length, 0, '取消后仍返回的旧请求不能继续请求配置')
+  assert.equal(p.state[11], false)
+  boot[1].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 1)
+  config[0].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
+  await flush()
+  assert.equal(p.state[11], true)
+  const view = findNode(p.render().raw, p.panelTest.Overview)
+  assert.ok(view)
+  assert.match(text(p.expand(view)), /快捷操作/)
+  assert.ok(!requests.some(({ path }) => path === '/state'))
+  p.React.unmount()
+})
+
+test('持续超时在预算内结束，手动重试连点只开启一个当前读取', async () => {
+  const { p, boot, config, requests } = pendingStartup()
+  p.render()
+  await p.advance(5500)
+  assert.deepEqual(boot.map(({ at }) => at), [0, 3250])
+  assert.ok(boot.every(({ signal }) => signal.aborted))
+  assert.equal(p.state[11], false)
+  assert.match(text(p.render().tree), /读取超时/)
+
+  p.React.unmount()
+  await p.advance(100)
+  p.render()
+  await flush()
+  assert.match(text(p.render().tree), /重试/, '快速重开接手已经耗尽的初始化预算')
+  await p.advance(15_000)
+  assert.equal(boot.length, 2, '预算耗尽后不能继续进入 4／8／15 秒重试')
+  const retry = findButton(p.render().tree, '重试')
+  assert.ok(retry && !retry.props.disabled, '终止时保留可操作的重试入口')
+  retry.props.onClick()
+  retry.props.onClick()
+  await flush()
+  assert.equal(boot.length, 3)
+  assert.equal(boot[2].signal.aborted, false)
+  boot[2].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 1)
+  config[0].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
+  await flush()
+  assert.equal(p.state[11], true)
+  assert.ok(!requests.some(({ path }) => path === '/state'))
+  p.React.unmount()
+})
+
+test('bootstrap 已就绪时，读配置超时只重试配置且忽略旧配置', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.render()
+  boot[0].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 1)
+
+  await p.advance(3250)
+  assert.equal(boot.length, 1)
+  assert.deepEqual(config.map(({ at }) => at), [0, 3250])
+  assert.equal(config[0].signal.aborted, true)
+  config[0].resolve(reply({ ...minimalBoot, config: { ...minimalSt.config, ownerName: '迟到的配置' } }))
+  await flush()
+  assert.equal(p.state[11], false)
+
+  config[1].resolve(reply({ ...minimalBoot, config: { ...minimalSt.config, ownerName: '本轮配置' } }))
+  await flush()
+  assert.equal(p.state[11], true)
+  assert.equal(p.state[2].ownerName, '本轮配置')
+  p.React.unmount()
+})
+
+test('响应体超时和随后配置读取均受同一个 5.5 秒首屏期限限制', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.render()
+  const stalledBody = Promise.withResolvers()
+  boot[0].resolve({ ok: true, json: () => stalledBody.promise })
+  await p.advance(3250)
+  assert.equal(boot.length, 2)
+  assert.equal(boot[0].signal.aborted, true, '已收到响应头也不能让未结束的 JSON 读取挂住')
+  boot[1].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 1)
+  assert.equal(config[0].at, 3250)
+
+  await p.advance(2249)
+  assert.equal(config[0].signal.aborted, false)
+  await p.advance(1)
+  assert.equal(config[0].signal.aborted, true, '配置不能在 bootstrap 重试后另获 3 秒')
+  assert.ok(findButton(p.render().tree, '重试'))
+  stalledBody.resolve({ ...minimalBoot, configRevision: 99 })
+  await flush()
+  assert.equal(p.state[11], false)
+  assert.equal(config.length, 1)
+  p.React.unmount()
+})
+
+test('计时器尚未派发时，超过首次请求截止的响应不能继续初始化', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.render()
+  p.elapseWithoutTimers(3001)
+  boot[0].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 0, '迟到的成功响应不能抢在排队中的超时回调前生效')
+  assert.equal(p.state[11], false)
+  await p.advance(250)
+  assert.equal(boot.length, 2)
+  assert.equal(boot[0].signal.aborted, true)
+  p.React.unmount()
+})
+
+test('等待重试期间切走，接手窗口内也不会向宿主发新请求', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.render()
+  await p.advance(3000)
+  p.React.unmount()
+  await p.advance(300)
+  assert.equal(boot.length, 1, '没有读者时，不执行到点的短重试')
+  p.render()
+  await flush()
+  assert.deepEqual(boot.map(({ at }) => at), [0, 3300], '窗口内重开接手原有重试')
+  await p.advance(2000)
+  assert.equal(boot[1].signal.aborted, true)
+  assert.equal(config.length, 0)
+  await p.advance(5000)
+  assert.equal(boot.length, 2, '重新挂载不赠送新的自动重试额度')
+  p.React.unmount()
+})
+
+test('面板隐藏时暂停派发重试，恢复可见时已过截止则只展示恢复入口', async () => {
+  const { p, boot } = pendingStartup()
+  p.render()
+  await p.advance(3000)
+  p.env.document.visibilityState = 'hidden'
+  p.refreshVisible()
+  await p.advance(2600)
+  p.env.document.visibilityState = 'visible'
+  p.refreshVisible()
+  await flush()
+  assert.equal(boot.length, 1)
+  assert.equal(boot[0].signal.aborted, true)
+  assert.equal(p.state[11], false)
+  assert.ok(findButton(p.render().tree, '重试'))
+  p.React.unmount()
+})
+
 test('连续十次快速重挂载沿用同一条 bootstrap，不重设超时或接收卸载实例的后续请求', async () => {
   const p = loadPanel()
   const response = Promise.withResolvers()
@@ -431,6 +664,104 @@ test('快速重开先验证新配置，bootstrap 未完成时只恢复概览数�
   assert.ok(view)
   assert.match(text(p.panelTest.Overview(view.props)), /31今天收到/)
   assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 1)
+})
+
+test('bootstrap 和配置预检一起超时时，短重试成功后仍有一次权威配置读取', async () => {
+  const { p } = await reopenWithOverviewPreview()
+  const { boot, config } = pendingStartup(p)
+  p.render()
+  assert.equal(boot.length, 1)
+  assert.equal(config.length, 1)
+  await p.advance(3250)
+  assert.equal(boot.length, 2)
+  assert.equal(config.length, 1, '可选预检超时后不能与 bootstrap 一起重试')
+  assert.equal(config[0].signal.aborted, true)
+  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+
+  boot[1].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(config.length, 2)
+  assert.equal(config[1].at, 3250)
+  await p.advance(1999)
+  config[1].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
+  await flush()
+  assert.equal(p.state[11], true)
+  await p.advance(251)
+  assert.equal(p.state[11], true)
+  assert.equal(boot.length, 2)
+  assert.equal(config.length, 2)
+  p.React.unmount()
+})
+
+test('已读到的配置预检授权不会从卸载面板转给后来的挂载', async () => {
+  const { p, priorConfig } = await reopenWithOverviewPreview()
+  const { boot, config } = pendingStartup(p)
+  p.render()
+  config[0].resolve(reply(priorConfig))
+  await flush()
+  assert.match(text(p.render().tree), /19今天收到/)
+  p.React.unmount()
+  await p.advance(100)
+  p.render()
+  await flush()
+  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+  assert.equal(boot.length, 1)
+  assert.equal(config.length, 1, '在途 bootstrap 接手时不要连发预检')
+
+  boot[0].resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(p.state[11], false)
+  assert.equal(config.length, 2)
+  config[1].resolve(reply(priorConfig))
+  await flush()
+  assert.equal(p.state[11], true)
+  p.React.unmount()
+})
+
+test('已核验的只读概览跨越短重试和终止态，过期后自动清除', async () => {
+  const { p, config, priorConfig, calls } = await reopenWithOverviewPreview()
+  p.render()
+  config.resolve(reply(priorConfig))
+  await flush()
+  assert.match(text(p.render().tree), /19今天收到/)
+
+  await p.advance(3000)
+  assert.match(text(p.render().tree), /19今天收到/)
+  assert.doesNotMatch(text(p.render().tree), /快捷操作|不进入预览的会话名/)
+  await p.advance(2500)
+  const terminal = p.render().tree
+  assert.match(text(terminal), /19今天收到/)
+  assert.ok(findButton(terminal, '重试'))
+  assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 1)
+
+  await p.advance(9500)
+  assert.ok(!p.state.some(value => value?.stats?.received === 19), '终止态没有其它更新，也必须定时撤掉过期数字')
+  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+  p.React.unmount()
+})
+
+test('超时重试收到权限拒绝后，立即撤掉已显示的只读预览', async () => {
+  const { p, bootstrap, config, priorConfig, calls } = await reopenWithOverviewPreview()
+  const originalFetch = p.env.fetch
+  p.env.fetch = (url, opts) => url.endsWith('/panel/bootstrap') && calls.some(r => r.path === '/panel/bootstrap')
+    ? Promise.resolve({ ok: false, status: 403, json: async () => ({}) })
+    : originalFetch(url, opts)
+  p.render()
+  config.resolve(reply(priorConfig))
+  await flush()
+  await p.advance(3000)
+  assert.match(text(p.render().tree), /19今天收到/)
+
+  await p.advance(250)
+  const denied = p.render().tree
+  assert.match(text(denied), /权限受限/)
+  assert.doesNotMatch(text(denied), /19今天收到|快捷操作/)
+  assert.equal(findButton(denied, '重试'), undefined)
+  bootstrap.resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(p.state[11], false)
+  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+  p.React.unmount()
 })
 
 test('配置权限失败立即取消 bootstrap 和预览，重开不会接手旧请求', async () => {
@@ -630,6 +961,67 @@ test('概览发现宿主已重启时重新初始化并忽略旧摘要', async t 
   assert.equal(p.state[11], true)
   assert.equal(p.state[0].overviewReady, undefined)
   assert.equal(requests.filter(url => url.endsWith('/panel/bootstrap')).length, 2)
+})
+
+test('概览触发宿主重启恢复后，已返回的旧 pulse 不会顶掉新宿主的配置版本', async () => {
+  const p = loadPanel()
+  const previousPulse = Promise.withResolvers()
+  const overview = Promise.withResolvers()
+  const nextBootstrap = Promise.withResolvers()
+  const nextBoot = { ...minimalBoot, bootId: '00000000-0000-4000-8000-000000000001', configRevision: 0 }
+  let oldHost = true
+  p.env.fetch = async (url) => {
+    if (url.endsWith('/panel/pulse')) return { ok: true, json: () => previousPulse.promise }
+    if (url.includes('/panel/overview?')) return { ok: true, json: () => overview.promise }
+    if (url.endsWith('/panel/bootstrap')) return oldHost ? reply(minimalBoot) : nextBootstrap.promise
+    if (url.endsWith('/panel/config')) return reply(oldHost ? { ...minimalBoot, config: minimalSt.config }
+      : { ...nextBoot, config: { ...minimalSt.config, ownerName: '新宿主配置' } })
+    return reply({})
+  }
+  p.render()
+  await flush()
+  assert.equal(p.state[11], true)
+  p.render()
+  await flush()
+
+  // 两个已读到头部的响应一起结束读体，旧 pulse 可能绕过请求取消抵达界面。
+  oldHost = false
+  overview.resolve(nextBoot)
+  previousPulse.resolve({ ...minimalBoot, configRevision: 99 })
+  await flush()
+  assert.equal(p.state[11], false)
+  nextBootstrap.resolve(reply(nextBoot))
+  await flush()
+  assert.equal(p.state[11], true)
+  assert.equal(p.state[2].ownerName, '新宿主配置')
+  p.React.unmount()
+})
+
+test('宿主切换时保留脏草稿，旧保存按钮和 Ctrl 或 Cmd 加 S 都不能发出写请求', async () => {
+  const { p, finishSummary } = await panelWithPendingDetails()
+  const nextBootstrap = Promise.withResolvers()
+  const originalFetch = p.env.fetch
+  const writes = []
+  p.env.fetch = async (url, opts = {}) => {
+    if (opts.method === 'POST') writes.push(url)
+    if (url.endsWith('/panel/bootstrap')) return nextBootstrap.promise
+    return originalFetch(url, opts)
+  }
+  p.state[2] = { ...p.state[2], ownerName: '未保存的名字' }
+  const save = findButton(p.render().tree, '保存设置')
+  assert.ok(save, '当前已完成初始化并有可保存草稿')
+  finishSummary({ bootId: '00000000-0000-4000-8000-000000000001' })
+  await flush()
+  assert.equal(p.state[11], false)
+
+  p.keydown({ ctrlKey: true, key: 's' })
+  p.keydown({ metaKey: true, key: 's' })
+  await save.props.onClick()
+  await flush()
+  assert.equal(writes.length, 0, '同步撤销授权，不依赖 React 已经卸下旧按钮')
+  assert.equal(p.state[2].ownerName, '未保存的名字')
+  assert.ok(!findButton(p.render().tree, '保存设置'))
+  p.React.unmount()
 })
 
 test('其它轻量页签无需读取完整状态或概览摘要', async () => {

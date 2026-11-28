@@ -134,31 +134,80 @@ window.__ModuleLoader__.load({
     // ---------------- 面板轻量读取层（首屏提速，2026-11-16） ----------------
     // 同 URL 在途合并：相同地址只放行一个在途请求，周期轮询重叠时复用同一个 Promise，防止连环打。
     const inflight = new Map()
-    // 轻量 GET（/panel/bootstrap、/panel/pulse、/panel/config、/panel/overview）：3 秒截止（AbortController），
-    // 失败按可识别原因归类（超时/启动中/连不上/权限受限），退避节奏由调用方（根组件）控制。
-    // 完整状态同样有截止时间，允许在轻量入口就绪后独立重试。
+    // 请求有逻辑截止时间，AbortSignal 负责尽力取消底层工作。
     const PANEL_READ_TIMEOUT = 3000
-    const panelGet = (p, opts) => {
+    const panelNow = () => typeof performance === 'object' && performance && typeof performance.now === 'function'
+      ? performance.now() : Date.now()
+    const panelError = (code, message, extra) => ({ ok: false, code, message, ...extra })
+    const panelGet = (p, opts) => new Promise((resolve) => {
       const timeout = (opts && opts.timeout) || PANEL_READ_TIMEOUT
+      const deadline = panelNow() + timeout
       const registry = opts && opts.registry
       const ctl = opts?.controller || new AbortController()
+      let settled = false
+      let readingBody = false
+      let timer
+      const done = (result) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        ctl.signal.removeEventListener('abort', canceled)
+        registry?.delete(ctl)
+        resolve(result)
+      }
+      const canceled = () => done(panelError('CANCELED', '已取消读取'))
+      const expire = () => {
+        if (settled) return
+        done(panelError('TIMEOUT', readingBody ? '读取响应正文超时' : '等待插件应答超时', {
+          stage: readingBody ? 'body' : 'response', retryable: true,
+        }))
+        ctl.abort()
+      }
+      const expired = () => {
+        if (panelNow() < deadline) return false
+        expire()
+        return true
+      }
+      if (ctl.signal.aborted) { canceled(); return }
       if (registry) registry.add(ctl)
-      const done = (v) => { clearTimeout(timer); if (registry) registry.delete(ctl); return v }
-      const timer = setTimeout(() => ctl.abort(), timeout)
-      return fetch(API + p, { cache: 'no-store', signal: ctl.signal })
-        .then(async (r) => {
-          if (r.status === 401 || r.status === 403) return done({ ok: false, code: 'AUTH', message: '权限受限：当前身份没有打开面板的权限' })
-          const data = await r.json().catch(() => null)
-          if (!data) return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件：响应不是合法 JSON' })
-          if (r.status === 503 && data.code === 'BOOTSTRAPPING') return done({ ok: false, code: 'BOOTSTRAPPING', bootId: data.bootId, message: '插件正在启动' })
-          if (!r.ok) return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件（HTTP ' + r.status + '）' })
-          return done(data)
-        })
-        .catch((e) => {
-          if (e && e.name === 'AbortError') return done({ ok: false, code: 'TIMEOUT', message: '读取超时（' + Math.round(timeout / 1000) + ' 秒），插件还没有应答' })
-          return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件：' + (e && e.message ? e.message : e) })
-        })
-    }
+      ctl.signal.addEventListener('abort', canceled, { once: true })
+      timer = setTimeout(expire, timeout)
+      // 在当前任务里发起 fetch，避免极短的打开已经结束后才派发请求。
+      void (async () => {
+        try {
+          const r = await fetch(API + p, { cache: 'no-store', signal: ctl.signal })
+          if (settled) return
+          if (r.status === 401 || r.status === 403) {
+            done(panelError('AUTH', '权限受限：当前身份没有打开面板的权限'))
+            return
+          }
+          if (expired()) return
+          readingBody = true
+          const transient = [408, 429, 500, 502, 503, 504].includes(r.status)
+          let data
+          try { data = await r.json() }
+          catch (error) {
+            if (settled || expired()) return
+            const malformed = error?.name === 'SyntaxError'
+            done(panelError('CONNECT', malformed ? '插件响应不是合法 JSON' : '读取插件响应正文失败', {
+              stage: 'body', retryable: transient || (r.ok && !malformed),
+            }))
+            return
+          }
+          if (settled || expired()) return
+          if (r.status === 503 && data?.code === 'BOOTSTRAPPING') {
+            done(panelError('BOOTSTRAPPING', '插件正在启动', { bootId: data.bootId, retryable: true }))
+          } else if (!r.ok) {
+            done(panelError('CONNECT', '暂时连不上插件（HTTP ' + r.status + '）', { retryable: transient }))
+          } else if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            done(panelError('CONNECT', '插件响应不是有效对象'))
+          } else done(data)
+        } catch (error) {
+          if (settled || expired()) return
+          done(panelError('CONNECT', '暂时连不上插件：' + (error?.message || error), { retryable: true }))
+        }
+      })()
+    })
     // 轻量 GET 也走在途合并（同一地址同时只有一个在途请求）
     const sharedPanelGet = (p, opts) => {
       const jobs = opts?.jobs || inflight
@@ -170,42 +219,200 @@ window.__ModuleLoader__.load({
       return pr
     }
     const bustPanelGet = (p, jobs = inflight) => { jobs.delete(p) }
-    const BOOTSTRAP_REOPEN_GRACE_MS = 800
-    let pendingBootstrap = null
+    const PANEL_STARTUP_HANDOFF_MS = 800
+    const PANEL_STARTUP_SLOW_MS = 1000
+    const PANEL_STARTUP_BUDGET_MS = 5500
+    const PANEL_STARTUP_RETRY_TIMEOUT = 2000
+    const validStartupStamp = (r) => r?.ok === true && typeof r.bootId === 'string' && Boolean(r.bootId)
+      && Number.isInteger(r.configRevision) && r.configRevision >= 0
+    let panelStartup = null
 
-    function discardBootstrap(entry) {
-      if (!entry || pendingBootstrap !== entry) return
-      pendingBootstrap = null
-      clearTimeout(entry.idle)
-      entry.controller.abort()
+    function discardPanelStartup() { panelStartup?.dispose() }
+
+    // 保留整个正在进行的初始化周期，重挂载接手请求、退避与原截止时间。
+    function acquirePanelStartup({ preflight, onUpdate }) {
+      const reader = { preflight, onUpdate, cycle: null }
+      const cycle = panelStartup || (panelStartup = createPanelStartup())
+      cycle.attach(reader)
+      return { release: () => reader.cycle?.release(reader), retry: () => reader.cycle?.retry() }
     }
 
-    // 同一个 DSH 页面快速重挂载时接手在途读取。每次请求只保留自身的 3 秒期限。
-    function acquireBootstrap() {
-      if (!pendingBootstrap) {
-        const entry = { controller: new AbortController(), readers: 0, idle: null, result: null }
-        pendingBootstrap = entry
-        entry.result = panelGet('/panel/bootstrap', { controller: entry.controller }).finally(() => {
-          clearTimeout(entry.idle)
-          if (pendingBootstrap === entry) pendingBootstrap = null
+    function createPanelStartup() {
+      const started = panelNow()
+      const deadline = started + PANEL_STARTUP_BUDGET_MS
+      const readers = new Set()
+      const requests = { bootstrap: null, config: null }
+      const failures = { bootstrap: null, config: null }
+      let boot = null, config = null, configWasPreflight = false, previewRequested = false
+      let error = null, invalidated = 0, ready = false, terminal = false, disposed = false
+      let retryUsed = false, scheduled = null, lastRequestAt = -Infinity
+      let retryTimer, idleTimer, slowTimer, deadlineTimer
+      const cycle = { attach, release, retry, dispose }
+      const visible = () => readers.size > 0 && document.visibilityState !== 'hidden'
+      const snapshot = () => ({
+        boot, config, error, ready, terminal, invalidated,
+        inFlight: Boolean(requests.bootstrap || requests.config), slow: panelNow() >= started + PANEL_STARTUP_SLOW_MS,
+      })
+      const emit = () => { for (const reader of [...readers]) if (readers.has(reader)) reader.onUpdate(snapshot()) }
+      const cancelRequests = () => {
+        for (const stage of Object.keys(requests)) {
+          requests[stage]?.abort()
+          requests[stage] = null
+        }
+      }
+      const cleanup = (keepHandoff = false) => {
+        clearTimeout(retryTimer)
+        if (!keepHandoff) clearTimeout(idleTimer)
+        clearTimeout(slowTimer)
+        clearTimeout(deadlineTimer)
+        document.removeEventListener('visibilitychange', onVisibility)
+        cancelRequests()
+      }
+      function dispose() {
+        disposed = true
+        if (panelStartup === cycle) panelStartup = null
+        cleanup()
+        for (const reader of readers) reader.cycle = null
+        readers.clear()
+      }
+      function finish(result) {
+        terminal = true
+        ready = !result
+        error = result
+        scheduled = null
+        if (result?.code === 'AUTH') { boot = config = null; invalidated++ }
+        if (ready || result?.code === 'AUTH') {
+          if (panelStartup === cycle) panelStartup = null
+          if (readers.size === 0) { dispose(); return }
+        }
+        cleanup(readers.size === 0 && panelStartup === cycle)
+        emit()
+      }
+      function startRequest(stage, { preflight = false, retryRequest = false } = {}) {
+        if (!visible() || requests[stage] || disposed || terminal) return
+        const now = panelNow()
+        if (now >= deadline) return
+        const timeout = Math.min(retryRequest ? PANEL_STARTUP_RETRY_TIMEOUT : PANEL_READ_TIMEOUT, deadline - now)
+        const controller = new AbortController()
+        requests[stage] = controller
+        lastRequestAt = now
+        panelGet('/panel/' + stage, { controller, timeout }).then((result) => {
+          if (disposed || terminal || requests[stage] !== controller) return
+          requests[stage] = null
+          if (result?.code === 'AUTH') { finish(result); return }
+          if (panelNow() >= deadline) { finish(error || panelError('TIMEOUT', '首屏读取超时')); return }
+          const valid = validStartupStamp(result) && (stage === 'bootstrap'
+            ? typeof result.setupDone === 'boolean'
+            : typeof result.config?.setupDone === 'boolean')
+          if (valid) {
+            if (stage === 'bootstrap') boot = result
+            else if (readers.size > 0) {
+              config = result
+              configWasPreflight = preflight
+            }
+          } else {
+            failures[stage] = {
+              at: panelNow(), preflight,
+              error: result?.ok === false ? result : panelError('CONNECT', '首屏接口返回了无效的数据版本'),
+            }
+          }
+          advance()
         })
       }
-      const entry = pendingBootstrap
-      clearTimeout(entry.idle)
-      entry.idle = null
-      entry.readers++
-      let released = false
-      return {
-        result: entry.result,
-        discard: () => discardBootstrap(entry),
-        release() {
-          if (released) return
-          released = true
-          if (--entry.readers === 0 && pendingBootstrap === entry) {
-            entry.idle = setTimeout(() => discardBootstrap(entry), BOOTSTRAP_REOPEN_GRACE_MS)
-          }
-        },
+      function failStage(stage) {
+        const failure = failures[stage]
+        if (retryUsed || !failure.error.retryable) { finish(failure.error); return }
+        retryUsed = true
+        error = failure.error
+        // 已经成功的同实例 bootstrap 表明预检时的启动状态过去了。
+        const bootCompleted = stage === 'config' && failure.preflight && error.code === 'BOOTSTRAPPING'
+          && (!error.bootId || error.bootId === boot?.bootId)
+        scheduled = { stage, at: failure.at + (bootCompleted ? 0 : error.code === 'BOOTSTRAPPING' ? 500 : 250) }
+        advance()
       }
+      function advance() {
+        if (disposed || terminal) return
+        clearTimeout(retryTimer)
+        const now = panelNow()
+        if (now >= deadline) { finish(error || panelError('TIMEOUT', '首屏读取超时')); return }
+        if (boot && config) {
+          const sameBoot = boot.bootId === config.bootId
+          const newConfig = config.configRevision >= boot.configRevision
+          const sameSetup = Boolean(config.config.setupDone) === boot.setupDone
+          if (sameBoot && newConfig && sameSetup) { finish(null); return }
+          const fromPreflight = configWasPreflight
+          config = null
+          invalidated++
+          // 预检与 bootstrap 并行，旧预检只用于预览，最终仍从配置端点读一次。
+          if (!fromPreflight) {
+            const failure = panelError('REVALIDATE', '插件实例或配置版本已变化，正在重新核验', { retryable: true })
+            if (!sameBoot || !sameSetup) {
+              boot = null
+              failures.bootstrap = { error: failure, at: now }
+            } else failures.config = { error: failure, at: now }
+          }
+        }
+        if (!visible()) { emit(); return }
+        if (scheduled) {
+          if (scheduled.at > now) retryTimer = setTimeout(advance, scheduled.at - now)
+          else {
+            const { stage } = scheduled
+            scheduled = null
+            failures[stage] = null
+            startRequest(stage, { retryRequest: true })
+          }
+        } else if (!boot) {
+          if (failures.bootstrap) { failStage('bootstrap'); return }
+          startRequest('bootstrap')
+          if (!retryUsed && !previewRequested && [...readers].some((reader) => reader.preflight)) {
+            previewRequested = true
+            startRequest('config', { preflight: true })
+          }
+        } else if (!requests.config) {
+          const failure = failures.config
+          if (failure && !(failure.preflight && failure.error.retryable && retryUsed)) { failStage('config'); return }
+          // 若 bootstrap 的一次重试已恢复，先前并行的预检失败不能挡住正式配置读取。
+          failures.config = null
+          startRequest('config', { retryRequest: Boolean(failure) })
+        }
+        emit()
+      }
+      function onVisibility() { advance() }
+      function attach(reader) {
+        clearTimeout(idleTimer)
+        reader.cycle = cycle
+        readers.add(reader)
+        if (terminal) reader.onUpdate(snapshot())
+        else advance()
+      }
+      function release(reader) {
+        readers.delete(reader)
+        reader.cycle = null
+        if (readers.size > 0) return
+        // 已完成的配置授权不跨无订阅者的空档。仍在途的预检可被下一挂载接手。
+        config = null
+        clearTimeout(retryTimer)
+        if (panelStartup === cycle) idleTimer = setTimeout(dispose, PANEL_STARTUP_HANDOFF_MS)
+        else dispose()
+      }
+      function retry() {
+        if (disposed || !visible() || ready || error?.code === 'AUTH') return
+        if (requests.bootstrap || requests.config) return
+        if (scheduled) {
+          scheduled.at = panelNow()
+          advance()
+          return
+        }
+        if (!terminal || panelNow() - lastRequestAt < 250) return
+        const subscribers = [...readers]
+        dispose()
+        const next = panelStartup = createPanelStartup()
+        for (const reader of subscribers) next.attach(reader)
+      }
+      document.addEventListener('visibilitychange', onVisibility)
+      slowTimer = setTimeout(emit, PANEL_STARTUP_SLOW_MS)
+      deadlineTimer = setTimeout(advance, PANEL_STARTUP_BUDGET_MS)
+      return cycle
     }
 
     const OVERVIEW_PREVIEW_MS = 15_000
@@ -365,6 +572,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 @keyframes ab-skel{0%{background-position:200% 0}100%{background-position:-200% 0}}
 .ab-boot-note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;border:1px solid var(--ab-line);border-radius:14px;background:var(--ab-card)}
 .ab-boot-note.err{border-color:var(--ab-line-2)}
+.ab-boot-note.err ~ .ab-card .ab-skel{animation:none}
 .ab-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .ab-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;background:var(--ab-card-2);border:1px solid var(--ab-line);color:var(--ab-sub)}
 .ab-dot{width:7px;height:7px;border-radius:50%;background:var(--ab-dim)}
@@ -13245,46 +13453,65 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         registry: readRegistry.current, jobs: jobsRef.current, timeout,
       }), [])
       const readEpoch = useRef(0)
+      const displayedEpoch = readEpoch.current
       const configReadEpoch = useRef(0)
       const retryRef = useRef(null)
       const [overviewError, setOverviewError] = useState('')
       const [openingPreview, setOpeningPreview] = useState(null)
+      const [startupStatus, setStartupStatus] = useState(null)
+      const writablePanel = useRef(false)
+      const attachStartupRef = useRef(null)
+      const detachStartupRef = useRef(null)
+      const startupTab = useRef(tab)
+      startupTab.current = tab
       const overviewReconciled = useRef(false)
-      const recoverPanel = useCallback(() => {
-        // 宿主重启后作废旧请求。初始化仍通过配置读取保留未保存的草稿。
-        toast('插件刚刚重启过：界面正在切换到新实例，未保存的草稿已保留，请重新核对后再保存。', 'err')
+      const invalidatePanel = useCallback(() => {
+        writablePanel.current = false
+        readEpoch.current++
+        detachStartupRef.current?.()
+        discardPanelStartup()
         setReady(false)
         setBoot(null)
+        setStartupStatus(null)
         discardOverviewPreview()
         setOpeningPreview(null)
-        discardBootstrap(pendingBootstrap)
         bootRef.current = null
         configRevRef.current = null
         overviewReconciled.current = false
         jobsRef.current.clear()
         for (const ctl of readRegistry.current) ctl.abort()
-        retryRef.current?.()
       }, [])
+      const recoverPanel = useCallback(() => {
+        invalidatePanel()
+        toast('插件刚刚重启过：界面正在切换到新实例，未保存的草稿已保留，请重新核对后再保存。', 'err')
+        attachStartupRef.current?.()
+      }, [invalidatePanel])
+      const denyPanelAccess = useCallback((error) => {
+        invalidatePanel()
+        setBootErr(error)
+      }, [invalidatePanel])
       const loadState = useCallback(async () => {
         const epoch = readEpoch.current
         const startBoot = bootRef.current?.bootId
         const r = await reads('/state', 12000)
         if (epoch !== readEpoch.current || startBoot !== bootRef.current?.bootId) return r
+        if (r?.code === 'AUTH') { denyPanelAccess(r); return r }
         if (!r || r.ok === false) { setErr(r?.message || '读不到插件状态'); return r }
         if (Number(r.startedAt)) pluginStartRef.current = Number(r.startedAt)
         setErr('')
         setSt(draftSnapRef.current ? { ...r, config: clone(draftSnapRef.current) } : r)
         return r
-      }, [reads])
+      }, [reads, denyPanelAccess])
       // 正在编辑时保留草稿和群设置基线。接收顺位单独对齐，避免覆盖平台绑定自动追加的账号。
       const loadConfigDraft = useCallback(async (prepared) => {
         const epoch = configReadEpoch.current
         const bootEpoch = readEpoch.current
         const r = prepared || await reads('/panel/config')
         if (epoch !== configReadEpoch.current || bootEpoch !== readEpoch.current) return r
-        if (r?.code === 'AUTH') discardOverviewPreview()
+        if (r?.code === 'AUTH') { denyPanelAccess(r); return r }
         if (!r || r.ok === false) return r
         if (bootRef.current?.bootId && r.bootId && r.bootId !== bootRef.current.bootId) {
+          if (writablePanel.current) recoverPanel()
           return { ok: false, message: '插件已重新启动，正在重新读取配置' }
         }
         if (r.configRevision != null && configRevRef.current != null && r.configRevision < configRevRef.current) return r
@@ -13316,7 +13543,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           return current
         })
         return r
-      }, [reads])
+      }, [reads, denyPanelAccess, recoverPanel])
       const loadOverview = useCallback(async () => {
         const epoch = readEpoch.current
         const bootId = bootRef.current?.bootId
@@ -13327,7 +13554,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (!current()) return
         if (r?.bootId && r.bootId !== bootId) { recoverPanel(); return }
         if (!r || r.ok === false) {
-          if (r?.code === 'AUTH') discardOverviewPreview()
+          if (r?.code === 'AUTH') { denyPanelAccess(r); return }
           setOverviewError(r?.message || '读不到概览数据')
           return
         }
@@ -13356,7 +13583,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           personas: personas || [], persona, outbox, avatar, sessionCount, sessionTitles,
           overviewPreview: null, overviewReady: true, overviewRevision: revision,
         } : prev)
-      }, [reads, loadConfigDraft, recoverPanel])
+      }, [reads, loadConfigDraft, recoverPanel, denyPanelAccess])
       const retryOverview = useCallback(() => {
         overviewReconciled.current = false
         return loadOverview()
@@ -13368,90 +13595,119 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       // bootstrap 和脱敏配置足以启用导航与表单，详细状态另行加载。
       useEffect(() => {
         let stopped = false
-        let timer = null
-        let delay = 2000
-        let bootstrap = null
-        const clear = () => { if (timer) { clearTimeout(timer); timer = null } }
-        const failed = (r, code) => {
-          setOpeningPreview(null)
-          const auth = r?.code === 'AUTH'
-          setBootErr({ code: auth ? 'AUTH' : code, message: r?.message || '暂时连不上插件' })
-          if (auth) { discardOverviewPreview(); return }
-          delay = Math.min(delay * 2, 15000)
-          timer = setTimeout(attempt, delay)
+        let lease = null
+        let previewTimer = null
+        let retryHydration = false
+        const clearPreviewTimer = () => {
+          clearTimeout(previewTimer)
+          previewTimer = null
         }
-        const attempt = async () => {
+        const detach = () => {
+          clearPreviewTimer()
+          lease?.release()
+          lease = null
+        }
+        const attach = () => {
           if (stopped) return
+          detach()
           const epoch = ++readEpoch.current
           const current = () => !stopped && epoch === readEpoch.current
-          const lease = acquireBootstrap()
-          bootstrap?.release()
-          bootstrap = lease
-          const candidate = tab === 'overview' ? recentOverviewNow() : null
-          let acceptPreview = true
-          // 近期重开可并行用新配置校验只读摘要。开关仍由完整首屏初始化解锁。
-          const preflight = candidate && reads('/panel/config').then((value) => {
-            if (current() && acceptPreview) {
-              if (value?.code === 'AUTH') {
-                readEpoch.current++
-                lease.discard()
-                lease.release()
-                if (bootstrap === lease) bootstrap = null
-                failed(value, 'AUTH')
-              } else if (previewMatches(candidate, value) && value.config?.setupDone === true) setOpeningPreview(candidate)
-              else { discardOverviewPreview(candidate); setOpeningPreview(null) }
-            }
-            return value
-          })
-          const r = await lease.result
-          lease.release()
-          if (bootstrap === lease) bootstrap = null
-          if (!current()) return
-          if (!r || r.ok === false) {
-            acceptPreview = false
-            failed(r, r?.code || 'CONNECT')
-            return
-          }
-          if (candidate && (candidate.bootId !== r.bootId || r.configRevision > candidate.revision || r.setupDone === false)) {
-            discardOverviewPreview(candidate)
-            setOpeningPreview(null)
-          }
-          bootRef.current = r
-          setBoot(r)
-          const prepared = preflight ? await preflight : null
-          if (!current()) return
-          // 并行配置可能早于此 bootstrap，不能用它回退草稿基线。
-          const keepPrepared = prepared?.ok === true && prepared.bootId === r.bootId
-            && prepared.configRevision != null && prepared.configRevision >= r.configRevision
-          const cr = await loadConfigDraft(keepPrepared ? prepared : null)
-          if (!current()) return
-          if (!cr || cr.ok === false) {
-            failed(cr, 'CONFIG')
-            return
-          }
-          const summary = r.connections || []
-          setSt({
-            partial: true,
-            config: clone(draftSnapRef.current || cr.config),
-            version: r.version,
-            connections: summary,
-            onebot: connectionsToOnebot(summary, {}) || {},
-            platforms: panelPlatforms(summary),
-            snowluma: r.snowluma,
-            overviewPreview: r.setupDone === true && cr.config?.setupDone === true && previewMatches(candidate, cr) ? candidate : null,
-            personas: [],
-            mood: { label: '状态正在读取' },
-            modules: r.modules || [],
-          })
-          setOverviewError('')
-          setOpeningPreview(null)
+          const candidate = startupTab.current === 'overview' ? recentOverviewNow() : null
+          let invalidated = 0
+          let checkedConfig = null
+          let hydrating = false
+          retryHydration = false
           setBootErr(null)
-          setReady(true)
+          setOpeningPreview(null)
+          setStartupStatus(null)
+          const rejectHydration = (error) => {
+            if (!current()) return
+            retryHydration = true
+            setBootErr({ code: 'CONFIG', message: error?.message || '读不到插件配置' })
+            setStartupStatus({ terminal: true })
+          }
+          const hydrate = async (r, config) => {
+            const cr = await loadConfigDraft(config)
+            if (!current()) return
+            if (!cr || cr.ok === false || configRevRef.current !== cr.configRevision) { rejectHydration(cr); return }
+            const summary = r.connections || []
+            setSt({
+              partial: true,
+              config: clone(draftSnapRef.current || cr.config),
+              version: r.version,
+              connections: summary,
+              onebot: connectionsToOnebot(summary, {}) || {},
+              platforms: panelPlatforms(summary),
+              snowluma: r.snowluma,
+              overviewPreview: r.setupDone === true && cr.config?.setupDone === true && previewMatches(candidate, cr) ? candidate : null,
+              personas: [],
+              mood: { label: '状态正在读取' },
+              modules: r.modules || [],
+            })
+            clearPreviewTimer()
+            setOverviewError('')
+            setOpeningPreview(null)
+            setBootErr(null)
+            setStartupStatus(null)
+            writablePanel.current = true
+            setReady(true)
+          }
+          lease = acquirePanelStartup({ preflight: Boolean(candidate), onUpdate: (state) => {
+            if (!current()) return
+            const { boot: nextBoot, config, error, slow, terminal, inFlight, ready: complete } = state
+            setBootErr(error)
+            setStartupStatus({ slow, terminal, inFlight })
+            if (nextBoot !== bootRef.current) {
+              bootRef.current = nextBoot
+              setBoot(nextBoot)
+            }
+            if (error?.code === 'AUTH' || state.invalidated !== invalidated) {
+              invalidated = state.invalidated
+              writablePanel.current = false
+              clearPreviewTimer()
+              discardOverviewPreview()
+              setOpeningPreview(null)
+            }
+            if (candidate && nextBoot && (nextBoot.bootId !== candidate.bootId
+                || nextBoot.configRevision > candidate.revision || nextBoot.setupDone === false)) {
+              discardOverviewPreview(candidate)
+              clearPreviewTimer()
+              setOpeningPreview(null)
+            }
+            if (candidate && config && config !== checkedConfig) {
+              checkedConfig = config
+              clearPreviewTimer()
+              if (previewMatches(candidate, config) && config.config?.setupDone === true) {
+                setOpeningPreview(candidate)
+                previewTimer = setTimeout(() => {
+                  if (!current()) return
+                  discardOverviewPreview(candidate)
+                  setOpeningPreview(null)
+                }, Math.max(0, candidate.at + OVERVIEW_PREVIEW_MS - Date.now()))
+              } else {
+                discardOverviewPreview(candidate)
+                setOpeningPreview(null)
+              }
+            }
+            if (complete && !hydrating) {
+              hydrating = true
+              hydrate(nextBoot, config).catch(rejectHydration)
+            }
+          } })
         }
-        retryRef.current = () => { clear(); delay = 2000; attempt() }
-        attempt()
-        return () => { stopped = true; clear(); bootstrap?.release(); retryRef.current = null }
-      }, [])
+        attachStartupRef.current = attach
+        detachStartupRef.current = detach
+        retryRef.current = () => { if (retryHydration) attach(); else lease?.retry() }
+        attach()
+        return () => {
+          stopped = true
+          writablePanel.current = false
+          detach()
+          attachStartupRef.current = null
+          detachStartupRef.current = null
+          retryRef.current = null
+        }
+      }, [loadConfigDraft])
       useEffect(() => () => {
         readEpoch.current++
         jobsRef.current.clear()
@@ -13468,16 +13724,17 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         let failures = 0
         let pendingRead = false
         const mountedAt = Date.now()
+        const current = () => !stopped && displayedEpoch === readEpoch.current
         const clear = () => { if (timer) { clearTimeout(timer); timer = null } }
-        const schedule = (ms) => { if (!stopped) { clear(); timer = setTimeout(tick, ms) } }
+        const schedule = (ms) => { if (current()) { clear(); timer = setTimeout(tick, ms) } }
         const tick = async () => {
-          if (stopped || pendingRead || document.visibilityState === 'hidden') return
+          if (!current() || pendingRead || document.visibilityState === 'hidden') return
           pendingRead = true
           const r = await reads('/panel/pulse')
           pendingRead = false
-          if (stopped || document.visibilityState === 'hidden') return
+          if (!current() || document.visibilityState === 'hidden') return
           if (!r || r.ok === false) {
-            if (r?.code === 'AUTH') discardOverviewPreview()
+            if (r?.code === 'AUTH') { denyPanelAccess(r); return }
             failures++
             schedule(Math.min(12000 * Math.pow(2, Math.min(failures - 1, 2)), 30000))
             return
@@ -13525,7 +13782,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           // 导航版本变化：合并一次 bootstrap 刷新
           if (r.navigationRevision != null && bootRef.current && bootRef.current.navigationRevision != null && r.navigationRevision !== bootRef.current.navigationRevision) {
             reads('/panel/bootstrap').then((b) => {
-              if (!stopped && b && b.ok !== false && b.bootId === prevBoot?.bootId && bootRef.current?.bootId === prevBoot?.bootId) {
+              if (!current()) return
+              if (b?.code === 'AUTH') { denyPanelAccess(b); return }
+              if (b?.bootId && b.bootId !== prevBoot?.bootId) { recoverPanel(); return }
+              if (b && b.ok !== false && b.bootId === prevBoot?.bootId && bootRef.current?.bootId === prevBoot?.bootId) {
                 setBoot(b)
                 bootRef.current = b
               }
@@ -13541,7 +13801,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         document.addEventListener('visibilitychange', onVis)
         tick()
         return () => { stopped = true; clear(); document.removeEventListener('visibilitychange', onVis) }
-      }, [ready, recoverPanel])
+      }, [ready, displayedEpoch, recoverPanel, denyPanelAccess])
       const go = (id) => {
         setTab(id)
         try {
@@ -13606,6 +13866,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         configReadEpoch.current++
         bustPanelGet('/panel/config', jobsRef.current)
         const r = await post('/save', body)
+        if (bootEpoch !== readEpoch.current) return false
         if (r.ok === false) {
           if (typeof r.message === 'string' && r.message.indexOf('连不上插件') === 0) {
             // 回执未知（网络中断/超时）：先重读权威快照显示最新已知状态，保留草稿，由用户决定是否重试
@@ -13631,7 +13892,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           toast(r.message || '保存好了', 'ok')
           return true
         }
-        if (bootEpoch !== readEpoch.current || (bootRef.current && r.bootId && r.bootId !== bootRef.current.bootId)) {
+        if (bootRef.current && r.bootId && r.bootId !== bootRef.current.bootId) {
           // 宿主已重启：本次回执失效，保留草稿并提示重新核对
           toast('插件刚刚重启过：这次保存是否已生效需要重新核对（未保存的草稿已保留）。', 'err')
           await reload()
@@ -13673,7 +13934,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       }
       const savingRef = useRef(false)
       const save = async (override) => {
-        if (savingRef.current) return false
+        if (!ready || !writablePanel.current || displayedEpoch !== readEpoch.current || savingRef.current) return false
         savingRef.current = true
         try { return await saveImpl(override) }
         catch (error) { toast('保存失败：' + (error && error.message ? error.message : error), 'err'); return false }
@@ -13697,7 +13958,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         const onKey = (e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && dirtyRef.current) {
             e.preventDefault()
-            saveRef.current && saveRef.current()
+            if (writablePanel.current) saveRef.current?.()
           }
         }
         window.addEventListener('keydown', onKey)
@@ -13724,18 +13985,22 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       // 外壳先渲染；概览统计卡等已校验的预览，或 bootstrap 确认已完成向导后再展示。
       // 向导与上次页面（aurabot.navlast）都只在收到有效 setupDone 并完成水合后才挂载/恢复。
       if (!ready || !st || !draft) {
-        const preview = !bootErr && tab === 'overview' && openingPreview === recentOverviewNow() ? openingPreview : null
+        const denied = bootErr?.code === 'AUTH'
+        const terminal = denied || startupStatus?.terminal
+        const slow = startupStatus?.slow
+        const preview = !denied && tab === 'overview' && openingPreview === recentOverviewNow() ? openingPreview : null
         const showOverviewCards = !bootErr && tab === 'overview' && (preview || boot?.setupDone === true)
         const hintMap = {
-          TIMEOUT: '读取超时：插件 ' + Math.round(PANEL_READ_TIMEOUT / 1000) + ' 秒内没有应答。',
-          BOOTSTRAPPING: '插件正在启动：核心还没就绪，会自动重试。',
+          TIMEOUT: '读取超时，暂未收到插件响应。',
+          BOOTSTRAPPING: '插件正在启动，面板暂未就绪。',
           CONNECT: '暂时连不上插件：接口还没就绪或网络中断。',
           AUTH: '权限受限：当前身份没有打开 Aurabot 面板的权限。',
           STATE: '暂时读不到插件状态。',
           CONFIG: '暂时读不到插件配置。',
         }
         const hint = bootErr ? (hintMap[bootErr.code] || bootErr.message || '暂时连不上插件') : ''
-        const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
+        const canRetry = Boolean(!denied && (bootErr || slow) && retryRef.current)
+        const retryButton = canRetry ? h(Btn, { small: true, kind: 'primary', disabled: startupStatus?.inFlight, onClick: () => retryRef.current?.() }, '重试') : null
         const shellTabs = TABS
         const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
         return h('div', { className: 'ab-root' },
@@ -13752,14 +14017,17 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
                 h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '试运行'), h(Switch, { on: false, disabled: true, onChange: () => {} })),
                 h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '调试'), h(Switch, { on: false, disabled: true, onChange: () => {} })))),
             h(NavBar, { tabs: shellTabs, cur: shellCur, go, dirtyOf: () => false, subRef: tabsRef, mark: () => null }),
-            h('div', { className: 'ab-boot-note' },
+            h('div', { className: cx('ab-boot-note', terminal && 'err'), role: terminal ? 'alert' : 'status' },
               bootErr
                 ? h(Fragment, null, h('b', null, hint), h('div', { className: 'ab-spacer' }),
-                    canRetry ? h(Btn, { small: true, kind: 'primary', onClick: () => retryRef.current && retryRef.current() }, '重试') : null,
-                    h('span', { className: 'ab-muted ab-small' }, bootErr.code === 'AUTH' ? '请联系宿主管理员确认权限。' : '会自动重试，也可以点「重试」马上再试一次。'))
-                : h(Fragment, null, h('span', null, preview ? '显示上次概览，正在同步…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }),
+                    retryButton,
+                    h('span', { className: 'ab-muted ab-small' }, denied ? '请联系宿主管理员确认权限。' : terminal ? '自动重试已结束。' : '正在尝试恢复连接。'))
+                : h(Fragment, null, h('span', null, preview ? '显示上次概览，正在同步…' : slow ? '读取较慢，正在连接插件…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }), retryButton,
                     h('span', { className: 'ab-muted ab-small' }, boot && boot.setupDone === false ? '首次使用：读完就进设置向导。' : ''))),
-            showOverviewCards ? overviewStatCards(preview?.stats)
+            preview ? h(Fragment, null,
+              h('p', { className: 'ab-muted ab-small' }, '上次概览（只读） · ' + new Date(preview.at).toLocaleTimeString()),
+              overviewStatCards(preview.stats))
+              : showOverviewCards ? overviewStatCards()
               : h('div', { className: 'ab-card', style: { marginTop: 14, padding: '18px 20px', display: 'grid', gap: 10 } },
                   h('div', { className: 'ab-skel', style: { height: 18, width: '38%' } }),
                   h('div', { className: 'ab-skel', style: { height: 96 } }),
