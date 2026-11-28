@@ -1,7 +1,7 @@
 export const consoleTheme = `
 .ab-root{
   --ab-ink:var(--ab-text);
-  --ab-canvas:var(--ab-bg);
+  --ab-canvas:color-mix(in srgb,var(--ab-bg) 58%,var(--ab-card-2));
   --ab-rail:color-mix(in srgb,var(--ab-card-2) 70%,var(--ab-bg));
   --ab-accent-wash:color-mix(in srgb,var(--ab-card) 88%,var(--ab-sea));
   --ab-hair:color-mix(in srgb,var(--ab-sub) 15%,transparent);
@@ -117,6 +117,19 @@ export const consoleTheme = `
 .ab-binding-form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 .ab-binding-form label{display:grid;gap:4px;font-size:12px;color:var(--ab-sub);min-width:0}
 .ab-binding-form .ab-input{width:145px;max-width:100%}
+.ab-fold-heading{display:flex;align-items:center;gap:12px}
+.ab-root .ab-fold-heading h3{flex:1;min-width:0;margin:0}
+.ab-fold-trigger{width:100%;min-height:42px;display:flex;align-items:center;gap:8px;text-align:start;background:none;border:0;padding:3px 0;color:inherit;font:inherit;cursor:pointer}
+.ab-fold-trigger>span{flex:1}
+.ab-fold-trigger small{color:var(--ab-sub);font-weight:400}
+.ab-fold-trigger i{display:grid;place-items:center;width:32px;height:32px;flex:none;color:var(--ab-sea);background:var(--ab-accent-wash);border-radius:9px}
+.ab-fold-trigger i:after{content:'';width:8px;height:8px;border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s ease}
+.ab-fold-trigger[aria-expanded=true] i:after{transform:translateY(2px) rotate(225deg)}
+.ab-fold-trigger:focus-visible{outline:2px solid var(--ab-sea);outline-offset:3px;border-radius:6px}
+.ab-root .ab-logs{font:inherit;font-size:13px;line-height:1.65;background:var(--ab-card)}
+.ab-root .ab-log,.ab-root .ab-log-raw{padding:6px 12px;border-bottom:1px solid var(--ab-hair)}
+.ab-log .t{font-variant-numeric:tabular-nums}
+.ab-log-raw{overflow-wrap:anywhere}
 .ab-accounts{padding:16px 20px;border:1px solid var(--ab-hair);border-radius:14px;background:var(--ab-card)}
 .ab-accounts header,.ab-account-controls,.ab-account-controls label,.ab-account-status{display:flex;align-items:center;gap:8px}
 .ab-accounts header{justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}
@@ -152,7 +165,9 @@ export const consoleTheme = `
 @media(max-width:760px){
   .ab-root .ab-wrap{padding:0 12px}
   .ab-root .ab-content{padding-top:4px}
-  .ab-topbar{display:none}
+  .ab-topbar{position:static;min-height:38px;margin:0;padding:0 2px;background:transparent}
+  .ab-topbar:not(:has(.ab-switch-row)){display:none}
+  .ab-topbar .ab-crumbs{display:none}
   .ab-view-title{font-size:19px;margin-bottom:10px}
   .ab-menu-bar{gap:8px;border:0;border-bottom:1px solid var(--ab-hair);border-radius:0;padding:2px 4px;margin:0 -12px;font-weight:600;background:color-mix(in srgb,var(--ab-bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(14px)}
   .ab-menu-bar>button,.ab-drawer-close{display:grid;place-items:center;width:44px;color:var(--ab-ink)}

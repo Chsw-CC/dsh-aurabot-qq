@@ -12,12 +12,16 @@ import { workspaceDirOf } from '../../../../src/core/config/workspace.ts'
 import { mergeFromPanel } from '../../../../src/core/config/index.ts'
 import {
   pushBackup,
+  hasLocalGit,
+  recordLocalBackup,
   listWebdavBackups,
   downloadWebdavBackup,
 } from '../../backup/backup-push.ts'
 
 export function registerBackups({ http, VERSION, getConfig, log, openFolder, isUnloaded, setConfig }) {
   const { route, readRaw, readBody } = http
+  let gitProbe: Promise<boolean> | undefined
+  const localGit = () => gitProbe ??= hasLocalGit()
   let backupJob = null,
     pushJob = null,
     pushTimer: ReturnType<typeof setTimeout> | undefined
@@ -36,6 +40,7 @@ export function registerBackups({ http, VERSION, getConfig, log, openFolder, isU
     ok: true,
     job: backupJob,
     list: listBackups(),
+    localGit: await localGit(),
     pending: pendingRestore(),
     modules: pendingModules(),
     dir: dataDir('backups'),
@@ -52,8 +57,13 @@ export function registerBackups({ http, VERSION, getConfig, log, openFolder, isU
           backupJob = { ...backupJob, ...p }
         },
       })
-        .then((result) => {
-          backupJob = { running: false, result }
+        .then(async (result) => {
+          let revision = '', gitError = ''
+          if (await localGit()) {
+            try { revision = await recordLocalBackup(result) }
+            catch (error) { gitError = String(error?.message || error) }
+          }
+          backupJob = { running: false, result, revision, gitError }
           log.info(`备份完成：${result.name}，${result.files} 个文件`)
         })
         .catch((error) => {

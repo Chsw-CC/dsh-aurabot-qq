@@ -18,7 +18,7 @@
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { devNull } from 'node:os'
-import { readFile, writeFile } from 'node:fs/promises'
+import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 
@@ -146,6 +146,28 @@ function runGit(args: string[], { cwd, token, username = '', onLog = () => {} }:
     child.on('error', (error) => { if (!done) { done = true; clearTimeout(timer); resolve({ code: -1, out: redact(out, token), err: redact(error.message, token) }) } })
     child.on('close', (code) => { if (!done) { done = true; clearTimeout(timer); resolve({ code: code ?? -1, out: redact(out, token), err: redact(err, token) }) } })
   }).then((r) => { onLog(r); return r })
+}
+
+/** 在备份目录中维护独立的本地仓库，每个提交对应一个完整 ZIP。 */
+export async function hasLocalGit() {
+  return (await runGit(['--version'], { cwd: process.cwd(), token: '' })).code === 0
+}
+
+export async function recordLocalBackup({ file, name }: { file: string; name: string }) {
+  const cwd = dataDir('backups', '.local-git')
+  mkdirSync(cwd, { recursive: true })
+  const git = async (args: string[]) => {
+    const result = await runGit(args, { cwd, token: '' })
+    if (result.code !== 0) throw new Error(result.err.trim() || 'Git 操作失败')
+    return result.out.trim()
+  }
+  if (!existsSync(join(cwd, '.git'))) await git(['init', '--quiet'])
+  const snapshot = 'backup.zip'
+  await copyFile(file, join(cwd, snapshot))
+  await git(['add', '--', snapshot])
+  const changed = await git(['diff', '--cached', '--name-only', '--', snapshot])
+  if (changed) await git(['commit', '-m', name, '--', snapshot])
+  return git(['rev-parse', '--short', 'HEAD'])
 }
 
 const human = (r, what) => {

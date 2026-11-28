@@ -558,20 +558,26 @@ function useStyle() {
 // label 同理：模块面板习惯写 label，这里当 title 兜住，不至于丢失提示。
 function Switch({ on, checked, onChange, disabled, title, label }) {
   const value = on === undefined ? checked : on
-  return h('button', { type: 'button', className: cx('ab-switch', value && 'on'), onClick: () => !disabled && onChange(!value), disabled, title: title || label, role: 'switch', 'aria-checked': !!value })
+  return h('button', { type: 'button', className: cx('ab-switch', value && 'on'), onClick: () => !disabled && onChange(!value), disabled, title: title || label, 'aria-label': title || label, role: 'switch', 'aria-checked': !!value })
 }
 
 function Row({ label, hint, children }) {
   return h('div', { className: 'ab-row' }, h('div', { className: 'ab-label' }, h('b', null, label), hint ? h('small', null, hint) : null), h('div', { className: 'ab-ctl' }, children))
 }
 
+function FoldHeading({ title, icon, open, toggle, summary, right }) {
+  return h('div', { className: 'ab-fold-heading' },
+    h('h3', null, h('button', { type: 'button', className: 'ab-fold-trigger', 'aria-expanded': open, onClick: toggle },
+      icon || null, h('span', null, title), summary ? h('small', null, summary) : null, h('i', { 'aria-hidden': true }))),
+    right || null)
+}
+
 function Card({ title, desc, icon, right, children, className, collapsible, defaultOpen = true }) {
   const [open, setOpen] = useState(!collapsible || defaultOpen)
-  const head = title ? h('div', { className: 'ab-flex', style: { marginBottom: (desc && open) ? 0 : 10 } },
-    h('h3', { onClick: collapsible ? () => setOpen((v) => !v) : undefined, style: collapsible ? { cursor: 'pointer', userSelect: 'none' } : undefined },
-      icon || null, title,
-      collapsible ? h('span', { className: 'ab-muted', style: { marginLeft: 6, fontSize: 11 } }, open ? '▾ 收起' : '▸ 展开') : null),
-    h('div', { className: 'ab-spacer' }), right || null) : null
+  const head = !title ? null : collapsible
+    ? h(FoldHeading, { title, icon, right, open, toggle: () => setOpen(v => !v) })
+    : h('div', { className: 'ab-flex', style: { marginBottom: desc ? 0 : 10 } },
+        h('h3', null, icon || null, title), h('div', { className: 'ab-spacer' }), right || null)
   return h('div', { className: cx('ab-card', className) }, head, desc && open ? h('p', { className: 'ab-desc' }, desc) : null, open ? children : null)
 }
 
@@ -769,17 +775,8 @@ function useField(draft, setDraft): any {
 
 function Fold({ title, summary, icon, children, defaultOpen, right }) {
   const [open, setOpen] = useState(!!defaultOpen)
-  return h('div', { className: 'ab-card', style: { marginBottom: 10 } },
-    h('div', {
-      className: 'ab-flex',
-      style: { cursor: 'pointer', userSelect: 'none', alignItems: 'center', gap: 8 },
-      onClick: () => setOpen(!open),
-    },
-      h('span', { style: { fontSize: 13, opacity: 0.7, width: 12, flex: '0 0 auto' } }, open ? '▾' : '▸'),
-      h('h3', { style: { margin: 0, fontSize: 15 } }, icon ? h('span', { style: { marginRight: 6 } }, icon) : null, title),
-      h('div', { className: 'ab-spacer' }),
-      summary ? h('span', { className: 'ab-muted ab-small', style: { textAlign: 'right' } }, summary) : null,
-      right ? h('span', { onClick: (e) => e.stopPropagation(), style: { flex: '0 0 auto' } }, right) : null),
+  return h('div', { className: 'ab-card' },
+    h(FoldHeading, { title, icon, summary, right, open, toggle: () => setOpen(v => !v) }),
     open ? h('div', { style: { marginTop: 12 } }, children) : null)
 }
 
