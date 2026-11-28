@@ -1,5 +1,5 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
-import { ownerId } from '../../../../src/core/config/owners.ts'
+import { isOwnerRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import { roomId, isGroupRoom } from '../../../../src/core/bot/room.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
@@ -18,7 +18,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     const rememberedGroups = new Map()
     const ensure = (qq) => {
       const id = String(qq || '')
-      if (!/^\d+$/.test(id)) return null
+      if (!isChatId(id)) return null
       if (!people.has(id)) {
         const profile = (s.profiles || {})[id] || {}
         const stale = Boolean((s.dirtyProfiles || {})[id])
@@ -90,7 +90,7 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   function personaPerson(qq, { notesLimit = 20 } : PersonaPersonOptions = {}) {
     const id = String(qq || '')
-    if (!/^\d+$/.test(id)) return null
+    if (!isChatId(id)) return null
     const person = personaOverview().find((p) => p.qq === id)
     if (!person) return null
     const allNotes = list('').filter((m) => String(m.about || '') === id)
@@ -113,7 +113,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   /** 人物详情里的 notes 分页：先过滤再切片，不把整份 notes 发给面板。 */
   function personaNotes(qq, { limit = 20, offset = 0 } : PersonaNotesOptions = {}) {
     const id = String(qq || '')
-    if (!/^\d+$/.test(id)) return null
+    if (!isChatId(id)) return null
     if (!personaOverview().some((p) => p.qq === id)) return null
     const all = list('').filter((m) => String(m.about || '') === id)
     const start = Math.max(0, Math.trunc(Number(offset) || 0))
@@ -155,7 +155,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     return [p.name, p.alias].filter(Boolean)
   }
   function visibleRelations(chat, state = load()) {
-    const ownerPrivate = chat?.kind === 'private' && String(chat.userId) === String(ownerId(getConfig()) || '')
+    const ownerPrivate = chat?.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
     return (state.relations || []).filter((r) => rememberedRelation(r, state) && (ownerPrivate || r.chatId === chat?.chatId))
   }
   /** 同一对人只留最新的关系：分手了、换了说法都直接盖掉。 */
@@ -221,7 +221,7 @@ export function createPanelViews(deps: PanelViewDeps) {
 
   /** 查群印象：在群里只看当前群；主人私聊里可以查任意群，不写就列出有印象的群。 */
   function lookupChat(chat, group = '') {
-    const ownerPrivate = chat.kind === 'private' && String(chat.userId) === String(ownerId(getConfig()) || '')
+    const ownerPrivate = chat.kind === 'private' && isOwnerRoom(getConfig(), chat.chatId)
     if (chat.kind !== 'group' && !ownerPrivate) return { ok: false, message: '这里看不了群印象' }
     const all = chats()
     const want = String(group || '').trim()

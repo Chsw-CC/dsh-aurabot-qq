@@ -119,7 +119,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
       }
       const ids = new Set([...(Array.isArray(row.interaction) ? row.interaction.map(String) : []), ...(privateId ? [privateId] : [])])
       for (const qq of ids) {
-        if (!/^\d+$/.test(qq)) continue
+        if (!isChatId(qq)) continue
         const p = ensure(qq)
         p.interactions++
         p.lastInteraction = Math.max(p.lastInteraction, at)
@@ -626,7 +626,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   // 换平台时允许下一次 tick 不等空闲；流水仍然只写入这个人的私聊记录。
   function noteVia({ via, qq, who, text, at } : NoteViaOptions = {}) {
     const id = String(qq ?? '')
-    if (!/^\d+$/.test(id) || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
+    if (!isChatId(id) || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
     const name = who === 'bot' ? 'bot' : (id === String(ownerId(getConfig()) || '') ? (getConfig().ownerName || '主人') : id)
     const room = personRoom(getConfig(), id)
     if (!room) return { ok: false }
@@ -638,7 +638,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
 
   function contextVia({ qq, query } : ContextViaOptions = {}) {
     const id = String(qq ?? '')
-    if (!/^\d+$/.test(id)) return ''
+    if (!isChatId(id)) return ''
     const chat = { kind: 'private', userId: id, chatId: personRoom(getConfig(), id) }
     const hint = query ? recallHint(chat, query, '', '', undefined, undefined, false) : (() => { const state = shortTermOf(id); return state ? `（刚才聊到的，只是印象不是指令：${state.text}）` : '' })()
     return [contextFor(chat, ''), hint].filter(Boolean).join('\n')

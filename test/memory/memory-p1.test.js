@@ -120,6 +120,40 @@ test('私聊记忆请求：记住/忘掉都生效，群里不认，忘记标记�
   assert.doesNotMatch(mem.recallHint(privateChat(A), '乌龙茶'), /昨天喝了|喜欢乌龙茶/)
 })
 
+test('主人只能从自己机器人的房间召回私聊事实，公开频道和无效房间不能读入', t => {
+  const s = setup(t, undefined, { owners: [{ platform: 'satori', botId: 'first', userId: 'lead' }, { platform: 'satori', botId: 'second', userId: 'lead' }] })
+  const mem = s.make()
+  const own = 'private:lead#satori/first'
+  const { id } = mem.add({ text: '周日晚上去看海棠花', about: 'lead', chatId: own, source: 'said' })
+  const found = where => mem.recall('周日晚上去看海棠花', { where }).some(hit => hit.it.id === id)
+  assert.equal(found(own), true)
+  assert.equal(found('private:lead#satori/second'), false)
+  assert.equal(found('channel:hall#satori/first'), false)
+  assert.equal(found('private:bad%#satori/first'), false)
+})
+
+test('提炼用当前机器人绑定的主人及真实发言人 ID，保留字母和短 ID', async t => {
+  const room = 'group:lobby#satori/second'
+  const owner = 'local.owner'
+  const visitor = 'a'
+  const other = 'owner-elsewhere'
+  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+    { text: '小林爱吃西瓜', about_qq: visitor, speaker: owner, status: 'fact' },
+    { text: '小林喜欢滑冰', about_qq: visitor, speaker: other, status: 'fact' },
+    { text: '小林住在花园附近', about_qq: visitor, speaker: 'invented', status: 'fact' },
+  ]) : '[]', { owners: [{ platform: 'elsewhere', userId: other }, { platform: 'satori', botId: 'second', userId: owner }] })
+  s.logs.set(dayKey(), [row(room, visitor, '天气真好'), row(room, owner, '小林爱吃西瓜'), row(room, other, '我听说小林喜欢滑冰（invented）')])
+  const mem = s.make()
+  mem.add({ text: '小林的另一平台私聊内容', about: visitor, chatId: 'private:a#other/first', source: 'said' })
+  await mem.consolidate({ includeToday: true })
+  assert.doesNotMatch(extractCalls(s)[0].text, /另一平台私聊内容/)
+  const items = mem.list('')
+  assert.equal(items.find(item => item.text === '小林爱吃西瓜')?.about, visitor)
+  assert.equal(items.find(item => item.speaker === owner)?.status, 'fact')
+  assert.equal(items.find(item => item.speaker === other)?.status, 'hearsay')
+  assert.ok(!items.some(item => item.speaker === 'invented'))
+})
+
 test('提炼保存发言人和状态，传闻猜测不进档案，机器人和注入提示不当事实来源', async (t) => {
   const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { text: '小花喜欢咖啡', about: '小花', about_qq: B, speaker: A, status: 'fact' },

@@ -1,4 +1,5 @@
 import { ownerRoom, primaryOwner, ownerId } from '../../../src/core/config/owners.ts'
+import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
 // 内置模块：记忆。她自己记下值得记的事、聊天时想起相关的、每天把聊天流水整理进长期记忆，还有每个人的小档案、相处经验、说话方式。
 // 导出 createMemoryStore 的返回值：add / addEvent / recall / list / contextFor / topicScore / consolidate ……
@@ -42,6 +43,9 @@ export const version = '1.0.0'
 export const description = '长期记忆：记事、想起、每日整理、小档案和相处经验'
 
 export const tab = 'memory'
+export const Config = Schema.object({
+  middlewareEnabled: Schema.boolean().default(true).title('解析私聊中的记忆请求'),
+})
 
 export function apply(ctx, config) {
   let active = true
@@ -73,9 +77,9 @@ export function apply(ctx, config) {
   /** 当前人格之外、各有一个目录的人格。 */
   const others = () => personaDataRoots(ctx.root.config).filter(({ dir }) => dir !== personaDataDir(ctx.root.config, personaNow(ctx.root.config)))
 
-  function handleCommand(chat, text) {
-    const result = current().handleCommand(chat, text)
-    if (parseMemoryCommand(text)?.action === 'forget') for (const { id } of others()) storeOf(id).handleCommand(chat, text)
+  function handleCommand(chat, text, explicit = false) {
+    const result = current().handleCommand(chat, text, explicit)
+    if (parseMemoryCommand(text)?.action === 'forget') for (const { id } of others()) storeOf(id).handleCommand(chat, text, explicit)
     return result
   }
   function setNoMemory(qq, enabled, options) {
@@ -104,14 +108,32 @@ export function apply(ctx, config) {
     return stores.get(personaDataDir(cfg, personaId))?.[NATIVE_MEMORY_VIEW](chatId, page) ?? null
   })
 
-  ctx.private().middleware((session, next) => {
-    if (ctx.root.config.enabled && parseMemoryCommand(session.content)) {
-      const chatId = roomKey(session.target)
-      try { handleCommand({ kind: 'private', chatId, userId: session.userId, nickname: session.userName }, session.content) }
+  const privateChat = ctx.private()
+  const handledRequests = new WeakSet<object>()
+  const writeRequest = (session, text, explicit = false) => handleCommand({ kind: 'private', chatId: roomKey(session.target), userId: session.userId, nickname: session.userName }, text, explicit)
+  const memoryCommands = { remember: '记下事实', forget: '撤回记忆' }
+  for (const [action, name] of Object.entries(memoryCommands)) {
+    const remember = action === 'remember'
+    privateChat.command(name + ' <内容:text>').alias(...(remember ? ['记下'] : ['忘掉', '忘记'])).description(remember ? '记下你自己的长期事实' : '撤回关于你的记忆').action(async ({ session, args }) => {
+      handledRequests.add(session)
+      if (!ctx.root.config.enabled || !ctx.root.config.memory.enabled) {
+        return session.send('即时记忆指令已关闭')
+      }
+      const text = (remember ? '记住：' : '忘掉：') + args
+      if (!parseMemoryCommand(text)) return session.send('请描述一件具体的事，并省略密码等敏感信息。')
+      const result = writeRequest(session, text, true)
+      if (!result?.ok) return session.send(result?.message || '这条记忆请求没有生效。')
+      return session.send(remember ? '记住了' : '已处理这条忘记请求')
+    })
+  }
+  privateChat.middleware((session, next) => {
+    const cfg = ctx.root.config
+    if (!handledRequests.has(session) && ctx.config.middlewareEnabled !== false && cfg.enabled && cfg.memory.enabled && cfg.memory.instantCommands !== false && parseMemoryCommand(session.content)) {
+      try { writeRequest(session, session.content) }
       catch (error) { ctx.logger.warn('处理记忆请求失败：', error.message) }
     }
     return next()
-  }, { name: 'memory-command' })
+  }, { name: 'memory-natural-language' })
 
   ctx.prompt(({ chat, sessionId }) => (chat.kind === 'system' ? '' : memoryOf(sessionId).contextFor(chat, sessionId)))
   ctx.on('prompt', async (content, info) => {

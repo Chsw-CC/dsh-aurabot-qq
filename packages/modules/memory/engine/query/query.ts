@@ -1,5 +1,5 @@
 import { ownerId } from '../../../../../src/core/config/owners.ts'
-import { roomId, roomOf, isPrivateRoom, isGroupRoom, sameRoomKind } from '../../../../../src/core/bot/room.ts'
+import { roomId, roomOf, isPrivateRoom, isGroupRoom, sameRoomAccount, sameRoomKind } from '../../../../../src/core/bot/room.ts'
 // 记忆的纯函数层：切词、相似度、BM25 检索、遗忘曲线、时间与关联打分。
 // 不碰存储、不碰模型；createMemoryStore 负责持久化，这里只做计算。
 
@@ -10,9 +10,9 @@ import type { MemoryItem } from '../../../../../src/types/memory.ts'
 export { parseReflection, parseFacts, parseExtraction, normalizeRelation, relationText, relationPair, relationHas, COMPRESS, compressionClusters, parseAbstract, checkAbstractText } from './parse.ts'
 export { followUpHint, parseMemoryCommand, tokenize, matchesMemoryKeyword }
 /** 检索/可见性调用的参数：字段名固定，值由调用方传。 */
-export type MemoryVisibleOptions = Partial<Record<'gistChatId' | 'includeGroup' | 'groupChatId' | 'ownerScope' | 'scopeChatId' | 'excludeAbout' | 'onlyAbout' | 'requireAbout' | 'now' | 'about' | 'minRelevance' | 'vectorHits' | 'period' | 'includeInvalid' | 'allowAboutOnly' | 'preferPersonal' | 'minScore' | 'rrf' | 'limit' | 'related' | 'assocLimit' | 'assocMap' | 'assocHops' | 'assocHopDecay' | 'assoc' | 'includeToday' | 'background', any>>
+export type MemoryVisibleOptions = Partial<Record<'gistChatId' | 'includeGroup' | 'groupChatId' | 'accountRoom' | 'ownerScope' | 'scopeChatId' | 'excludeAbout' | 'onlyAbout' | 'requireAbout' | 'now' | 'about' | 'minRelevance' | 'vectorHits' | 'period' | 'includeInvalid' | 'allowAboutOnly' | 'preferPersonal' | 'minScore' | 'rrf' | 'limit' | 'related' | 'assocLimit' | 'assocMap' | 'assocHops' | 'assocHopDecay' | 'assoc' | 'includeToday' | 'background', any>>
 export type SearchOptions = MemoryVisibleOptions
-export type NormalizeRelationOptions = Partial<Record<'chatId' | 'names' | 'owner', any>>
+export type NormalizeRelationOptions = Partial<Record<'chatId' | 'names' | 'owner' | 'owners', any>>
 export type CompressionClustersOptions = Partial<Record<'now' | 'afterDays' | 'minItems', any>>
 
 export const NATIVE_MEMORY_VIEW = Symbol('nativeMemoryView')
@@ -256,6 +256,7 @@ export function buildIndex(items) {
 
 /** 召回与只读推荐共用的来源/人物可见性；平台标签不参与权限。 */
 export function memoryVisible(item, o : MemoryVisibleOptions = {}) {
+  if (o.accountRoom && item.chatId && !sameRoomAccount(o.accountRoom, item.chatId)) return false
   const has = (values, id) => (Array.isArray(values) ? values : values ? [values] : []).map(String).includes(String(id))
   if (item.kind === 'gist' && (!o.gistChatId || item.chatId !== o.gistChatId)) return false
   const group = item.scope === 'group'

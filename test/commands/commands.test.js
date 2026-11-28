@@ -79,6 +79,17 @@ test('off / on / status / remember / reset / help', async () => {
   assert.match(await runBuiltin('help', '', priv, e), /\/silent（\/闭嘴）/)
 })
 
+test('remember 的人物归属跟随实际发出指令的账号', async () => {
+  const { e } = env()
+  let saved
+  e.memory.add = item => { saved = item; return { ok: true } }
+  const chat = { ...priv, platform: 'satori', botId: 'second', userId: 'teacher', chatId: 'private:teacher#satori/second' }
+  e.setConfig({ ...e.getConfig(), owners: [...e.getConfig().owners, { platform: chat.platform, botId: chat.botId, userId: chat.userId }] })
+  await runBuiltin('remember', '我偏爱绿茶', chat, e)
+  assert.equal(saved.about, chat.userId)
+  assert.equal(saved.chatId, chat.chatId)
+})
+
 test('群命令覆盖新开关，normal 恢复继承，status 显示实际策略', async () => {
   const { e, cfg } = env()
   e.setConfig({ ...cfg(), group: { ...cfg().group, overrides: { '555': { proactiveEnabled: false, engagedEnabled: true } } } })

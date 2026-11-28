@@ -85,6 +85,11 @@ export function isOwnerRoom(cfg: { owners?: Owner[] }, key: unknown): boolean {
   return room?.kind === 'private' && isOwnerOf(cfg, room.id, room.platform, room.botId)
 }
 
+export function ownersForRoom(cfg: { owners?: Owner[] }, key: unknown): string[] {
+  const room = roomOf(key)
+  return room ? ownersOn(cfg, room.platform, room.botId) : []
+}
+
 export function ownersOn(cfg: { owners?: Owner[] }, platform: string, botId: string): string[] {
   return (cfg.owners ?? []).filter(row => row.platform === platform && (!row.botId || row.botId === botId)).map(row => row.userId)
 }

@@ -1,3 +1,4 @@
+import { chatId as accountId } from '../../../../../src/core/bot/id.ts'
 import { roomId, isPrivateRoom } from '../../../../../src/core/bot/room.ts'
 // 记忆的纯函数层：切词、相似度、BM25 检索、遗忘曲线、时间与关联打分。
 // 不碰存储、不碰模型；createMemoryStore 负责持久化，这里只做计算。
@@ -66,21 +67,20 @@ export function parseExtraction(out) {
  * 校验模型提炼的人物关系。身份由程序定：依据必须是这批真说过话的人，
  * 而且本人或主人说的才算，别人传的不记。不合格返回 null。
  */
-export function normalizeRelation(x, { chatId = '', names = new Map(), owner = '' } : NormalizeRelationOptions = {}) {
+export function normalizeRelation(x, { chatId = '', names = new Map(), owner = '', owners = new Set(owner ? [owner] : []) } : NormalizeRelationOptions = {}) {
   const word = (v) => (typeof v === 'string' ? v.trim() : '')
   let subj = word(x?.subj)
   let pred = word(x?.pred)
   let obj = word(x?.obj)
   if (!subj || !pred || !obj || subj === obj || [subj, pred, obj].some((v) => v.length > 20) || looksLikeRuleMemory(pred)) return null
-  const qqOf = (v) => (/^\d+$/.test(String(v ?? '')) ? String(v) : '')
-  let subjQq = qqOf(x.subj_qq)
-  let objQq = qqOf(x.obj_qq)
+  let subjQq = accountId(x.subj_qq)
+  let objQq = accountId(x.obj_qq)
   const author = String(x.speaker || (isPrivateRoom(chatId) ? roomId(chatId) : ''))
   if (!names.has(author)) return null
   const who = names.get(author)
   // 说话人是关系的一方、却被写成宾语时，按真实主客方向翻回来。
   if (who && obj === who && subj !== who) { [subj, obj] = [obj, subj]; [subjQq, objQq] = [objQq, subjQq] }
-  if (author !== String(owner) && subjQq !== author && objQq !== author && subj !== who && obj !== who) return null
+  if (!owners.has(author) && subjQq !== author && objQq !== author && subj !== who && obj !== who) return null
   return { id: randomUUID().slice(0, 8), subj, subjQq, pred, obj, objQq, chatId, speaker: author, at: Date.now() }
 }
 

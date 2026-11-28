@@ -17,7 +17,11 @@ export function roomOf(key: unknown): Room | null {
   const match = PATTERN.exec(String(key ?? ''))
   if (!match) return null
   const [, kind, raw, platform, botId] = match
-  return { kind: kind as TargetType, id: decodeURIComponent(raw), platform, botId }
+  try {
+    return { kind: kind as TargetType, id: decodeURIComponent(raw), platform, botId }
+  } catch {
+    return null
+  }
 }
 
 export const roomId = (key: unknown) => roomOf(key)?.id ?? ''
@@ -34,6 +38,12 @@ export function targetOfRoom(key: unknown): Target | null {
 export function scopeOfRoom(key: unknown) {
   const room = roomOf(key)
   return room ? { platform: room.platform, botId: room.botId } : null
+}
+
+export function sameRoomAccount(left: unknown, right: unknown): boolean {
+  const a = roomOf(left)
+  const b = roomOf(right)
+  return Boolean(a && b && a.platform === b.platform && a.botId === b.botId)
 }
 
 export function sameRoomKind(key: unknown, kind: TargetType, id: string): boolean {

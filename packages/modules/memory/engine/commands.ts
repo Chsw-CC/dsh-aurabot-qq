@@ -1,4 +1,4 @@
-import { ownerId } from '../../../../src/core/config/owners.ts'
+import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { sameRoomKind } from '../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -7,13 +7,13 @@ import { validFromOf, validUntilOf, parseMemoryCommand, looksLikeRuleMemory, mat
 
 export function createCommands(deps: Record<string, any>) {
   const { hintCache, load, save, bumpForgetVersion, currentForgetVersion, shortSwitch, profileKey, add, invalidateProfile, personKey, insightsOf, setInsights, styleOf, setStyle, generate, getConfig, hub, log } = deps
-  function handleCommand(chat, text) {
-    if (!getConfig().memory.enabled || getConfig().memory.instantCommands === false || chat?.kind !== 'private' || !chat.userId || !sameRoomKind(chat.chatId, 'private', chat.userId)) return null
+  function handleCommand(chat, text, explicit = false) {
+    if (!getConfig().memory.enabled || (!explicit && getConfig().memory.instantCommands === false) || chat?.kind !== 'private' || !chat.userId || !sameRoomKind(chat.chatId, 'private', chat.userId)) return null
     const cmd = parseMemoryCommand(text)
     if (!cmd) return null
     const qq = String(chat.userId)
     if (cmd.action === 'remember') {
-      if (qq !== String(ownerId(getConfig()) || '') && looksLikeRuleMemory(cmd.text)) return { ok: false }
+      if (!isOwnerRoom(getConfig(), chat.chatId) && looksLikeRuleMemory(cmd.text)) return { ok: false }
       return add({ text: cmd.text, about: qq, aboutName: chat.nickname || '', speaker: qq, status: 'fact', importance: 0.7, source: 'said', chatId: chat.chatId })
     }
     bumpForgetVersion()

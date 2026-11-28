@@ -532,7 +532,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         await reload(id).catch(() => {})
         continue
       }
-      if (!force.includes(id) && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && live.get(id)?.def?.reloadOnConfig !== true) continue
+      const previous = beforeExt[id]
+      const next = nextExt[id]
+      const registrationChanged = (isObj(previous) ? previous.registerCommands : undefined) !== (isObj(next) ? next.registerCommands : undefined)
+      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && live.get(id)?.def?.reloadOnConfig !== true) continue
       await reload(id).catch(() => {})
     }
   }
