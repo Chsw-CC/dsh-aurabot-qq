@@ -186,7 +186,7 @@ export interface ChatFacade {
   deleteChatLog(day: string): void
   forgetChatLog(userId: string, query?: string, room?: string): number | undefined
   chatLogDays(): string[]
-  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; userId?: string; forgottenAt?: number }>
+  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any
   resetChat(room: string): unknown
   joinTopic(room: string): void
@@ -200,7 +200,7 @@ export interface ChatFacade {
   chatOfSession(sessionId: string): string
   turnSenders(sessionId: string): string[]
   turnDirectFromOwner(sessionId: string): boolean
-  speakersOf(sessionId: string): Array<{ userId: string; name?: string }>
+  speakersOf(sessionId: string): string[]
   personaOf(sessionId: string): string
   lastTextOf(sessionId: string): string
   modelFor(chat: unknown): string

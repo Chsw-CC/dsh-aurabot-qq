@@ -1,7 +1,25 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createChatEngines } from '../../packages/app/runtime/chat-engine.ts'
+import { createChatFacade } from '../../src/core/module/context/chat-facade.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
+
+test('插件创建后接入和移除引擎，聊天状态和本轮发起人随宿主更新', () => {
+  const core = {}
+  const chat = createChatFacade(core)
+  assert.equal(chat.available, false)
+  assert.deepEqual(chat.turnSenders('s'), [])
+  core.hub = { lastOwnerChatAt: 5, lastBotToOwner: { at: 9, text: '收到' }, turnSenders: () => ['a'], speakersOf: () => ['a', 'b'] }
+  assert.equal(chat.available, true)
+  assert.deepEqual(chat.turnSenders('s'), ['a'])
+  assert.deepEqual(chat.speakersOf('s'), ['a', 'b'])
+  assert.equal(chat.lastOwnerChatAt, 5)
+  assert.equal(chat.lastBotToOwner.text, '收到')
+  core.hub = undefined
+  assert.equal(chat.available, false)
+  assert.equal(chat.lastOwnerChatAt, 0)
+  assert.deepEqual(chat.speakersOf('s'), [])
+})
 
 test('每个机器人一个对话引擎，按房间键和会话路由', () => {
   const qq = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '1', status: 'online' }

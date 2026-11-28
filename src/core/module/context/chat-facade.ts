@@ -2,7 +2,7 @@ import type { BotLike } from '../../../types/adapter/bot.ts'
 import type { ChatFacade } from '../../../types/plugin/ctx.ts'
 
 const HUB_METHODS = [
-  'sessions', 'chatOfSession', 'turnSenders', 'turnDirectFromOwner', 'speakersOf', 'personaOf', 'lastTextOf', 'modelFor',
+  'sessions', 'chatOfSession', 'turnDirectFromOwner', 'personaOf', 'lastTextOf', 'modelFor',
   'markSlowNotice', 'recentFiles', 'recentMedia', 'recentImages', 'referenceImage', 'stickerElement', 'filterHistory',
   'deliver', 'sendText', 'sendSegments', 'sendImage', 'sendFile', 'sendSticker', 'checkSendableFile', 'runSystemTurn', 'remountAll',
   'runTurnInChat', 'noteSaid', 'logChat', 'forgetChatLog', 'deleteChatLog', 'resetPersonChat', 'chatLogDays', 'chatLogOf',
@@ -16,8 +16,10 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
     const fn = hub()[name]
     return typeof fn === 'function' ? fn(...args) : undefined
   }
-  const facade: Record<string, unknown> = Object.fromEntries(HUB_METHODS.map(name => [name, call(name)]))
-  Object.assign(facade, {
+  const facade = {
+    ...Object.fromEntries(HUB_METHODS.map(name => [name, call(name)])),
+    speakersOf: (sessionId: string) => hub().speakersOf?.(sessionId) ?? [],
+    turnSenders: (sessionId: string) => hub().turnSenders?.(sessionId) ?? [],
     get available() { return Boolean(core.hub) },
     get lastOwnerChatAt() { return Number(hub().lastOwnerChatAt) || 0 },
     get lastBotToOwner() { return hub().lastBotToOwner ?? { at: 0, text: '' } },
@@ -40,6 +42,6 @@ export function createChatFacade(core: Record<string, any>): ChatFacade {
       current: () => { try { return String(core.personas?.current?.() || '') } catch { return '' } },
       look: (sessionId?: string) => core.personas?.look?.(sessionId) ?? { image: null, references: [], appearance: '' },
     },
-  })
+  }
   return facade as unknown as ChatFacade
 }
