@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { songSlot } from './local.ts'
 import { createSongStudio } from './studio/studio.ts'
 import { destination, type SongDestination } from './destination.ts'
 import { installSongPanel } from './panel.ts'
@@ -20,7 +19,6 @@ export function nudgeMoodAfterSong(mood, title, chatId) {
 export function apply(ctx) {
   let active = true
   const local = ctx.get('local-scripts')
-  if (local) ctx.effect(local.register('song', songSlot))
   function settings() {
     const root = ctx.root.config
     const overrides = root.ext?.song || {}

@@ -1,6 +1,6 @@
 // 本地接口：数据目录 local/ 里放脚本，接管语音合成、生图、翻唱换声、语音识别，换成用户自己电脑上的模型或服务。
 // 插件升级不会动这个文件夹；脚本改完保存就生效（按修改时间重新加载），不用重启。
-// 面板里每项单独开关；文件不存在、开关关着或者出错，调用方退回内置方式。
+// 开启的接口由本地脚本接管，执行错误会记录在接口状态里。
 
 import { existsSync, mkdirSync, copyFileSync, statSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -12,6 +12,7 @@ const TEMPLATES = fileURLToPath(new URL('./templates', import.meta.url))
 const README = 'README-本地接口.md'
 
 export const SLOTS = {
+  song: { file: 'song-convert.mjs', source: 'audio/song-convert.mjs', title: '翻唱换声', timeoutMs: 20 * 60_000, example: '本地 RVC 或 so-vits-svc 模型' },
   tts: { file: 'tts.mjs', source: 'audio/tts.mjs', title: '语音合成', timeoutMs: 60_000, example: 'GPT-SoVITS（http://127.0.0.1:9880，参考音频在 D:/voices/ref.wav）' },
   image: { file: 'image.mjs', source: 'media/image.mjs', title: '生图', timeoutMs: 300_000, example: 'SD WebUI（http://127.0.0.1:7860）或 ComfyUI（http://127.0.0.1:8188）' },
   asr: { file: 'asr.mjs', source: 'audio/asr.mjs', title: '语音识别', timeoutMs: 60_000, example: 'FunASR / faster-whisper 的本地服务（http://127.0.0.1:8000）' },
@@ -51,7 +52,7 @@ export function createLocal({ getConfig, log }) {
 
   /** 这一项现在由本地脚本接管吗。 */
   function active(slot) {
-    return Boolean(getConfig().local?.[slot]) && existsSync(pathOf(slot))
+    return definitions.has(slot) && Boolean(getConfig().local?.[slot])
   }
 
   const load = (slot) => {
@@ -75,6 +76,7 @@ export function createLocal({ getConfig, log }) {
     const timeoutMs = slot === 'video' ? (Number(getConfig().local?.videoTimeoutMin) || 20) * 60_000 : spec.timeoutMs
     try {
       // 带上修改时间：脚本改了就重新加载
+      if (!existsSync(pathOf(slot))) throw Error('请先生成并配置本地脚本 ' + spec.file)
       const mod = await load(slot)
       if (slot === 'image' && args?.image && mod.supportsImage !== true && mod.supportsImages !== true) throw new Error('这个生图服务不支持参考图')
       if (slot === 'image' && args?.images?.length && mod.supportsImages !== true) throw Object.assign(new Error('这个生图服务仅支持单张参考图'), { code: 'SINGLE_REFERENCE_ONLY' })
@@ -112,7 +114,7 @@ export function createLocal({ getConfig, log }) {
   /** 复制给 DSH 的话：让它读说明、改脚本。 */
   function promptFor(slot) {
     const s = definitions.get(slot)
-    return `帮我修改 Aurabot（${selfName(getConfig())} QQ 插件）的本地接口脚本：${pathOf(slot)}\n`
+    return `帮我修改 Aurabot（${selfName(getConfig())}）的本地接口脚本：${pathOf(slot)}\n`
       + `先读同一个文件夹里的「${README}」了解参数和返回值的约定，再把这个脚本改成调用我电脑上的${s.title}：\n`
       + `【这里写你用的是什么、地址、模型和关键参数，例如：${s.example}】\n`
       + '只改这一个脚本，不要动插件本身的代码；改完告诉我怎么测试。'

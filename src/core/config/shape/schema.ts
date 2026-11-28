@@ -22,6 +22,7 @@ export interface SettingsField {
   fields?: SettingsField[]
   item?: SettingsField
   required?: boolean
+  visibleWhen?: string
   hidden?: boolean
   deprecated?: boolean
   experimental?: boolean
@@ -42,6 +43,7 @@ export class SchemaNode<T = unknown> {
   private desc = ''
   private label = ''
   private multiline = false
+  private visibilityKey?: string
   private isHidden = false
   private isDeprecated = false
   private isExperimental = false
@@ -71,6 +73,11 @@ export class SchemaNode<T = unknown> {
 
   description(text: string): this {
     this.desc = text
+    return this
+  }
+
+  visibleWhen(key: string): this {
+    this.visibilityKey = key
     return this
   }
 
@@ -246,6 +253,7 @@ export class SchemaNode<T = unknown> {
       })
     }
     if (this.isRequired) field.required = true
+    if (this.visibilityKey) field.visibleWhen = this.visibilityKey
     if (this.isHidden) field.hidden = true
     if (this.isDeprecated) field.deprecated = true
     if (this.isExperimental) field.experimental = true

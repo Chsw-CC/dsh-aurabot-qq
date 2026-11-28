@@ -8,21 +8,25 @@
 </head>
 <body>
 <header>
-  <strong>聊天沙盒</strong>
-  <span class="hint" id="endpoint"></span>
+  <div class="channel">
+    <strong>聊天沙盒</strong>
+    <span class="hint" id="status" role="status">正在连接</span>
+  </div>
   <span class="grow"></span>
-  <span class="hint"><span id="status" role="status">正在连接</span></span>
+  <select id="kind" aria-label="会话类型"><option value="group">群聊</option><option value="private">私聊</option></select>
+  <details class="identity">
+    <summary>身份</summary>
+    <div><label>发言昵称<input id="name" type="text" autocomplete="nickname"></label><small id="endpoint"></small></div>
+  </details>
 </header>
 <main>
   <div id="log" role="log" aria-label="消息"></div>
+  <div id="attachments" aria-live="polite"></div>
+  <button type="button" id="mention" hidden></button>
   <form id="send">
-    <select id="kind" aria-label="会话类型">
-      <option value="group">群聊</option>
-      <option value="private">私聊</option>
-    </select>
-    <input id="name" type="text" autocomplete="nickname" title="昵称">
-    <input aria-label="消息内容" id="text" type="text" placeholder="说点什么……" autocomplete="off">
-    <button type="submit">发送</button>
+    <label class="attach" title="选择图片或文件"><span aria-hidden="true">＋</span><input id="files" aria-label="添加附件" type="file" multiple></label>
+    <input aria-label="消息内容" id="text" type="text" placeholder="写消息…" autocomplete="off">
+    <button type="submit" title="发送" aria-label="发送"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="currentColor" d="M3 3.7a.8.8 0 0 1 1.1-.7l17 8.2a.9.9 0 0 1 0 1.6l-17 8.2a.8.8 0 0 1-1.1-.9l1.8-6.6L15 12 4.8 10.5z"/></svg></button>
   </form>
 </main>
 <script type="module" src="/chat.js"></script>

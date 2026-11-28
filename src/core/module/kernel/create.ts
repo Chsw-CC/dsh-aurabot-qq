@@ -73,7 +73,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let disposed = false
   const dependencies = trackDependencies(services, live, errors, stop, sync, error => log.warn(String(error)))
 
-  const modCfg = (id) => getConfig().modules?.[id] || {}
+  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id] })
   const isEnabled = (id) => modCfg(id).enabled !== false
   const isUserOn = () => !getConfig().safeMode
   const adapterCatalog = createAdapterCatalog(builtinDefs, live, importer, isUserOn, id => Boolean(modCfg(id).useBuiltin))
@@ -408,6 +408,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const u = users.find((x) => x.id === id)
       if (!want) {
         if (hasModule(id)) stopModule(id)
+        userSeen.delete(id)
+        if (u?.manifest && !builtinDefs.has(id)) fields.set(id, u.manifest.settings)
         for (const [key, error] of errors) if (error.service && (key === id || key.startsWith(id + '@'))) errors.delete(key)
         continue
       }
@@ -671,6 +673,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     stop: (id, options) => stopModule(id, options),
     use: exportsOf, has: hasModule, running: (id) => live.get(id)?.source || null, generation: () => generation,
     services: {
+      setOverride: (name: string, service: object | null) => services.setOverride(name, service),
       get: (name: string) => services.get(name),
       has: (name: string) => services.has(name),
       require: (name: string) => services.require(name),

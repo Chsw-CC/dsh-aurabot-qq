@@ -95,6 +95,7 @@ function readBody(req: http.IncomingMessage, limit = 1024 * 1024): Promise<Recor
       if (size <= limit) chunks.push(chunk)
     })
     req.on('end', () => {
+      if (size > limit) return resolve({})
       const text = chunks.length ? Buffer.concat(chunks).toString('utf8') : ''
       try {
         resolve(text ? JSON.parse(text) : {})
@@ -123,6 +124,28 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const log = options.log || (() => {})
 
   const messages: SandboxMessage[] = []
+  const assets = new Map<string, { bytes: Buffer; mime: string; name: string }>()
+  let assetBytes = 0
+  const storeFile = (file: { data: string; name: string }, sticker = false) => {
+    const match = /^data:([\w.+-]+\/[\w.+-]+)?;base64,([a-z\d+/]*={0,2})$/i.exec(file.data)
+    if (!match || !file.name || file.name.length > 255) throw Error('无效的附件')
+    const bytes = Buffer.from(match[2], 'base64')
+    const mime = /^image\/(png|jpeg|webp|gif)$/i.test(match[1]) ? match[1].toLowerCase() : 'application/octet-stream'
+    const path = '/_sandbox/assets/' + crypto.randomUUID()
+    while (assets.size >= 256 || assetBytes + bytes.length > 32 * 1024 * 1024) {
+      const oldest = assets.keys().next().value
+      assetBytes -= assets.get(oldest)!.bytes.length
+      assets.delete(oldest)
+    }
+    assets.set(path, { bytes, mime, name: file.name })
+    assetBytes += bytes.length
+    const isImage = mime.startsWith('image/')
+    const tag = isImage ? 'img' : 'file'
+    const attributes = ' title="' + escapeXml(file.name).replaceAll('"', '&quot;') + '"' + (sticker ? ' sticker' : '')
+    const media = (source: string) => '<' + tag + ' src="' + source + '"' + attributes + '/>'
+    const preview = media(addressOf() + path)
+    return { preview, inbound: isImage ? media(file.data) : preview }
+  }
   let sequence = 0
   const channels = new Map<string, { id: string; name: string; type: number }>([
     ['sandbox-1', { id: 'sandbox-1', name: '沙盒群', type: 0 }],
@@ -260,6 +283,14 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     if (req.method === 'POST' && req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
       return json(res, 403, { ok: false, message: '请求来源与沙盒地址不一致' })
     }
+    if ((req.method === 'GET' || req.method === 'HEAD') && path.startsWith('/_sandbox/assets/')) {
+      const asset = assets.get(path)
+      if (!asset) return json(res, 404, { ok: false, message: '附件已过期' })
+      res.writeHead(200, { 'Content-Type': asset.mime, 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Content-Length': asset.bytes.length,
+        'Content-Disposition': (asset.mime.startsWith('image/') ? 'inline' : 'attachment') + "; filename*=UTF-8''" + encodeURIComponent(asset.name) })
+      res.end(req.method === 'HEAD' ? undefined : asset.bytes)
+      return
+    }
     if (req.method === 'GET' && await servePage(path, res)) return
     if (req.method === 'GET' && path === '/_sandbox/state') {
       json(res, 200, {
@@ -279,20 +310,31 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         'cache-control': 'no-store',
         connection: 'keep-alive',
       })
-      res.write('event: snapshot\ndata: ' + JSON.stringify({ url: addressOf(), messages,
+      res.write('event: snapshot\ndata: ' + JSON.stringify({ url: addressOf(), messages, self: botUser,
         user: { id: defaultUserId, name: defaultUserName } }) + '\n\n')
       streams.add(res)
       req.on('close', () => streams.delete(res))
       return
     }
     if (req.method === 'POST' && path === '/_sandbox/send') {
-      const body = await readBody(req)
+      const body = await readBody(req, 8 * 1024 * 1024)
       const text = String(body.text ?? '').trim()
       const image = String(body.image ?? '')
       if (image && !/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/]+={0,2}$/i.test(image)) return json(res, 400, { ok: false, message: '图片需要内联 PNG、JPEG、GIF 或 WebP' })
-      if (!text && !image) return json(res, 400, { ok: false, message: '消息不能为空' })
-      const attachment = image ? '<img src="' + image + '"' + (body.sticker === true ? ' sticker' : '') + '/>' : ''
-      const content = (text ? '<text>' + escapeXml(text) + '</text>' : '') + attachment
+      const files = body.files ?? []
+      if (!Array.isArray(files) || files.length > 5 || files.some(f => !f || typeof f.name !== 'string' || typeof f.data !== 'string')) return json(res, 400, { ok: false, message: '每次最多 5 个附件' })
+      const uploads = image ? [{ name: 'image', data: image }, ...files] : files
+      if (uploads.length > 5 || uploads.reduce((size, f) => size + Buffer.byteLength(f.data.slice(f.data.indexOf(',') + 1), 'base64'), 0) > 5 * 1024 * 1024) {
+        return json(res, 400, { ok: false, message: '每次最多 5 个附件，合计不超过 5 MB' })
+      }
+      const media: ReturnType<typeof storeFile>[] = []
+      try {
+        uploads.forEach((f, index) => media.push(storeFile(f, Boolean(image && index === 0 && body.sticker))))
+      } catch { return json(res, 400, { ok: false, message: '无效的附件' }) }
+      if (!text && !media.length) return json(res, 400, { ok: false, message: '消息不能为空' })
+      const mention = body.mention === selfId && body.kind !== 'private'
+      const parts = mention ? text.split('@' + selfName) : [text]
+      const content = parts.map(part => part ? '<text>' + escapeXml(part) + '</text>' : '').join('<at id="' + escapeXml(selfId).replaceAll('"','&quot;') + '"/>')
       const kind = body.kind === 'private' ? 'private' : 'group'
       const user = userOf(String(body.userId || defaultUserId), String(body.userName || defaultUserName))
       const channelId = kind === 'private' ? `dm-${user.id}` : String(body.channelId || 'sandbox-1')
@@ -308,7 +350,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         channelName: channels.get(channelId)!.name,
         userId: user.id,
         userName: user.name,
-        content: image ? content : text,
+        rich: Boolean(media.length || mention), content: media.length || mention ? content + media.map(part => part.preview).join('') : text,
         direction: 'in',
       }
       remember(message)
@@ -318,7 +360,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       }
       push({
         type: 'message-created',
-        message: { id: message.id, content: (quoted ? '<quote id="' + quoted.id + '"/>' : '') + content },
+        message: { id: message.id, content: (quoted ? '<quote id="' + quoted.id + '"/>' : '') + content + media.map(part => part.inbound).join('') },
         channel: { id: channelId, type: kind === 'private' ? 1 : 0, name: message.channelName },
         guild: kind === 'private' ? undefined : guild,
         user: { id: user.id, name: user.name },

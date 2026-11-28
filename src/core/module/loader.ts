@@ -5,7 +5,7 @@ import { isSchema, type SettingsField } from '../config/shape/schema.ts'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { entryOf as entryOfManifest } from './manifest.ts'
+import { entryOf as entryOfManifest, readManifest, type ModuleManifest } from './manifest.ts'
 import { dataDir } from '../store/index.ts'
 import { createHash } from 'node:crypto'
 
@@ -72,7 +72,7 @@ export interface ModuleRecord {
 export interface ModuleError { service?: ServiceError; adapter?: boolean; message: string; at: number; source?: string; fallback?: boolean }
 
 /** 磁盘上扫到的用户模块。 */
-export interface UserModule { id: string; dir: string; safe?: boolean; version?: string; [key: string]: unknown }
+export interface UserModule { manifest?: ModuleManifest; id: string; dir: string; safe?: boolean; version?: string; [key: string]: unknown }
 
 export const REPO = fileURLToPath(new URL('../../..', import.meta.url)) // 插件根（发布态是 lib/）
 export const PKG = join(REPO, 'packages') // 插件与适配器包（发布态是 lib/packages/）
@@ -150,8 +150,9 @@ export function scanUser() {
   let names = []
   try { names = readdirSync(root, { withFileTypes: true }) } catch (error) { return out }
   const push = (dir, id) => {
-    const file = entryOf(dir)
-    if (file) out.push({ id, dir, file })
+    const { manifest } = readManifest(dir, { id })
+    const file = manifest?.entry ?? entryOf(dir)
+    if (file) out.push({ id, dir, file, manifest })
   }
   for (const e of names) {
     if (/^[_.]/.test(e.name)) continue

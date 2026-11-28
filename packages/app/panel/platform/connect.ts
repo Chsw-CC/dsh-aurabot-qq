@@ -40,7 +40,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       owners: cfg.owners,
       adapters: installed.map(({ validate, normalize, ...d }) => ({
         ...d,
-        enabled: cfg.modules[d.id]?.enabled !== false,
+        enabled: cfg.modules[d.id]?.enabled === true,
         settings: forms[d.id] ?? {},
       })),
       connections: connections(),
@@ -48,7 +48,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
   })
   http.route('/panel/adapter-form', async (req) => {
     const { adapterId } = record(await http.readBody(req))
-    const adapter = await mods.adapterCatalog.resolve(adapterId)
+    const adapter = mods.adapterCatalog.list().find(entry => entry.id === adapterId)
     if (!adapter) return fail('请选择已安装的平台适配器')
     const { validate, normalize, ...form } = adapter
     const settings = publicPluginSettings(getConfig().ext, new Map([[adapter.id, adapter.fields]]))

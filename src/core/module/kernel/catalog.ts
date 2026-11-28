@@ -54,7 +54,8 @@ export function createModuleCatalog({
       const rec = live.get(id)
 
       const instanceRecs = instances.get(id) ?? []
-      const def = rec?.def ?? instanceRecs[0]?.def ?? b ?? { id }
+      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? b ?? { ...u?.manifest, id }
+      const defaults = def.defaults ?? Object.fromEntries((def.settings || []).filter(field => field.key && field.default !== undefined).map(field => [field.key, field.default]))
       const m = modCfg(id)
       const err = errors.get(id)
       return {
@@ -102,7 +103,7 @@ export function createModuleCatalog({
           field.type === 'password' ? { ...field, default: '' } : field,
         ),
         defaults: Object.fromEntries(
-          Object.entries(def.defaults || {}).map(([key, value]) => [
+          Object.entries(defaults).map(([key, value]) => [
             key,
             def.settings?.some((field) => field.key === key && field.type === 'password') ? '' : value,
           ]),
@@ -141,13 +142,15 @@ export function createModuleCatalog({
   function summarizeModules() {
     const instances = instancesByModule()
     const liveIds = [...live.values()].map((rec) => rec.moduleId)
-    const ids = new Set([...builtinDefs.keys(), ...userSeen.keys(), ...liveIds])
+    const users = new Map(discover().map(source => [source.id, source]))
+    const ids = new Set([...builtinDefs.keys(), ...users.keys(), ...userSeen.keys(), ...liveIds])
     const modules = [...ids].sort().map((id) => {
       const b = builtinDefs.get(id)
-      const seen = userSeen.get(id)
+      const u = users.get(id)
+      const seen = u || userSeen.get(id)
       const rec = live.get(id)
       const instanceRecs = instances.get(id) ?? []
-      const def = rec?.def ?? instanceRecs[0]?.def ?? b ?? { id }
+      const def: ModuleDef = rec?.def ?? instanceRecs[0]?.def ?? b ?? { ...u?.manifest, id }
       const m = modCfg(id)
       const err = errors.get(id)
       const enabled = m.enabled !== false

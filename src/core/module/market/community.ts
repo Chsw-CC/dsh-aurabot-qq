@@ -161,9 +161,15 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       const pkg = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
       if (pkg.name !== entry.name || pkg.type !== 'module' || manifest.version !== entry.version || pkg.aurabot.api !== entry.api) throw new Error('安装包内容和索引对不上')
       writeFileSync(join(stage, SOURCE_FILE), JSON.stringify({ id, version: entry.version, sha256: entry.artifact.sha256, source: entry.source, installedAt: new Date().toISOString() }))
-      if (existsSync(target)) renameSync(target, backup)
+      const upgrading = existsSync(target)
+      const previousSwitch = getConfig().modules[id]
+      if (upgrading) renameSync(target, backup)
       let placed = false
       try {
+        if (!upgrading) {
+          const cfg = getConfig()
+          setConfig({ ...cfg, modules: { ...cfg.modules, [id]: { ...previousSwitch, enabled: false } } })
+        }
         renameSync(stage, target)
         placed = true
         progress.stage = 'start'
@@ -173,6 +179,13 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       } catch (error) {
         if (placed) rmSync(target, { force: true, recursive: true })
         if (existsSync(backup)) renameSync(backup, target)
+        if (!upgrading) {
+          const cfg = getConfig()
+          const modules = { ...cfg.modules }
+          if (previousSwitch) modules[id] = previousSwitch
+          else delete modules[id]
+          setConfig({ ...cfg, modules })
+        }
         await mods.sync()
         throw error
       }

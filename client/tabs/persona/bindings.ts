@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { Card, h } from '../../core/ui/ui.ts'
-import { post } from '../../core/api/api.ts'
-import { bindingKey, type PersonaTarget } from '../../../src/persona/bindings.ts'
+import { get, post } from '../../core/api/api.ts'
+import { boundPersona, bindingKey, type PersonaTarget } from '../../../src/persona/bindings.ts'
 
 const kinds = { group: '群聊', private: '私聊', channel: '频道' }
 const targetLabel = scope => [scope.platform, scope.botId, scope.type && kinds[scope.type] + ' ' + scope.id].filter(Boolean).join(' / ')
@@ -16,8 +16,12 @@ export function PersonaBindings({ st, toast, reload }) {
   const [type, setType] = useState('')
   const [channel, setChannel] = useState('')
   const [busy, setBusy] = useState(false)
-  const drawing = useRef(null)
-  const [paths, setPaths] = useState([])
+  const [positions, setPositions] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('aurabot.persona.layout') || '{}') || {} } catch { return {} }
+  })
+  const drag = useRef(null)
+  const suppressClick = useRef(false)
+  const [channels, setChannels] = useState([])
   const targets = new Map<string, PersonaTarget>()
   for (const row of st.connections || []) {
     if (!row.platform) continue
@@ -31,32 +35,49 @@ export function PersonaBindings({ st, toast, reload }) {
   for (const row of bindings) targets.set(bindingKey(row), row)
   const links = new Map<string, string>(bindings.map(row => [bindingKey(row), row.persona]))
   links.set('default', config.current)
-  const layout = JSON.stringify([cards.map(p => [p.id, p.name]), [...targets.keys()], [...links]])
+  const connections = st.connections || []
+  const platforms: string[] = [...new Set<string>([...targets.values()].map(row => row.platform))]
+  const chosenPlatform = platform || platforms[0] || ''
+  const bots = connections.filter(row => row.platform === chosenPlatform && row.id)
+  const identityKey = JSON.stringify(bots.map(row => [row.id, row.status]))
   useEffect(() => {
-    const el = drawing.current
-    if (!el) return
-    const measure = () => {
-      const origin = el.getBoundingClientRect()
-      const sources = new Map<string, DOMRect>()
-      for (const card of el.querySelectorAll('[data-persona]')) sources.set(card.dataset.persona, card.getBoundingClientRect())
-      const curves = []
-      for (const node of el.querySelectorAll('[data-target]')) {
-        const source = sources.get(links.get(node.dataset.target))
-        if (!source) continue
-        const dest = node.getBoundingClientRect()
-        const x = source.right - origin.left, y = source.top + source.height / 2 - origin.top
-        const end = dest.left - origin.left, bottom = dest.top + dest.height / 2 - origin.top
-        const mid = (x + end) / 2
-        curves.push({ key: node.dataset.target, d: 'M' + x + ',' + y + ' C' + mid + ',' + y + ' ' + mid + ',' + bottom + ' ' + end + ',' + bottom })
-      }
-      setPaths(curves)
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    for (const node of el.querySelectorAll('button[data-target],button[data-persona]')) observer.observe(node)
-    measure()
-    return () => observer.disconnect()
-  }, [layout])
+    let active = true
+    setChannels([])
+    if (chosenPlatform) get('/persona/targets?platform=' + encodeURIComponent(chosenPlatform) + '&botId=' + encodeURIComponent(botId)).then(r => { if (active) setChannels(r.rows || []) })
+    return () => { active = false }
+  }, [chosenPlatform, botId, identityKey])
+  const point = (key, i, side) => positions[key] || { x: side ? 328 : 18, y: 18 + i * 78 }
+  const sources = cards.map((card,i) => ({ key: 'p:' + card.id, card, pos: point('p:' + card.id, i, 0) }))
+  const sinks = [['default', null], ...targets.entries()].map(([key, target], i) => {
+    const id = target ? boundPersona(st.config, target as any) : config.current
+    return { key: String(key), target, id, pos: point('t:' + key, i, 1) }
+  })
+  const place = (key, pos) => ({ style: { left: pos.x, top: pos.y }, className: 'ab-workflow-node',
+    onPointerDown: e => {
+      if (e.button !== 0 || e.target.closest('.ab-unlink,.ab-link-handle')) return
+      suppressClick.current = false
+      drag.current = { key, startX: e.clientX, startY: e.clientY, pos, moved: false }
+    },
+    onPointerMove: e => {
+      const d = drag.current
+      if (d?.key !== key || !(e.buttons & 1)) return
+      const dx = e.clientX - d.startX, dy = e.clientY - d.startY
+      if (!d.moved && Math.abs(dx) + Math.abs(dy) < 5) return
+      d.moved = true
+      e.currentTarget.setPointerCapture(e.pointerId)
+      d.next = { x: Math.max(0, Math.round(d.pos.x + dx)), y: Math.max(0, Math.round(d.pos.y + dy)) }
+      setPositions(prev => ({ ...prev, [key]: d.next }))
+    },
+    onPointerUp: () => {
+      const d = drag.current
+      drag.current = null
+      if (!d?.moved) return
+      suppressClick.current = true
+      try { localStorage.setItem('aurabot.persona.layout', JSON.stringify({ ...positions, [key]: d.next })) } catch {}
+    },
+    onPointerCancel: () => { drag.current = null },
+    onClickCapture: e => { if (suppressClick.current) { e.stopPropagation(); suppressClick.current = false } },
+  })
   const bind = async (scope, persona) => {
     if (busy || (!scope && !persona)) return
     setBusy(true)
@@ -67,37 +88,28 @@ export function PersonaBindings({ st, toast, reload }) {
       toast(persona ? '人格绑定已保存' : '已解除绑定', 'ok')
     } finally { setBusy(false) }
   }
-  const node = (key, scope, label) => {
-    const id = links.get(key)
-    return h('div', { key, className: 'ab-bind-destination' },
-      h('button', { type: 'button', 'data-target': key, className: 'ab-bind-node', disabled: busy || !selected,
-        onClick: () => bind(scope, selected), onDragOver: e => e.preventDefault(), onDrop: e => {
-          e.preventDefault()
-          const source = e.dataTransfer.getData('application/x-aurabot-persona')
-          if (cards.some(card => card.id === source)) bind(scope, source)
-        } }, h('b', null, label), h('small', null, cards.find(card => card.id === id)?.name || '继承上级人格')),
-      id && scope ? h('button', { type: 'button', className: 'ab-unlink', disabled: busy, 'aria-label': '解除绑定 ' + label, onClick: () => bind(scope, null) }, '×') : null)
-  }
-  const fieldsReady = platform.trim() && (!type || channel.trim())
-  const scope = { platform: platform.trim(), ...(botId.trim() && { botId: botId.trim() }), ...(type && { type, id: channel.trim() }) }
-  const platforms = [...new Set([...targets.values()].map(row => row.platform))]
+  const scope = { platform: chosenPlatform, ...(botId && { botId }), ...(type && { type, id: channel.trim() }) }
+  const fieldsReady = chosenPlatform && (!type || channel.trim())
+  const all = [...sources, ...sinks]
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '角色卡与使用范围', desc: '先点左侧角色卡，再点右侧目标，也可以拖动连线。频道优先于机器人和平台，其他会话使用默认人格。' },
-      h('div', { className: 'ab-bind-canvas', ref: drawing },
-        h('svg', { 'aria-hidden': true, className: 'ab-bind-lines' }, paths.map(path => h('path', { key: path.key, d: path.d }))),
-        h('div', { className: 'ab-bind-col' }, cards.map(card => h('button', { key: card.id, type: 'button', className: 'ab-bind-node',
-          'data-persona': card.id, 'aria-pressed': card.id === selected, draggable: true,
-          onClick: () => select(card.id), onDragStart: e => { select(card.id); e.dataTransfer.setData('application/x-aurabot-persona', card.id) } },
-          h('b', null, card.name), h('small', null, (card.tags || []).join(' · ') || card.id)))),
-        h('div', { className: 'ab-bind-col' }, node('default', null, '默认人格'), [...targets].map(([key, scope]) => node(key, scope, targetLabel(scope)))))),
+    h(Card, { title: '角色卡与使用范围', desc: '拖动卡片整理画布。点选角色卡，再点一个平台、机器人或会话即可绑定。虚线表示继承。' },
+      h('div', { className: 'ab-workflow-scroll' }, h('div', { className: 'ab-bind-canvas', style: { minWidth: Math.max(528, ...all.map(n => n.pos.x + 194)), height: Math.max(230, ...all.map(n => n.pos.y + 84)) } },
+        h('svg', { className: 'ab-bind-lines', 'aria-hidden': true }, sinks.map(s => {
+          const p = sources.find(p => p.card.id === s.id)?.pos
+          if (!p) return null
+          const x = p.x + 170, y = p.y + 30, end = s.pos.x, ey = s.pos.y + 30, mid = (x + end) / 2
+          return h('path', { key: s.key, strokeDasharray: links.has(s.key) ? undefined : '5 4', d: 'M'+x+','+y+' C'+mid+','+y+' '+mid+','+ey+' '+end+','+ey })
+        })),
+        sources.map(({key,card,pos}) => h('div', { key, ...place(key,pos) }, h('button', { type: 'button', className: 'ab-bind-node', 'data-persona': card.id, 'aria-pressed': card.id === selected, onClick: () => select(card.id) }, h('b', null, card.name), h('small', null, (card.tags || []).join(' · ') || card.id)), h('button', { className: 'ab-link-handle', type: 'button', draggable: true, 'aria-label': '连接角色卡 ' + card.name, title: '拖到目标建立绑定', onClick: () => select(card.id), onDragStart: e => { select(card.id); e.dataTransfer.setData('application/x-aurabot-persona', card.id) } }))),
+        sinks.map(({key,target,id,pos}) => h('div', { key, ...place('t:'+key,pos) }, h('button', { type: 'button', className: 'ab-bind-node', 'data-target': key, onDragOver: e => e.preventDefault(), onDrop: e => { e.preventDefault(); const id = e.dataTransfer.getData('application/x-aurabot-persona'); if (cards.some(c => c.id === id)) bind(target, id) }, disabled: busy || !selected, onClick: () => bind(target, selected) }, h('b', null, target ? targetLabel(target) : '默认人格'), h('small', null, (links.has(key) ? '' : '继承 · ') + (cards.find(c => c.id === id)?.name || '默认人格'))),
+          target && links.has(key) && h('button', { type: 'button', className: 'ab-unlink', 'aria-label': '解除绑定', onClick: () => bind(target,null) }, '×')))))),
     h(Card, { title: '绑定到指定会话' },
       h('form', { className: 'ab-binding-form', onSubmit: e => { e.preventDefault(); if (fieldsReady && selected) bind(scope, selected) } },
-        h('label', null, '平台', h('input', { className: 'ab-input', list: 'ab-bind-platforms', required: true, value: platform, onChange: e => {setPlatform(e.target.value); setBot('')} })),
-        h('datalist', { id: 'ab-bind-platforms' }, platforms.map(p => h('option', { key: p, value: p }))),
-        h('label', null, '机器人 ID（选填）', h('input', { className: 'ab-input', list: 'ab-bind-bots', value: botId, onChange: e => setBot(e.target.value) })),
-        h('datalist', { id: 'ab-bind-bots' }, (st.connections || []).filter(row => row.platform === platform && row.id).map(row => h('option', { key: row.id, value: row.id }))),
-        h('label', null, '范围', h('select', { className: 'ab-input', value: type, onChange: e => setType(e.target.value) },
+        h('label', null, '平台', h('select', { className: 'ab-input', value: chosenPlatform, onChange: e => { setPlatform(e.target.value); setBot(''); setChannel('') } }, platforms.length ? platforms.map(p => h('option', { key: p, value: p }, p)) : h('option', { value: '' }, '请先接入机器人'))),
+        h('label', null, '机器人', h('select', { className: 'ab-input', value: botId, onChange: e => { setBot(e.target.value); setChannel('') } }, h('option', { value: '' }, '此平台全部机器人'), bots.map(row => h('option', { key: row.id, value: row.id }, row.nickname || row.selfId || row.id)))),
+        h('label', null, '范围', h('select', { className: 'ab-input', value: type, onChange: e => { setType(e.target.value); setChannel('') } },
           h('option', { value: '' }, '全部会话'), ...Object.entries(kinds).map(([k,v]) => h('option', { key: k, value: k }, v)))),
+        type && h('label', null, '已知会话', h('select', { className: 'ab-input', value: channels.some(c => c.kind === type && c.id === channel) ? channel : '', onChange: e => setChannel(e.target.value) }, h('option', { value: '' }, '选择或填写 ID'), channels.filter(c => c.kind === type).map(c => h('option', { key: c.id, value: c.id }, c.name || c.id)))),
         type && h('label', null, kinds[type] + ' ID', h('input', { required: true, className: 'ab-input', value: channel, onChange: e => setChannel(e.target.value) })),
         h('button', { type: 'submit', className: 'ab-btn primary', disabled: busy || !fieldsReady || !selected }, '绑定所选角色卡'))))
 }

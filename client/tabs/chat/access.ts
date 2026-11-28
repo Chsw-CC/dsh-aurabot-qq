@@ -1,3 +1,4 @@
+import { GlobalModel } from './model.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { clone, get, post } from '../../core/api/api.ts'
 import { getPath, isChatId, ownerIds, pct, setPath } from '../../core/ui/format.ts'
@@ -200,13 +201,17 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   )
 }
 
-function GlobalAccess({ st, draft, setDraft, toast }) {
+function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
   const netInput = (key, fallback) => h('input', { className: 'ab-input sm', type: key === 'host' ? 'text' : 'number', 'aria-label': { host: '监听地址', portStart: '起始端口', portEnd: '结束端口' }[key], value: draft.consoleNetwork?.[key] ?? fallback,
     onChange: e => setDraft(setPath(draft, 'consoleNetwork.' + key, key === 'host' || !e.target.value ? e.target.value : Number(e.target.value))) })
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
+    h(GlobalModel, { st, draft, setDraft, toast, save, go }),
     h(Card, { title: '主人', desc: '每个平台上的主人账号。群管、点歌、电脑上的操作只听主人的；第一个是默认主人。' },
       h(Row, { label: '主人' }, h(OwnersField, { draft, setDraft })),
+      h(Row, { label: '指令前缀', hint: '每行一个前缀，无前缀匹配可单独开启。' },
+        h('label', { className: 'ab-flex' }, h('input', { type: 'checkbox', checked: draft.commandPrefixes.includes(null), onChange: e => setDraft(setPath(draft, 'commandPrefixes', [...(e.target.checked ? [null] : []), ...draft.commandPrefixes.filter(v => v !== null)])) }), '允许无前缀'),
+        h('textarea', { className: 'ab-input', rows: 2, 'aria-label': '指令前缀列表', defaultValue: draft.commandPrefixes.filter(v => v !== null).join('\n'), onChange: e => setDraft(setPath(draft, 'commandPrefixes', [...(draft.commandPrefixes.includes(null) ? [null] : []), ...new Set(e.target.value.split(/\s+/).filter(Boolean))])) })),
       h(Row, { label: '群聊唤醒词', hint: '每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。' }, f.list('wakeWords', { placeholder: '主人' })),
       h(Row, { label: 'ta怎么称呼你' }, f.text('ownerName', { placeholder: '主人' })),
       h(Row, { label: '主人私聊的权限', hint: '群聊永远没有电脑操作权限，这里管不到群。' },

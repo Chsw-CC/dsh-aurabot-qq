@@ -6,7 +6,7 @@
 //   outDir 可以放生成文件的文件夹
 //   log    log.info(...) / log.warn(...) 会出现在面板「日志」里
 // 输出：音频文件路径（wav / mp3 / silk），或 { file: 路径 }
-// 出错就 throw，插件会自动退回内置语音。
+// 出错时抛出包含原因的 Error，面板会显示执行结果。
 
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'

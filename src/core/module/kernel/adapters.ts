@@ -1,7 +1,6 @@
-import { readManifest } from '../manifest.ts'
 import { scanUser, type ModuleDef, type ModuleRecord } from '../loader.ts'
 import type { createImporter } from '../importer.ts'
-import { isSchema } from '../../config/shape/schema.ts'
+import { isSchema, type SettingsField } from '../../config/shape/schema.ts'
 import { loadDefinition } from './definition.ts'
 import { normalizePluginEdit } from './settings.ts'
 import type { RawConfig } from '../../config/state/shared.ts'
@@ -14,7 +13,7 @@ function describe(def: ModuleDef, needsLoad: boolean) {
     platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : ['*'],
     reusable: Boolean(def.reusable),
     needsLoad,
-    fields: schema?.toSettings() ?? [],
+    fields: schema?.toSettings() ?? (def.settings as SettingsField[] | undefined) ?? [],
     validate: (settings: Record<string, unknown>) => schema?.validate(settings),
     normalize: (old: RawConfig, next: RawConfig) => normalizePluginEdit({ ...def, settings: schema?.toSettings() }, old, next),
   }
@@ -45,7 +44,7 @@ export function createAdapterCatalog(
         if (current.def.kind === 'adapter') packages.set(source.id, describe(current.def, false))
         continue
       }
-      const { manifest } = readManifest(source.dir, { id: source.id })
+      const { manifest } = source
       if (manifest?.kind === 'adapter')
         packages.set(source.id, describe({ ...manifest, id: source.id }, true))
     }

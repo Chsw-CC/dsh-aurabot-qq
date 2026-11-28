@@ -1,3 +1,3 @@
-export const portDefaults = { portStart: 5140, portEnd: 5149 }
+export { consoleNetworkDefaults as portDefaults } from '../../../src/core/config/listen.ts'
 
 export { validPortRange } from '../../../src/core/config/listen.ts'

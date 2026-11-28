@@ -1,5 +1,6 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { AdapterHandle } from '../../../src/types/adapter/adapter.ts'
+import { consoleNetwork } from '../../../src/core/config/listen.ts'
 import { satoriAdapter } from '../../adapters/index.ts'
 import { createSandboxServer, type SandboxServerOptions } from './server.ts'
 
@@ -11,10 +12,21 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = settings.platform || 'sandbox'
-  const server = createSandboxServer({ ...settings, log: message => ctx.logger.info(message) })
+  const server = createSandboxServer({ ...settings, ...consoleNetwork(ctx.root.config.consoleNetwork), log: message => ctx.logger.info(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''
+  let removeStatus: (() => void) | undefined
+  const syncStatus = () => {
+    const commandsOff = ctx.root.config.modules?.commands?.enabled === false || ctx.root.config.ext?.commands?.registerCommands === false
+    if (!commandsOff) { removeStatus?.(); removeStatus = undefined }
+    else if (!removeStatus) removeStatus = ctx.platform(platform).command('status').description('查看沙盒连接状态').action(({ session }) => {
+      if (session.bot.selfId !== (settings.selfId || 'sandbox-bot')) return
+      return session.send('沙盒机器人在线 · ' + platform)
+    })
+  }
+  syncStatus()
+  ctx.on('config', syncStatus)
   async function start() {
     await server.start()
     if (disposed) return
@@ -31,7 +43,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
   })
   ctx.server.get('/sandbox/status', () => ({
     ok: !error, error, running: server.running, url: server.url, endpoint: server.url, platform,
-    connected: adapter?.bot.status === 'online',
+    connected: adapter?.bot.status === 'online', botId: adapter?.bot.id,
   }))
   return {
     server, ready,

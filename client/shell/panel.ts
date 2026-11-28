@@ -399,8 +399,8 @@ function AurabotPage() {
   // 哪些模块单独占一页：自己写的模块有设置或面板就各占一页；内置模块只在声明了 panel 时单独占一页
   // （设置照样在内置标签页里改）。为什么允许内置模块带面板：面板只按「有没有声明 panel」判断，
   // 内置模块自己写了 panel.js 也应该能显示，不然那文件永远没入口。
-  const hasUi = (m) => !hasBuiltinPage(m.id) && (m.running === 'user' && !m.builtin
-    ? Boolean((m.settings || []).length || m.panel)
+  const hasUi = (m) => !hasBuiltinPage(m.id) && ((m.running === 'user' || (m.hasUser && !m.enabled)) && !m.builtin
+    ? Boolean(m.settings?.some(field => !field.hidden) || m.panel)
     : m.running === 'builtin' && Boolean(m.panel))
   // 写了 tab 的模块嵌进那个内置标签页；没写（或写的页不存在）的单独一页
   const tabOf = (m) => {
@@ -429,7 +429,7 @@ function AurabotPage() {
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['model', 'modelConfirmed', 'chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['model', 'modelConfirmed', 'commandPrefixes', 'consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线

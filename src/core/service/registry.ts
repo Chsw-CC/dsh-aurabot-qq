@@ -10,6 +10,24 @@ export class ServiceError extends Error {
 
 export class ServiceRegistry {
   private readonly table = new Map<string, { impl: object; provider: string }>()
+  private readonly overrides = new Map<string, { impl: object; view: object }>()
+
+  setOverride(name: string, service: object | null) {
+    const before = this.has(name)
+    if (service && this.overrides.get(name)?.impl === service) return
+    if (service) {
+      const view = new Proxy(service, { get: (target, prop, receiver) => {
+        if (Reflect.has(target, prop)) return Reflect.get(target, prop, receiver)
+        const base = this.table.get(name)?.impl
+        const value = base && Reflect.get(base, prop)
+        return typeof value === 'function' ? value.bind(base) : value
+      } })
+      this.overrides.set(name, { impl: service, view })
+    } else this.overrides.delete(name)
+    const present = this.has(name)
+    if (before !== present) for (const listener of this.listeners) listener(name, present)
+  }
+
   private readonly listeners = new Set<(name: string, present: boolean) => void>()
 
   onChange(listener: (name: string, present: boolean) => void) {
@@ -24,19 +42,19 @@ export class ServiceRegistry {
     if (current) throw new ServiceError(key, false, `服务「${key}」已由「${current.provider}」提供，「${provider}」无法重复注册`)
     const item = { impl, provider }
     this.table.set(key, item)
-    for (const fn of this.listeners) fn(key, true)
+    if (!this.overrides.has(key)) for (const fn of this.listeners) fn(key, true)
     return () => {
       if (this.table.get(key) !== item) return
       this.table.delete(key)
-      for (const fn of this.listeners) fn(key, false)
+      if (!this.overrides.has(key)) for (const fn of this.listeners) fn(key, false)
     }
   }
 
   get<T = any>(name: string): T | null {
-    return (this.table.get(name)?.impl as T) ?? null
+    return (this.overrides.get(name)?.view ?? this.table.get(name)?.impl ?? null) as T | null
   }
 
-  has(name: string) { return this.table.has(name) }
+  has(name: string) { return this.overrides.has(name) || this.table.has(name) }
 
   require<T = any>(name: string): T {
     const value = this.get<T>(name)
@@ -44,5 +62,5 @@ export class ServiceRegistry {
     return value
   }
 
-  names(): string[] { return [...this.table.keys()].sort() }
+  names(): string[] { return [...new Set([...this.table.keys(), ...this.overrides.keys()])].sort() }
 }

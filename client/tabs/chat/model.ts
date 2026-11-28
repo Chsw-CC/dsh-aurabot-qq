@@ -23,7 +23,7 @@ function ChatModels({ draft, setDraft, list }) {
   const key = (m) => m.provider + '::' + m.model
   const val = (s) => (s && s.provider && s.model ? s.provider + '::' + s.model : '')
   const toSel = (v) => { const [p, ...m] = v.split('::'); return v ? { provider: p, model: m.join('::'), reasoningEffort: '' } : { provider: '', model: '', reasoningEffort: '' } }
-  const base = [{ value: '', label: '跟随全局模型', desc: '上面「聊天用的模型」' }].concat((list || []).map((m) => ({ value: key(m), label: m.name, desc: m.provider, group: m.provider })))
+  const base = [{ value: '', label: '跟随全局模型', desc: '使用全局设置中的模型' }].concat((list || []).map((m) => ({ value: key(m), label: m.name, desc: m.provider, group: m.provider })))
   const optsFor = (v) => (v && !base.some((o) => o.value === v) ? base.concat([{ value: v, label: v.split('::').slice(1).join('::'), desc: '（DSH 里没找到）' }]) : base)
   const setCm = (patch) => setDraft(setPath(draft, 'chatModels', { ...cm, ...patch }))
   const rows = [['private', cm.privates || {}], ['group', cm.groups || {}]].flatMap(([kind, m]) => Object.entries(m).map(([id, sel]) => ({ kind, id, sel })))
@@ -62,7 +62,7 @@ function ChatModels({ draft, setDraft, list }) {
     else delete cur[cid]
     setDraft(setPath(draft, 'chatEfforts', cur))
   }
-  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '顺序：这个私聊 > 这个群 > 所有私聊 / 所有群的默认 > 上面的全局模型。没选的一级就用下一级；选的模型在 DSH 里找不到时也自动退回。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
+  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '单独会话的设置优先，其次是对应的私聊或群聊默认值，最后使用全局设置中的模型。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
     h(Row, { label: '私聊默认模型' }, h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v) }) })),
     h(Row, { label: '群聊默认模型' }, h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v) }) })),
     h('div', { style: { marginTop: 8 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）')),
@@ -79,7 +79,7 @@ function ChatModels({ draft, setDraft, list }) {
         h(Btn, { small: true, disabled: !add.id || !add.sel, onClick: addRow }, '添加'))) : null)
 }
 
-function Model({ st, draft, setDraft, toast, save, go }) {
+export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
   const [list, setList] = useState(null)
   const [ping, setPing] = useState({})
   useEffect(() => { getCached('/models').then((r) => setList(r.list || [])) }, [])
@@ -109,7 +109,6 @@ function Model({ st, draft, setDraft, toast, save, go }) {
       h('div', { className: 'ab-flex' }, h(Btn, { kind: 'primary', onClick: async () => {
         if (await save({ ...draft, modelConfirmed: true })) go('bots')
       } }, '保存模型并接入机器人')) : null,
-    h(ChatModels, { draft, setDraft, list }),
     h(Card, { title: '可用的模型', desc: '点「测速」会真的问一次模型（花一点点额度），看它回一句话要多久。' },
       list === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : list.length === 0 ? h(Empty, { text: 'DSH 没有列出模型' }) :
         h('table', { className: 'ab-table' }, h('tbody', null, list.map((m) => h('tr', { key: key(m) },
@@ -118,6 +117,12 @@ function Model({ st, draft, setDraft, toast, save, go }) {
           h('td', { style: { textAlign: 'right' } }, h(Btn, { small: true, kind: 'ghost', onClick: () => test(m) }, '测速'), h(Btn, { small: true, kind: 'ghost', onClick: () => { setDraft(setPath(setPath(draft, 'model.provider', m.provider), 'model.model', m.model)); toast('选好了，记得保存') } }, '用这个')))))),
     ),
   )
+}
+
+function Model({ draft, setDraft }) {
+  const [list, setList] = useState([])
+  useEffect(() => { getCached('/models').then(r => setList(r.list || [])) }, [])
+  return h(ChatModels, { draft, setDraft, list })
 }
 
 /** 语音条变声：用「翻唱」页导入的 RVC 音色模型（TTS 后接一层 RVC）。

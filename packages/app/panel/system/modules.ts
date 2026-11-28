@@ -1,3 +1,4 @@
+import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
 import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
@@ -96,6 +97,28 @@ export function registerModuleRoutes({
         { id: 'custom', label: '自定义', url: '', note: '自建索引 / ghproxy 中转 / 内网部署' },
       ],
     }
+  })
+  route('/modules/reset-settings', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const { id, instance } = await readBody(req)
+    const mod = mods.status().find(m => m.id === id)
+    if (!mod) return { ok: false, message: '找不到这个插件' }
+    const cfg = getConfig(), own = cfg.ext[id] || {}, instances = Array.isArray(own.instances) ? own.instances : []
+    const next = { ...cfg, ext: { ...cfg.ext } }
+    if (instance) {
+      if (!instances.some(row => row.id === instance)) return { ok: false, message: '找不到这个实例' }
+      next.ext[id] = { ...own, instances: instances.map(row => row.id === instance ? { ...row, config: {} } : row) }
+    } else {
+      next.ext[id] = { ...(mod.defaults || {}), ...(instances.length && { instances }), ...(typeof own.enabled === 'boolean' && { enabled: own.enabled }) }
+      const sections = { voice: ['voice'], imagegen: ['imageGen'], video: ['video'], stickers: ['stickers'], song: ['song'], mood: ['mood'], memory: ['memory'], chat: ['group','merge','chat','chatRooms'] }
+      if (mod.builtin) for (const key of sections[id] || []) {
+        next[key] = structuredClone(DEFAULTS[key])
+        if (typeof cfg[key]?.enabled === 'boolean') next[key].enabled = cfg[key].enabled
+      }
+    }
+    setConfig(next)
+    await mods.sync()
+    return { ok: true }
   })
   route('/modules/reload', async (req) => {
     const id = String((await readBody(req)).id || '')

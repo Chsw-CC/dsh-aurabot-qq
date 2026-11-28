@@ -4,7 +4,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
+import type { SettingsField } from '../config/shape/schema.ts'
+
 export interface ModuleManifest {
+  settings: SettingsField[]
   /** 对外 ID：平铺模块就是包名，装了 scope 的是 `owner/name` */
   id: string
   /** 收录地址里的作者 */
@@ -121,6 +124,11 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       api: Number(aurabot.api ?? 2) || 2,
       requires: strings(aurabot.requires),
       inject: strings(aurabot.inject),
+      settings: Array.isArray(aurabot.settings) ? aurabot.settings.filter((field) =>
+        typeof field?.key === 'string' && /^[\w-]+$/.test(field.key) &&
+        !['constructor', 'prototype', '__proto__'].includes(field.key) &&
+        ['text', 'textarea', 'number', 'boolean', 'select', 'password', 'object', 'array'].includes(field.type),
+      ) : [],
       panel: str(aurabot.panel, str(pkg.dsh?.client?.panel, DEFAULT_PANEL)),
       reloadOnConfig: aurabot.reloadOnConfig === true,
       entry,

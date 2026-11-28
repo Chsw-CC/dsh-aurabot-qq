@@ -3,7 +3,7 @@ import { h } from '../../../src/core/message/element/element.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { Element } from '../../../src/types/core/element.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { readAudio } from './audio.ts'
+import { readAudio } from '../../../src/core/message/media/audio-input.ts'
 import { asrConfigured, transcribeAudio } from './cloud.ts'
 import { createRecognizer, type VoiceInput } from './recognize.ts'
 

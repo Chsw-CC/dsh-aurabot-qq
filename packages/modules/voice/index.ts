@@ -56,10 +56,9 @@ export function apply(ctx, config) {
 
   async function speak(text, voice = ctx.root.config.voice, { useLocal = true } : SpeakOptions = {}) {
     if (useLocal && local.active('tts')) {
-      try {
-        const file = fileOf(await local.call('tts', { text }))
-        if (file && existsSync(file)) return { file, engine: 'local' }
-      } catch (error) {}
+      const file = fileOf(await local.call('tts', { text }))
+      if (!file || !existsSync(file)) throw Error('本地语音脚本没有返回音频文件')
+      return { file, engine: 'local' }
     }
     if (voice.engine === 'fish-free' && !voice.fishApiKey) {
       const fishApiKey = await fishPrimary(voice, () => ctx.harness?.get?.('credentials'))
@@ -75,7 +74,7 @@ export function apply(ctx, config) {
     try { return normalize(mergeFromPanel(saved, { voice: body.voice })).voice } catch (error) { return saved.voice }
   }
 
-  const songVoice = createSongVoice({ getConfig: ctx.root.read, getSong: () => ctx.get('song'), dataDir: ctx.dataDir, log: ctx.logger })
+  const songVoice = createSongVoice({ getConfig: ctx.root.read, getSong: () => ctx.get('convertSpeech') || ctx.get('sing'), dataDir: ctx.dataDir, log: ctx.logger })
   voiceConverters.push(songVoice)
   ctx.effect(() => {
     const i = voiceConverters.indexOf(songVoice)
@@ -108,7 +107,7 @@ export function apply(ctx, config) {
     const voice = voiceFromBody(b)
     const asr = ctx.get('asr')
     if (!asr?.active()) return { ok: false, message: '请先启用语音识别插件' }
-    if (!asr.configured(voice)) return { ok: false, message: '没配置云端识别（面板「语音 → 听语音」里选一个）' }
+    if (!asr.configured?.(voice)) return { ok: false, message: '没配置云端识别（面板「语音 → 听语音」里选一个）' }
     const text = String(b.text || '今天想吃白米饭')
     let file
     try {

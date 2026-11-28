@@ -113,8 +113,8 @@ function NavBar({ tabs, cur, go, mark, footer = null }) {
         const first = pinned[0] || groups[0]?.pages[0]
         if (event.key === 'Enter' && first) select(first)
       } }),
+    h('div', { className: 'ab-pinned' }, pinned.filter(p => p.id === 'global').map(item)),
     h('div', { className: 'ab-tree' },
-      pinned.length ? h('div', { className: 'ab-pinned' }, pinned.map(item)) : null,
       groups.map(group => {
         const active = group.pages.some((page) => page.id === cur.id)
         const open = Boolean(needle) || !folded.includes(group.id)
@@ -126,7 +126,8 @@ function NavBar({ tabs, cur, go, mark, footer = null }) {
               group.pages.map(item))))
       }),
       groups.length || pinned.length ? null : h('p', { role: 'status' }, '没有匹配的页面')),
-    footer ? h('div', { className: 'ab-nav-foot' }, footer) : null)
+    footer ? h('div', { className: 'ab-nav-foot' }, footer) : null,
+    h('div', { className: 'ab-about-foot' }, pinned.filter(p => p.id === 'about').map(item)))
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, navigation)
   return h('div', { className: 'ab-menu-bar' },
     h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: open }, navIcon('M4 6h16M4 12h11M4 18h16')),

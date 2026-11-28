@@ -1,3 +1,4 @@
+import { ResetSettings } from '../../core/ui/reset-settings.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath } from '../../core/ui/format.ts'
@@ -56,7 +57,7 @@ function Overview({ st, toast, go }) {
   const connected = accounts.filter(row => row.stage === 'connected')
   const hasOwner = connected.some(row => cfg.owners?.some(owner => owner.platform === row.platform && (!owner.botId || owner.botId === row.id)))
   const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
-  const setup = !modelReady ? { label: '选择聊天模型', tab: 'model' } : !connected.length ? { label: '添加或连接机器人', tab: 'bots' } : { label: '绑定主人 ID', tab: 'bots' }
+  const setup = !modelReady ? { label: '选择聊天模型', tab: 'global' } : !connected.length ? { label: '添加或连接机器人', tab: 'bots' } : { label: '绑定主人 ID', tab: 'bots' }
   const quick = (p, body = {}) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
   return h('div', { className: 'ab-grid' },
     (!modelReady || !hasOwner) && h(Card, { title: '开始使用', desc: '先选择聊天模型，再登录机器人，最后绑定主人 ID。',
@@ -120,7 +121,7 @@ const MANAGE_FEATURES = [
   { key: 'autotelic', label: '自驱引擎（实验）', desc: '观察→回味→决策→行动→沉淀，v5 重写，实验性功能。', tab: 'autotelic', flag: 'ext.autotelic.enabled', cli: 'autotelic' },
 ]
 
-function Manage({ st, boot, toast, go, onModuleChange }) {
+function Manage({ st, boot, toast, go, onModuleChange, reload }) {
   const mods = (boot && boot.modules) || st.modules || []
   // 启用/停用沿用现有保存流程：成功才用回执里的模块表刷新导航，失败就地提示
   const [pending, setPending] = useState({})
@@ -175,6 +176,7 @@ function Manage({ st, boot, toast, go, onModuleChange }) {
       onChange: (v) => setEnabled(ms[0].id, v, kind),
       title: '启用 / 停用这个功能',
     })) : null),
+  ms.length ? h(ResetSettings, { id: ms[0].id, toast, reload }) : null,
   h('div', { className: 'ab-manage-desc' }, f.desc),
   reason ? h('div', { className: 'ab-note warn ab-manage-reason' }, reason) : null,
   h('div', { className: 'ab-manage-acts' },

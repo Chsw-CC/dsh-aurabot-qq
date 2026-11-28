@@ -1,5 +1,4 @@
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
-import { portDefaults, validPortRange } from '../../../modules/sandbox/ports.ts'
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-filter.ts'
@@ -38,10 +37,6 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
     if (body?.consoleNetwork) {
       try { consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork }) }
       catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
-    }
-    if (body?.ext?.sandbox) {
-      const network = { ...portDefaults, ...getConfig().ext?.sandbox, ...body.ext.sandbox }
-      if (!validPortRange(network.portStart, network.portEnd)) return saveEnvelope({ ok: false, message: '端口范围须在 1 至 65535 之间，且至少包含 10 个端口。' })
     }
     // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
     // 只检查新版面板显式附带的基线，旧版和模块的局部保存维持原约定。
@@ -130,6 +125,7 @@ export function registerConfigRoutes({ bootId, http, getConfig, setConfig, mods,
       `设置已保存｜总开关 ${getConfig().enabled ? '开' : '关'}｜调试 ${getConfig().debug ? '开' : '关'}`,
     )
     await mods.sync().catch(() => {})
+    if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork) && getConfig().modules.sandbox?.enabled !== false) await mods.reload('sandbox')
     // 模块启停 / 生图开关变化后工具清单可能变了：已挂载的会话重新挂一遍
     try {
       hub.remountAll?.('设置已保存')

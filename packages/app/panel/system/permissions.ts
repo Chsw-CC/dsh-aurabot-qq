@@ -17,6 +17,25 @@ export function registerPermissionRoutes({ http, logger, pipeline, getConfig, se
     }
   })
 
+  route('/persona/targets', async req => {
+    const { platform, botId } = query(req)
+    const known = directory.list('channels', platform, botId || '', '', 100, 0).rows
+    const rows = new Map(known.filter(row => row.kind !== 'private').map(row => [row.kind + ':' + row.id, { id: row.id, kind: row.kind, name: row.alias || row.name || row.id }]))
+    for (const user of directory.list('users', platform, botId || '', '', 100, 0).rows)
+      rows.set('private:' + user.id, { kind: 'private', id: user.id, name: user.alias || user.name || user.id })
+    const online = bots.list().filter(b => b.platform === platform && (!botId || b.id === botId) && b.status === 'online')
+    await Promise.all(online.map(async b => {
+      const [friends, guilds] = await Promise.all([b.getFriendList().catch(() => []), b.getGuildList().catch(() => [])])
+      for (const f of friends) rows.set('private:' + f.id, { kind: 'private', id: f.id, name: f.name || f.id })
+      for (const g of guilds.slice(0, 50)) {
+        const channels = await b.getChannelList(g.id).catch(() => [])
+        const texts = channels.filter(c => c.type === 'text')
+        if (!texts.length) rows.set('group:' + g.id, { kind: 'group', id: g.id, name: g.name || g.id })
+        for (const c of texts) rows.set('group:' + c.id, { kind: 'group', id: c.id, name: c.name || c.id })
+      }
+    }))
+    return { ok: true, rows: [...rows.values()] }
+  })
   route('/commands', async () => ({ ok: true, list: pipeline.list() }))
   route('/permissions/catalog', async () => ({ ok: true, list: privatePermissionCatalog(pipeline.list()) }))
   route('/permissions/subject', async (req) => {

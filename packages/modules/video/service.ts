@@ -22,7 +22,7 @@ export function videoService(ctx: PluginContext) {
       const args = { prompt, seconds: Math.max(4, Math.min(15, Math.round(Number(options.seconds) || 5))),
         image: frame ? 'data:' + mime + ';base64,' + frame.toString('base64') : '' }
       const remote = { ...args, cfg, log: ctx.logger, timeoutMs: Math.max(1, Number(cfg.local?.videoTimeoutMin) || 20) * 60000, signal: lifetime.signal }
-      const provider = cfg.video?.provider
+      const provider = local?.active('video') ? 'local' : cfg.video?.provider
       const file = provider === 'minimax' ? await minimaxGenerate(remote) :
         provider === 'custom' ? await customGenerate(remote) : videoFile(await local.call('video', args))
       lifetime.signal.throwIfAborted()

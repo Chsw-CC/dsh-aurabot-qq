@@ -426,7 +426,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.memberFilter = normalizeMemberFilter(c.memberFilter)
   delete (c as RawConfig).titleFilter
   g.burstMax = num(g.burstMax, 8, 1, BIG)
-  g.engagedMax = num(g.engagedMax, 6, 0, BIG)
+  g.engagedMax = num(g.engagedMax, 6, 0, 10)
   g.burstWindowSec = num(g.burstWindowSec, 120, 1, BIG)
   if (c.voice.keyPools) c.voice.keyPools = normalizePools(c.voice.keyPools)
   c.voice.fishApiKey = String(c.voice.fishApiKey || '').trim()

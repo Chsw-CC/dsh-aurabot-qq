@@ -97,12 +97,13 @@ export function createApi(deps: ApiDeps) {
     const def = rec.def
     const config = pluginSettings(def, rec.instance, () => getConfig().ext?.[id] ?? {}, message =>
       mlog.warn(`模块「${rec.key}」配置无效，沿用上次有效配置或默认值：${message}`))
-    const setModuleConfig = writable('setConfig', (patch) => setConfig(typeof patch === 'function' ? patch(getConfig()) : deepMerge(getConfig(), patch)))
+    const canUpdateConfig = () => active() || Boolean(rec.cleaning && !live.has(rec.key))
+    const setModuleConfig = writable('setConfig', (patch) => setConfig(typeof patch === 'function' ? patch(getConfig()) : deepMerge(getConfig(), patch)), canUpdateConfig)
     // 兼容在同步收尾里恢复设置的模块；迟到的回调和旧实例不能再写。
     const setCoreConfig = writable('core.setConfig', (patch) => {
       if (!isObj(patch)) throw new TypeError('core.setConfig 需要配置对象')
       return setConfig(deepMerge(getConfig(), patch))
-    }, () => active() || (rec.cleaning && !live.has(rec.key)))
+    }, canUpdateConfig)
     // 模块拿到的 core：hub 换成「宿主按模块身份封装」的白名单副本（三审 原型链斩断，
     // 模块摸不到原始 runSubagentTurn / subagentFor）；core 本体用 Proxy 转发，
     // getPrototypeOf 也掐断，防 getPrototypeOf(api.core).hub 绕回原始入口。

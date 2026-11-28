@@ -400,7 +400,7 @@ function Voice({ st, draft, setDraft, toast, reload, configure }) {
       h('div', { style: { margin: '4px 0 12px' } }, h(VoiceEngineChoices, {
         options: engineOptions,
         value: draft.voice.engine,
-        active: st && st.config && st.config.voice ? st.config.voice.engine : '',
+        active: draft.voice.enabled !== false && st?.config?.voice?.enabled !== false && st?.config?.voice ? st.config.voice.engine : '',
         onChange: (v) => setDraft(setPath(draft, 'voice.engine', v)),
         toast,
       })),

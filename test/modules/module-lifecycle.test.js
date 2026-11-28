@@ -44,7 +44,8 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
     warnings,
     config: () => cfg,
     setConfig: (next) => { cfg = next },
-    write(id, code) {
+    write(id, code, enabled = true) {
+      if (enabled) cfg = { ...cfg, modules: { ...cfg.modules, [id]: { ...cfg.modules[id], enabled: true } } }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, 'index.mjs'), code)
@@ -63,6 +64,31 @@ function gate(t) {
   t.after(() => { release(); delete globalThis[key] })
   return { state, entered, release, source: 'globalThis[' + JSON.stringify(key) + ']' }
 }
+
+test('未启用的社区模块不会执行入口，启停再启后路由恢复', async t => {
+  const f = fixture(t)
+  const g = gate(t)
+  const id = 'switchable'
+  const route = '/aurabot/api/ext/switchable/probe'
+  f.write(id, `
+    const gate = ${g.source}
+    gate.events++
+    export const name = 'switchable'
+    export function apply(ctx) {
+      gate.setups++
+      ctx.server.get('/probe', () => ({ ok: true }))
+    }
+  `, false)
+  await f.modules.boot()
+  assert.equal(g.state.events, 0)
+  assert.equal(f.modules.hasRoute(route), false)
+  for (const enabled of [true, false, true]) {
+    f.setConfig({ ...f.config(), modules: { [id]: { enabled } } })
+    await f.modules.sync()
+    assert.equal(f.modules.hasRoute(route), enabled)
+  }
+  assert.equal(g.state.setups, 2)
+})
 
 test('boot 已完成后，在途用户模块 import 不会在卸载后启动', async (t) => {
   const f = fixture(t)
@@ -186,19 +212,19 @@ test('异步 setup 停止后，迟到的写操作不能发送消息或修改配�
   })
 })
 
-test('运行和同步收尾的 core.setConfig 合并配置，迟到的回调不得再写', async (t) => {
+test('运行和同步收尾的 ctx.root.update 合并配置，迟到的回调不得再写', async (t) => {
   const core = { hub: { subagentFor: () => {} }, setConfig: (next) => f.setConfig(next) }
   const f = fixture(t, { core })
   const initial = {
-    ...f.config(), owners: [{ platform: 'qq', userId: '10000002' }], enabled: true, setupDone: true, voice: { enabled: true, speed: 1.2 },
+    ...f.config(), modules: { 'config-writer': { enabled: true } }, owners: [{ platform: 'qq', userId: '10000002' }], enabled: true, setupDone: true, voice: { enabled: true, speed: 1.2 },
   }
   f.setConfig(initial)
   f.write('config-writer', `
     export const name = 'config-writer'
       export function apply(api) {
-      api.host.setConfig({ voice: { enabled: false } })
-      api.effect(() => api.host.setConfig({ voice: { enabled: true } }))
-      return { write: () => api.host.setConfig({ voice: { speed: 0.5 } }) }
+      api.root.update({ voice: { enabled: false } })
+      api.effect(() => api.root.update({ voice: { enabled: true } }))
+      return { write: () => api.root.update({ voice: { speed: 0.5 } }) }
     }
   `)
   await f.modules.boot()
@@ -208,7 +234,7 @@ test('运行和同步收尾的 core.setConfig 合并配置，迟到的回调不�
   const lateWrite = f.modules.use('config-writer').write
   assert.equal(f.modules.stop('config-writer'), true)
   assert.deepEqual(f.config(), initial)
-  assert.throws(lateWrite, /已停止，不能调用 core.setConfig/)
+  assert.throws(lateWrite, /已停止，不能调用 setConfig/)
   assert.deepEqual(f.config(), initial)
 })
 
@@ -292,7 +318,7 @@ test('导入途中配置变化，不按旧快照关闭后面的内置模块', as
     export const name = 'slow-import'
       export function apply() { return {} }
   `)
-  f.setConfig({ ...f.config(), modules: { 'builtin-late': { enabled: false } } })
+  f.setConfig({ ...f.config(), modules: { ...f.config().modules, 'builtin-late': { enabled: false } } })
   const syncing = f.modules.sync()
   t.after(async () => { g.release(); await syncing })
   await bounded(g.entered)

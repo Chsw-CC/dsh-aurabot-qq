@@ -1,7 +1,7 @@
 import { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
-import { SchemaField } from '../system/schema-field.ts'
+import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
 const STATUS_TEXT: Record<string, string> = { online: '在线', offline: '离线', connecting: '连接中', registered: '已注册', error: '出错', waiting: '等待连接' }
 const STATUS_DOT: Record<string, string> = { online: 'ok', connecting: 'warn', waiting: 'warn', error: 'err' }
@@ -48,7 +48,6 @@ function ConnectForm({ adapters, owners, toast, onDone }) {
   }, [adapterId, listed?.needsLoad])
   const fixed = adapter && !adapter.platforms.includes('*') ? adapter.platforms : null
   const [platform, setPlatform] = useState('')
-  const [instance, setInstance] = useState('')
   const [settings, setSettings] = useState({} as Record<string, unknown>)
   const [state, setState] = useState(null as { instance: string; platform: string } | null)
   useEffect(() => {
@@ -59,17 +58,16 @@ function ConnectForm({ adapters, owners, toast, onDone }) {
   if (listed && !adapter) return h('div', { role: 'status' }, failure || '正在读取适配器…')
   if (!adapter) return h('div', { className: 'ab-muted ab-small' }, '还没装平台适配器。去「模块市场」装一个，比如 Telegram 或 OneBot。')
   const current = platform.trim()
-  const fields = adapter.fields.filter((f) => !f.hidden && f.key !== 'platform')
+  const fields = adapter.fields.filter((f) => fieldVisible(f, settings) && f.key !== 'platform')
   const missing = fields.filter((f) => f.required && !String(settings[f.key] ?? '').trim()).map((f) => f.label || f.key)
   const submit = async () => {
     if (busy) return
     setBusy(true)
-    const r = await post('/panel/connect', { adapterId, platform: current, newAccount: true, instance: instance.trim(), settings })
+    const r = await post('/panel/connect', { adapterId, platform: current, newAccount: true, settings })
     setBusy(false)
     if (!r.ok) return toast(r.message || '没接上', 'err')
     setState({ instance: r.instance, platform: r.platform })
     toast('已保存，正在连接', 'ok')
-    setInstance('')
     setSettings(defaults(adapter.fields))
     onDone()
   }
@@ -81,8 +79,6 @@ function ConnectForm({ adapters, owners, toast, onDone }) {
       fixed
         ? h(Select, { value: platform, ariaLabel: '平台标识', options: fixed.map((p) => ({ value: p, label: p })), onChange: setPlatform })
         : h('input', { className: 'ab-input', 'aria-label': '平台标识', value: platform, placeholder: '例如 discord', onChange: (e) => setPlatform(e.target.value) })),
-    adapter.reusable ? h(Row, { label: '实例名', hint: '选填；同一适配器可添加多个账号，留空自动命名' },
-      h('input', { className: 'ab-input', 'aria-label': '实例名', value: instance, placeholder: 'second', onChange: (e) => setInstance(e.target.value) })) : null,
     fields.map((f) => h(Row, { key: f.key, label: f.label || f.key, hint: f.hint && f.hint !== f.label ? f.hint : undefined },
       h(SchemaField, { field: f, value: settings[f.key], saved: false, onChange: (v) => setSettings((s) => ({ ...s, [f.key]: v })) }))),
     h('div', { className: 'ab-flex', style: { marginTop: 12 } },

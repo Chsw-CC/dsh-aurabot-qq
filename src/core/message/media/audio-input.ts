@@ -3,9 +3,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { fetchImage } from '../../../src/core/net/index.ts'
-import { findFfmpeg } from '../../../src/core/message/media/img.ts'
-import { toMono16k } from '../../../src/core/message/media/wav.ts'
+import { fetchImage } from '../../net/index.ts'
+import { findFfmpeg } from './img.ts'
+import { toMono16k } from './wav.ts'
 
 export const maxBytes = 30 * 1024 * 1024
 

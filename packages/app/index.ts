@@ -25,7 +25,7 @@ import { registerBridgeRoutes } from './panel/platform/open-api.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
 import { readFileSync, mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import { ROOT as packageRoot } from '../../src/core/support/util/root.ts'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -38,6 +38,7 @@ import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
 import { checkAllowed } from '../../src/chat/policy/rules/access.ts'
 import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
+import { localMediaServices } from '../../src/local/services.ts'
 import { createLocal } from '../../src/local/index.ts'
 
 import { createSendEvents } from '../../src/core/bot/send-events.ts'
@@ -137,6 +138,7 @@ export function apply(ctx) {
     secrets()
     if (bridge && (before.bridge.dshTools !== cfg.bridge.dshTools || before.persona.current !== cfg.persona.current)) bridge.refresh()
     if (mods && (JSON.stringify(before.modules) !== JSON.stringify(cfg.modules) || before.safeMode !== cfg.safeMode)) mods.sync().catch(() => {})
+    if (mods && JSON.stringify(before.local) !== JSON.stringify(cfg.local)) refreshLocalServices()
     mods?.emit('config', cfg, before)
     // 声明了 reloadOnConfig 的模块：设置一改就重载，apply 里的 config 才是新的。
     mods?.reloadOnConfigChange(before.ext, cfg.ext, reconnect).catch(error => log.warn('刷新插件配置失败', error.message))
@@ -309,6 +311,11 @@ export function apply(ctx) {
   })
   mods = createModules({ ctx, core, deliverModule, chatLog: createPluginJournal(hub), getConfig, setConfig, logger, version: VERSION,
     builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'log-stream': logger, 'local-scripts': local } })
+  const mediaServices = localMediaServices(local, getConfig)
+  function refreshLocalServices() {
+    for (const { slot, name, service } of mediaServices) mods.services.setOverride(name, local.active(slot) ? service : null)
+  }
+  refreshLocalServices()
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
@@ -598,9 +605,9 @@ export function apply(ctx) {
     const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
     // 子进程起不来是以 error 事件抛的，没人听就是未捕获异常，会把 DSH 整个带走
     return new Promise((resolve) => {
-      const child = spawn(opener, [dir], { detached: true, stdio: 'ignore', windowsHide: true })
+      const child = spawn(opener, [resolvePath(dir)], { detached: true, stdio: 'ignore', windowsHide: false })
       child.once('error', (error) => resolve({ ok: false, message: `打不开文件夹：${dir}（${error.message}）` }))
-      child.once('spawn', () => { child.unref(); resolve({ ok: true, message: '打开了' }) })
+      child.once('spawn', () => { child.unref(); resolve({ ok: true, message: `已请求打开 ${dir}` }) })
     })
   }
   backup = registerBackups({ http, VERSION, getConfig, log, openFolder, isUnloaded: () => unloaded, setConfig })

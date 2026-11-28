@@ -644,6 +644,7 @@ interface SchemaField<T> {
   max(value: number): this
   role(value: string): this
   required(value?: boolean): this
+  visibleWhen(key: string): this
   hidden(value?: boolean): this
   deprecated(value?: boolean): this
   experimental(value?: boolean): this

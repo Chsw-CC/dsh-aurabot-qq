@@ -1,4 +1,5 @@
-import { SchemaField } from './schema-field.ts'
+import { ResetSettings } from '../../core/ui/reset-settings.ts'
+import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
 import { copy } from '../../core/ui/format.ts'
@@ -68,6 +69,7 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
     h('div', { className: 'side' },
       saving && h('span', { role: 'status', className: 'ab-muted ab-small' }, saving),
       h(Switch, { disabled: Boolean(saving), on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
+      h(ResetSettings, { id: m.id, toast, reload }),
       m.builtin && m.hasUser ? h('label', { className: 'ab-small ab-muted', style: { display: 'flex', alignItems: 'center', gap: 6 } }, '用内置的', h(Switch, { disabled: Boolean(saving), on: m.useBuiltin, onChange: (v) => setMod({ useBuiltin: v }) })) : null))
 }
 
@@ -427,7 +429,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
   }, [m.id, m.startedAt])
   if (err) return h('div', { className: 'ab-note err' }, '面板加载失败：' + err)
   if (!Comp) return h(Empty, { icon: '⏳', text: '加载中…' })
-  const save = async (patch) => { if (typeof saveOverride === 'function') return saveOverride(patch); const r = await post('/save', { ext: { [m.id]: patch } }); toast(r.ok === false ? r.message : '保存好了', r.ok === false ? 'err' : 'ok'); reload() }
+  const save = async (patch) => { if (typeof saveOverride === 'function') return saveOverride(patch); const r = await post('/save', { ext: { [m.id]: patch } }); if (r.ok === false) throw Error(r.message || '保存失败'); await reload(); return r }
   return h(PanelBoundary, null, h(Comp, { settings, draftSettings, setSettings, save, toast, reload }))
 }
 
@@ -437,17 +439,13 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, save
  * 一份代码多份配置：每个实例自己一套参数，宿主按 instances 逐个 apply。
  * 没填的字段沿用主配置——所以这里只在实例上写「和主配置不一样」的值。
  */
-function InstanceEditor({ m, settings: parent, instances, setInstances, toast }) {
-  const [name, setName] = useState('')
+function InstanceEditor({ m, settings: parent, instances, setInstances, toast, reload }) {
   const settings = m.settings || []
   const setOne = (index, patch) => setInstances(instances.map((item, i) => (i === index ? { ...item, ...patch } : item)))
   const patch = (index, key, value) => setOne(index, { config: { ...(instances[index].config || {}), [key]: value } })
   const add = () => {
-    const id = String(name || '').trim().toLowerCase()
-    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) return toast('实例名要字母或数字开头，只能用小写字母、数字、- 和 _', 'err')
-    if (instances.some((item) => String(item.id) === id)) return toast('这个实例名已经用了', 'err')
+    const id = 'bot-' + crypto.randomUUID().slice(0, 8)
     setInstances([...instances, { id, enabled: true, config: {} }])
-    setName('')
   }
   const field = (item, index, s) => h(SchemaField, {
     field: s, value: item.config?.[s.key] ?? (s.type === 'password' ? '' : parent[s.key]), saved: item.config?.[s.key + 'Set'],
@@ -459,12 +457,12 @@ function InstanceEditor({ m, settings: parent, instances, setInstances, toast })
         h('div', { className: 'ab-flex' },
           h('strong', null, '实例 · ' + item.id),
           h(Switch, { on: item.enabled !== false, onChange: (v) => setOne(index, { enabled: v }) }),
+          h(ResetSettings, { id: m.id, instance: item.id, toast, reload }),
           h(Btn, { small: true, kind: 'danger', onClick: () => setInstances(instances.filter((_, i) => i !== index)) }, '删除')),
-        settings.filter(s => !s.hidden).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(item, index, s))),
+        settings.filter(s => fieldVisible(s, { ...parent, ...item.config })).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(item, index, s))),
         settings.length ? h('div', { className: 'ab-small ab-muted' }, '普通字段沿用主配置，凭据由各实例单独保存。') : null))
       : h('div', { className: 'ab-small ab-muted' }, '还没有额外实例。上面那份是主实例；要同时跑第二个账号，就在下面加一个实例。'),
     h('div', { className: 'ab-flex', style: { marginTop: 8 } },
-      h('input', { className: 'ab-input', value: name, placeholder: '新实例名，比如 second', onChange: (e) => setName(e.target.value) }),
       h(Btn, { small: true, onClick: add }, '添加实例')))
 }
 
@@ -482,11 +480,12 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded }) {
     onChange: value => setSettings({ [s.key]: value }),
   })
   return h('div', { className: 'ab-grid' },
-    ((m.settings || []).length || (m.errors || []).length || !m.panel) ? h(Card, { title: m.name, desc: m.description, right: h('span', { className: 'ab-badge mine' }, embedded ? '扩展模块 · ' + m.id : m.id) },
-      (m.settings || []).filter(s => !s.hidden).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(s))),
+    ((m.settings || []).some(s => fieldVisible(s, draftSettings)) || (m.errors || []).length || !m.panel) ? h(Card, { title: m.name, desc: m.description, right: h('span', { className: 'ab-badge mine' }, embedded ? '扩展模块 · ' + m.id : m.id) },
+      (m.settings || []).filter(s => fieldVisible(s, draftSettings)).map((s) => h(Row, { key: s.key, label: s.label || s.key, hint: s.hint }, field(s))),
       (m.settings || []).length ? h('div', { className: 'ab-small ab-muted' }, '改完点下面的「保存设置」。') : null,
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
-    m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast }) : null,
+    m.reusable ? h(InstanceEditor, { m, settings: draftSettings, instances, setInstances, toast, reload }) : null,
+    h(ResetSettings, { id: m.id, toast, reload }),
     m.panel ? h(ExtPanel, { m, settings, draftSettings, setSettings, toast, reload }) : null)
 }
 

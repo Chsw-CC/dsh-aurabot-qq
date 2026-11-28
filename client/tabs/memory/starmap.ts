@@ -3,13 +3,13 @@ import { get } from '../../core/api/api.ts'
 import { Btn, Card, h, usePersisted } from '../../core/ui/ui.ts'
 
 const SM_REGION = {
-  person: { label: '人物', color: '#6ee7ff' },
-  event: { label: '经历', color: '#ff9ecd' },
-  core: { label: '核心', color: '#ffd166' },
+  person: { label: '人物', color: '#378b9f' },
+  event: { label: '经历', color: '#bf658b' },
+  core: { label: '核心', color: '#9461ac' },
   // 深色底上原色太淡（#a9bcd8 / #5b6678 / #8b93a7 几乎融进背景），统一提亮
-  knowledge: { label: '知识', color: '#7fb2f0' },
-  outdated: { label: '已过时', color: '#8a97ab' },
-  archived: { label: '已归档', color: '#a9b6cb' },
+  knowledge: { label: '知识', color: '#6279b4' },
+  outdated: { label: '已过时', color: '#78727d' },
+  archived: { label: '已归档', color: '#817789' },
 }
 
 const SM_TIER_LABEL = { short: '临时', long: '长期', core: '永久' }
@@ -94,7 +94,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     bgCanvas.width = W
     bgCanvas.height = H
     const bg = bgCanvas.getContext('2d')
-    bg.fillStyle = '#050a14'
+    bg.fillStyle = '#f5f1fa'
     bg.fillRect(0, 0, W, H)
     for (const [x, y, r, cr, cg, cb, alpha] of [[0.3, 0.28, 0.55, 72, 98, 210, 0.18], [0.74, 0.2, 0.4, 132, 74, 186, 0.12], [0.58, 0.8, 0.6, 40, 112, 168, 0.1]]) {
       const g = bg.createRadialGradient(x * W, y * H, 0, x * W, y * H, r * Math.min(W, H))
@@ -273,13 +273,13 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
       gc.fill()
     }
     gc.globalAlpha = 0.7
-    gc.fillStyle = '#ffd166'
+    gc.fillStyle = '#9461ac'
     gc.beginPath()
     gc.arc(W / 2, H / 2, Math.max(10, Math.min(W, H) * 0.025), 0, Math.PI * 2)
     gc.fill()
     gc.globalAlpha = 1
     ctx.save()
-    ctx.globalCompositeOperation = 'lighter'
+    ctx.globalCompositeOperation = 'source-over'
     ctx.globalAlpha = 0.85
     ctx.filter = 'blur(6px)'
     ctx.drawImage(glowCanvas, 0, 0, W, H)
@@ -310,7 +310,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     ctx.stroke()
     if (rr > 4) {
       ctx.globalAlpha = groupActive ? 0.26 + 0.24 * p.t : (fading ? 0.12 : archived ? 0.06 : 0.05) + 0.1 * p.t
-      ctx.strokeStyle = groupActive ? '#ffd166' : fading ? '#ffbe7a' : archived ? '#8b93a7' : `rgb(${tint})`
+      ctx.strokeStyle = groupActive ? '#9461ac' : fading ? '#ffbe7a' : archived ? '#8b93a7' : `rgb(${tint})`
       ctx.lineWidth = groupActive ? 1.8 : 1
       ctx.setLineDash(fading || archived ? [5, 5] : [])
       ctx.beginPath()
@@ -349,7 +349,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     ctx.arc(p.x, p.y, coreR, 0, Math.PI * 2)
     ctx.fill()
     ctx.globalAlpha = 0.95 * p.t
-    ctx.fillStyle = '#fff8e6'
+    ctx.fillStyle = '#6e497e'
     ctx.beginPath()
     ctx.arc(p.x, p.y, coreR * 0.42, 0, Math.PI * 2)
     ctx.fill()
@@ -432,7 +432,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
       ctx.arc(p.x, p.y, rr * 1.35, 0, Math.PI * 2)
       ctx.fill()
       ctx.globalAlpha = (chosen ? 0.55 : groupActive ? 0.24 : 0.12) * childFade
-      ctx.strokeStyle = chosen ? '#ffd166' : `rgb(${tint})`
+      ctx.strokeStyle = chosen ? '#9461ac' : `rgb(${tint})`
       ctx.lineWidth = chosen ? 1.8 : 1
       ctx.beginPath()
       ctx.arc(p.x, p.y, rr, 0, Math.PI * 2)
@@ -560,7 +560,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     if (isFocus) {
       const len = r * 4 + 3
       ctx.globalAlpha = smClamp(0.3 * p.t, 0, 0.4)
-      ctx.strokeStyle = '#ffd166'
+      ctx.strokeStyle = '#9461ac'
       ctx.lineWidth = 0.9
       ctx.beginPath()
       ctx.moveTo(p.x - len, p.y)
@@ -571,7 +571,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     }
     if (isFocus || matched) {
       ctx.globalAlpha = (emphasized ? 0.95 : 0.8) * p.t
-      ctx.strokeStyle = '#ffd166'
+      ctx.strokeStyle = '#9461ac'
       ctx.lineWidth = emphasized ? 1.6 : 1.1
       ctx.beginPath()
       ctx.arc(p.x, p.y, r + (emphasized ? 5 : 4), 0, Math.PI * 2)
@@ -579,7 +579,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     } else if (tier === 'core') {
       // 永久记忆：金色常亮环，不随清晰度变暗。
       ctx.globalAlpha = 0.42 * p.t
-      ctx.strokeStyle = '#ffd166'
+      ctx.strokeStyle = '#9461ac'
       ctx.lineWidth = 1.2
       ctx.beginPath()
       ctx.arc(p.x, p.y, r + 3, 0, Math.PI * 2)
@@ -638,7 +638,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     }
   }
   ctx.globalAlpha = 0.05 * hubFade
-  ctx.fillStyle = '#ffd166'
+  ctx.fillStyle = '#9461ac'
   ctx.beginPath()
   ctx.arc(W / 2, H / 2, hubR * 4.6, 0, Math.PI * 2)
   ctx.fill()
@@ -651,7 +651,7 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
   ctx.arc(W / 2, H / 2, hubR * 1.45, 0, Math.PI * 2)
   ctx.fill()
   ctx.globalAlpha = 0.95 * hubFade
-  ctx.fillStyle = '#fff6d8'
+  ctx.fillStyle = '#775383'
   ctx.beginPath()
   ctx.arc(W / 2, H / 2, hubR, 0, Math.PI * 2)
   ctx.fill()
@@ -678,9 +678,9 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
       const top = smClamp(item.y + item.r + 6, 12, H - 21)
       if (boxHit(left + width / 2, top + 7, width, 15)) continue
       ctx.globalAlpha = starLabelAlpha
-      ctx.fillStyle = 'rgba(5, 10, 20, 0.72)'
+      ctx.fillStyle = 'rgba(255,255,255,0.88)'
       ctx.fillRect(left, top, width, 15)
-      ctx.fillStyle = item.star.id === opt.selected ? 'rgba(255, 209, 102, 0.95)' : 'rgba(198, 218, 244, 0.85)'
+      ctx.fillStyle = item.star.id === opt.selected ? '#754686' : '#55465f'
       ctx.textAlign = 'left'
       ctx.fillText(text, left + 5, top + 11)
       ctx.globalAlpha = 1
@@ -699,14 +699,14 @@ function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCanvas, g
     const width = ctx.measureText(text).width + 12
     const left = smClamp(fp.x - width / 2, 6, W - width - 6)
     const top = fp.y > 32 ? fp.y - 26 : Math.min(H - 22, fp.y + 16)
-    ctx.fillStyle = 'rgba(16, 24, 40, 0.92)'
+    ctx.fillStyle = '#f7effb'
     ctx.fillRect(left, top, width, 18)
-    ctx.fillStyle = 'rgba(226, 236, 250, 0.9)'
+    ctx.fillStyle = '#53445c'
     ctx.textAlign = 'left'
     ctx.fillText(text, left + 6, top + 13)
   }
   ctx.globalAlpha = 0.38
-  ctx.fillStyle = '#9fb6d8'
+  ctx.fillStyle = '#71667d'
   ctx.font = `11px ${font}`
   ctx.textAlign = 'left'
   ctx.fillText('拖拽旋转 · 滚轮缩放 · 点星/星团查看', 12, H - 12)
@@ -1181,12 +1181,12 @@ function StarMap({ toast, onChanged }) {
         h('input', { type: 'range', min: 0.05, max: 1, step: 0.05, value: edgeStrength, onChange: (e) => setEdgeStrength(Number(e.target.value)), style: { width: 56 } })) : null),
 
     // 画布
-    h('div', { key: 'canvas', ref: wrapRef, style: { position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid rgba(120,160,220,0.25)', background: '#0a1120', minHeight: 360 } },
+    h('div', { key: 'canvas', ref: wrapRef, style: { position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid rgba(120,160,220,0.25)', background: 'var(--ab-card-2)', minHeight: 360 } },
       // 数据没到时铺一层「正在读记忆库」，画布淡入时它是淡出的，
       // 页面不会从「一小块空白」突然长成「满屏星空」。
       !data ? h('div', {
         key: 'ph',
-        style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(178,204,240,0.6)', fontSize: 13, letterSpacing: 1 },
+        style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ab-sub)', fontSize: 13, letterSpacing: 1 },
       }, busy ? '正在读记忆库…' : '星图待加载') : null,
       h('canvas', { ref: bgRef, style: { display: 'none' } }),
       h('canvas', { ref: glowRef, style: { display: 'none' } }),
@@ -1215,7 +1215,7 @@ function StarMap({ toast, onChanged }) {
           width: legendOpen ? 160 : 'auto', maxWidth: 'calc(100% - 20px)',
           maxHeight: 'calc(100% - 20px)', overflowY: 'auto', overflowX: 'hidden', zIndex: 3,
           padding: legendOpen ? '3px 8px 3px 4px' : '3px 9px 3px 6px', borderRadius: 8,
-          background: 'rgba(6, 11, 22, 0.6)',
+          background: 'var(--ab-card)',
           border: '1px solid rgba(120, 160, 220, 0.2)',
           scrollbarWidth: legendOpen ? 'thin' : 'none',
           scrollbarGutter: legendOpen ? 'stable' : 'auto',
@@ -1226,10 +1226,10 @@ function StarMap({ toast, onChanged }) {
           title: legendOpen ? '收起清单' : '展开清单（层级筛选 + 星团列表）',
           style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '2px 4px 4px', cursor: 'pointer' },
         },
-          h('span', { style: { fontSize: 10, letterSpacing: 1, color: 'rgba(178, 204, 240, 0.7)' } }, legendOpen ? '层级' : '清单'),
+          h('span', { style: { fontSize: 10, letterSpacing: 1, color: 'var(--ab-sub)' } }, legendOpen ? '层级' : '清单'),
           // 收起时把星团数量写在标题上，不展开也知道规模
-          !legendOpen ? h('span', { style: { fontSize: 10, color: 'rgba(178, 204, 240, 0.55)' } }, '星团 ' + groups.length) : null,
-          h('span', { style: { fontSize: 10, color: 'rgba(178, 204, 240, 0.6)', flex: '0 0 auto' } }, legendOpen ? '－' : '＋')),
+          !legendOpen ? h('span', { style: { fontSize: 10, color: 'var(--ab-sub)' } }, '星团 ' + groups.length) : null,
+          h('span', { style: { fontSize: 10, color: 'var(--ab-sub)', flex: '0 0 auto' } }, legendOpen ? '－' : '＋')),
 
         // 层级筛选：点一下只看这一档，再点取消
         !legendOpen ? null : h('div', { style: { padding: '0 0 6px', marginBottom: 4, borderBottom: '1px solid rgba(120, 160, 220, 0.18)' } },
@@ -1242,8 +1242,8 @@ function StarMap({ toast, onChanged }) {
               style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 5px', borderRadius: 5, cursor: 'pointer', background: active ? 'rgba(255, 209, 102, 0.12)' : 'transparent' },
             },
               h('span', { style: { width: 7, height: 7, flex: '0 0 auto', borderRadius: '50%', background: `rgb(${tint})`, boxShadow: `0 0 6px rgba(${tint}, 0.7)` } }),
-              h('span', { style: { flex: '1 1 auto', fontSize: 11, color: active ? '#ffd166' : 'rgba(226, 236, 255, 0.86)' } }, label),
-              h('span', { style: { fontSize: 10, color: 'rgba(178, 204, 240, 0.55)' } }, String(stars.filter((s) => s.tier === t).length)) )
+              h('span', { style: { flex: '1 1 auto', fontSize: 11, color: active ? '#9461ac' : 'var(--ab-ink)' } }, label),
+              h('span', { style: { fontSize: 10, color: 'var(--ab-sub)' } }, String(stars.filter((s) => s.tier === t).length)) )
           })),
 
         // 模块（星团）列表：跟层级一起受清单开关控制（收起时整块只剩标题一行）
@@ -1257,8 +1257,8 @@ function StarMap({ toast, onChanged }) {
               style: { display: 'flex', alignItems: 'center', gap: 6, padding: '3px 5px', borderRadius: 5, cursor: 'pointer', background: active ? 'rgba(255, 209, 102, 0.12)' : 'transparent' },
             },
               h('span', { style: { width: 7, height: 7, flex: '0 0 auto', borderRadius: '50%', background: `rgb(${tint})`, boxShadow: `0 0 6px rgba(${tint}, 0.7)` } }),
-              h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: active ? '#ffd166' : 'rgba(226, 236, 255, 0.86)' } }, smShortText(g.label, 8)),
-              h('span', { style: { fontSize: 10, color: 'rgba(178, 204, 240, 0.55)' } }, g.total)),
+              h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 11, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: active ? '#9461ac' : 'var(--ab-ink)' } }, smShortText(g.label, 8)),
+              h('span', { style: { fontSize: 10, color: 'var(--ab-sub)' } }, g.total)),
             active ? children.map((c, i) => {
               const childTint = SM_CHILD_TINTS[i % SM_CHILD_TINTS.length]
               return h('div', {
@@ -1267,8 +1267,8 @@ function StarMap({ toast, onChanged }) {
                 style: { display: 'flex', alignItems: 'center', gap: 6, padding: '2px 5px 2px 18px', borderRadius: 5, cursor: 'pointer', background: childSel === c.id ? 'rgba(255, 209, 102, 0.1)' : 'transparent' },
               },
                 h('span', { style: { width: 5, height: 5, flex: '0 0 auto', borderRadius: '50%', background: `rgb(${childTint})`, boxShadow: `0 0 5px rgba(${childTint}, 0.7)` } }),
-                h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: childSel === c.id ? '#ffd166' : 'rgba(214, 226, 245, 0.78)' } }, smShortText(c.label, 9)),
-                h('span', { style: { fontSize: 9, color: 'rgba(178, 204, 240, 0.5)' } }, c.total))
+                h('span', { style: { flex: '1 1 auto', minWidth: 0, fontSize: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: childSel === c.id ? '#9461ac' : 'var(--ab-ink)' } }, smShortText(c.label, 9)),
+                h('span', { style: { fontSize: 9, color: 'var(--ab-sub)' } }, c.total))
             }) : null)
         }),
       ),
@@ -1281,7 +1281,7 @@ function StarMap({ toast, onChanged }) {
           width: 'min(240px, calc(100% - 20px))', maxHeight: 'calc(100% - 20px)',
           overflowY: 'auto', overflowX: 'hidden', zIndex: 4, margin: 0,
           padding: '10px 12px', borderRadius: 8,
-          background: 'rgba(6, 11, 22, 0.88)',
+          background: 'var(--ab-card)',
           border: '1px solid rgba(120, 160, 220, 0.28)',
           boxShadow: '0 8px 24px rgba(0,0,0,0.45)', backdropFilter: 'blur(6px)',
         },
@@ -1291,7 +1291,7 @@ function StarMap({ toast, onChanged }) {
           h('span', {
             onClick: () => { setDetail(null); setSel(null); setEdit(null) },
             title: '关闭',
-            style: { flex: '0 0 auto', cursor: 'pointer', color: 'rgba(178,204,240,0.6)', fontSize: 14, lineHeight: 1 },
+            style: { flex: '0 0 auto', cursor: 'pointer', color: 'var(--ab-sub)', fontSize: 14, lineHeight: 1 },
           }, '×')),
         h('div', { className: 'ab-muted ab-small', style: { margin: '6px 0' } },
           `层级 ${TIER_LABEL[detail.tier] || '长期'} · 清晰度 ${Math.round((detail.brightness || 0) * 100)}% · 重要度 ${Math.round((detail.importance || 0) * 100)}%` +

@@ -167,7 +167,8 @@ export class Pipeline {
     }
     // 无前缀：第一个词能对上指令才算
     const { command, args } = splitWord(text.trimStart())
-    if (command && this.commands.has(command)) return { prefix: null, command, args }
+    const name = this.commands.has(command) ? command : command.toLowerCase()
+    if (this.config.commandPrefixes.includes(null) && this.commands.has(name)) return { prefix: null, command: name, args }
     return { prefix: null, command: '', args: '' }
   }
 
@@ -229,7 +230,8 @@ export class Pipeline {
     // 无前缀（含「命令消费后要不要继续」的默认口径：只有对得上指令才算）
     if (this.config.commandPrefixes.includes(null)) {
       const { command, args } = splitWord(text.trimStart())
-      if (this.matches(command, session, filtered)) return { command, args, prefixed: false }
+      const name = this.matches(command, session, filtered) ? command : command.toLowerCase()
+      if (this.matches(name, session, filtered)) return { command: name, args, prefixed: false }
     }
     return null
   }

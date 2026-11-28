@@ -1,11 +1,7 @@
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 
-import { portDefaults } from './ports.ts'
-
 export const Config = Schema.object({
-  host: Schema.string().default('127.0.0.1').description('监听地址（默认只监听本机）'),
-  portStart: Schema.natural().min(1).max(65526).default(portDefaults.portStart).description('起始端口'),
-  portEnd: Schema.natural().min(10).max(65535).default(portDefaults.portEnd).description('结束端口'),
+  registerCommands: Schema.boolean().default(true).description('注册沙盒状态指令'),
   token: Schema.string().role('secret').default('').description('访问令牌（留空则不校验）'),
   selfId: Schema.string().default('sandbox-bot').hidden(),
   selfName: Schema.string().default('沙盒机器人').description('机器人昵称'),

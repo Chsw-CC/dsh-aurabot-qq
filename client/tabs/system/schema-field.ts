@@ -13,6 +13,7 @@ interface Field {
   options?: (string | { value: string; label?: string })[]
   item?: Field
   fields?: Field[]
+  visibleWhen?: string
   hidden?: boolean
 }
 interface Props {
@@ -20,6 +21,10 @@ interface Props {
   value: unknown
   onChange: (value: unknown) => void
   saved?: boolean
+}
+
+export function fieldVisible(field: { hidden?: boolean; visibleWhen?: string }, siblings: object): boolean {
+  return !field.hidden && (!field.visibleWhen || siblings[field.visibleWhen] === true)
 }
 
 function initial(field: Field): unknown {
@@ -64,7 +69,7 @@ export function SchemaField({ field, value, onChange, saved = false }: Props) {
       'div',
       { className: 'ab-grid' },
       ...field.fields
-        .filter((s) => !s.hidden)
+        .filter((s) => fieldVisible(s, data))
         .map((s) =>
           h(
             Row,

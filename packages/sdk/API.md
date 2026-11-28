@@ -123,6 +123,8 @@ ctx.tool((where) => ({
 
 ## Bot
 
+Schema 字段可用 `.visibleWhen('开关键')` 绑定同级布尔设置。开关为 true 时，控制台才展示该字段。安装社区插件后，先在模块管理中配置并启用。
+
 Bot 承载平台 API，方法面对齐 Satori：
 
 - 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`updateMessage`、`deleteMessage`

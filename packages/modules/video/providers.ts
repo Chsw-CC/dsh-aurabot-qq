@@ -86,6 +86,7 @@ export function customRequestParts({ prompt, seconds, image, cfg, taskId = '' })
 /** 这个接口现在能不能用（没配好就不挂工具）。 */
 export function videoReady(cfg, local) {
   const v = cfg.video || {}
+  if (local?.active?.('video')) return true
   if ((v.provider || 'local') === 'local') return Boolean(local?.active?.('video'))
   if (v.provider === 'minimax') return Boolean(String(v.minimax?.apiKey || '').trim())
   if (v.provider === 'custom') return Boolean(String(v.custom?.createUrl || '').trim() && String(v.custom?.queryUrl || '').trim())

@@ -16,6 +16,7 @@ import { Schema } from '../../../../../src/core/config/shape/schema.ts'
 export interface Config {
   expandForwards?: boolean
   wsUrl: string
+  httpEnabled?: boolean
   httpUrl: string
   wsToken: string
   httpToken: string
@@ -28,15 +29,17 @@ export const reloadOnConfig = true
 export const name = 'QQ · OneBot v11'
 export const config = Schema.object({
   expandForwards: Schema.boolean().default(true).description('展开接收到的合并转发'),
-  wsUrl: Schema.string().required().description('OneBot WebSocket 地址'),
-  httpUrl: Schema.string().description('HTTP 接口地址（可选）'),
+  wsUrl: Schema.string().default('ws://127.0.0.1:3001').required().description('OneBot WebSocket 地址'),
+  httpEnabled: Schema.boolean().default(false).description('使用 HTTP 接口'),
+  httpUrl: Schema.string().default('http://127.0.0.1:3000').visibleWhen('httpEnabled').description('HTTP 接口地址（可选）'),
   wsToken: Schema.string().role('secret').description('WebSocket 访问令牌'),
-  httpToken: Schema.string().role('secret').description('HTTP 访问令牌'),
+  httpToken: Schema.string().visibleWhen('httpEnabled').role('secret').description('HTTP 访问令牌'),
   selfId: Schema.string().description('限定登录的机器人 QQ 号（可选）'),
 })
 
 export function apply(ctx: PluginContext, config: Config) {
   let connection: ReturnType<typeof createOneBotConnection> | undefined
+  if (!config.httpEnabled) config = { ...config, httpUrl: '', httpToken: '' }
   const warmup = createWarmup(() => config.wsUrl, ctx.logger)
   registerOneBotPanel(ctx, () => config, () => connection, warmup)
   if (!config.wsUrl) return

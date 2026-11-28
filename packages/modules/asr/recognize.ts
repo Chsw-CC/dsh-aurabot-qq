@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { archiveAudio, pcmAudio } from './audio.ts'
+import { archiveAudio, pcmAudio } from '../../../src/core/message/media/audio-input.ts'
 import { asrSettings, transcribeAudio } from './cloud.ts'
 
 export interface VoiceInput {
@@ -52,7 +52,7 @@ export function createRecognizer(ctx: PluginContext, media: string, signal: Abor
         return typeof value === 'string' ? value : value?.text || value?.transcript
       },
     ]
-    for (const run of localOnly ? providers.slice(-1) : providers) {
+    for (const run of local?.active('asr') ? providers.slice(0, 1) : localOnly ? providers.slice(-1) : providers) {
       if (!current()) break
       if (!run) continue
       try {

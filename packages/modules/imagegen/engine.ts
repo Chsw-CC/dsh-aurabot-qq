@@ -328,7 +328,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     if (image && c.img2img === false) throw new Error('参考图功能已关闭')
     // 外部生图模块（如社区库的「生图 · DSH 已接入模型」）：它明确接管时就用它，返回 null 则照旧。
     // 只在没有参考图时询问：对话模型通道没有统一的编辑协议，图生图落回内置接法。
-    if (upstream && !image && !gif) {
+    if (!local?.active('image') && upstream && !image && !gif) {
       const full = [c.stylePrompt, prompt].filter(Boolean).join('，')
       const handled = await upstream(full, { shape, size: c.size })
       if (handled != null) {
