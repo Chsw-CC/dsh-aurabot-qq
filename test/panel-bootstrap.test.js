@@ -67,7 +67,7 @@ after(async () => {
 })
 
 // ---- 小工具：自带 header 捕获的原始调用（fake.call 的 res 不记 header，测 no-store 用它） ----
-async function callRaw(path, { method, headers = {}, body } = {}) {
+async function callRaw(path, { method, headers = {}, body, response = {} } = {}) {
   const full = '/aurabot/api' + path.split('?')[0]
   const r = fake.routes.get(full)
   assert.ok(r, `路由没注册：${path}`)
@@ -81,6 +81,9 @@ async function callRaw(path, { method, headers = {}, body } = {}) {
     async *[Symbol.asyncIterator]() { if (body) yield JSON.stringify(body) },
   }
   const res = {
+    get destroyed() { return response.destroyed },
+    get writableEnded() { return response.writableEnded },
+    get writable() { return response.writable },
     set statusCode(v) { status = v },
     get statusCode() { return status },
     setHeader(k, v) { resHeaders[k.toLowerCase()] = v },
@@ -161,6 +164,32 @@ test('首屏 GET 都带 no-store（面板状态绝不能被缓存）', async () 
     assert.equal(r.status, 200)
     assert.equal(r.headers['cache-control'], 'no-store', `${p} 必须带 cache-control: no-store`)
   }
+})
+
+test('只有 bootstrap 回传宿主侧 Server-Timing，供桌面端分离排队与处理耗时', async () => {
+  for (const path of FIRSTSCREEN_GETS) {
+    const { status, headers, json } = await callRaw(path)
+    assert.equal(status, 200)
+    assert.equal(json.ok, true)
+    if (path === '/panel/bootstrap') assert.match(headers['server-timing'], /^aurabot-bootstrap;dur=\d+\.\d{2}$/)
+    else assert.equal(headers['server-timing'], undefined)
+  }
+})
+
+test('响应已关闭时不会再编码 bootstrap', async (t) => {
+  let serialized = 0
+  t.mock.method(api.modules, 'summarizeModules', () => ({
+    navigationRevision: 1,
+    modules: { toJSON() { serialized++; return [] } },
+  }))
+  const closed = await callRaw('/panel/bootstrap', { response: { writableEnded: true } })
+  assert.equal(closed.raw(), '')
+  assert.deepEqual(closed.headers, {})
+  assert.equal(serialized, 0)
+
+  const open = await callRaw('/panel/bootstrap')
+  assert.deepEqual(open.json.modules, [])
+  assert.equal(serialized, 1)
 })
 
 // ================= 2. 503 BOOTSTRAPPING =================
@@ -285,6 +314,28 @@ test('概览会话摘要读取期间配置变更，不会把旧摘要标记成�
   assert.equal(result.sessionCount, 1)
   assert.equal(result.sessionTitles['private:10000001'].title, '新快照')
   assert.equal(calls, 2)
+})
+
+test('断开的概览响应不再处理卡片，共用会话摘要的活跃请求照常完成', { timeout: 10000 }, async (t) => {
+  const reading = Promise.withResolvers()
+  const shared = Promise.withResolvers()
+  const response = { destroyed: false }
+  let readers = 0
+  t.mock.method(api.hub, 'panelSessionSummary', () => {
+    if (++readers === 2) reading.resolve()
+    return shared.promise
+  })
+  const stats = t.mock.method(api.hub, 'stats')
+  try {
+    const closed = callRaw('/panel/overview', { response })
+    const open = callRaw('/panel/overview')
+    await reading.promise
+    response.destroyed = true
+    shared.resolve({ sessionCount: 5, sessionTitles: {} })
+    assert.equal((await closed).raw(), '')
+    assert.equal((await open).json.sessionCount, 5)
+    assert.equal(stats.mock.callCount(), 1)
+  } finally { shared.resolve({ sessionCount: 0, sessionTitles: {} }) }
 })
 
 test('轻量首屏复用 SnowLuma 缓存，未知时返回空状态', async (t) => {

@@ -141,16 +141,16 @@ window.__ModuleLoader__.load({
     const panelGet = (p, opts) => {
       const timeout = (opts && opts.timeout) || PANEL_READ_TIMEOUT
       const registry = opts && opts.registry
-      const ctl = new AbortController()
+      const ctl = opts?.controller || new AbortController()
       if (registry) registry.add(ctl)
       const done = (v) => { clearTimeout(timer); if (registry) registry.delete(ctl); return v }
       const timer = setTimeout(() => ctl.abort(), timeout)
       return fetch(API + p, { cache: 'no-store', signal: ctl.signal })
         .then(async (r) => {
+          if (r.status === 401 || r.status === 403) return done({ ok: false, code: 'AUTH', message: '权限受限：当前身份没有打开面板的权限' })
           const data = await r.json().catch(() => null)
           if (!data) return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件：响应不是合法 JSON' })
           if (r.status === 503 && data.code === 'BOOTSTRAPPING') return done({ ok: false, code: 'BOOTSTRAPPING', bootId: data.bootId, message: '插件正在启动' })
-          if (r.status === 401 || r.status === 403) return done({ ok: false, code: 'AUTH', message: '权限受限：当前身份没有打开面板的权限' })
           if (!r.ok) return done({ ok: false, code: 'CONNECT', message: '暂时连不上插件（HTTP ' + r.status + '）' })
           return done(data)
         })
@@ -170,6 +170,54 @@ window.__ModuleLoader__.load({
       return pr
     }
     const bustPanelGet = (p, jobs = inflight) => { jobs.delete(p) }
+    const BOOTSTRAP_REOPEN_GRACE_MS = 800
+    let pendingBootstrap = null
+
+    function discardBootstrap(entry) {
+      if (!entry || pendingBootstrap !== entry) return
+      pendingBootstrap = null
+      clearTimeout(entry.idle)
+      entry.controller.abort()
+    }
+
+    // 同一个 DSH 页面快速重挂载时接手在途读取。每次请求只保留自身的 3 秒期限。
+    function acquireBootstrap() {
+      if (!pendingBootstrap) {
+        const entry = { controller: new AbortController(), readers: 0, idle: null, result: null }
+        pendingBootstrap = entry
+        entry.result = panelGet('/panel/bootstrap', { controller: entry.controller }).finally(() => {
+          clearTimeout(entry.idle)
+          if (pendingBootstrap === entry) pendingBootstrap = null
+        })
+      }
+      const entry = pendingBootstrap
+      clearTimeout(entry.idle)
+      entry.idle = null
+      entry.readers++
+      let released = false
+      return {
+        result: entry.result,
+        discard: () => discardBootstrap(entry),
+        release() {
+          if (released) return
+          released = true
+          if (--entry.readers === 0 && pendingBootstrap === entry) {
+            entry.idle = setTimeout(() => discardBootstrap(entry), BOOTSTRAP_REOPEN_GRACE_MS)
+          }
+        },
+      }
+    }
+
+    const OVERVIEW_PREVIEW_MS = 15_000
+    const overviewCounts = [
+      ['received', '今天收到', '📥'], ['sent', '今天发出', '📤'],
+      ['voice', '语音条', '🎙️'], ['stickers', '表情包', '😺'],
+    ]
+    let recentOverview = null
+    const recentOverviewNow = () => recentOverview && Date.now() - recentOverview.at < OVERVIEW_PREVIEW_MS ? recentOverview : null
+    const previewMatches = (entry, response) => entry && entry === recentOverviewNow()
+      && response?.ok === true && response.bootId === entry.bootId && response.configRevision === entry.revision
+    const discardOverviewPreview = (entry = recentOverview) => { if (recentOverview === entry) recentOverview = null }
     // /save 回执的 committedPaths / unchangedPaths 是 JSON Pointer（如 /voice/enabled）；
     // 草稿内部用点路径（voice.enabled），这里换算（~0/~1 转义按 RFC 6901 还原）。
     const ptrToDots = (ptr) => String(ptr || '').split('/').filter(Boolean)
@@ -1254,12 +1302,18 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const [busy, setBusy] = useState(false)
       const [result, setResult] = useState(null)
       useEffect(() => {
-        get('/update/check').then(setUpd).catch(() => {})
+        const controller = new AbortController()
+        const { signal } = controller
+        get('/update/check', { signal }).then((r) => { if (!signal.aborted) setUpd(r) })
         let seen = null
         try { seen = localStorage.getItem('aurabot.seenVersion') } catch (e) {}
-        if (seen && seen !== st.version) get('/changelog').then((r) => r.notes && setNotes(r.notes))
-        // 第一次打开（新安装）不弹更新说明，直接记下当前版本
-        else if (!seen) { try { localStorage.setItem('aurabot.seenVersion', st.version) } catch (e) {} }
+        if (!seen) {
+          // 第一次打开（新安装）不弹更新说明，直接记下当前版本
+          try { localStorage.setItem('aurabot.seenVersion', st.version) } catch (e) {}
+        } else if (seen !== st.version) {
+          get('/changelog', { signal }).then((r) => { if (!signal.aborted && r?.notes) setNotes(r.notes) })
+        }
+        return () => controller.abort()
       }, [st.version])
       const dismiss = () => { try { localStorage.setItem('aurabot.seenVersion', st.version) } catch (e) {} setNotes(null) }
       const copy = (text) => { try { navigator.clipboard.writeText(text); toast('复制好了', 'ok') } catch (e) { toast('复制失败，手动选中复制吧', 'err') } }
@@ -1409,9 +1463,15 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               report?.startedAt ? ' 后台用量自 ' + new Date(report.startedAt).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) + ' 起记录。' : ''))) : null)
     }
 
+    function overviewStatCards(stats) {
+      return h('div', { className: 'ab-grid ab-g4' }, overviewCounts.map(([key, label, icon]) =>
+        h('div', { key, className: 'ab-card ab-stat' }, h('span', { className: 'ic', 'aria-hidden': true }, icon),
+          h('div', { className: 'n' }, stats?.[key] ?? '—'), h('div', { className: 'l' }, label))))
+    }
+
     function Overview({ st, toast, go, overviewError, retryOverview }) {
       const cfg = st.config
-      const s = st.stats || {}
+      const preview = st.overviewPreview && st.overviewPreview === recentOverviewNow() ? st.overviewPreview : null
       const { qqDirectEnabled, qqConnected, mainConnected } = platformConnectionSummary(st)
       const currentPersona = (st.personas || []).find(p => p.id === cfg.persona?.current)
       const moodValue = st.mood?.value
@@ -1421,7 +1481,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         h(UpdateNotes, { st, toast }),
         st.persona?.claimPending && st.personas?.length ? h(ClaimBanner, { st, toast }) : null,
         st.partial && (!st.overviewReady || overviewError) ? h('div', { className: 'ab-note', role: overviewError ? 'alert' : 'status' },
-          overviewError && st.overviewReady ? '概览刷新失败，仍显示上次数据。' + overviewError : overviewError || '正在读取概览数据…',
+          overviewError && (st.overviewReady || preview) ? '概览刷新失败，仍显示上次数据。' + overviewError
+            : overviewError || (preview ? '显示上次概览，正在同步…' : '正在读取概览数据…'),
           overviewError ? h(Btn, { small: true, onClick: retryOverview }, '重试') : null) : null,
         !cfg.enabled ? h('div', { className: 'ab-note warn' }, '总开关是关着的：大肥鱼现在不会收也不会发任何 QQ 消息。准备好了就在右上角打开。') : null,
         cfg.enabled && cfg.debug ? h('div', { className: 'ab-note warn' },
@@ -1435,9 +1496,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         cfg.enabled && qqDirectEnabled && !qqConnected ? h('div', { className: 'ab-note err' }, '还没连上 QQ' + (st.onebot && st.onebot.problem ? '：' + st.onebot.problem + '。' : '。') + ' 去通讯平台检查 QQ 直连配置。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         cfg.enabled && !qqDirectEnabled && !mainConnected ? h('div', { className: 'ab-note err' }, '还没有已连接的通讯平台，当前无法收发消息。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
-        h('div', { className: 'ab-grid ab-g4' },
-          [['今天收到', s.received, '📥'], ['今天发出', s.sent, '📤'], ['语音条', s.voice, '🎙️'], ['表情包', s.stickers, '😺']].map(([l, n, ic]) => h('div', { key: l, className: 'ab-card ab-stat' }, h('span', { className: 'ic', 'aria-hidden': true }, ic), h('div', { className: 'n' }, n ?? '—'), h('div', { className: 'l' }, l))),
-        ),
+        overviewStatCards(st.stats || preview?.stats),
         h(UsageSummary, { sessions: st.sessions || st.sessionTitles }),
         h('div', { className: 'ab-grid ab-g2' },
           h(Card, { title: 'ta现在', desc: '心情会随聊天起伏，过一阵子慢慢回到平常。' },
@@ -13179,12 +13238,16 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const configReadEpoch = useRef(0)
       const retryRef = useRef(null)
       const [overviewError, setOverviewError] = useState('')
+      const [openingPreview, setOpeningPreview] = useState(null)
       const overviewReconciled = useRef(false)
       const recoverPanel = useCallback(() => {
         // 宿主重启后作废旧请求。初始化仍通过配置读取保留未保存的草稿。
         toast('插件刚刚重启过：界面正在切换到新实例，未保存的草稿已保留，请重新核对后再保存。', 'err')
         setReady(false)
         setBoot(null)
+        discardOverviewPreview()
+        setOpeningPreview(null)
+        discardBootstrap(pendingBootstrap)
         bootRef.current = null
         configRevRef.current = null
         overviewReconciled.current = false
@@ -13204,16 +13267,19 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         return r
       }, [reads])
       // 正在编辑时保留草稿和群设置基线。接收顺位单独对齐，避免覆盖平台绑定自动追加的账号。
-      const loadConfigDraft = useCallback(async () => {
+      const loadConfigDraft = useCallback(async (prepared) => {
         const epoch = configReadEpoch.current
         const bootEpoch = readEpoch.current
-        const r = await reads('/panel/config')
-        if (epoch !== configReadEpoch.current || bootEpoch !== readEpoch.current || !r || r.ok === false) return r
+        const r = prepared || await reads('/panel/config')
+        if (epoch !== configReadEpoch.current || bootEpoch !== readEpoch.current) return r
+        if (r?.code === 'AUTH') discardOverviewPreview()
+        if (!r || r.ok === false) return r
         if (bootRef.current?.bootId && r.bootId && r.bootId !== bootRef.current.bootId) {
           return { ok: false, message: '插件已重新启动，正在重新读取配置' }
         }
         if (r.configRevision != null && configRevRef.current != null && r.configRevision < configRevRef.current) return r
         const snap = clone(r.config || {})
+        if (recentOverview && (!previewMatches(recentOverview, r) || snap.setupDone !== true)) discardOverviewPreview()
         const prevServerOrder = draftSnapRef.current?.ownerPrimary?.fallbackOrder
         const nextServerOrder = snap.ownerPrimary?.fallbackOrder
         if (r.configRevision != null) configRevRef.current = r.configRevision
@@ -13251,10 +13317,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (!current()) return
         if (r?.bootId && r.bootId !== bootId) { recoverPanel(); return }
         if (!r || r.ok === false) {
+          if (r?.code === 'AUTH') discardOverviewPreview()
           setOverviewError(r?.message || '读不到概览数据')
           return
         }
         if (r.configRevision != null && revision != null && r.configRevision !== revision) {
+          discardOverviewPreview()
           // 摘要携带的版本只用于发现变更。由配置端点核对一次，读到新基线后 effect 会重取摘要。
           if (r.configRevision > revision && !overviewReconciled.current) {
             overviewReconciled.current = true
@@ -13266,9 +13334,17 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         }
         overviewReconciled.current = false
         const { stats, mood, stickers, diary, personas, persona, outbox, avatar, sessionCount, sessionTitles } = r
+        if (bootRef.current?.setupDone === true && bootId && r.bootId === bootId
+          && Number.isInteger(revision) && r.configRevision === revision && stats) {
+          // 只保留数字统计。会话标题、身份和配置从来不写入这个短时预览。
+          const counts = Object.fromEntries(overviewCounts.filter(([key]) => Number.isFinite(stats[key]))
+            .map(([key]) => [key, stats[key]]))
+          recentOverview = { at: Date.now(), bootId, revision, stats: counts }
+        }
         setSt(prev => prev?.partial ? {
           ...prev, stats, ...(mood ? { mood } : {}), stickers, diary,
-          personas: personas || [], persona, outbox, avatar, sessionCount, sessionTitles, overviewReady: true, overviewRevision: revision,
+          personas: personas || [], persona, outbox, avatar, sessionCount, sessionTitles,
+          overviewPreview: null, overviewReady: true, overviewRevision: revision,
         } : prev)
       }, [reads, loadConfigDraft, recoverPanel])
       const retryOverview = useCallback(() => {
@@ -13284,27 +13360,63 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         let stopped = false
         let timer = null
         let delay = 2000
+        let bootstrap = null
         const clear = () => { if (timer) { clearTimeout(timer); timer = null } }
+        const failed = (r, code) => {
+          setOpeningPreview(null)
+          const auth = r?.code === 'AUTH'
+          setBootErr({ code: auth ? 'AUTH' : code, message: r?.message || '暂时连不上插件' })
+          if (auth) { discardOverviewPreview(); return }
+          delay = Math.min(delay * 2, 15000)
+          timer = setTimeout(attempt, delay)
+        }
         const attempt = async () => {
           if (stopped) return
           const epoch = ++readEpoch.current
-          const r = await reads('/panel/bootstrap')
-          if (stopped || epoch !== readEpoch.current) return
+          const current = () => !stopped && epoch === readEpoch.current
+          const lease = acquireBootstrap()
+          bootstrap?.release()
+          bootstrap = lease
+          const candidate = tab === 'overview' ? recentOverviewNow() : null
+          let acceptPreview = true
+          // 近期重开可并行用新配置校验只读摘要。开关仍由完整首屏初始化解锁。
+          const preflight = candidate && reads('/panel/config').then((value) => {
+            if (current() && acceptPreview) {
+              if (value?.code === 'AUTH') {
+                readEpoch.current++
+                lease.discard()
+                lease.release()
+                if (bootstrap === lease) bootstrap = null
+                failed(value, 'AUTH')
+              } else if (previewMatches(candidate, value) && value.config?.setupDone === true) setOpeningPreview(candidate)
+              else { discardOverviewPreview(candidate); setOpeningPreview(null) }
+            }
+            return value
+          })
+          const r = await lease.result
+          lease.release()
+          if (bootstrap === lease) bootstrap = null
+          if (!current()) return
           if (!r || r.ok === false) {
-            setBootErr({ code: (r && r.code) || 'CONNECT', message: (r && r.message) || '暂时连不上插件' })
-            if ((r && r.code) === 'AUTH') return // 权限受限：自动重试没有意义，等用户/管理员处理
-            delay = Math.min(delay * 2, 15000)
-            timer = setTimeout(attempt, delay)
+            acceptPreview = false
+            failed(r, r?.code || 'CONNECT')
             return
+          }
+          if (candidate && (candidate.bootId !== r.bootId || r.configRevision > candidate.revision || r.setupDone === false)) {
+            discardOverviewPreview(candidate)
+            setOpeningPreview(null)
           }
           bootRef.current = r
           setBoot(r)
-          const cr = await loadConfigDraft()
-          if (stopped || epoch !== readEpoch.current) return
+          const prepared = preflight ? await preflight : null
+          if (!current()) return
+          // 并行配置可能早于此 bootstrap，不能用它回退草稿基线。
+          const keepPrepared = prepared?.ok === true && prepared.bootId === r.bootId
+            && prepared.configRevision != null && prepared.configRevision >= r.configRevision
+          const cr = await loadConfigDraft(keepPrepared ? prepared : null)
+          if (!current()) return
           if (!cr || cr.ok === false) {
-            setBootErr({ code: 'CONFIG', message: cr?.message || '读不到插件配置' })
-            delay = Math.min(delay * 2, 15000)
-            timer = setTimeout(attempt, delay)
+            failed(cr, 'CONFIG')
             return
           }
           const summary = r.connections || []
@@ -13316,23 +13428,26 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             onebot: connectionsToOnebot(summary, {}) || {},
             platforms: panelPlatforms(summary),
             snowluma: r.snowluma,
+            overviewPreview: r.setupDone === true && cr.config?.setupDone === true && previewMatches(candidate, cr) ? candidate : null,
             personas: [],
             mood: { label: '状态正在读取' },
             modules: r.modules || [],
           })
           setOverviewError('')
+          setOpeningPreview(null)
           setBootErr(null)
           setReady(true)
         }
         retryRef.current = () => { clear(); delay = 2000; attempt() }
         attempt()
-        return () => { stopped = true; clear(); retryRef.current = null }
+        return () => { stopped = true; clear(); bootstrap?.release(); retryRef.current = null }
       }, [])
       useEffect(() => () => {
         readEpoch.current++
         jobsRef.current.clear()
         for (const ctl of readRegistry.current) { try { ctl.abort() } catch (e) { /* 已结束的忽略 */ } }
         readRegistry.current.clear()
+        clearTimeout(toastTimer.current)
       }, [])
       // 轮询收敛：根轮询读 /panel/pulse（稳定期 12 秒，bootstrap 后预热期 2 秒）；
       // 页面隐藏时停止，恢复时立即补一次；连续失败按退避放缓（保留最近成功结果并靠 lastSyncAt 标注）。
@@ -13352,6 +13467,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           pendingRead = false
           if (stopped || document.visibilityState === 'hidden') return
           if (!r || r.ok === false) {
+            if (r?.code === 'AUTH') discardOverviewPreview()
             failures++
             schedule(Math.min(12000 * Math.pow(2, Math.min(failures - 1, 2)), 30000))
             return
@@ -13445,6 +13561,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         loadConfigDraft() // 顺手把基线对齐到最新权威快照（没在编辑时直接采纳）
       }
       const saveImpl = async (override) => {
+        discardOverviewPreview()
         const bootEpoch = readEpoch.current
         const { allow, commandAllow, capabilityAllow, ...rest } = clone(override || draft)
         // 基线来自 /panel/config 快照；只提交本次编辑过的顶层字段，没变的键不回传
@@ -13594,9 +13711,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (embeddedPanel) void loadState()
       }, [ready, st?.partial, st?.overviewReady, st?.overviewRevision, currentRevision, boot?.overviewSummary, wantsWizard, tab, embeddedPanel, loadState, loadOverview])
 
-      // 外壳先渲染：挂载即显示标题、基础导航、加载/失败提示与重试入口；bootstrap 返回前内容区只画中性骨架。
+      // 外壳先渲染；概览统计卡等已校验的预览，或 bootstrap 确认已完成向导后再展示。
       // 向导与上次页面（aurabot.navlast）都只在收到有效 setupDone 并完成水合后才挂载/恢复。
       if (!ready || !st || !draft) {
+        const preview = !bootErr && tab === 'overview' && openingPreview === recentOverviewNow() ? openingPreview : null
+        const showOverviewCards = !bootErr && tab === 'overview' && (preview || boot?.setupDone === true)
         const hintMap = {
           TIMEOUT: '读取超时：插件 ' + Math.round(PANEL_READ_TIMEOUT / 1000) + ' 秒内没有应答。',
           BOOTSTRAPPING: '插件正在启动：核心还没就绪，会自动重试。',
@@ -13628,12 +13747,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
                 ? h(Fragment, null, h('b', null, hint), h('div', { className: 'ab-spacer' }),
                     canRetry ? h(Btn, { small: true, kind: 'primary', onClick: () => retryRef.current && retryRef.current() }, '重试') : null,
                     h('span', { className: 'ab-muted ab-small' }, bootErr.code === 'AUTH' ? '请联系宿主管理员确认权限。' : '会自动重试，也可以点「重试」马上再试一次。'))
-                : h(Fragment, null, h('span', null, '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }),
+                : h(Fragment, null, h('span', null, preview ? '显示上次概览，正在同步…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }),
                     h('span', { className: 'ab-muted ab-small' }, boot && boot.setupDone === false ? '首次使用：读完就进设置向导。' : ''))),
-            h('div', { className: 'ab-card', style: { marginTop: 14, padding: '18px 20px', display: 'grid', gap: 10 } },
-              h('div', { className: 'ab-skel', style: { height: 18, width: '38%' } }),
-              h('div', { className: 'ab-skel', style: { height: 96 } }),
-              h('div', { className: 'ab-skel', style: { height: 96 } }))),
+            showOverviewCards ? overviewStatCards(preview?.stats)
+              : h('div', { className: 'ab-card', style: { marginTop: 14, padding: '18px 20px', display: 'grid', gap: 10 } },
+                  h('div', { className: 'ab-skel', style: { height: 18, width: '38%' } }),
+                  h('div', { className: 'ab-skel', style: { height: 96 } }),
+                  h('div', { className: 'ab-skel', style: { height: 96 } }))),
           toastMsg ? h('div', { className: cx('ab-toast', toastMsg.kind), role: 'status' }, toastMsg.text) : null,
         )
       }

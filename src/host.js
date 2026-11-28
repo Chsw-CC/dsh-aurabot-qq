@@ -3132,9 +3132,12 @@ export function apply(ctx, opts = {}) {
   }, 'aurabot: 网关接线')
 
   // ---------- 面板接口的小工具 ----------
-  const send = (res, code, body, type = 'application/json; charset=utf-8', req = null) => {
+  const responseWritable = (res) => !res.destroyed && !res.writableEnded && res.writable !== false
+  const send = (res, code, body, type = 'application/json; charset=utf-8', req = null, timing = null) => {
+    if (!responseWritable(res)) return
     try {
       const { payload, encoding } = encodeResponse(body, type, req?.headers?.['accept-encoding'] || '')
+      if (timing) res.setHeader?.('server-timing', `${timing.name};dur=${(performance.now() - timing.startedAt).toFixed(2)}`)
       res.statusCode = code
       res.setHeader?.('content-type', type)
       res.setHeader?.('cache-control', 'no-store')
@@ -3167,12 +3170,13 @@ export function apply(ctx, opts = {}) {
   }
   // 核心自己的接口登记成精确路径；模块的接口都走一个前缀路由，请求进来再查表
   // （模块随时开关、重新加载；关着的模块的接口回「模块没开」，面板不会白屏）
-  const answer = async (req, res, fn) => {
+  const answer = async (req, res, fn, serverTiming) => {
+    const timing = serverTiming ? { name: serverTiming, startedAt: performance.now() } : null
     try {
       const r = await fn()
-      if (r !== undefined) send(res, 200, r, 'application/json; charset=utf-8', req)
+      if (r !== undefined) send(res, 200, r, 'application/json; charset=utf-8', req, timing)
     } catch (error) {
-      send(res, 200, { ok: false, message: redact(String(error && error.message ? error.message : error)) }, 'application/json; charset=utf-8', req)
+      send(res, 200, { ok: false, message: redact(String(error && error.message ? error.message : error)) }, 'application/json; charset=utf-8', req, timing)
     }
   }
   // ---------- 面板级访问闸（安全基线，2026-11-02） ----------
@@ -3327,7 +3331,7 @@ export function apply(ctx, opts = {}) {
       if (!opts.skipHostCheck && adminHostBlocked(req, res)) return undefined // DNS rebinding 防护（含 GET）
       if (csrfBlocked(req, res)) return undefined
       return handler(req, res)
-    }),
+    }, opts.serverTiming),
   }), `aurabot: 路由 ${path}`)
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
@@ -3539,7 +3543,7 @@ export function apply(ctx, opts = {}) {
       modules: nav.modules,
       overviewSummary: true,
     }
-  })
+  }, { serverTiming: 'aurabot-bootstrap' })
   route('/panel/pulse', async (req, res) => {
     if (bootstrapping(res)) return
     return {
@@ -4404,14 +4408,18 @@ export function apply(ctx, opts = {}) {
   // 默认概览只取卡片需要的本地数据。连接快照沿用 bootstrap/pulse 的缓存。
   route('/panel/overview', async (req, res) => {
     if (bootstrapping(res)) return
+    if (!responseWritable(res)) return
     for (let attempt = 0; attempt < 2; attempt++) {
       const revision = configRevision()
       let sessions
       try { sessions = await hub.panelSessionSummary() }
       catch (error) {
+        if (!responseWritable(res)) return
         if (revision !== configRevision()) continue
         throw error
       }
+      // 会话摘要仍可给其它请求共用，已断开的响应无需再读取其余卡片或编码。
+      if (!responseWritable(res)) return
       if (revision !== configRevision()) continue
       return {
         ok: true, bootId, configRevision: revision, startedAt: STARTED_AT,
