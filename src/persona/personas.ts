@@ -4,6 +4,7 @@
 
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { dataDir } from '../core/store/index.ts'
 import { deleteLook } from './persona-look.ts'
@@ -14,11 +15,20 @@ type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
 const BUNDLED = join(ROOT, 'personas')
 const dir = () => dataDir('personas')
 
-export function seedPersonas() {
+// 仅在启动时更新仍与发行版完全相同的默认卡，用户编辑的角色卡始终优先。
+const previousFishDigest = 'a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea'
+
+export function seedPersonas(refreshDefault = false) {
   try {
     mkdirSync(dir(), { recursive: true })
     for (const n of readdirSync(BUNDLED)) {
-      if (n.endsWith('.md') && !existsSync(join(dir(), n))) copyFileSync(join(BUNDLED, n), join(dir(), n))
+      if (!n.endsWith('.md')) continue
+      const dest = join(dir(), n)
+      if (!existsSync(dest)) copyFileSync(join(BUNDLED, n), dest)
+      else if (refreshDefault && n === 'dafeiyu.md') {
+        const saved = readFileSync(dest, 'utf8').replace(/\r\n/g, '\n')
+        if (createHash('sha256').update(saved).digest('hex') === previousFishDigest) copyFileSync(join(BUNDLED, n), dest)
+      }
     }
   } catch (error) {
     // 数据目录可能是只读的（例如 DSH 的 ACL 沙盒）：继续用插件自带人格，不能因此让整个插件挂载失败。
@@ -157,10 +167,19 @@ export function resolvePersonaId(currentId) {
   return currentPersona(currentId)?.id || ''
 }
 
+/** 角色卡只允许引用以下本地时间字段，编辑器始终保留原文。 */
+export function renderPersonaText(body: string, now = new Date()) {
+  if (!body.includes('[[')) return body
+  const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
+  const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
+  const values = { date, time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+  return body.replace(/\[\[(date|time|timezone)\]\]/gi, (_, key: string) => values[key.toLowerCase()])
+}
+
 /** 当前人格正文；找不到就退回第一个，再不行给一句兜底，保证提示词变量永远有值。 */
 export function currentPersonaText(currentId) {
   const p = currentPersona(currentId)
-  return p ? p.body : '你是「大肥鱼」，一个在聊天里说话简短口语化的女孩子。'
+  return p ? renderPersonaText(p.body) : '你是「大肥鱼」，一个在聊天里说话简短口语化的女孩子。'
 }
 
 /** Aurabot 自己的规则（输出格式、安全边界），拼在人格后面。 */

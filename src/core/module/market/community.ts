@@ -1,23 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 import { dataDir } from '../../store/index.ts'
 import { compareVersions } from '../../runtime/update.ts'
 import type { AurabotConfig } from '../../config/index.ts'
 import type { AreaLogger } from '../../support/log/logger.ts'
 import { API_VERSION, ID_RE, idDir, userDir } from '../loader.ts'
 import { readManifest } from '../manifest.ts'
-import { parseCatalog, REGISTRY_URL, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
+import { parseCatalog, REGISTRY_URL, LOCAL_REGISTRY, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
 import { fetchMarketBytes, proxyOptions } from './transport.ts'
 import { readZip } from './zip.ts'
 
-export { REGISTRY_URL, PAGES_URL } from './catalog.ts'
+export { REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY } from './catalog.ts'
 export { readZip, compareVersions }
 export const SOURCE_FILE = '.aurabot-source.json'
 
 interface Source { id: string; version: string; sha256: string }
 interface ModuleStatus { id: string; name: string; enabled?: boolean; error?: string; description?: string }
 interface MarketModules {
+  isBuiltinAdapter?(id: string): boolean
   status(): ModuleStatus[]
   sync(): Promise<unknown>
   stop(id: string): unknown
@@ -47,6 +49,15 @@ function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw new Error('插件目录不能是链接')
 }
 
+export const localMarketDir = () => resolve(dataDir()) + '.market-local'
+export const localMarketAvailable = () => existsSync(join(localMarketDir(), 'market.json'))
+
+async function readLocalMarketFile(relative: string, limit: number) {
+  const file = join(localMarketDir(), relative)
+  if ((await stat(file)).size > limit) throw Error('本机市场文件超过索引大小限制')
+  return readFile(file)
+}
+
 export function createCommunity({ mods, getConfig, setConfig, log, version, registryUrl, fetcher = fetch, retryMs = 1000 }: CommunityDeps) {
   let cache: { at: number; url: string; index: CommunityIndex } | undefined
   let busy = false
@@ -60,7 +71,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     const key = JSON.stringify([url, options])
     if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
     const parse = (bytes: Buffer) => parseCatalog(JSON.parse(bytes.toString('utf8')))
-    const read = () => fetchMarketBytes(fetcher, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
+    const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(fetcher, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
     let bytes: Buffer
     try { bytes = await read() } catch (error) {
       if (!(error instanceof TypeError)) throw error
@@ -99,11 +110,17 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   async function download(entry: CommunityModuleEntry, registryUrl: string) {
     const { url, size, sha256 } = entry.artifact
     progress = { id: entry.id, name: entry.displayName || entry.name, stage: 'download', total: size, received: 0 }
+    const verify = (data: Buffer) => {
+      if (data.length !== size || createHash('sha256').update(data).digest('hex') !== sha256) throw Error('安装包校验失败：大小或 SHA-256 与索引不符')
+    }
+    if (registryUrl === LOCAL_REGISTRY) {
+      const bytes = await readLocalMarketFile(join('artifacts', sha256 + '.zip'), size)
+      verify(bytes)
+      return readZip(bytes)
+    }
     const mirror = entry.artifact.mirror
     const urls = mirror ? [new URL(mirror, registryUrl).href, url] : [url]
-    const bytes = await fetchMarketBytes(fetcher, urls, transport(), 'archive', 120_000, size, data => {
-      if (data.length !== size || createHash('sha256').update(data).digest('hex') !== sha256) throw Error('安装包校验失败：大小或 SHA-256 与索引不符')
-    }, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
+    const bytes = await fetchMarketBytes(fetcher, urls, transport(), 'archive', 120_000, size, verify, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
     return readZip(bytes)
   }
 
@@ -183,6 +200,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   })
 
   const remove = (id: string, { purge = false } = {}) => exclusive(async () => {
+    if (mods.isBuiltinAdapter?.(id)) throw Error('内置适配器随框架提供，请在机器人页面删除对应实例')
     if (!ID_RE.test(id) || !readSource(id)) throw new Error('只能卸载市场安装的插件')
     const target = idDir(id)
     directory(dirname(target))

@@ -1,5 +1,5 @@
-import { roomKey, userOf } from '../../../../src/core/bot/room.ts'
-import { sessionKey, workspaceDirOf } from '../context/context.ts'
+import { roomKey, roomOf, userOf } from '../../../../src/core/bot/room.ts'
+import { sessionKey } from '../context/context.ts'
 import { personaDataRoots } from '../../../../src/persona/personas.ts'
 import type { createSessionStore } from '../store/sessions.ts'
 export function createSessionReset({
@@ -92,47 +92,46 @@ export function createSessionReset({
     return { ok: true }
   }
 
-  function resetSessions() {
+  function resetSessions(account: { platform: string; botId: string }) {
     const reg = dsh.workspaceRegistry || dsh.get('workspaceRegistry')
-    let n = 0
-
-    for (const { id } of personaDataRoots(getConfig())) n += resetMap(reg, id)
-
-    try {
-      const norm = (p) =>
-        String(p || '')
-          .replace(/[\\/]+$/, '')
-          .toLowerCase()
-      const ws = (reg?.list?.() || []).find((w) => norm(w.path) === norm(workspaceDirOf(getConfig())))
-      for (const sid of ws?.sessionIds || []) {
-        if ((reg.archivedSessionIds || []).includes(sid)) continue
-        Promise.resolve(reg.archiveSession(sid)).catch(() => {})
-        n++
-      }
-    } catch (error) {}
-    log.info(`重新开始：归档了 ${n} 个 QQ 会话`)
-    return n
-  }
-
-  function resetMap(reg, pid) {
-    const m = map(pid)
-    let n = 0
-    for (const [chatId, e] of Object.entries(m.chats)) {
-      try {
-        Promise.resolve(reg?.archiveSession?.(e.sessionId)).catch((error) =>
-          log.debug('归档会话失败：', error.message),
-        )
-      } catch (error) {
-        log.debug('归档会话失败：', error.message)
-      }
-      sessionToChat.delete(sessionKey(e.sessionId))
-      turnState.delete(sessionKey(e.sessionId))
-      outputSources.delete(chatId)
-      delete m.chats[chatId]
-      n++
+    const tasks = personaDataRoots(getConfig()).map(({ id }) => {
+      const storeMap = map(id)
+      const chats = Object.entries(storeMap.chats).filter(([key]) => {
+        const room = roomOf(key)
+        return room?.platform === account.platform && room.botId === account.botId
+      })
+      return { id, storeMap, chats }
+    })
+    const inUse = chat => isBusy(chat) || running.has(chat) || sendChain.has(chat) || isCreating(chat) || pending.has(chat)
+    if (tasks.some(task => task.chats.some(([chat]) => inUse(chat)))) {
+      return { ok: false, message: '该机器人正在处理消息，请等回复结束后再重试' }
     }
-    if (n) saveMap(m, pid)
-    return n
+    const ids = new Set<string>()
+    for (const { id, storeMap, chats } of tasks) {
+      for (const [chat, entry] of chats) {
+        for (const sid of [entry.sessionId, ...Object.values(entry.sessions || {})]) {
+          if (typeof sid !== 'string' || !sid) continue
+          ids.add(sid)
+          const key = sessionKey(sid)
+          const rec = mounted.get(key)
+          if (rec) unmount(rec)
+          mounted.delete(key)
+          sessionToChat.delete(key)
+          turnState.delete(key)
+          clearSeed(key)
+          clearSlowNotices(key)
+          stopTyping(key)
+        }
+        outputSources.delete(chat)
+        delete storeMap.chats[chat]
+      }
+      if (chats.length) saveMap(storeMap, id)
+    }
+    return Promise.allSettled([...ids].map(sid => Promise.resolve().then(() => reg.archiveSession(sid)))).then(results => {
+      const failed = results.filter(result => result.status === 'rejected').length
+      log.info(account.platform + '/' + account.botId + ' 已重新开始会话，归档 ' + (ids.size - failed) + ' 个')
+      return { ok: !failed, message: failed ? '会话已重新开始，有 ' + failed + ' 个旧会话未归档' : ids.size ? '已归档 ' + ids.size + ' 个会话，下一条消息会开启新会话' : '该机器人还没有会话' }
+    })
   }
 
   return { resetChat, resetPersonChat, resetSessions }

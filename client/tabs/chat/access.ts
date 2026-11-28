@@ -10,6 +10,7 @@ import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, u
 import { PersonMemoryReset } from '../persona/persona-graph.ts'
 
 import { chatSettingsKey, roomSettings, roomSettingsDiff } from '../../../src/chat/policy/room-settings.ts'
+import { InboundAccessPage } from './inbound-access.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'
 
 const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') })).default([{ prefix: '' }, { prefix: '/' }]).role('table').toField('commandPrefixes')
@@ -35,9 +36,9 @@ function Access(props) {
   const [tab, setTab] = useState('directory')
   return h('div', { className: 'ab-grid' },
     h('div', null, h(Seg, { value: tab, onChange: setTab, options: [
-      { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
+      { value: 'directory', label: '平台权限' }, { value: 'inbound', label: '全局消息过滤' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
     ] })),
-    tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'people' ? h(PrivatePermissions, props)
+    tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'inbound' ? h(InboundAccessPage, props) : tab === 'people' ? h(PrivatePermissions, props)
       : h(GroupPermissions, props),
   )
 }
@@ -219,8 +220,8 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。无需另外添加白名单。' },
       h(Btn, { kind: 'primary', onClick: () => go('group') }, '打开群聊设置'),
-      h('details', null, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft, setSection: () => go('group') })),
-      h('details', { style: { marginTop: 16 } },
+      h('details', { open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft, setSection: () => go('group') })),
+      h('details', { open: true, style: { marginTop: 16 } },
         h('summary', { style: { cursor: 'pointer' } }, '直接编辑群白名单'),
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
         h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
@@ -461,14 +462,14 @@ function GroupOverrides({ draft, setDraft, setSection }) {
                   setDraft(setPath(draft, 'memory.passiveGroups', on ? [...new Set([...ids, gid])] : ids.filter(x => x !== gid)))
                 } })) : null),
             mode !== 'chat' ? h('div', { className: 'ab-note' }, mode === 'modules' ? '群消息只交给模块；是否回应仍看各模块的开关、权限和时段。AI 聊天设置暂不生效。' : '群消息不触发模块或 AI。' + (!draft.enabled ? '总开关已关闭，旁听暂不记录。' : draft.debug ? '调试模式不记录记忆。' : !draft.memory.enabled ? '记忆已关闭，旁听暂不记录。' : '开启旁听只记新文字，不回复；记忆整理可能产生费用。')) : h('p', { className: 'ab-muted ab-small' }, '被 @、引用或叫名字时按规则回复，仍受总开关、暂停和次数限制。'),
-            h('details', { key: gid + ':' + mode, open: mode === 'chat' ? true : undefined },
+            h('details', { key: gid + ':' + mode, open: true },
               h('summary', { style: { cursor: 'pointer', margin: '12px 0' } }, mode === 'chat' ? 'AI 聊天设置' : 'AI 聊天设置（开启 AI 聊天后生效）'),
             ...[['proactiveEnabled', '没人叫时主动插话'], ['engagedEnabled', '聊起来后继续回应']].map(([key, label]) =>
               h(Row, { key, label, hint: key === 'proactiveEnabled' ? '没人叫它时，是否偶尔加入话题。' : '最近 3 分钟聊过，可以继续接话，不必每次 @。' }, h(Select, { ariaLabel: '群 ' + gid + ' ' + label, value: typeof o[key] === 'boolean' ? (o[key] ? 'on' : 'off') : '',
                 options: [{ value: '', label: '使用群聊通用设置' }, { value: 'on', label: '开' }, { value: 'off', label: '关' }], onChange: (v) => change(key, v) }))),
             h('div', { className: 'ab-muted ab-small' }, `接话规则：主动插话${proactive ? '开' : '关'}（基础 ${pct(chance)}%），继续回应${engaged ? '开' : '关'}。`),
             chance === 0 ? h('div', { className: 'ab-note warn' }, '概率为 0，不会主动插话；想继续接话，可以单独打开「聊起来后继续回应」。') : null,
-            h('details', null, h('summary', { style: { cursor: 'pointer', margin: '12px 0' } }, '插话频率与次数'),
+            h('details', { open: true }, h('summary', { style: { cursor: 'pointer', margin: '12px 0' } }, '插话频率与次数'),
             h(Row, { label: '主动插话概率', hint: '留空使用通用概率；0 表示不主动插话。' },
               h('input', { className: 'ab-input sm', 'aria-label': '群 ' + gid + ' 插话概率', type: 'number', min: 0, max: 100,
                 placeholder: String(pct(draft.group.interjectChance)), value: o.interjectChance == null ? '' : pct(o.interjectChance),
@@ -489,7 +490,8 @@ function GroupOverrides({ draft, setDraft, setSection }) {
 
 function Group({ draft, setDraft, st }) {
   const [section, setSection] = useState('all')
-  const [platform, setPlatform] = useState('')
+  const platforms = [...new Set<string>(['sandbox', ...(st.connections || []).map(row => row.platform).filter(Boolean)])]
+  const [platform, setPlatform] = useState('sandbox')
   const [channel, setChannel] = useState('')
   const [editing, setEditing] = useState('')
   const prefix = /^(group|private|channel):(.*)$/.exec(channel.trim())
@@ -516,8 +518,8 @@ function Group({ draft, setDraft, st }) {
         if (!Object.hasOwn(profiles, key)) setDraft({ ...draft, chatRooms: { ...profiles, [key]: {} } })
         setEditing(key)
         setChannel('') } },
-        h('label', null, '平台', h('input', { className: 'ab-input', list: 'ab-chat-platforms', required: true, value: platform, onChange: e => setPlatform(e.target.value) })),
-        h('datalist', { id: 'ab-chat-platforms' }, [...new Set((st.connections || []).map(row => row.platform).filter(Boolean))].map(p => h('option', { key: p, value: p }))),
+        h('label', null, '平台', h('select', { className: 'ab-input', required: true, value: platform, onChange: e => setPlatform(e.target.value) },
+          platforms.map(id => h('option', { key: id, value: id }, id === 'sandbox' ? '沙盒' : id)))),
         h('label', null, '会话 ID', h('input', { className: 'ab-input', required: true, value: channel, placeholder: 'channel:general', onChange: e => setChannel(e.target.value) })),
         h('button', { type: 'submit', className: 'ab-btn primary', disabled: !key }, key && Object.hasOwn(profiles, key) ? '编辑会话' : '添加会话')),
       Object.keys(profiles).map(key => h(Row, { key, label: label(key) }, h(Btn, { small: true, onClick: () => setEditing(key) }, '配置')))))
@@ -526,7 +528,7 @@ function Group({ draft, setDraft, st }) {
 function ChatSettingsForm({ draft, setDraft }) {
   const f = useField(draft, setDraft)
   // 「更多设置（N 项）」子折叠卡：只直显少量高频项，其余收进来（复用 Card 的折叠不渲染 children）
-  const more = (title, items) => (items.length ? h(Card, { title: (title || '更多设置') + '（' + items.length + ' 项）', collapsible: true, defaultOpen: false, className: 'ab-fold-sub' }, items) : null)
+  const more = (title, items) => (items.length ? h(Card, { title: (title || '更多设置') + '（' + items.length + ' 项）', collapsible: true, className: 'ab-fold-sub' }, items) : null)
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '群聊通用设置', desc: '允许 AI 聊天的群默认按这些规则接话；单个群另有设置的项目优先。' },
       h('div', { className: 'ab-grp-row' },
@@ -628,7 +630,7 @@ function ChatSettingsForm({ draft, setDraft }) {
       h(Row, { key: 'p', label: '图片按路径直发', hint: '网关和 NapCat 在同一台机器或共享挂载时，直接把路径交给网关，省掉读盘和 base64 膨胀；网关读不到会自动改用 base64。默认开。' }, f.sw('files.imageByPath')),
     ]),
 
-    h(Card, { title: '群成员规则', collapsible: true, defaultOpen: false }, h(MemberFilter, { draft, setDraft })),
+    h(Card, { title: '群成员规则', collapsible: true }, h(MemberFilter, { draft, setDraft })),
   )
 }
 

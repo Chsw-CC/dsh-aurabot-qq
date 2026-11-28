@@ -70,8 +70,8 @@ function ModuleRow({ m, draft, setModules, toast, reload }) {
         m.hasUser ? h(Btn, { small: true, onClick: () => post('/modules/open?id=' + encodeURIComponent(m.id)).then((r) => toast(r.message)) }, '打开文件夹') : null,
         m.hasUser ? h(Btn, { small: true, onClick: () => get('/modules/prompt?id=' + encodeURIComponent(m.id)).then((r) => copy(r.prompt, toast, '复制好了，粘给 DSH，把【】里那句换成你想要的')) }, '复制给 DSH 的话') : null,
         m.hasUser && !m.safeSkipped ? h(Btn, { small: true, onClick: () => act('/modules/reload', { id: m.id }, '重新加载好了') }, '重新加载') : null,
-        m.hasUser && m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/community/remove', '卸载'), title: '从市场卸载，源码和本地改动会归档到 modules/.trash' }, '卸载') : null,
-        m.hasUser && !m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/remove', m.builtin ? '删除副本' : '删除'), title: m.builtin ? '删掉你复制 / 改的版本，之后用回内置模块' : '删掉 modules/' + m.id + ' 和它的缓存' }, m.builtin ? '删除副本' : '删除') : null)),
+        m.hasUser && !(m.builtin && m.kind === 'adapter') && m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/community/remove', '卸载'), title: '从市场卸载，源码和本地改动会归档到 modules/.trash' }, '卸载') : null,
+        m.hasUser && !(m.builtin && m.kind === 'adapter') && !m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/remove', m.builtin ? '删除副本' : '删除'), title: m.builtin ? '删掉你复制 / 改的版本，之后用回内置模块' : '删掉 modules/' + m.id + ' 和它的缓存' }, m.builtin ? '删除副本' : '删除') : null)),
     h('div', { className: 'side' },
       saving && h('span', { role: 'status', className: 'ab-muted ab-small' }, saving),
       h(Switch, { disabled: Boolean(saving), on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
@@ -180,9 +180,9 @@ const sortMarketModules = (list, mode) => {
   return arr
 }
 
-const marketCategory = m => m.builtin ? 'builtin' : m.kind === 'adapter' ? 'adapter' : m.category
+const marketCategory = m => m.kind === 'adapter' ? 'adapter' : m.builtin ? 'builtin' : m.category
 const marketName = m => m.kind === 'adapter' || m.category === 'adapter'
-  ? 'Adapter-' + String(m.name || m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
+  ? 'adapter-' + String(m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
   : m.name
 
 function Market({ st, toast, reload, go }) {
@@ -231,7 +231,7 @@ function Market({ st, toast, reload, go }) {
     setRegMode(id)
     setRegUrl(s && s.url ? s.url : '')
   }
-  const regHint = regPreset === 'pages'
+  const regHint = regPreset === 'local' ? '从本机经校验的发行包安装，支持离线开发测试。' : regPreset === 'pages'
     ? '使用 GitHub Pages 的 V2 市场索引。'
     : regPreset === 'custom'
       ? '自定义地址：填指向 index.json 的完整 http(s) 链接；留空等于用 GitHub 官方源。'
@@ -302,7 +302,10 @@ function Market({ st, toast, reload, go }) {
     } catch (error) { toast(error.message, 'err') }
     finally { setBusy('') }
   }
-  const list = cat === 'builtin' ? builtins : (data && data.list) || []
+  const community = data?.list || []
+  const list = cat === 'builtin' ? builtins : cat === 'adapter'
+    ? [...builtins.filter(m => m.kind === 'adapter'), ...community.filter(m => m.kind === 'adapter' && !builtins.some(b => b.id === m.id))]
+    : community
   const stats = (data && data.downloads) || {}
   const counts = { all: list.length, installed: list.filter((m) => m.installed).length, update: list.filter((m) => m.update).length }
   const word = q.trim().toLowerCase()
@@ -311,7 +314,7 @@ function Market({ st, toast, reload, go }) {
   const canHot = !stats.failed && list.some((m) => Number(m.downloads) > 0)
   const effectiveSort = sort === 'hot' && !canHot ? 'default' : sort
   const timeMode = effectiveSort === 'latest' || effectiveSort === 'updated' ? effectiveSort : ''
-  const filtered = list.filter((m) => (!cat || marketCategory(m) === cat) && (show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update)) && (!word || (marketName(m) + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(word)))
+  const filtered = list.filter((m) => (!cat || (cat === 'builtin' ? m.builtin : marketCategory(m) === cat)) && (show === 'all' || (show === 'installed' && m.installed) || (show === 'update' && m.update)) && (!word || (marketName(m) + ' ' + m.id + ' ' + (m.description || '') + ' ' + (m.tags || []).join(' ')).toLowerCase().includes(word)))
   const shown = sortMarketModules(filtered, effectiveSort)
   const missingTimes = timeMode ? shown.filter((m) => !marketTimeOf(m, timeMode)).length : 0
   const dateTextOf = (m) => { const t = marketTimeOf(m, timeMode || 'latest'); return t ? new Date(t).toISOString().slice(0, 10) : '' }
@@ -323,6 +326,7 @@ function Market({ st, toast, reload, go }) {
     const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
     const url = repoUrl(m)
     const displayName = marketName(m)
+    const protectedAdapter = builtins.some(item => item.id === m.id && item.kind === 'adapter')
     const title = url
       ? h('a', { href: url, target: '_blank', rel: 'noreferrer', title: '查看插件的 package.json', style: { color: 'inherit', textDecoration: 'none' } }, displayName)
       : displayName
@@ -340,7 +344,7 @@ function Market({ st, toast, reload, go }) {
       h('div', { className: 'ab-flex', style: { marginTop: 'auto' } },
         !m.installed && !m.foreign ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => m.builtin ? changeBuiltin(m) : install(m) }, busy === m.id ? progText('安装') : '安装') : null,
         m.update ? h(Btn, { small: true, kind: 'primary', disabled: Boolean(busy || m.blocked), onClick: () => m.builtin ? changeBuiltin(m) : install(m) }, busy === m.id ? progText('更新') : '更新') : null,
-        m.installed ? h(Btn, { small: true, kind: 'ghost', disabled: Boolean(busy), onClick: () => m.builtin ? changeBuiltin(m) : remove(m) }, '卸载') : null,
+        m.installed && !protectedAdapter ? h(Btn, { small: true, kind: 'ghost', disabled: Boolean(busy), onClick: () => m.builtin ? changeBuiltin(m) : remove(m) }, '卸载') : null,
         settings ? h('span', { style: { marginInlineStart: 'auto' } }, h(Btn, { small: true, onClick: settings }, '配置')) : null))
 
   }
@@ -352,9 +356,9 @@ function Market({ st, toast, reload, go }) {
         h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap', width: '100%' } },
           h('select', { className: 'ab-select', 'aria-label': '模块市场索引源', value: regPreset, onChange: (e) => pickSource(e.target.value) },
             regList.map((s) => h('option', { key: s.id, value: s.id }, s.label))),
-          h('input', { className: 'ab-input', style: { flex: '1 1 320px', minWidth: 220 }, value: regUrl, placeholder: regDef || 'https://…/registry/index.json', onChange: (e) => { setRegMode('custom'); setRegUrl(e.target.value) } }))),
-      h(Row, { label: '并行使用下载代理', hint: '公开 GitHub 地址同时尝试直连和所选代理，采用首个通过校验的结果。' }, h(Switch, { on: proxyEnabled, onChange: setProxyEnabled, title: '使用代理访问和下载插件' })),
-      proxyEnabled && h(Row, { label: '代理线路' }, h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, proxySources.map(({ id, label }) =>
+          regPreset === 'custom' && h('input', { className: 'ab-input', style: { flex: '1 1 320px', minWidth: 220 }, value: regUrl, placeholder: regDef || 'https://…/registry/index.json', onChange: (e) => { setRegMode('custom'); setRegUrl(e.target.value) } }))),
+      regPreset !== 'local' && h(Row, { label: '并行使用下载代理', hint: '公开 GitHub 地址同时尝试直连和所选代理，采用首个通过校验的结果。' }, h(Switch, { on: proxyEnabled, onChange: setProxyEnabled, title: '使用代理访问和下载插件' })),
+      regPreset !== 'local' && proxyEnabled && h(Row, { label: '代理线路' }, h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, proxySources.map(({ id, label }) =>
         h('label', { key: id, className: 'ab-market-proxy' }, h('input', { type: 'checkbox', checked: proxies.includes(id),
           onChange: e => setProxies(previous => e.target.checked ? [...previous, id] : previous.filter(key => key !== id)) }), ' ' + label)))),
       h('div', { className: 'ab-flex', style: { marginTop: 8 } },

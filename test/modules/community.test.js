@@ -76,7 +76,7 @@ function fixture(name) {
     version: '2.0.0-beta.1', retryMs: 1,
     fetcher: async link => link === url ? new Response(bytes) : Response.json(index) }
   const market = createCommunity(deps)
-  return { id, entry, target, index, deps, market, calls, fail: message => { startError = message } }
+  return { id, entry, bytes, target, index, deps, market, calls, fail: message => { startError = message } }
 }
 
 test('索引按配置寻址，拒绝旧格式和不兼容的发行版', async () => {
@@ -139,4 +139,22 @@ test('代理竞速只接受与受信 GitHub 索引一致的响应', async () => 
   }
   const value = await fetchMarketBytes(fetcher, [url], { proxies: ['edgeone', 'hk'] }, 'index', 1000, 4096, JSON.parse)
   assert.deepEqual(value, bytes)
+})
+
+test('本机市场可离线安装，校验失败不覆盖已安装插件', async t => {
+  const { LOCAL_REGISTRY } = await import('../../src/core/module/market/catalog.ts')
+  const { id, entry, bytes, index, deps, target } = fixture('development')
+  const dir = root + '.market-local'
+  t.after(() => cleanupDir(dir))
+  const artifact = join(dir, 'artifacts', entry.artifact.sha256 + '.zip')
+  mkdirSync(join(dir, 'artifacts'), { recursive: true })
+  writeFileSync(join(dir, 'market.json'), JSON.stringify(index))
+  writeFileSync(artifact, bytes)
+  const market = createCommunity({ ...deps, registryUrl: LOCAL_REGISTRY, fetcher: () => assert.fail('本机源不依赖网络') })
+  assert.equal((await market.list()).list[0].id, id)
+  assert.equal((await market.install(id)).ok, true)
+  assert.equal(deps.getConfig().modules[id].enabled, false)
+  writeFileSync(artifact, Buffer.alloc(bytes.length))
+  assert.match((await market.install(id)).message, /校验失败/)
+  assert.equal(JSON.parse(readFileSync(join(target, 'package.json'), 'utf8')).version, entry.version)
 })

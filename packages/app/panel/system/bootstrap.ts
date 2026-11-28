@@ -4,7 +4,7 @@ import { configRevision, publicConfig } from '../../../../src/core/config/index.
 
 const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
 
-export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nickname?: string; avatar?: string; reason?: string }>) {
+export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nickname?: string; avatar?: string; reason?: string; configured?: boolean }>) {
   return rows.map((row) => {
     const active = enabled || row.instance === 'sandbox'
     return {
@@ -12,6 +12,7 @@ export function connectionRows(enabled: boolean, rows: Array<{ instance: string;
       ...(row.avatar && { avatar: row.avatar }),
       platform: row.platform,
       instanceId: row.instance,
+      ...(row.configured !== undefined && { configured: row.configured }),
       id: row.id,
       selfId: row.selfId,
       enabled: active,

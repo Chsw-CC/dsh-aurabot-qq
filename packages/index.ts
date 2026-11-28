@@ -60,7 +60,7 @@ const ONEBOT: ModuleDef = {
   platforms: ['qq'],
 }
 
-const SATORI: ModuleDef = { ...namedModuleDef(satoriPlugin)!, id: 'adapter-satori', version: '0.1.0', platforms: ['*'],
+const SATORI: ModuleDef = { ...namedModuleDef(satoriPlugin)!, id: 'adapter-satori', version: '0.1.0',
   packageDir: fileURLToPath(new URL('./adapters/satori/', import.meta.url)) }
 
 const TELEGRAM: ModuleDef = { ...namedModuleDef(telegramPlugin)!, id: 'shangxueink/adapter-telegram', version: '2.0.0-beta.2',

@@ -64,7 +64,7 @@ function decodeFrames(buffer) {
 }
 
 /** 一个最小可用的 Satori 服务端：只实现这个测试用到的路由与信令。 */
-async function startSatoriServer() {
+async function startSatoriServer(loginPlatform = 'discord') {
   const state = {
     socket: null,
     token: '',
@@ -140,7 +140,7 @@ async function startSatoriServer() {
           state.identifySn = packet.body?.sn
           socket.write(frame(JSON.stringify({
             op: 4,
-            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: 'discord' }] },
+            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: loginPlatform }] },
           })))
         } else if (packet.op === 1) {
           socket.write(frame(JSON.stringify({ op: 2 })))
@@ -262,4 +262,17 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   await waitFor(() => server.state.closed)
   assert.equal(registry.get('42'), undefined)
   await server.close()
+})
+
+test('QQ 经 Satori 接入时使用 OneBot 的登录标识，HTTP 仍使用服务端原始平台名', async t => {
+  const server = await startSatoriServer('onebot')
+  let handle
+  t.after(async () => { await handle?.dispose(); await server.close() })
+  handle = await startAdapter(new BotRegistry(), satoriAdapter(), { endpoint: server.endpoint, platform: 'qq' }, {
+    platform: 'qq', log() {}, emitMessage() {},
+  })
+  assert.equal(handle.bot.platform, 'qq')
+  assert.equal(handle.bot.status, 'online')
+  await handle.bot.sendMessage('group', 'hello')
+  assert.equal(server.state.posts.at(-1).headers['satori-platform'], 'onebot')
 })

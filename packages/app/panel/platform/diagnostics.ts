@@ -53,9 +53,13 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
     return reallySent(sent) ? { ok: true, message: '自测消息已发给 ' + destination.id } : { ok: false, message: '未确认消息送达，请查看日志' }
   })
 
-  route('/sessions/reset', async () => {
-    const n = hub.resetSessions()
-    return { ok: true, message: n ? `归档了 ${n} 个会话，下一条消息起她会重新开始` : '本来就没有会话' }
+  route('/sessions/reset', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const { platform, botId } = await readBody(req)
+    if (!platform || !botId || !connections().some(row => row.platform === platform && row.id === botId)) {
+      return { ok: false, message: '请选择一个已接入的机器人账号' }
+    }
+    return hub.resetSessions({ platform, botId })
   })
   return { connectionProblem }
 }

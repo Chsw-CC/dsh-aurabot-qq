@@ -128,7 +128,8 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   const { boundPersona } = await import('../../src/persona/bindings.ts')
   const plugin = { id: 'transport', name: 'transport', kind: 'adapter', reusable: true, platforms: ['sample'],
     config: Schema.object({ token: Schema.string().role('secret').required() }), apply() {} }
-  const f = fixture(t, {}, [plugin])
+  const wildcard = { ...plugin, id: 'multi-protocol', platforms: ['*', 'another'] }
+  const f = fixture(t, {}, [plugin, wildcard])
   const cards = listPersonas()
   assert.ok(cards.length >= 2)
   let cfg = normalize({ enabled: false })
@@ -139,7 +140,7 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   const create = opts => routes.get('/panel/connect')({ method: 'POST', body: {
     newAccount: true, adapterId: 'transport', platform: 'sample', ownerIds: [' a ', 'a', 'b'],
     persona: cards[0].id, requestId: '1'.repeat(32), settings: { token: 'first' }, ...opts } })
-  for (const bad of [{ ownerIds: [] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
+  for (const bad of [{ adapterId: 'multi-protocol', platform: 'undeclared' }, { platform: 'another' }, { ownerIds: [] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
     assert.equal((await create(bad)).ok, false)
     assert.equal(writes, 0)
   }
@@ -160,6 +161,7 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   await routes.get('/panel/connect/remove')({ method: 'POST', body: { instance: main.instance } })
   assert.deepEqual(cfg.persona.bindings.map(row => row.botId), [second.instance])
   assert.deepEqual(cfg.owners.map(row => row.botId), [second.instance])
+  assert.equal((await create({ adapterId: 'multi-protocol', platform: 'sample' })).ok, true)
 })
 
 test('reusable 插件：ext.<id>.instances 里的每个实例各跑一遍 apply', async (t) => {

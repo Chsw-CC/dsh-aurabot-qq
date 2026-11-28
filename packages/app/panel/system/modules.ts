@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { MARKET_PROXIES, proxyOptions } from '../../../../src/core/module/market/transport.ts'
-import { REGISTRY_URL, PAGES_URL } from '../../../../src/core/module/market/community.ts'
+import { REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY, localMarketAvailable } from '../../../../src/core/module/market/community.ts'
 
 export function registerModuleRoutes({
   http,
@@ -105,7 +105,8 @@ export function registerModuleRoutes({
         .trim()
         .slice(0, 1000)
         .replace(/\/+$/, '')
-      if (u && !/^https?:\/\//i.test(u))
+      if (u === LOCAL_REGISTRY && !localMarketAvailable()) return { ok: false, message: '尚未生成本机开发市场' }
+      if (u && u !== LOCAL_REGISTRY && !/^https?:\/\//i.test(u))
         return {
           ok: false,
           message: '要填 http(s):// 开头的完整地址，如 https://example.com/registry/index.json',
@@ -128,6 +129,7 @@ export function registerModuleRoutes({
       sources: [
         { id: 'github', label: 'GitHub 官方源', url: REGISTRY_URL, note: '默认；海外直连，国内偶尔慢' },
         { id: 'pages', label: 'GitHub Pages', url: PAGES_URL, note: '市场构建发布的同版索引' },
+        ...(localMarketAvailable() ? [{ id: 'local', label: '本机开发市场', url: LOCAL_REGISTRY }] : []),
         { id: 'custom', label: '自定义', url: '', note: '自建索引 / ghproxy 中转 / 内网部署' },
       ],
     }

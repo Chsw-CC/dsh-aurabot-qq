@@ -1,4 +1,5 @@
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
+import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { h, isElement, normalize, toText } from '../../../src/core/message/element/element.ts'
 import type { createSendEvents } from '../../../src/core/bot/send-events.ts'
@@ -54,7 +55,7 @@ export function createTransport({
 
   async function dispatchInbound(bot: BotLike, message: InboundMessage) {
     try {
-      if (!allowed(bot)) return
+      if (!allowed(bot) || !acceptsInbound(getConfig().inboundAccess, bot, message)) return
       const scope = { platform: bot.platform, botId: bot.id }
       const authority = directory.observe(scope, message)
       if (!authority || beforeMessage(bot, message)) return

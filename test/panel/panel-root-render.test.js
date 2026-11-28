@@ -70,7 +70,7 @@ function loadPanel(tab = 'overview') {
     fetch: async (url, opts = {}) => {
       calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
       const path = url.replace('/aurabot/api', '')
-      const payload = { '/panel/bootstrap': minimalBoot, '/state': minimalSt, '/panel/config': { ok: true, config: minimalSt.config } }[path]
+      const payload = { '/panel/bootstrap': minimalBoot, '/panel/state': minimalSt, '/panel/config': { ok: true, config: minimalSt.config } }[path]
       return { ok: true, status: 200, json: async () => payload || { ok: true } }
     },
     window: { location: new URL('http://localhost/'), addEventListener() {}, removeEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), __ModuleLoader__: { load(value) { env.loader = value } } },
@@ -162,7 +162,7 @@ async function readyPanel(tab) {
   const panel = loadPanel(tab)
   panel.render()
   await flush()
-  for (const endpoint of ['/panel/bootstrap', '/state', '/panel/config']) {
+  for (const endpoint of ['/panel/bootstrap', '/panel/state', '/panel/config']) {
     assert.ok(panel.calls.some(row => row.url === '/aurabot/api' + endpoint), '启动时应读取 ' + endpoint)
   }
   return panel.render().tree

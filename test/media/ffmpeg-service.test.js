@@ -10,6 +10,7 @@ test('媒体工具优先使用本机程序，点下载也不会覆盖本机 FFmp
     server: { get: (k, f) => routes.set(k, f), post: (k, f) => routes.set(k, f) } })
   t.after(() => dispose())
   const status = routes.get('/ffmpeg/status')()
+  assert.equal(probe.serviceReady(), Boolean(status.path))
   if (!status.path) { assert.equal(service.path(), ''); await assert.rejects(service.run(['-version']), /未找到/); return }
   assert.ok(isAbsolute(status.path))
   const originalFetch = globalThis.fetch

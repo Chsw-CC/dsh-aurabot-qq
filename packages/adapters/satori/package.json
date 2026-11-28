@@ -10,7 +10,12 @@
     "reusable": true,
     "category": "platform",
     "platforms": [
-      "*"
+      "*",
+      "qq",
+      "telegram",
+      "discord",
+      "yunhu",
+      "nextchat"
     ],
     "capabilities": [
       "network"

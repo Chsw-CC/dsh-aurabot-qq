@@ -3,7 +3,13 @@ import { CSS } from './base-styles.ts'
 import { get } from '../api/api.ts'
 import { getPath, pct, setPath } from './format.ts'
 
-const h = React.createElement
+function h(type, props?, ...children) {
+  if ((type === 'textarea' || type === 'input' || type === 'select') && props && 'value' in props &&
+      (props.value == null || props.value === '') && !props.checked) {
+    props = { ...props, 'data-empty': true }
+  }
+  return React.createElement(type, props, ...children)
+}
 
 const cx = (...a) => a.filter(Boolean).join(' ')
 
@@ -99,7 +105,7 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
       h('span', { className: 'tx' }, o.label, o.desc ? h('span', { className: 'ds' }, o.desc) : null)))
   })
   return h('div', { className: cx('ab-sel', open && 'open'), ref, style: width ? { minWidth: width } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
-    h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
+    h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', 'data-empty': value == null || value === '' ? true : undefined, onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
       h('span', { className: 'v' }, cur ? cur.label : h('span', { className: 'ab-muted' }, placeholder || '请选择')),
       h('svg', { className: 'chev', width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }, h('path', { d: 'M3 4.5 6 7.5 9 4.5' }))),
     open ? h('div', { id: listId.current, className: 'ab-sel-pop', role: 'listbox', 'aria-label': ariaLabel }, items) : null)
@@ -256,7 +262,7 @@ function useField(draft, setDraft): any {
     (path, ...args) => h(BoundField, { path, draft, setDraft }, Reflect.apply(render, undefined, [path, ...args]))]))
 }
 
-function Fold({ title, summary, icon, children, defaultOpen, right }) {
+function Fold({ title, summary, icon, children, defaultOpen = true, right }) {
   const [open, setOpen] = useState(!!defaultOpen)
   return h('div', { className: 'ab-card' },
     h(FoldHeading, { title, icon, summary, right, open, toggle: () => setOpen(v => !v) }),

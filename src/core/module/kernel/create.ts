@@ -79,7 +79,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const dependencies = trackDependencies(services, live, errors, stop, sync, error => log.warn(String(error)))
 
   const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
-  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(coreModules.has(id) && { enabled: true, removed: false }) })
+  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(builtinDefs.get(id)?.kind === 'adapter' && { removed: false }), ...(coreModules.has(id) && { enabled: true, removed: false }) })
   const isEnabled = (id) => modCfg(id).enabled !== false && !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
@@ -662,6 +662,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   /** 删除用户模块：先停掉，再把源码和本地改动归档到 modules/.trash；默认保留数据和设置，purge 才清掉。 */
   async function removeModule(id, { purge = false } : RemoveModuleOptions = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return { ok: false, message: 'id 不对' }
+    if (builtinDefs.get(id)?.kind === 'adapter') return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
     // 单文件插件：modules/<id>.mjs。归档方式和文件夹模块一样，只是搬的是一个文件。
     const singleFile = join(userDir(), `${id}.mjs`)
     if (existsSync(singleFile)) {
@@ -721,6 +722,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   }))
 
   async function setBuiltinInstalled(id: string, installed: boolean, purge: boolean) {
+    if (!installed && builtinDefs.get(id)?.kind === 'adapter') return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
     if (!builtinDefs.has(id) || coreModules.has(id)) return { ok: false, message: '不能更改此内核功能' }
     if (scanUser().some(entry => entry.id === id)) return { ok: false, message: '请先卸载同名的外部插件' }
     if (Boolean(modCfg(id).removed) === !installed) return { ok: true, message: '安装状态已同步' }
@@ -744,6 +746,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   return {
     hasListeners: events.has,
+    isBuiltinAdapter: (id: string) => builtinDefs.get(id)?.kind === 'adapter',
     failedAdapters: () => [...errors].filter(([key, error]) => error.adapter && isEnabled(key.split('@')[0])).map(([instance, error]) => ({ instance, reason: error.message })),
     normalizeSettings(previous: Record<string, RawConfig>, next: Record<string, RawConfig>, patch: unknown) {
       if (!isObj(patch)) return

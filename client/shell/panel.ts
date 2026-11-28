@@ -4,7 +4,7 @@ import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
-import { PANEL_READ_TIMEOUT, get, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
+import { get, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, sharedGet, sharedPanelGet } from '../core/api/api.ts'
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import { pluginEnabled, pluginTab, pagePlugin, NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
@@ -20,7 +20,6 @@ import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { PluginPageFrame } from '../tabs/system/page.ts'
 import { Mood } from '../tabs/chat/mood.ts'
 import { About, Manage, Overview } from '../tabs/overview/overview.ts'
-import { PersonaBindings } from '../tabs/persona/bindings.ts'
 import { Persona } from '../tabs/persona/persona.ts'
 import { PetPanel } from '../tabs/agent/pet.ts'
 import { Stickers } from '../tabs/content/stickers.ts'
@@ -140,7 +139,7 @@ function AurabotPage() {
   }
   // /state 只做一次性水合（旧消费页仍按需读取）：不再回灌草稿——草稿唯一来源是 /panel/config。
   const reload = useCallback(async () => {
-    const r = await sharedGet('/state')
+    const r = await sharedPanelGet('/panel/state', { timeout: 12000, registry: readRegistry.current })
     if (!r || r.ok === false) { setErr(r && r.message ? r.message : '读不到插件状态'); return r }
     if (Number(r.startedAt)) pluginStartRef.current = Number(r.startedAt)
     setErr('')
@@ -155,7 +154,7 @@ function AurabotPage() {
   // 草稿基线初始化/刷新：只认 /panel/config。没在编辑时直接采纳快照；正在编辑时保留本地草稿，
   // 但权威快照仍存进 draftSnapRef 供保存回执对账，st.config 同步为最新已知值（展示用）。
   const loadConfigDraft = useCallback(async () => {
-    const r = await sharedPanelGet('/panel/config', { registry: readRegistry.current })
+    const r = await sharedPanelGet('/panel/config', { timeout: 10000, registry: readRegistry.current })
     if (!r || r.ok === false) return r
     defaultsRef.current = r.defaults || {}
     const snap = clone(r.config || {})
@@ -171,22 +170,23 @@ function AurabotPage() {
     })
     return r
   }, [])
-  // 启动序列：外壳先渲染 → /panel/bootstrap（3 秒截止 + 指数退避）→ 并行水合 /state 与 /panel/config。
+  // 首屏读取账号和配置，第三方服务的环境探测由各自的页面触发。
   // bootstrap 前不打 /state；未就绪时按可识别状态提示（超时/启动中/连不上/权限受限）。
   useEffect(() => {
     let stopped = false
     let timer = null
-    let delay = 2000
+    let delay = 400
+    const started = Date.now()
     const clear = () => { if (timer) { clearTimeout(timer); timer = null } }
     const attempt = async () => {
       if (stopped) return
-      const r = await sharedPanelGet('/panel/bootstrap', { registry: readRegistry.current })
+      const r = await sharedPanelGet('/panel/bootstrap', { timeout: 8000, registry: readRegistry.current })
       if (stopped) return
       if (!r || r.ok === false) {
-        setBootErr({ code: (r && r.code) || 'CONNECT', message: (r && r.message) || '暂时连不上插件' })
+        if (r?.code === 'AUTH' || Date.now() - started >= 12000) setBootErr({ code: r?.code || 'CONNECT', message: r?.message || '暂时连不上插件' })
         if ((r && r.code) === 'AUTH') return // 权限受限：自动重试没有意义，等用户/管理员处理
-        delay = Math.min(delay * 2, 15000)
         timer = setTimeout(attempt, delay)
+        delay = Math.min(delay * 2, 4000)
         return
       }
       bootRef.current = r
@@ -196,14 +196,14 @@ function AurabotPage() {
       if (!sr || sr.ok === false || !cr || cr.ok === false) {
         const msg = !sr || sr.ok === false ? (sr && sr.message) || '读不到插件状态' : (cr && cr.message) || '读不到插件配置'
         setBootErr({ code: !sr || sr.ok === false ? 'STATE' : 'CONFIG', message: msg })
-        delay = Math.min(delay * 2, 15000)
         timer = setTimeout(attempt, delay)
+        delay = Math.min(delay * 2, 4000)
         return
       }
       setBootErr(null)
       setReady(true)
     }
-    retryRef.current = () => { clear(); delay = 2000; attempt() }
+    retryRef.current = () => { clear(); delay = 400; attempt() }
     attempt()
     return () => { stopped = true; clear(); retryRef.current = null }
   }, [])
@@ -434,7 +434,7 @@ function AurabotPage() {
   // 上次页面（aurabot.navlast）在 bootstrap 水合完成后才恢复。
   if (!ready || !st || !draft) {
     const hintMap = {
-      TIMEOUT: '读取超时：插件 ' + Math.round(PANEL_READ_TIMEOUT / 1000) + ' 秒内没有应答。',
+      TIMEOUT: '连接插件用时较长，正在重新读取。',
       BOOTSTRAPPING: '插件正在启动：核心还没就绪，会自动重试。',
       CONNECT: '暂时连不上插件：接口还没就绪或网络中断。',
       AUTH: '权限受限：当前身份没有打开 Aurabot 面板的权限。',
@@ -528,12 +528,12 @@ function AurabotPage() {
   const group = navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, bindings: PersonaBindings, access: Access, group: Group, model: Model, voice: VoiceTab,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
     stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['model', 'modelConfirmed', 'commandPrefixes', 'consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { access: ['inboundAccess'], character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['model', 'modelConfirmed', 'commandPrefixes', 'consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
@@ -548,6 +548,7 @@ function AurabotPage() {
   return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
+        runtimeStatus: h(RuntimeStatus, { rows: st.connections || [] }),
         remove: async m => {
           if (dirty) return toast('请先保存或撤销当前更改', 'err')
           const instance = m.instance ? m.id + '@' + m.instance : m.id
@@ -586,7 +587,7 @@ function AurabotPage() {
         curTab.id !== 'global' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
           h('label', { className: 'ab-switch-row' }, h('span', null, '机器人总开关'), h(Switch, { title: '机器人总开关', on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
-      curTab.id === 'overview' && h(AccountCards, { rows, go, right: h('div', { className: 'ab-account-controls' },
+      curTab.id === 'overview' && h(AccountCards, { rows: st.connections || [], go, toast, reload, right: h('div', { className: 'ab-account-controls' },
         lastSyncAt ? h('small', { className: 'ab-muted' }, timeAgo(lastSyncAt) + '更新') : null,
         h('label', null, '机器人总开关', h(Switch, { on: cfg.enabled, title: '机器人总开关', onChange: v => quickToggle('enabled', v) })),
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
@@ -611,7 +612,6 @@ function AurabotPage() {
         h(Btn, { kind: 'ghost', onClick: discardDraft }, '撤销'),
         h(Btn, { kind: 'primary', onClick: () => save() }, '保存设置')) : null,
     ),
-    h(RuntimeStatus, { rows: st.connections || [] }),
     toastMsg ? h('div', { className: cx('ab-toast', toastMsg.kind), role: 'status' }, toastMsg.text) : null,
   )
 }

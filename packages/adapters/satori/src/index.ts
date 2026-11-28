@@ -292,7 +292,7 @@ export function satoriAdapter(): AdapterSpec {
           singleLogin = logins.length === 1
           const platform = selected?.platform || cfg.platform
           const selfId = selected?.user?.id || cfg.selfId
-          const matches = logins.filter(login => login.user?.id && (!platform || login.platform === platform) && (!selfId || login.user.id === selfId))
+          const matches = logins.filter(login => login.user?.id && (!platform || login.platform === platform || (!selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
           if (matches.length !== 1) {
             bot.markOffline('登录账号缺失或有多个匹配，请检查平台和账号 ID')
             runtime.statusChanged?.(bot.lastError)

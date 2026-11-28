@@ -84,7 +84,7 @@ const BY_CHAT = new Set(['referenceImage', 'pushToSession', 'modelFor'])
 const ANY = ['ensureDebugSession', 'debugSay', 'capture', 'simulateTurn', 'maybeReact', 'checkSendableFile',
   'memoryResetAt', 'filterHistory', 'chatLogRevision', 'isFriend', 'localTranscribe', 'ensureWorkspace',
   'forgetChatLog', 'deleteChatLog', 'groupName', 'lastChatAt', 'selfId', 'groupNames']
-const BROADCAST = new Set(['remountAll', 'resetPersonChat', 'resetSessions', 'refreshFriends', 'setOutboundGuard', 'setOutboundEngineResolver'])
+const BROADCAST = new Set(['remountAll', 'resetPersonChat', 'refreshFriends', 'setOutboundGuard', 'setOutboundEngineResolver'])
 
 export function createChatEngines({ registry, create, log }) {
   const hubs = new Map<string, any>()
@@ -116,7 +116,7 @@ export function createChatEngines({ registry, create, log }) {
     return hub ? hub[name](key, ...rest) : undefined
   }
   const VALUES = new Set(['lastOwnerChatAt', 'lastBotToOwner', 'scope', 'lastChatAt', 'selfId', 'groupNames'])
-  const SPECIAL = ['receiveOwnerMessage', 'onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
+  const SPECIAL = ['resetSessions', 'receiveOwnerMessage', 'onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
     'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'chatLogOf', 'chatLogDays']
   const names = () => [...new Set([...BY_ROOM, ...BY_SESSION, ...BY_CHAT, ...BROADCAST, ...SPECIAL, ...VALUES, ...ANY, ...Object.keys(any() ?? {})])]
   const router = new Proxy({}, {
@@ -140,6 +140,10 @@ export function createChatEngines({ registry, create, log }) {
       if (BY_CHAT.has(name)) return routed(ofChat, name)
       if (BROADCAST.has(name)) return (...args) => { let out; for (const hub of all()) out = hub[name](...args); return out }
       if (name === 'onSessionEvent') return (session, event) => { for (const hub of all()) hub.onSessionEvent(session, event) }
+      if (name === 'resetSessions') return account => {
+        const hub = hubs.get(keyOf(account.platform, account.botId)) ?? hubFor(registry.get(account.botId, account.platform)) ?? any()
+        return hub?.resetSessions(account) ?? { ok: false, message: '没有可用的聊天引擎' }
+      }
       if (name === 'onMessage') return (session, deleted) => hubFor(session.bot)?.onMessage(session, deleted)
       if (name === 'onNotice') return (bot, notice) => hubFor(bot)?.onNotice(notice)
       if (name === 'chatLogOf' || name === 'chatLogDays') return (...args) => any()?.[name](...args) ?? []

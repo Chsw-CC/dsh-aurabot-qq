@@ -35,10 +35,9 @@ const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord
 
 function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
-  const firstPlatform = first?.platforms.find(p => p !== '*') || ''
+  const firstPlatform = first?.platforms.length === 1 && first.platforms[0] !== '*' ? first.platforms[0] : ''
   const [step, setStep] = useState(firstPlatform ? 2 : 0)
-  const [choice, setChoice] = useState(firstPlatform)
-  const [other, setOther] = useState('')
+  const [platform, setPlatform] = useState(firstPlatform)
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [owners, setOwners] = useState('')
   const [settings, setSettings] = useState(first ? defaults(first.fields) : {})
@@ -53,13 +52,12 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
   }, [step])
   const pending = useRef(false)
   const [requestId] = useState(() => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join(''))
-  const platform = choice === '*' ? other.trim() : choice
   const platformIds = [...new Set<string>(adapters.flatMap(a => a.platforms).filter(p => p !== '*'))]
   const available = adapters.filter(a => a.platforms.includes(platform) || a.platforms.includes('*'))
   const adapter: Adapter | undefined = available.find(a => a.id === adapterId)
   const ownerIds = [...new Set<string>(owners.split(/\r?\n/).map(id => id.trim()).filter(Boolean))]
   const fields = adapter?.fields.filter(f => f.key !== 'platform' && fieldVisible(f, settings)) || []
-  const valid = [ /^[a-z][\w.-]{0,63}$/.test(platform), Boolean(adapter), ownerIds.length > 0 && ownerIds.every(id => id.length <= 256 && !/[\p{Cc}]/u.test(id)),
+  const valid = [ platformIds.includes(platform), Boolean(adapter), ownerIds.length > 0 && ownerIds.every(id => id.length <= 256 && !/[\p{Cc}]/u.test(id)),
     fields.every(f => !f.required || String(settings[f.key] ?? '').trim()), cards.some(card => card.id === persona) ]
   const changeAdapter = (id: string) => {
     if (id !== adapterId) {
@@ -91,9 +89,8 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
   return h('div', { className: 'ab-connect ab-guide' },
     h('div', { className: 'ab-guide-progress', 'aria-label': '第 ' + (step + 1) + ' 步，共 5 步' }, steps.map((label, i) => h('i', { key: label, className: i <= step ? 'filled' : '' }))),
     h('h3', { ref: heading, tabIndex: -1 }, h('small', null, (step + 1) + ' / 5'), steps[step]),
-    step === 0 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), choice, setChoice)),
-      adapters.some(a => a.platforms.includes('*')) && option('*', '其他平台', choice, setChoice),
-      choice === '*' && h('label', null, '平台标识', h('input', { className: 'ab-input', value: other, placeholder: '例如 discord', onChange: e => setOther(e.target.value) }))),
+    step === 0 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), platform, setPlatform)),
+      !platformIds.length && h('p', { className: 'ab-muted' }, '请先在模块市场安装声明了平台的适配器。')),
     step === 1 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, a.name, adapterId, changeAdapter))),
     step === 2 && h('label', { className: 'ab-guide-fields' }, platformLabel(platform) + ' 主人 ID（每行一个）',
       h('textarea', { className: 'ab-textarea', rows: 4, value: owners, onChange: e => setOwners(e.target.value) })),
@@ -125,14 +122,26 @@ function BindOwner({ row, owners, toast, reload }) {
     h(Btn, { small: true, disabled: busy || !owner.trim(), onClick: bind }, busy ? '绑定中…' : '绑定主人'))
 }
 
-export function AccountCards({ rows, go, right }) {
+export function AccountCards({ rows, go, right, toast, reload }) {
+  const [pending, setPending] = useState('')
+  const restart = async row => {
+    if (!await confirmAction('重新开始「' + (row.nickname || row.selfId || row.id) + '」的所有会话？该账号的旧会话会归档。')) return
+    setPending(row.platform + '/' + row.id)
+    try {
+      const result = await post('/sessions/reset', { platform: row.platform, botId: row.id })
+      toast(result.message, result.ok ? 'ok' : 'err')
+      if (result.ok) await reload()
+    } finally { setPending('') }
+  }
   return h('section', { className: 'ab-accounts', 'aria-label': '机器人账号' },
     h('header', null, h('h2', null, '机器人账号'), right),
     rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
       const status = row.stage === 'disabled' ? 'disabled' : row.status
-      return h('button', { type: 'button', className: 'ab-account', key: JSON.stringify([row.instanceId, row.platform, row.id]), onClick: () => go('bots') },
+      return h('div', { className: 'ab-account-card', key: JSON.stringify([row.instanceId, row.platform, row.id]) },
+        h('button', { type: 'button', className: 'ab-account', onClick: () => go('bots') },
         h(AccountIdentity, { row, rows }),
-        h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), STATUS_TEXT[status] || status))
+        h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), row.platform === 'sandbox' ? '沙盒' : STATUS_TEXT[status] || status)),
+        h(Btn, { small: true, disabled: Boolean(pending) || !row.id || !row.platform, onClick: () => restart(row) }, pending === row.platform + '/' + row.id ? '处理中…' : '重新开始会话'))
     })) : h(Btn, { small: true, onClick: () => go('bots') }, '添加第一个机器人'))
 }
 

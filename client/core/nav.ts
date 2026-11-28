@@ -12,7 +12,6 @@ const TABS: TabDef[] = [
   { id: 'bots', label: '机器人' },
   { id: 'connect', label: '工作区' },
   { id: 'character', label: '人格' },
-  { id: 'bindings', label: '配置人格' },
   { id: 'access', label: '权限' },
   { id: 'group', label: '聊天', flag: 'group' },
   { id: 'model', label: '模型' },
@@ -55,8 +54,8 @@ const modOn = (st, id) => (st.modules || []).some((m) => m.id === id && m.runnin
 // 左栏分组导航：桌面常驻，手机收进抽屉；Alt+K 查找功能
 const NAV_GROUPS = [
   { id: 'home', label: '控制台', icon: 'M3 10.5 12 3l9 7.5M5.5 9v11.5h13V9M10 20.5v-6h4v6', tabs: ['overview', 'manage'] },
-  { id: 'self', label: '控制台设置', icon: 'M4 7h4m4 0h8M4 17h9m4 0h3M8 4v6h4V4zM13 14v6h4v-6z', tabs: ['connect', 'bindings', 'access', 'security', 'backup'] },
-  { id: 'services', label: '服务插件', icon: 'M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.4A8 8 0 1 1 20.5 11.5zM9 13.2s1.1 1.5 3 1.5 3-1.5 3-1.5M9.5 9.6h.01M14.5 9.6h.01', tabs: ['browser', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'] },
+  { id: 'self', label: '控制台设置', icon: 'M4 7h4m4 0h8M4 17h9m4 0h3M8 4v6h4V4zM13 14v6h4v-6z', tabs: ['connect', 'access', 'security', 'backup'] },
+  { id: 'services', label: '服务插件', icon: 'M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.4A8 8 0 1 1 20.5 11.5zM9 13.2s1.1 1.5 3 1.5 3-1.5 3-1.5M9.5 9.6h.01M14.5 9.6h.01', tabs: ['browser', 'ext:ffmpeg', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'] },
   { id: 'platform', label: '浏览', icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z', tabs: [] },
   { id: 'adapters', label: '平台', icon: 'M3 5h18v12H3zM8 21h8M12 17v4', tabs: ['bots'] },
   { id: 'builtin', label: '内置插件', icon: 'M4 5h16v14H4zM8 9h8M8 13h6', tabs: ['character', 'group', 'model', 'stickers', 'memory', 'mood', 'speakup', 'autotelic'] },
@@ -87,7 +86,7 @@ const readFolded = (): string[] => {
   catch { return defaults }
 }
 
-function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () => {}, remove = () => {}, toast = () => {} }: any) {
+function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename = () => {}, add = () => {}, remove = () => {}, toast = () => {} }: any) {
   const drawer = useRef(null)
   const search = useRef(null)
   const [query, setQuery] = useState('')
@@ -133,6 +132,13 @@ function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () =>
   const menu = useNavMenu({ select, rename, add, remove, toast })
   const item = page => h('button', { key: page.id, type: 'button', className: 'ab-tree-item', 'data-tab': page.id, 'aria-current': page.id === cur.id ? 'page' : undefined,
     ...menu.events(page, plugin(page)), onClick: () => select(page) }, h('span', null, page.navLabel || page.label), mark(page))
+  const mediaTabs = new Set(['voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'])
+  const serviceItems = pages => {
+    const media = pages.filter(page => mediaTabs.has(page.id))
+    return [pages.filter(page => !mediaTabs.has(page.id)).map(item), media.length > 0 &&
+      h('section', { key: 'media', className: 'ab-media-nav', 'aria-label': '多媒体功能' },
+        h('h3', null, '多媒体功能'), media.map(item))]
+  }
   const navigation = h('nav', { className: 'ab-directory', 'aria-label': '功能导航' },
     h('div', { className: 'ab-brand' }, h(WhaleIcon, { size: 25 }), 'AuraBot'),
     h('input', { type: 'search', className: 'ab-input', ref: search, placeholder: '查找功能', 'aria-label': '查找功能', value: query,
@@ -150,7 +156,7 @@ function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () =>
             navIcon(group.icon), h('span', null, group.label), h('svg', { className: 'chev', viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: 'm9 6 6 6-6 6' })))),
           h('div', { className: 'ab-tree-body', inert: open ? undefined : '' },
             h('div', { className: 'ab-tree-list' },
-              open && group.pages.map(item))))
+              open && (group.id === 'services' ? serviceItems(group.pages) : group.pages.map(item)))))
       }),
       groups.length || pinned.some(p => p.id === 'global') ? null : h('p', { role: 'status' }, '没有匹配的页面')))
   const rail = h('nav', { className: 'ab-route-rail', 'aria-label': '独立页面' },
@@ -159,6 +165,7 @@ function NavBar({ tabs, cur, go, mark, mods = [], rename = () => {}, add = () =>
     routes.map(t => h('button', { key: t.id, type: 'button', 'data-tab': t.id, title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label,
       'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
       t.page.icon === 'message' ? navIcon('M4 4h16v12H9l-5 4zM8 8h8M8 12h5') : t.page.icon ? h('span', null, t.page.icon) : navIcon('M3 5h18v14H3zM3 9h18M6 7h.01M8 7h.01'))),
+    runtimeStatus,
     footer.map(id => tabs.find(t => t.id === id)).filter(Boolean).map(t => h('button', { key: t.id, type: 'button', 'data-tab': t.id, title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label, 'data-rail': t.id,
       'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
       navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : t.id === 'appearance' ? 'M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))

@@ -1,0 +1,70 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { cleanupDir } from '../helpers/cleanup.js'
+import { acceptsInbound, defaultInboundAccess } from '../../src/chat/inbound/filter/global-access.ts'
+
+test('白名单区分平台、机器人和会话类型，黑名单优先', () => {
+  const policy = { ...defaultInboundAccess, limitGroups: true, limitPrivate: true,
+    groups: [{ platform: 'alpha', botId: 'second', id: 'g' }],
+    privateUsers: [{ platform: 'alpha', id: 'u' }], blockedUsers: [{ platform: '*', id: 'blocked' }] }
+  const pass = (platform, id, type, userId, channelId) => acceptsInbound(policy, { platform, id }, { type, userId, channelId })
+  assert.equal(pass('alpha', 'first', 'private', 'u', 'dm-other'), true)
+  assert.equal(pass('alpha', 'second', 'private', 'u', 'dm-other'), true)
+  assert.equal(pass('beta', 'first', 'private', 'u', 'g'), false)
+  assert.equal(pass('alpha', 'first', 'group', 'u', 'g'), false)
+  assert.equal(pass('alpha', 'second', 'channel', 'u', 'g'), true)
+  assert.equal(pass('alpha', 'second', 'channel', 'blocked', 'g'), false)
+})
+
+test('通过权限配置保存的全局规则在插件事件、指令和中间件之前生效，主人和沙盒也受过滤', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'aurabot-global-gate-'))
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = dir
+  const fixture = createFakeDsh({ brain: async () => '' })
+  t.after(() => {
+    fixture.dispose()
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+    cleanupDir(dir)
+  })
+  const plugin = join(dir, 'modules', 'gate-probe')
+  mkdirSync(plugin, { recursive: true })
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: 'gate-probe', main: 'index.mjs', aurabot: { api: 2 } }))
+  writeFileSync(join(plugin, 'index.mjs'), `
+    export function apply(ctx) {
+      const seen = []
+      ctx.on('adapter/message', () => seen.push('adapter'))
+      ctx.on('before-parse', () => seen.push('parse'))
+      ctx.command('probe', () => { seen.push('command') })
+      ctx.middleware(() => { seen.push('middleware') })
+      ctx.server.get('/seen', () => ({ seen }))
+    }
+  `)
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, owners: [{ platform: 'alpha', userId: 'boss' }], modules: { 'gate-probe': { enabled: true } } }))
+  const { apply } = await import('../../packages/app/index.ts')
+  await apply(fixture.ctx).ready
+  const call = async (url, body) => (await fixture.call(url, body)).json()
+  const read = async () => (await call('/ext/gate-probe/seen')).seen
+  const send = (platform, type, userId, text = '/probe') => call('/debug/adapter', {
+    platform, ...(platform === 'sandbox' && { botId: 'sandbox-bot' }), type, userId, channelId: type === 'private' ? userId : 'room', text,
+  })
+  const policy = { ...defaultInboundAccess, limitGroups: true, limitPrivate: true,
+    privateUsers: [{ platform: 'alpha', id: 'friend' }], blockedUsers: [{ platform: 'alpha', id: 'boss' }] }
+  assert.equal((await call('/save', { inboundAccess: policy })).ok, true)
+  await send('alpha', 'group', 'friend', 'hello')
+  await send('alpha', 'private', 'boss')
+  await send('sandbox', 'private', 'owner-1')
+  await send('beta', 'private', 'friend')
+  assert.deepEqual(await read(), [])
+  await send('alpha', 'private', 'friend')
+  assert.deepEqual(await read(), ['adapter','parse','command'])
+  await send('alpha', 'private', 'friend', 'hello')
+  assert.equal((await read()).at(-1), 'middleware')
+  const invalid = { ...policy, blockedUsers: [{ platform: '*', botId: 'wrong', id: 'boss' }] }
+  assert.equal((await call('/save', { inboundAccess: invalid })).ok, false)
+  assert.deepEqual((await call('/panel/config')).config.inboundAccess, policy)
+})

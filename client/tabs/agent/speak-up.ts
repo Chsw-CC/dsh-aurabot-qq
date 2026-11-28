@@ -6,7 +6,7 @@ import { OutboundPolicy, PurposeStatus } from './autotelic.ts'
 export function SpeakUp({ st, draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   // 「更多设置（N 项）」折叠子卡：与聊天页/记忆页同口径
-  const more = (title, items) => (items.length ? h(Card, { title: (title || '更多设置') + '（' + items.length + ' 项）', collapsible: true, defaultOpen: false, className: 'ab-fold-sub' }, items) : null)
+  const more = (title, items) => (items.length ? h(Card, { title: (title || '更多设置') + '（' + items.length + ' 项）', collapsible: true, className: 'ab-fold-sub' }, items) : null)
   const [closedReminders, setClosedReminders] = useState(() => new Set())
   const [selected, setSelected] = useState('')
   const [detail, setDetail] = useState(null)

@@ -95,7 +95,7 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   return h('div', { className: 'ab-plugin-controls' },
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
-    mod.serviceState === 'untested' && mod.running && h('small', { className: 'ab-muted' }, '尚未验证服务，请点击测试'),
+    mod.serviceState && mod.serviceState !== 'ready' && mod.running && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
     mod.serviceState && h(Btn, { kind: 'primary', disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
       busy ? '处理中…' : mod.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
@@ -110,5 +110,5 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
         fields.filter(f => (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase())).map(field =>
           h('button', { key: JSON.stringify(field.path), type: 'button', onClick: () => resetField(field), title: field.path.join('.') }, field.label)),
         !fields.length && h('small', null, '插件没有声明配置项'))),
-    mod.hasUser && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, navIcon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), mod.builtin ? '卸载副本' : '卸载'))
+    mod.hasUser && !(mod.builtin && mod.kind === 'adapter') && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, navIcon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), mod.builtin ? '卸载副本' : '卸载'))
 }

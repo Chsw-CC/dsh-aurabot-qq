@@ -12,6 +12,7 @@ import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
 import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/rules/delegation.ts'
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { normalizeEmotions } from '../../../persona/emotions.ts'
+import { validInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
 import { DEFAULTS } from '../shape/defaults.ts'
 import { channelIdList, chatIdList } from '../../bot/id.ts'
 import { deepMerge, isObj } from './shared.ts'
@@ -187,7 +188,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   g.ownerTools = g.ownerTools === 'owner' ? 'owner' : 'off'
   g.ownerToolsGroups = channelIdList(g.ownerToolsGroups)
   c.memory.adaptStyle = c.memory.adaptStyle !== false
-  c.voice.autoChance = num(c.voice.autoChance, 0.15, 0, 1)
+  c.voice.autoChance = num(c.voice.autoChance, 0, 0, 1)
   c.voice.autoMaxChars = num(c.voice.autoMaxChars, 80, 1, BIG)
   c.voice.emojiSeparate = c.voice.emojiSeparate !== false
   // 通用 HTTP 引擎（接火山 / 阿里 / 讯飞这类云 TTS）：method 只认 GET / POST，其余当 GET；
@@ -426,6 +427,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.merge.groupWaitSec = num(c.merge.groupWaitSec, 5, 0, BIG)
   c.merge.groupMaxSec = Math.max(c.merge.groupWaitSec, num(c.merge.groupMaxSec, 15, 0, BIG))
   delete (c as RawConfig).forward
+  if (!validInboundAccess(c.inboundAccess)) c.inboundAccess = { ...structuredClone(DEFAULTS.inboundAccess), limitGroups: true, limitPrivate: true }
   c.memberFilter = normalizeMemberFilter(c.memberFilter)
   delete (c as RawConfig).titleFilter
   g.burstMax = num(g.burstMax, 8, 1, BIG)

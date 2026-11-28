@@ -822,7 +822,7 @@ test('日志里没有令牌原文', async () => {
 test('重新开始：归档会话，下一条消息开新会话', async () => {
   const before = Object.keys((await fake.call('/state')).json().sessions).length
   assert.ok(before > 0)
-  const r = (await fake.call('/sessions/reset')).json()
+  const r = (await fake.call('/sessions/reset', { platform: 'qq', botId: 'adapter-qq-onebot-v11' })).json()
   assert.equal(r.ok, true)
   assert.equal(Object.keys((await fake.call('/state')).json().sessions).length, 0)
 })
@@ -1165,7 +1165,7 @@ test('#52 发文件：面板关掉「发文件」后，她就没这个工具了'
 
 test('#58 在 DSH 会话窗口里直接打字：这一轮按主人说的算（重开会话后也一样）', async () => {
   // 先重新开始所有 QQ 会话，模拟用户点「重新开始所有 QQ 会话」
-  await fake.call('/sessions/reset')
+  await fake.call('/sessions/reset', { platform: 'qq', botId: 'adapter-qq-onebot-v11' })
   // 从 QQ 发一条消息，建立新的 QQ 会话
   const n = fake.turns.length
   mock.push(priv(OWNER, text('在吗')))

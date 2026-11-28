@@ -7,6 +7,7 @@ import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { defaultEmotions } from '../../../persona/emotions.ts'
 import { DELEGATED_COMMANDS } from '../../../chat/policy/rules/delegation.ts'
+import { defaultInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
 import type { MemberFilterRule } from '../../../chat/inbound/filter/member-filter.ts'
 import type { PersonaBinding } from '../../../persona/bindings.ts'
 import { consoleNetworkDefaults } from '../listen.ts'
@@ -42,7 +43,7 @@ export interface NoticeWorkspace { approval?: boolean; question?: boolean }
 export const DEFAULTS = {
   ...GLOBAL_CONFIG_DEFAULTS,
   consoleNetwork: { ...consoleNetworkDefaults },
-  enabled: false, // 总开关：关着一句都不发
+  enabled: true, // 接入机器人后允许平台连接
   debug: false, // 调试：不写记忆/流水，只在日志里看；debug 日志只写进日志
   communityMigrated: {} as Record<string, string>, // 搬到社区库的模块处理过没有（id → installed / skipped / kept），只处理一次
   approvalNotify: true, // DSH 要授权时把请求发到主人私聊
@@ -118,6 +119,7 @@ export const DEFAULTS = {
   personaLook: { visionModel: { provider: '', model: '' } }, // 留空跟随聊天模型
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
   group: { ...DEFAULT_GROUP_POLICY, privateCommandsEnabled: true, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
+  inboundAccess: defaultInboundAccess,
   memberFilter: { enabled: true, rules: [] as MemberFilterRule[] }, // 不回应的人：明确选择所有群或指定群；不影响私聊
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {
@@ -159,7 +161,7 @@ export const DEFAULTS = {
     voice: 'zh-CN-XiaoyiNeural',
     rate: '+0%',
     pitch: '+0Hz',
-    autoChance: 0.15, // 短回复自动变语音的概率
+    autoChance: 0, // 短回复自动变语音的概率
     autoMaxChars: 80,
     asr: true, // 听语音
     // 云端语音识别（可选）：OpenAI 兼容 /audio/transcriptions；provider 为空 = 不用。

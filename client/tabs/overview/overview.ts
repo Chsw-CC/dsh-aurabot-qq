@@ -113,15 +113,14 @@ function Overview({ st, toast, go }) {
           h(Btn, { disabled: !destination || sending || cfg.debug, onClick: quick('/purpose/fire') }, '让ta现在来找你'),
         ),
         h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '想看ta和每个人聊了什么、调了什么工具：点 DSH 侧栏「Aurabot」工作区里对应的会话，也可以直接在会话里插话。'),
-        h('div', { className: 'ab-flex', style: { marginTop: 10 } },
-          h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!await confirmAction('把现在所有聊天会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有会话')),
+
       ),
     ),
     h(RecentLogs, { go }),
   )
 }
 
-function Manage({ st, toast, go, onModuleChange }) {
+function Manage({ st, toast, go, onModuleChange, reloadAccounts }) {
   const mods = st.modules || []
   const scripts = useLocalScripts(true, st.config.local)
   const [filter, setFilter] = useState('all')
@@ -150,7 +149,34 @@ function Manage({ st, toast, go, onModuleChange }) {
       toast(result.message, result.ok ? 'ok' : 'err')
     } catch (error) { toast(error.message, 'err') }
   }
-  const rows = mods.filter(mod => !internalFeatures.has(mod.id)).map(mod => {
+  const removeAccount = async account => {
+    const label = account.nickname || account.selfId || account.instanceId
+    if (!await confirmAction('断开「' + label + '」并删除该实例配置？')) return
+    try {
+      const result = await post('/panel/connect/remove', { instance: account.instanceId })
+      if (!result.ok) throw new Error(result.message || '删除失败')
+      await reloadAccounts()
+      toast('机器人实例已删除', 'ok')
+    } catch (error) { toast(error.message, 'err') }
+  }
+  const rows = mods.filter(mod => !internalFeatures.has(mod.id)).flatMap(mod => {
+    if (mod.kind === 'adapter') {
+      const accounts = (st.connections || []).filter(account => account.instanceId.split('@')[0] === mod.id)
+      const instances = new Map<string, (typeof accounts)[number]>()
+      for (const account of accounts) {
+        if (account.configured === false) continue
+        if (!instances.has(account.instanceId) || account.status === 'online') instances.set(account.instanceId, account)
+      }
+      return [...instances.values()].map(account => {
+        const enabled = account.stage !== 'disabled' && account.reason !== '已停用'
+        const online = enabled && account.status === 'online'
+        const kind = online ? 'ok' : enabled ? 'blocked' : 'off'
+        const label = account.nickname || account.selfId || ''
+        return { mod: { ...mod, name: label ? mod.name + ' · ' + label : mod.name, description: account.instanceId },
+          account, enabled, kind, badge: [online ? 'ok' : enabled ? 'warn' : '', online ? '已连接' : enabled ? account.reason || '等待连接' : '已停用'],
+          wait: null, script: null, needsAttention: kind === 'blocked' }
+      })
+    }
     const enabled = pluginEnabled(mod)
     const wait = pending[mod.id]
     const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
@@ -160,11 +186,7 @@ function Manage({ st, toast, go, onModuleChange }) {
       badge[0] = 'warn'
       badge[1] = mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
     }
-    if (!wait && enabled && mod.kind === 'adapter' && !st.config.enabled) {
-      badge[0] = 'warn'
-      badge[1] = '机器人总开关已关闭'
-    }
-    return { mod, enabled, script, kind, badge, wait, needsAttention: wait?.needsAttention ?? (badge[0] === 'warn') }
+    return [{ mod, account: null, enabled, script, kind, badge, wait, needsAttention: wait?.needsAttention ?? (badge[0] === 'warn') }]
   })
   const groups = [
     { id: 'all', label: '全部', items: rows },
@@ -183,18 +205,18 @@ function Manage({ st, toast, go, onModuleChange }) {
       h('input', { type: 'search', className: 'ab-input', 'aria-label': '搜索插件', placeholder: '搜索插件…', value: query, onChange: e => setQuery(e.target.value) })),
     h('div', { className: 'ab-manager-heading', 'aria-hidden': true },
       h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '操作')),
-    h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, enabled, kind, script, badge, wait, needsAttention }) =>
-      h('li', { key: mod.id, className: 'ab-manager-row' },
+    h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, account, enabled, kind, script, badge, wait, needsAttention }) =>
+      h('li', { key: account?.instanceId || mod.id, className: 'ab-manager-row' },
         h('button', { type: 'button', className: 'ab-manager-name', title: '打开' + mod.name + '设置',
-          onClick: () => go(pluginSettingsTab(mod.id, mod.kind, st)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
+          onClick: () => go(account ? 'ext:' + account.instanceId : pluginSettingsTab(mod.id, mod.kind, st)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
         h('div', { className: 'ab-manager-description' }, mod.description && h('p', null, mod.description),
           h(ScriptTakeover, { script }), mod.error && h('p', { className: 'ab-manager-error' }, mod.error),
           kind === 'blocked' && h(Btn, { small: true, onClick: () => go('logs') }, '查看日志')),
         h('span', { className: 'ab-manager-status', role: 'status' },
           h('i', { className: wait ? 'ab-spin' : cx('ab-dot', badge[0]), 'aria-hidden': true }), badge[1]),
-        h('div', { className: 'ab-manager-actions' }, h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
+        h('div', { className: 'ab-manager-actions' }, account ? h(Btn, { small: true, onClick: () => removeAccount(account) }, '删除实例') : h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
           title: (enabled ? '停用' : '启用') + mod.name }),
-          (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
+          !account && (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
             disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载'))))),
     !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }

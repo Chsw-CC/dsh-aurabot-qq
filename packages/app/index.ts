@@ -161,7 +161,7 @@ export function apply(ctx) {
     return cfg
   }
   secrets()
-  seedPersonas()
+  seedPersonas(true)
   initUsage()
 
   // ---------- 人格与规则：通过提示词变量注入到 Aurabot 的两个 preset ----------
@@ -493,7 +493,7 @@ export function apply(ctx) {
   }, 'aurabot: 收尾')
 
   // ---------- 面板接口 ----------
-  async function overview() {
+  async function overview(includeDiagnostics = true) {
     const memory = use('memory')
     const moodState = use('mood')?.state?.() ?? { value: 0, label: '心情模块关着', reason: '', history: [] }
     const { history: _moodHistory, ...moodSummary } = moodState
@@ -516,11 +516,11 @@ export function apply(ctx) {
       // 今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
       speakUp: use('purpose')?.state?.() ?? { count: 0 },
       purpose: purposeOverview(),
-      pet: petStatus(),
+      ...(includeDiagnostics && { pet: petStatus() }),
       memory: { lastConsolidate: memory?.lastConsolidate?.() ?? 0 },
       avatar: avatarInfo(),
       voice: { edgeInstalled: use('voice')?.edgeInstalled?.() ?? false },
-      song: use('song')?.status?.() ?? null,
+      ...(includeDiagnostics && { song: use('song')?.status?.() ?? null }),
       sessions: hub.sessions(),
       sessionHealth: hub.sessionHealth(),
       workspaceDir: workspaceDirOf(cfg),
@@ -577,6 +577,7 @@ export function apply(ctx) {
   const petStatus = () => redactTokens(use('pet')?.status?.() ?? null)
 
   route('/state', async () => overview())
+  route('/panel/state', () => overview(false))
   // token 用量与花费：今日 / 昨日 / 近 7 天 / 近 30 天，各带模块明细
   // ?range=today|yesterday|7|30|all —— 面板点哪张指标卡就按哪个区间出明细
   route('/usage', async req => {
@@ -584,7 +585,7 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ bootId, resetError, restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview, connections: () => adapterRegistry.connections() })
+  registerConfigRoutes({ bootId, resetError, restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {
@@ -603,7 +604,7 @@ export function apply(ctx) {
     }
   })
 
-  registerDebugRoutes(http, pipeline, adapterRegistry, dispatchInbound)
+  registerDebugRoutes(http, pipeline, adapterRegistry, dispatchInbound, () => getConfig().inboundAccess)
   registerActivityRoutes({ http, purposeOverview, petStatus, getModels: () => modelCache, use, redactTokens, workspaceList, setConfig, getConfig, mods, log })
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
   registerPetControls({ http, setConfig, getConfig, log, petStatus, use, redactTokens, publicBaseUrlOf, ctx, PREFIX })

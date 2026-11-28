@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { REGISTRY_URL } from './catalog.ts'
 
 export const MARKET_PROXIES = [
   { id: 'edgeone', label: 'EdgeOne', base: 'https://edgeone.gh-proxy.com/' },
@@ -41,7 +42,8 @@ export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], op
   const tasks: Promise<Buffer>[] = []
   const selected = proxyOptions(options)
   for (const url of new Set(urls)) {
-    tasks.push(request(url, { headers: { 'cache-control': 'no-cache' } }, validate))
+    const direct = kind === 'index' && url === REGISTRY_URL ? url + '?refresh=' + Math.floor(Date.now() / 300_000) : url
+    tasks.push(request(direct, { headers: { 'cache-control': 'no-cache' } }, validate))
     const target = new URL(url)
     if (!selected.proxyEnabled || !selected.proxies.length || target.protocol !== 'https:' || target.username || target.password || target.search ||
       !['github.com', 'raw.githubusercontent.com'].includes(target.hostname)) continue

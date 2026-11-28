@@ -37,20 +37,22 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       catalog = mods.adapterCatalog.list()
       catalogRevision = revision
     }
+    const configured = new Set<string>()
     for (const adapter of catalog) {
       const base = record(cfg.ext[adapter.id])
       const instances = Array.isArray(base.instances) ? base.instances.map(record) : []
       const enabled = cfg.modules[adapter.id]?.enabled
-      if (!cfg.modules[adapter.id]?.baseDisabled && enabled !== undefined && (enabled || adapter.fields.some(field => Object.hasOwn(base, field.key)))) instances.unshift({ id: '', enabled, config: base })
+      if (!cfg.modules[adapter.id]?.baseDisabled && (cfg.modules[adapter.id]?.instanceBotIds?.includes(adapter.id) || adapter.fields.some(field => Object.hasOwn(base, field.key)))) instances.unshift({ id: '', enabled, config: base })
       for (const item of instances) {
         const instance = item.id ? instanceKey(adapter.id, String(item.id)) : adapter.id
+        configured.add(instance)
         if (rows.some(row => row.instance === instance)) continue
         const settings = record(item.config)
         const platform = String(settings.platform || base.platform || adapter.platforms.find(p => p !== '*') || '')
         rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
       }
     }
-    return rows
+    return rows.map(row => ({ ...row, configured: configured.has(row.instance) || row.status === 'online' }))
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
   http.route('/panel/adapters', () => {
@@ -126,7 +128,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (
       typeof platform !== 'string' ||
       !/^[a-z][\w.-]{0,63}$/.test(platform) ||
-      (!adapter.platforms.includes('*') && !adapter.platforms.includes(platform))
+      (!adapter.platforms.includes(platform) && (!adapter.platforms.includes('*') || !mods.adapterCatalog.list().some(a => a.platforms.includes(platform))))
     )
       return fail('平台与适配器不匹配')
     const requestId = body.requestId

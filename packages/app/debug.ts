@@ -1,3 +1,4 @@
+import { acceptsInbound, type InboundAccess } from '../../src/chat/inbound/filter/global-access.ts'
 import { botApiStubs } from '../../src/core/bot/index.ts'
 import type { AdapterRegistry } from '../../src/core/bot/adapter/registry.ts'
 import type { BotLike } from '../../src/types/adapter/bot.ts'
@@ -31,6 +32,7 @@ export function registerDebugRoutes(
   { route, readBody }: Pick<ReturnType<typeof createHttp>, 'route' | 'readBody'>,
   pipeline: Pipeline, adapterRegistry: AdapterRegistry,
   dispatchInbound: (bot: BotLike, message: InboundMessage) => Promise<PipelineResult> | undefined,
+  inboundAccess: () => InboundAccess,
 ) {
   route('/debug/dispatch', async (req) => {
     const b = await readBody(req)
@@ -50,6 +52,7 @@ export function registerDebugRoutes(
       content: text,
       pipeline,
     })
+    if (!acceptsInbound(inboundAccess(), bot, session)) return { ok: true, sent, order: pipeline.order(), result: { handled: false, by: null, value: null, error: null } }
     const result = await pipeline.dispatch(session)
     let value
     try {

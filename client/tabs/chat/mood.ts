@@ -148,7 +148,7 @@ function Mood({ st, draft, setDraft, toast }) {
       h('div', { className: 'ab-mood', style: { flex: 1 } }, h('i', { style: { width: Math.round((item.value || 0) * 100) + '%' } })),
       h('span', { className: 'ab-muted ab-small', style: { width: 34, textAlign: 'right' } }, Math.round((item.value || 0) * 100) + '%'))),
     // 心情项（情绪表）跟着心情页走：增删改都是「她有哪些心情」，不是目的引擎的参数。
-    h(Card, { title: '心情项', collapsible: true, defaultOpen: false, className: 'ab-fold-sub', desc: '她有哪些情绪、各叫什么、偏正还是偏负、强还是弱。目的引擎判素材情绪、提示词里的措辞强弱，都按这张表走。' },
+    h(Card, { title: '心情项', collapsible: true, className: 'ab-fold-sub', desc: '她有哪些情绪、各叫什么、偏正还是偏负、强还是弱。目的引擎判素材情绪、提示词里的措辞强弱，都按这张表走。' },
       h(EmotionEditor, {
         // 草稿里没这个键时按出厂十项显示（后端 normalize 也会补同样的默认值）
         value: (draft.mood && Array.isArray(draft.mood.emotions) && draft.mood.emotions.length) ? draft.mood.emotions : EMOTION_DEFAULTS,

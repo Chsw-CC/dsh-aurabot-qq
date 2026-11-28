@@ -3,6 +3,7 @@ import { resetModuleBase } from './module-defaults.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
+import { validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
 import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-filter.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
@@ -110,6 +111,8 @@ export function registerConfigRoutes({ bootId, resetError = '', restart = undefi
           message: '请填写有效的群或频道 ID。',
         })
     }
+    if (body && Object.hasOwn(body, 'inboundAccess') && !validInboundAccess(body.inboundAccess))
+      return saveEnvelope({ ok: false, code: 'invalid_inbound_access', message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。' })
     if (body && Object.hasOwn(body, 'memberFilter') && !validMemberFilter(body.memberFilter))
       return saveEnvelope({
         ok: false,

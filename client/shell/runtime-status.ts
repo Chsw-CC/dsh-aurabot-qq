@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from '../core/ui/react.ts'
+import React, { useEffect, useRef, useState } from '../core/ui/react.ts'
 import { get } from '../core/api/api.ts'
 import { cx, h } from '../core/ui/ui.ts'
 
@@ -9,6 +9,7 @@ const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1) + ' GB'
 
 export function RuntimeStatus({ rows }) {
   const panel = useRef(null)
+  const pop = useRef(null)
   const [open, setOpen] = useState(false)
   const [machine, setMachine] = useState(null as Machine | null)
   useEffect(() => {
@@ -26,15 +27,31 @@ export function RuntimeStatus({ rows }) {
     const timer = setInterval(read, 2000)
     return () => { active = false; clearInterval(timer); document.removeEventListener('pointerdown', dismissOutside) }
   }, [open])
-  const online = rows.filter(row => row.instanceId !== 'sandbox' && row.stage === 'connected').length
+  React.useLayoutEffect(() => {
+    if (!open || !pop.current) return
+    const bubble = pop.current
+    bubble.showPopover()
+    const position = () => {
+      const anchor = panel.current.getBoundingClientRect()
+      const box = bubble.getBoundingClientRect()
+      bubble.style.left = Math.max(6, Math.min(anchor.right, innerWidth - box.width - 6)) + 'px'
+      bubble.style.top = Math.max(6, Math.min(anchor.bottom - box.height, innerHeight - box.height - 6)) + 'px'
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(bubble)
+    window.addEventListener('resize', position)
+    position()
+    return () => { observer.disconnect(); window.removeEventListener('resize', position); bubble.hidePopover() }
+  }, [open])
+  const online = rows.filter(row => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox' && row.stage === 'connected').length
   return h('aside', { className: 'ab-runtime', ref: panel,
     onPointerEnter: e => { if (e.pointerType === 'mouse') setOpen(true) },
     onPointerLeave: e => { if (e.pointerType === 'mouse') setOpen(false) },
     onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) },
     onKeyDown: e => { if (e.key === 'Escape') setOpen(false) } },
-    h('button', { type: 'button', 'aria-label': '机器人与机器状态', 'aria-expanded': open,
-      onClick: () => setOpen(previous => !previous) }, h('i', { className: cx('ab-dot', online && 'ok') }), online + ' 个机器人在线', h('span', null, '⌃')),
-    open && h('section', { className: 'ab-runtime-pop', 'aria-label': '运行状态' },
+    h('button', { type: 'button', title: online + ' 个机器人在线', 'aria-label': online + ' 个机器人在线，查看运行状态', 'aria-expanded': open,
+      onClick: event => setOpen(previous => event.detail && event.nativeEvent.pointerType === 'mouse' ? true : !previous) }, h('i', { className: cx('ab-dot', online && 'ok') }), h('b', null, online)),
+    open && h('section', { className: 'ab-runtime-pop', ref: pop, popover: 'manual', 'aria-label': '运行状态' },
       h('strong', null, '机器人'),
       rows.length ? rows.map(row => {
         const status = row.stage === 'disabled' ? 'disabled' : row.status

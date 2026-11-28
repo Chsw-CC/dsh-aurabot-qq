@@ -25,6 +25,7 @@ test('读取插件默认配置不落盘，保存接受后续编辑并保留其�
   const defaults = (await fake.call('/modules/default-settings', { id: 'voice' })).json()
   assert.equal(defaults.ok, true)
   assert.equal(defaults.sections.voice.enabled, false)
+  assert.equal(defaults.sections.voice.autoChance, 0)
   assert.equal(readFileSync(file, 'utf8'), before)
   const saved = (await fake.call('/save', { _resetModules: ['voice'], voice: { ...defaults.sections.voice, autoChance: 0.18 } })).json()
   assert.notEqual(saved.ok, false)

@@ -46,7 +46,7 @@ export function RegexTools({ patterns, append }) {
         h('input', { className: 'ab-input', style: { width: '100%', marginTop: 6 }, type: 'search', placeholder: '输入待检查的文本，仅在浏览器中测试', value: sample, maxLength: 8000, onChange: e => setSample(e.target.value) })),
       h('button', { type: 'submit', className: 'ab-btn', style: { alignSelf: 'end' }, disabled: !sample }, '测试匹配')),
     result && h('span', { role: 'status' }, result),
-    h('details', null, h('summary', null, 'AI 编写规则'),
+    h('details', { open: true }, h('summary', null, 'AI 编写规则'),
       h('textarea', { className: 'ab-textarea', rows: 2, maxLength: 1200, value: instruction, disabled: busy, 'aria-label': '描述匹配条件', placeholder: '例如：匹配独占一行的四至五位数字', onChange: e => setInstruction(e.target.value) }),
       h(Btn, { small: true, disabled: busy || !instruction.trim(), onClick: generate }, busy ? '生成中…' : '生成规则'),
       error && h('p', { role: 'alert' }, error), suggestion && h('div', { className: 'ab-flex' }, h('code', null, suggestion),

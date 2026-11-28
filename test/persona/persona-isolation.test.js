@@ -219,7 +219,9 @@ test('后台任务跨过人格切换：剩下的后台轮次作废，不用旧�
 
 test('重新开始所有 QQ 会话：所有人格的会话表都清空', async () => {
   await use('xiaoxing')
-  const r = await fake.call('/sessions/reset', {})
+  const missing = await fake.call('/sessions/reset', {})
+  assert.equal(missing.json().ok, false)
+  const r = await fake.call('/sessions/reset', { platform: 'qq', botId: 'adapter-qq-onebot-v11' })
   assert.equal(r.json().ok, true, r.raw())
   assert.deepEqual(sessionsOf(xiaoxingDir()), {})
   assert.deepEqual(sessionsOf(dataDir), {}, '不是当前人格的会话表也要清空，否则切回去会解归档旧会话')

@@ -1,5 +1,6 @@
 import { ID_RE } from '../loader.ts'
 
+export const LOCAL_REGISTRY = 'aurabot:local-market'
 export const REGISTRY_URL = 'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-market-dev/market/market.json'
 export const PAGES_URL = 'https://aureth-labs.github.io/dsh-aurabot-qq-market-dev/market.json'
 export const MAX_ZIP_BYTES = 25 * 1024 * 1024

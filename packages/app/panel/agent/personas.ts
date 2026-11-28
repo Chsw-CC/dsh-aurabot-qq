@@ -132,7 +132,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const b = await readBody(req)
     const id = safeId(b.id)
     if (id === safeId(getConfig().persona.current)) return { ok: false, message: '正在用的人格不能删' }
-    if (getConfig().persona.bindings?.some(row => row.persona === id)) return { ok: false, message: '先在「配置人格」解除这张角色卡的绑定' }
+    if (getConfig().persona.bindings?.some(row => row.persona === id)) return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
     deletePersona(id)
     // 连数据一起删：只删 persona-data/<id>/。根目录归数据归属人格（还没认领时大家共用），不能删。
     const dir = personaDataDir(getConfig(), id)
