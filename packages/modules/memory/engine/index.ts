@@ -135,8 +135,8 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   function canProfile(qq) {
     return remembers(qq) && (getConfig().memory.profileOnlyAcquainted === false || isAcquainted(qq))
   }
-  const rememberedKey = (key) => !key.startsWith('qq:') || remembers(key.slice(3))
-  const profileKey = (key) => !key.startsWith('qq:') || canProfile(key.slice(3))
+  const rememberedKey = key => key === 'self' || isSharedRoom(key) || (isPrivateRoom(key) && remembers(roomId(key)))
+  const profileKey = key => key === 'self' || isSharedRoom(key) || (isPrivateRoom(key) && canProfile(roomId(key)))
   function relationPeople(r, state = load()) {
     return [...new Set<string>([r.subjQq, r.objQq, ...Object.entries<Record<string, any>>(state.profiles || {}).filter(([qq, p]) => relationHas(r, qq, [p.name, p.alias].filter(Boolean))).map(([qq]) => qq)].filter(Boolean).map(String))]
   }
@@ -156,7 +156,9 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     s.gists = (s.gists || []).filter((entry) => !removeGist(entry))
     s.relations = (s.relations || []).filter((entry) => !relationHas(entry, id, names) && !(reset && fromPrivateChat(entry)))
     for (const key of ['profiles', 'shortTerm', 'dirtyProfiles']) delete s[key]?.[id]
-    for (const key of ['insights', 'insightNames', 'styles']) delete s[key]?.['qq:' + id]
+    for (const table of [s.insights, s.insightNames, s.styles]) {
+      for (const key of Object.keys(table || {})) if (sameRoomKind(key, 'private', id)) delete table[key]
+    }
     if (noMemory) { s.profiles ||= {}; s.profiles[id] = { noMemory: true } }
     if (reset) {
       const rooms = new Set([...Object.keys(s.chats || {}), ...Object.keys(s.reflectedAt || {})].filter(key => sameRoomKind(key, 'private', id)))
@@ -673,12 +675,12 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     profiles: () => { const s = load(); return Object.entries<Record<string, any>>(s.profiles || {}).map(([qq, p]: [string, any]) => ({ qq, ...p })).sort((a, b) => Number(b.at) - Number(a.at)) },
     setProfile, buildProfile,
     recalls: () => recallLog.slice(),
-    styles: () => load().styles || {},
+    styles: () => Object.fromEntries(Object.entries(load().styles || {}).filter(([key]) => rememberedKey(key))),
     setStyle: (key, list) => setStyle(key, (list || []).map(String)),
     lastConsolidate: () => load().lastConsolidate || null,
     insights: () => {
       const s = load()
-      return Object.entries(s.insights || {}).map(([key, list]) => ({ key, name: (s.insightNames || {})[key] || '', list }))
+      return Object.entries(s.insights || {}).filter(([key]) => rememberedKey(key)).map(([key, list]) => ({ key, name: (s.insightNames || {})[key] || '', list }))
     },
     setInsights: (key, list) => setInsights(key, list.map((x) => (typeof x === 'string' ? { id: randomUUID().slice(0, 8), text: x, at: Date.now() } : x))),
     list,

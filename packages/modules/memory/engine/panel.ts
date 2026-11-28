@@ -1,6 +1,6 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom, ownerId } from '../../../../src/core/config/owners.ts'
-import { roomId, isSharedRoom, sameRoomAccount } from '../../../../src/core/bot/room.ts'
+import { roomId, roomOf, roomKey, userOf, scopeOfRoom, isSharedRoom, sameRoomKind, sameRoomAccount } from '../../../../src/core/bot/room.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
 import type { GistsOptions, PersonaNotesOptions, PersonaPersonOptions, RecommendationsOptions, SaveChatOptions, SavePersonaPersonOptions, TimelineOptions } from './types.ts'
@@ -34,8 +34,11 @@ export function createPanelViews(deps: PanelViewDeps) {
         if (p && !p.name) p.name = name
       }
     }
-    for (const key of Object.keys(s.insights || {})) {
-      const p = key.startsWith('qq:') ? ensure(key.slice(3)) : null
+    const withInsights = new Set<string>()
+    for (const key of new Set([...Object.keys(s.insights || {}), ...Object.keys(s.styles || {})])) {
+      const id = userOf(key)
+      const p = id ? ensure(id) : null
+      if (p && s.insights?.[key]?.length) withInsights.add(id)
       if (p && !p.name) p.name = (s.insightNames || {})[key] || ''
     }
     for (const m of list('')) {
@@ -65,7 +68,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       for (const id of activity.groups) { if (!rememberedGroups.has(qq)) rememberedGroups.set(qq, new Set()); rememberedGroups.get(qq).add(id) }
     }
     const owner = String(ownerId(getConfig()) || '')
-    return [...people.values()].map((p) => ({ ...p, tags: personTags(p.qq), groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })), hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))), hasInsights: Boolean((s.insights || {})[`qq:${p.qq}`]?.length), isOwner: Boolean(owner && p.qq === owner) }))
+    return [...people.values()].map((p) => ({ ...p, tags: personTags(p.qq), groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })), hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))), hasInsights: withInsights.has(p.qq), isOwner: Boolean(owner && p.qq === owner) }))
       .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || (b.closeness || 0) - (a.closeness || 0) || a.qq.localeCompare(b.qq))
   }
 
@@ -93,6 +96,13 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (!isChatId(id)) return null
     const person = personaOverview().find((p) => p.qq === id)
     if (!person) return null
+    const state = load()
+    const keys = new Set<string>([...Object.keys(state.insights || {}), ...Object.keys(state.styles || {}),
+      ...Object.keys(state.chats || {}), ...Object.keys(hub?.sessions?.() || {}), ...state.items.map(item => item.chatId)])
+    const reflections = [...keys].filter(key => sameRoomKind(key, 'private', id)).map(key => {
+      const room = roomOf(key)
+      return { key, platform: room.platform, botId: room.botId, list: insightsOf(key, state), styles: styleOf(key, state) }
+    })
     const allNotes = list('').filter((m) => String(m.about || '') === id)
     const notes = allNotes.slice(0, Math.max(0, Math.min(500, Math.trunc(Number(notesLimit) || 20))))
     return {
@@ -104,8 +114,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       notesLive: allNotes.filter((m) => isCurrent(m)).length,
       notesOld: allNotes.filter((m) => !isCurrent(m)).length,
       gists: gists({ about: id }),
-      insights: insightsOf(`qq:${id}`),
-      styles: styleOf(`qq:${id}`),
+      reflections,
       relations: (load().relations || []).filter((r) => relationHas(r, id, [person.name, person.alias].filter(Boolean))).map((r) => ({ ...r, text: relationText(r) })),
     }
   }
@@ -208,10 +217,12 @@ export function createPanelViews(deps: PanelViewDeps) {
     const tags = personTags(base.qq)
     if (tags.length) lines.push('标签：' + tags.join('、'))
     if (full && p.text) lines.push(`小档案：${p.text}`)
-    if (full) {
-      const ins = insightsOf(`qq:${base.qq}`)
+    const account = scopeOfRoom(chat.chatId)
+    if (full && account && (ownerPrivate || sameRoomKind(chat.chatId, 'private', base.qq))) {
+      const key = roomKey({ ...account, type: 'private', id: base.qq })
+      const ins = insightsOf(key)
       if (ins.length) lines.push('相处经验：' + ins.map((x) => x.text).join('；'))
-      const sty = styleOf(`qq:${base.qq}`)
+      const sty = styleOf(key)
       if (sty.length) lines.push('说话习惯：' + sty.join('；'))
     }
     const rel = visibleRelations(chat).filter((r) => relationHas(r, base.qq, names(base).slice(1)))

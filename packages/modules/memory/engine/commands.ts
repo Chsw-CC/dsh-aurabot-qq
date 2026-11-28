@@ -40,7 +40,7 @@ export function createCommands(deps: Record<string, any>) {
       }
       return true
     })
-    const key = `qq:${qq}`
+    const key = personKey(chat)
     if (s.relations) {
       const kept = s.relations.filter((r) => !(relationHas(r, qq) && matchesMemoryKeyword(relationText(r), cmd.text)))
       count += s.relations.length - kept.length

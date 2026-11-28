@@ -2,6 +2,7 @@
 // 按类别分块交给模型，只改人称（指代旧人格的说法 → 新人格自己），丢掉旧人格自身的设定；
 // 面板预览勾选后写进当前人格。来源人格的数据不动。说话方式、短期记忆、派生数据和整理进度不继承。
 
+import { roomOf, isSharedRoom } from '../../../../../src/core/bot/room.ts'
 import { randomUUID } from 'node:crypto'
 
 type InheritBlocksOptions = Partial<Record<'keepItem' | 'keepPerson', any>>
@@ -46,11 +47,12 @@ export function inheritBlocks(state, { keepItem = (_m?: unknown) => true, keepPe
     }
   }
   for (const [key, list] of Object.entries<Record<string, any>>(state.insights || {})) {
-    if (key.startsWith('qq:') && !keepPerson(key.slice(3))) continue
+    const room = roomOf(key)
+    if (!room || (room.kind === 'private' && !keepPerson(room.id))) continue
     for (const x of (Array.isArray(list) ? list : [])) if (x?.id && x.text) out.insight.push({ id: `i:${key}:${x.id}`, text: x.text })
   }
   for (const [chatId, c] of Object.entries<Record<string, any>>(state.chats || {})) {
-    if (!chatId.startsWith('group:') || !c) continue
+    if (!isSharedRoom(chatId) || !c) continue
     for (const [field, label] of Object.entries(CHAT_FIELDS)) if (String(c[field] || '').trim()) out.chat.push({ id: `c:${chatId}:${field}`, text: String(c[field]).trim(), note: label })
   }
   return BLOCKS.map((b) => ({ ...b, records: out[b.kind] })).filter((b) => b.records.length)

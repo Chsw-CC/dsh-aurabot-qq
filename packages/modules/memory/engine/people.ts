@@ -1,10 +1,12 @@
 import { ownerId } from '../../../../src/core/config/owners.ts'
-import { isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { isSharedRoom, sameRoomKind } from '../../../../src/core/bot/room.ts'
 
 export function createPeople(deps: Record<string, any>) {
   const { load, save, remembers, canProfile, rememberedKey, profileKey, list, getConfig } = deps
-  // ---------- 相处经验：按人（私聊按 QQ 号，群按群）归类的、概括性的「怎么和 TA 相处」，越聊越懂 ----------
-  const personKey = (chat) => (chat.kind === 'group' ? (isSharedRoom(chat.chatId) ? chat.chatId : '') : chat.userId ? `qq:${chat.userId}` : '')
+  function personKey(chat) {
+    if (isSharedRoom(chat.chatId)) return chat.kind === 'group' || chat.kind === 'channel' ? chat.chatId : ''
+    return chat.kind === 'private' && sameRoomKind(chat.chatId, 'private', chat.userId) ? chat.chatId : ''
+  }
   function insightsOf(key, state = load()) {
     return rememberedKey(key) ? (state.insights || {})[key] || [] : []
   }
