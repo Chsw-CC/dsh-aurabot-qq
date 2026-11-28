@@ -3,8 +3,7 @@ import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
-const STATUS_TEXT: Record<string, string> = { online: '在线', offline: '离线', connecting: '连接中', registered: '已注册', error: '出错', waiting: '等待连接' }
-const STATUS_DOT: Record<string, string> = { online: 'ok', connecting: 'warn', waiting: 'warn', error: 'err' }
+import { AccountIdentity, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
 
 interface Field { key: string; type: string; label?: string; hint?: string; hidden?: boolean; required?: boolean; default?: unknown }
 interface Adapter { id: string; name: string; platforms: string[]; reusable: boolean; fields: Field[]; settings: Record<string, any> }
@@ -112,12 +111,10 @@ export function AccountCards({ rows, go, right }) {
   return h('section', { className: 'ab-accounts', 'aria-label': '机器人账号' },
     h('header', null, h('h2', null, '机器人账号'), right),
     rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
-      const name = row.nickname || row.selfId || row.instanceId || row.platform
+      const status = row.stage === 'disabled' ? 'disabled' : row.status
       return h('button', { type: 'button', className: 'ab-account', key: JSON.stringify([row.instanceId, row.platform, row.id]), onClick: () => go('bots') },
-        h('span', { className: 'ab-account-avatar' }, Array.from(name)[0],
-          row.avatar && h('img', { key: row.avatar, src: row.avatar, alt: '', referrerPolicy: 'no-referrer', onError: e => { e.currentTarget.hidden = true } })),
-        h('span', { className: 'ab-account-name' }, h('b', null, name), h('small', null, [row.platform, row.selfId || row.instanceId].filter(Boolean).join(' · '))),
-        h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[row.status]) }), STATUS_TEXT[row.status] || row.status))
+        h(AccountIdentity, { row }),
+        h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), STATUS_TEXT[status] || status))
     })) : h(Btn, { small: true, onClick: () => go('bots') }, '添加第一个机器人'))
 }
 
