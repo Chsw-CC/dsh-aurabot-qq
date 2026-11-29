@@ -368,7 +368,6 @@ export function createBridgeAdapter(options = {}) {
         if (item) done(item)
       }
       const timer = setTimeout(() => done(null), Math.max(1, ms))
-      timer.unref?.()
       waiters.add(wake)
       // 注册时队列里可能已经有消息（上一次检查到注册之间没有 await，理论上不会，但保险）
       const item = takeOne()
@@ -607,7 +606,6 @@ export function createBridgeAdapter(options = {}) {
             inflight.delete(item.id)
             reject(sendError('unknown', 'timeout-forced', instance, '注入的超时故障：已交出、无回执（按 unknown 不重发）'))
           }, Math.max(1, timeoutMs))
-          item.timer.unref?.()
         })
       }
 
@@ -628,7 +626,6 @@ export function createBridgeAdapter(options = {}) {
           // 压根没人来取 → 确定没发出去 → not-sent（可入队重试）
           reject(sendError('not-sent', 'not-taken', instance, '外部程序没有来取这条消息（确定没发出去）'))
         }, Math.max(1, timeoutMs))
-        item.timer.unref?.()
 
         if (options.autoAck) {
           // 契约测试用：模拟「立刻取走并立刻回执」的配合型外部程序。

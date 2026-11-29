@@ -234,7 +234,6 @@ export function createIlinkHttpClient({ fetchImpl = globalThis.fetch } = {}) {
           err.name = 'TimeoutError'
           reject(err)
         }, timeoutMs)
-        timer.unref?.()
       })
 
       try {
@@ -1477,7 +1476,6 @@ export function createWechatClawbotAdapter(options = {}) {
       let waitTimer = null
       const waitPromise = new Promise((resolve) => {
         waitTimer = setTimeout(() => resolve({ status: 'pending' }), startupWaitMs)
-        waitTimer.unref?.()
       })
       let outcome
       try {

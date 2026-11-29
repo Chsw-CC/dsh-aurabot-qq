@@ -779,7 +779,6 @@ export function createDingtalkAdapter(options = {}) {
         try { ac.abort(new Error('TimeoutError')) } catch {}
         reject(makeSendError('unknown', 'timeout', instance, `${action}超时（>${ms}ms，按 unknown 处理）`))
       }, ms)
-      timer.unref?.()
     })
 
     let response
@@ -1032,7 +1031,6 @@ export function createDingtalkAdapter(options = {}) {
         settled = true
         rejectConn(new Error(`钉钉 WebSocket 建连超时（>${connectTimeoutMs}ms）`))
       }, connectTimeoutMs)
-      timer.unref?.()
 
       const settleOk = () => {
         if (settled) return

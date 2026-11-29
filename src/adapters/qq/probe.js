@@ -180,7 +180,6 @@ function withTimeout(promise, ms, onTimeout) {
         }
         reject(error)
       }, Math.max(1, ms))
-      timer.unref?.()
     }),
   ])
 }

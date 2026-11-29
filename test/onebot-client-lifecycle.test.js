@@ -172,3 +172,37 @@ test('迁移请求在端点或收消息的 WS 变更后拒绝使用旧快照', a
   assert.equal(sockets[1].frames.length, 0)
   assert.equal(fetch.mock.callCount(), 0)
 })
+
+test('CONNECTING 期间 stopAndWait 仅触发 onerror 也能收尾，已 OPEN 连接仍须等待关闭', async (t) => {
+  const { client, sockets } = createHarness(t)
+  const [openSocket] = sockets
+
+  // 1) OPEN 连接关闭期间仅触发 onerror（未触发 onclose 且 readyState !== 3）仍不得放行
+  let openDone = false
+  const openStop = client.stopAndWait().then(() => { openDone = true })
+  openSocket.onerror?.(new Event('error'))
+  await Promise.resolve()
+  assert.equal(openSocket.readyState, 2)
+  assert.equal(openDone, false)
+  assert.equal(client.confirmStopped(), false)
+  openSocket.finishClose()
+  await openStop
+  assert.equal(openDone, true)
+  assert.equal(client.confirmStopped(), true)
+
+  // 2) CONNECTING（readyState === 0）期间关闭后仅触发 onerror（Node 22 Undici 行为）应正常收尾并允许后续重连
+  client.start()
+  const connectingSocket = sockets[1]
+  assert.equal(connectingSocket.readyState, 0)
+  let connDone = false
+  const connStop = client.stopAndWait({ timeoutMs: 200 }).then(() => { connDone = true })
+  assert.equal(connectingSocket.readyState, 2)
+  assert.equal(connDone, false)
+  connectingSocket.onerror?.(new Event('error'))
+  await connStop
+  assert.equal(connDone, true)
+  assert.equal(client.confirmStopped(), true)
+  client.start()
+  assert.equal(sockets.length, 3)
+  assert.equal(client.state, 'connecting')
+})

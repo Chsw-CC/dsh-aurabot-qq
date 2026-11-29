@@ -56,6 +56,7 @@ export function createOneBotClient({ endpoint, onEvent, onState, log, retryDelay
   let ws = null
   let wsEndpoint = null
   let closingSocket = null
+  let closingWasConnecting = false
   let stopped = true
   let timer = null
   let backoff = RECONNECT_MIN
@@ -245,6 +246,7 @@ export function createOneBotClient({ endpoint, onEvent, onState, log, retryDelay
 
   function finishSocketClose() {
     closingSocket = null
+    closingWasConnecting = false
     for (const done of closeWaiters) done()
   }
 
@@ -310,7 +312,14 @@ export function createOneBotClient({ endpoint, onEvent, onState, log, retryDelay
       setState('disconnected', `code ${ev?.code ?? ''}`)
       schedule()
     }
-    sock.onerror = () => {}
+    sock.onerror = () => {
+      // Node 22 内置 Undici WebSocket 在 CONNECTING（readyState === 0）期间调用 close()
+      // 只会触发 error、不触发 close 且停留在 readyState === 2；仅对此场景在 error 时收尾。
+      if (closingSocket === sock && closingWasConnecting) {
+        finishSocketClose()
+        connect()
+      }
+    }
   }
 
   function schedule() {
@@ -330,7 +339,10 @@ export function createOneBotClient({ endpoint, onEvent, onState, log, retryDelay
     const socket = ws
     ws = null
     wsEndpoint = null
-    if (socket && socket.readyState !== 3) closingSocket = socket
+    if (socket && socket.readyState !== 3) {
+      closingWasConnecting = socket.readyState === 0
+      closingSocket = socket
+    }
     for (const done of retryWaits) done()
     clearTimeout(timer)
     for (const request of httpRequests) request.abort()

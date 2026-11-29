@@ -647,7 +647,6 @@ export function createWecomAdapter(options = {}) {
         pendingAcks.delete(reqId)
         rejectAck(makeSendError('unknown', 'timeout', instance, `企业微信 ${cmd} 等待回执超时（>${ms}ms，按 unknown 处理）`))
       }, ms)
-      timer.unref?.()
       pendingAcks.set(reqId, { resolve: resolveAck, reject: rejectAck, timer })
       const ok = sendWsFrame(frame)
       if (!ok) {
@@ -791,7 +790,6 @@ export function createWecomAdapter(options = {}) {
         authWaiter = null
         rejectConn(new Error(`企业微信 WebSocket 订阅鉴权超时（>${connectTimeoutMs}ms）`))
       }, connectTimeoutMs)
-      timer.unref?.()
 
       const settleOk = () => {
         if (settled) return
