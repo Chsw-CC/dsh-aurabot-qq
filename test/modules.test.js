@@ -329,7 +329,7 @@ test('改她怎么想、怎么说：群聊决定、提示词、拆条、最终�
 
   mock.push({ post_type: 'notice', notice_type: 'notify', sub_type: 'poke', target_id: Number(BOT), user_id: Number(OWNER), self_id: Number(BOT) })
   await until(() => sentTo(OWNER).includes('别戳'))
-  rmSync(modDir('hooks-demo'), { recursive: true, force: true })
+  rmSync(modDir('hooks-demo'), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   await until(async () => !(await mod('hooks-demo')))
   assert.doesNotMatch(fake.variables.get('aurabot_persona')(), /【模块人格】/, '模块删掉后改写也撤掉了')
 })

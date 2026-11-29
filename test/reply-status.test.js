@@ -15,7 +15,10 @@ async function setup(t, extra = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'reply-status-'))
   const options = { directory, chatOfSession: id => id === session.id ? 'group:123' : '', ...extra }
   const store = createReplyStatus(options)
-  t.after(async () => { await store.dispose(); await rm(directory, { recursive: true, force: true }) })
+  t.after(async () => {
+    await store.dispose()
+    try { await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch {}
+  })
   store.onEvent(session, { type: 'turn/start', data: { turn: 1 } })
   store.onEvent(session, user())
   return { store, directory, options }
@@ -145,7 +148,7 @@ test('完整宿主事件与只读接口接线，不把标识交给 QQ 发送', a
     fake.dispose(); await app.dispose?.()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
-    await rm(dir, { recursive: true, force: true })
+    try { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch {}
   })
   await app.ready
   // The route is harmless for unrelated and unrecorded conversations.

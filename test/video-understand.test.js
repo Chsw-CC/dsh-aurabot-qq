@@ -431,3 +431,31 @@ test('双通道互备降级：通道A(DSH)不可用但第三方配置齐全时�
     assert.equal(n, 1, '第三方端点恰好被调用一次')
   } finally { srv.close() }
 })
+
+test('P2 契约：api:1 兼容 checkDef、clearCache 仅清 cache/frames、模块面板密码字段按 *Set 渲染', async () => {
+  const { checkDef } = await import('../src/core/modules.js')
+  assert.equal(def.api, undefined, '缺省按 api: 1 兼容')
+  assert.equal(checkDef(def, 'video-understand'), '', 'checkDef 应放行 api: 1（默认）')
+
+  const { mkdirSync } = await import('node:fs')
+  const root = tmp()
+  const api = mockApi({ t: root })
+  const engine = def.setup(api)
+  mkdirSync(join(root, 'cache'), { recursive: true })
+  mkdirSync(join(root, 'frames', 'clip1'), { recursive: true })
+  mkdirSync(join(root, 'other'), { recursive: true })
+  writeFileSync(join(root, 'cache', 'entry.json'), '{}')
+  writeFileSync(join(root, 'frames', 'clip1', '01.jpg'), 'x')
+  writeFileSync(join(root, 'keep.json'), '{"keep":1}')
+  writeFileSync(join(root, 'other', 'keep.txt'), 'ok')
+
+  const res = engine.clearCache()
+  assert.deepEqual(res, { ok: true })
+  assert.equal(existsSync(join(root, 'cache', 'entry.json')), false, 'cache 目录下条目应被清空')
+  assert.equal(existsSync(join(root, 'frames', 'clip1')), false, 'frames 目录下帧文件应被清空')
+  assert.equal(readFileSync(join(root, 'keep.json'), 'utf8'), '{"keep":1}', '同目录非缓存文件不受影响')
+  assert.equal(readFileSync(join(root, 'other', 'keep.txt'), 'utf8'), 'ok', '其他子目录文件不受影响')
+
+  const clientSrc = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8')
+  assert.match(clientSrc, /if \(s\.type === 'password'\) return f\.text\(p, \{ type: 'password', placeholder: getPath\(draft, p \+ 'Set'\) \? '已保存（不改就留空）' : s\.placeholder \|\| '' \}\)/)
+})

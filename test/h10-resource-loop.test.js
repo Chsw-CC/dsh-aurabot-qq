@@ -144,7 +144,7 @@ export default {
   assert.ok(c1 >= 1, `探针模块已加载并且 tick 在跑（当前计数 ${c1}）`)
   await until(() => counter() > c1, 5000) // tick 持续在跑
   // 卸载：删文件夹，等 watcher 下一轮 sync 把它停掉，dispose 必须执行
-  rmSync(modsDir, { recursive: true, force: true })
+  rmSync(modsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
   await until(() => { const m = probe(); return !m || m.running === null }, 15000)
   const stopped = readCount()
   assert.match(stopped, /^STOPPED:\d+$/, `卸载后 onDispose 已执行（读到 ${stopped}）`)

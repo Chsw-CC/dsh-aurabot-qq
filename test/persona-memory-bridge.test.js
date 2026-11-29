@@ -39,7 +39,7 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
-    rmSync(root, { recursive: true, force: true })
+    try { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch {}
   })
   for (const id of ['persona-memory', 'observer-one', 'observer-two']) moduleFixture(root, id)
   writeFileSync(join(root, 'config.json'), JSON.stringify({

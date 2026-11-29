@@ -38,7 +38,7 @@ async function startHost(t, { legacyQqEnabled = false, groups = [] } = {}) {
       else process.env.AURABOT_DATA_DIR = oldDir
       if (oldWorkspace === undefined) delete process.env.AURABOT_WORKSPACE
       else process.env.AURABOT_WORKSPACE = oldWorkspace
-      rmSync(dataDir, { recursive: true, force: true })
+      try { rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch {}
     }
   })
 

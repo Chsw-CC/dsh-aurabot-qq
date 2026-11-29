@@ -447,3 +447,30 @@ test('purpose 开关兜底：ext.purpose.enabled 缺省时兼容 legacy speakUp.
   assert.equal(extOverrideOff.policy.state(), 'configured')
   assert.equal(extOverrideOff.policy.ready(), false)
 })
+
+test('purpose dailyMax=0 在 purposeConfig/engine 与 createPurposePolicy 两层一致表示不限', async () => {
+  const { purposeConfig } = await import('../src/purpose/module.js')
+  const { createPurposeState, evaluatePurposeTick } = await import('../src/purpose/engine.js')
+
+  for (const cfg of [
+    { enabled: true, speakUp: { enabled: true, awakeFrom: 0, awakeTo: 24, idleMinutes: 0, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 0 }, ext: {} },
+    { enabled: true, speakUp: { enabled: true, awakeFrom: 0, awakeTo: 24, idleMinutes: 0, minIntervalMinutes: 5, maxIntervalMinutes: 5, maxPerDay: 20 }, ext: { purpose: { enabled: true, maxPerDay: 0 } } },
+  ]) {
+    const pCfg = purposeConfig(cfg)
+    assert.equal(pCfg.dailyMax, 0)
+    const st = createPurposeState(NOON)
+    st.countToday = 50
+    const tickRes = evaluatePurposeTick({ now: NOON, config: pCfg, state: st })
+    assert.equal(tickRes.action, 'run', 'engine: dailyMax=0 时即使今日已发 50 次仍允许继续')
+
+    resetSharedBudgets()
+    const { policy, advance } = purposePolicy({ cfg })
+    for (let i = 0; i < 25; i++) {
+      const t = NOON + i * 6 * MIN
+      const r = policy.reserve({ to: `private:${OWNER}`, itemId: `u-${i}`, at: t })
+      assert.equal(r.ok, true, `policy 第 ${i + 1} 次 reserve 应放行：${JSON.stringify(r)}`)
+      policy.commit(r.reserveId, { outcome: 'sent' })
+      advance(6 * MIN)
+    }
+  }
+})
