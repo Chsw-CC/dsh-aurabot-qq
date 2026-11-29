@@ -99,6 +99,7 @@ export function createStickerStore({ dsh, getConfig, onebot, log }) {
 
   /** NapCat 的 add_custom_face 接收已落盘的表情文件路径。 */
   async function addToQQ(localPath, label) {
+    if (onebot.supports?.('add_custom_face') === false) return ''
     try {
       const r = await onebot.call('add_custom_face', { file: localPath })
       return String(r?.emoji_id || '')
