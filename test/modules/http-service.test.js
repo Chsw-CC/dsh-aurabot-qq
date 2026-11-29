@@ -33,10 +33,16 @@ test('HTTP 直连和按实例走代理各自独立，插件停用会释放代理
   apply({config: {rules: [{ plugin: 'demo@second', proxy: 'http://127.0.0.1:' + proxy.address().port }]},
     on() {}, effect(fn) { dispose = fn }, provide(_name, impl) { service = impl }})
   const plugin = instanceId => createPluginContext({id: 'demo', instanceId, log: {}, settings: () => ({}), http: {}},
-    {services: { require: () => service }})
+    {services: { get: () => service, require: () => service }})
   const url = 'http://127.0.0.1:' + port
   assert.equal(await (await plugin('demo').http.get(url)).text(), 'GET:')
   assert.equal(tunnels, 0)
   assert.equal(await (await plugin('demo@second').http.post(url, { body: 'hello' })).text(), 'POST:hello')
   assert.equal(tunnels, 1)
+  const consumer = plugin("demo")
+  const oldClient = consumer.http
+  dispose()
+  service = null
+  assert.equal(consumer.http, null)
+  await assert.rejects(oldClient.get(url))
 })

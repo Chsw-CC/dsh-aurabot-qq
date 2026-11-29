@@ -9,7 +9,7 @@ const execute = promisify(execFile)
 export const kind = 'service'
 export const name = 'FFmpeg'
 export const description = '检测本机媒体工具，为插件提供音视频转码与处理。'
-export const panel = 'panel.mjs'
+export { createFfmpegPanel as panel } from './panel.ts'
 
 export function apply(ctx: PluginContext) {
   const lifetime = new AbortController()

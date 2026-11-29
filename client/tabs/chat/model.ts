@@ -1,3 +1,5 @@
+import { botAccountKey } from '../../../src/core/bot/account-key.ts'
+import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, getCached, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
@@ -63,9 +65,12 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     setDraft(setPath(draft, 'chatEfforts', cur))
   }
   return h(Card, { title: '按聊天选模型 / 思考强度', desc: '单独会话的设置优先，其次是私聊或群聊默认值，再使用此机器人的模型，最后使用全局模型。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
-    ...Array.from(new Set<string>([...connections.map(bot => bot.instanceId), ...Object.keys(cm.bots || {})].filter(Boolean))).map(id =>
-      h(Row, { key: id, label: '机器人 · ' + id }, h(Select, { value: val(cm.bots?.[id]), width: 280, options: optsFor(val(cm.bots?.[id])),
-        onChange: v => { const bots = { ...cm.bots }; if (v) bots[id] = toSel(v); else delete bots[id]; setCm({ bots }) } }))),
+    ...connections.filter(bot => isAccountEnabled(bot) && botAccountKey(bot)).map(bot => {
+      const id = botAccountKey(bot)
+      return h(Row, { key: id, label: accountName(bot, connections), hint: bot.platform + ' · ' + bot.selfId },
+        h(Select, { value: val(cm.bots?.[id]), width: 280, options: optsFor(val(cm.bots?.[id])),
+          onChange: v => { const bots = { ...cm.bots }; if (v) bots[id] = toSel(v); else delete bots[id]; setCm({ bots }) } }))
+    }),
     h(Row, { label: '私聊默认模型' }, h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v) }) })),
     h(Row, { label: '群聊默认模型' }, h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v) }) })),
     h('div', { style: { marginTop: 8 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）')),

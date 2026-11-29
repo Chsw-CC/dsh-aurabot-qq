@@ -20,7 +20,7 @@ test('自测只发送到所选在线账号绑定的主人，发送前重新核�
     } },
   })
   const post = target => routes.get('/test-send')({ method: 'POST', body: { target } })
-  const work = { platform: 'matrix', botId: 'work', type: 'private', id: '@alice' }
+  const work = { selfId: accounts[1].selfId, platform: 'matrix', botId: 'work', type: 'private', id: '@alice' }
   for (const target of [undefined, { ...work, type: 'group' }, { ...work, id: 'outsider' }, { ...work, platform: 'other' }]) {
     assert.equal((await post(target)).ok, false)
   }

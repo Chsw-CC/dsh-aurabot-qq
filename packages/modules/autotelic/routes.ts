@@ -18,7 +18,7 @@ export function registerRoutes(deps: Record<string, any>) {
   async function environment(req) {
     let probeOnly = false
     if (req && req.method === 'POST') {
-      const body = await ctx.http.body(req).catch(() => ({}))
+      const body = await ctx.server.body(req).catch(() => ({}))
       if (body && typeof body.pythonBin === 'string' && body.pythonBin.trim()) {
         const bin = body.pythonBin.trim()
         const hit = await probeFn({ configured: bin })
@@ -68,7 +68,7 @@ export function registerRoutes(deps: Record<string, any>) {
   // touch-owner 确认闸：放行 / 待确认清单。
   ctx.server.post('/autotelic/confirm', async (req) => {
     if (!settings().enabled) return { ok: false, message: '自驱引擎没开' }
-    const body = await ctx.http.body(req).catch(() => ({}))
+    const body = await ctx.server.body(req).catch(() => ({}))
     const c = ctxOf()
     if (body?.list) return { ok: true, pending: exec.pendingList() }
     const ticketId = String(body?.ticketId || '')
@@ -90,7 +90,7 @@ export function registerRoutes(deps: Record<string, any>) {
   async function skills(req) {
     const c = settings().enabled ? ctxOf() : null
     if (req && req.method === 'POST' && c) {
-      const body = await ctx.http.body(req).catch(() => ({}))
+      const body = await ctx.server.body(req).catch(() => ({}))
       if (body?.action === 'rollback' && body.stamp) {
         const r = c.skillsStore.rollback(String(body.stamp))
         note({ kind: 'autotelic/skill-rollback', args: { stamp: body.stamp, restored: r.restored || 0 }, outcome: r.ok ? '主人一键回滚技能库快照' : (r.why || '回滚失败') })
@@ -112,7 +112,7 @@ export function registerRoutes(deps: Record<string, any>) {
   async function feedbackState(req) {
     const c = ctxOf()
     if (req && req.method === 'POST') {
-      const body = await ctx.http.body(req).catch(() => ({}))
+      const body = await ctx.server.body(req).catch(() => ({}))
       if (body?.action === 'resume' && body.tag) return { ok: true, ...c.feedback.resume(String(body.tag), ['mention', 'explicit', 'panel'].includes(body.source) ? body.source : 'panel'), snapshot: c.feedback.snapshot() }
       if (body?.action === 'clearReview') { c.feedback.clearReview(); return { ok: true, snapshot: c.feedback.snapshot() } }
       return { ok: false, message: '不认识的操作' }
@@ -134,7 +134,7 @@ export function registerRoutes(deps: Record<string, any>) {
   })
   // 接管 / 还原（保留）。
   ctx.server.post('/autotelic/takeover', async (req) => {
-    const body = await ctx.http.body?.(req).catch(() => ({})) || {}
+    const body = await ctx.server.body?.(req).catch(() => ({})) || {}
     const want = body.on === undefined ? !settings().takeover : Boolean(body.on)
     if (want === Boolean(settings().takeover)) return { ok: true, takeover: takeoverView(takeoverBackup()) }
     if (want) {
@@ -163,7 +163,7 @@ export function registerRoutes(deps: Record<string, any>) {
   }))
   // 调参（v5 收窄：只许动节奏键，其余主人面板改）。
   ctx.server.post('/autotelic/tune', async (req) => {
-    const body = await ctx.http.body(req).catch(() => ({}))
+    const body = await ctx.server.body(req).catch(() => ({}))
     const patch = body && typeof body === 'object' ? body.patch || body : {}
     const ALLOWED = ['awakeFrom', 'awakeTo', 'minIntervalMinutes', 'maxIntervalMinutes', 'maxPerDay', 'igniteCooldownMinutes']
     const applied: Record<string, any> = {}
@@ -180,7 +180,7 @@ export function registerRoutes(deps: Record<string, any>) {
   })
   ctx.server.get('/autotelic/journal', async () => ({ ok: true, daily: journal.list('daily'), dreams: journal.list('dreams') }))
   ctx.server.get('/autotelic/day', async (req) => {
-    const q = ctx.http.query(req)
+    const q = ctx.server.query(req)
     const date = String(q.date || '').trim()
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return { ok: false, message: '日期格式要 YYYY-MM-DD' }
     const audit = await readAuditDay(auditDir(), date)

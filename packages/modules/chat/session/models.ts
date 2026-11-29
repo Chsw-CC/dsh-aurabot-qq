@@ -1,9 +1,9 @@
-import { roomKey } from '../../../../src/core/bot/room.ts'
+import { roomKey, roomOf } from '../../../../src/core/bot/room.ts'
 import { defaultModel, pickReasoningEffort } from '../../../../src/core/llm/index.ts'
 import { resolveChatModel } from '../../../../src/core/config/chat-model.ts'
 import { chatEffortFor } from '../../../../src/core/config/chat-effort.ts'
 
-export function createSessionModels({ dsh, getConfig, availableModels, hooks, controller, log }) {
+export function createSessionModels({ dsh, getConfig, availableModels, hooks, controller, log, resolveBot }) {
   function targetModel(sessionChat) {
     const target = sessionChat?.roomTarget
     const chat = target ? {
@@ -18,7 +18,9 @@ export function createSessionModels({ dsh, getConfig, availableModels, hooks, co
       : null
 
     try {
-      const r = resolveChatModel(cfg, chat, typeof availableModels === 'function' ? availableModels() : null)
+      const room = target || roomOf(chat?.chatId)
+      const account = resolveBot?.(room?.botId || chat?.botId, room?.platform || chat?.platform)
+      const r = resolveChatModel(cfg, { ...chat, platform: account?.platform, botId: account?.id, selfId: account?.selfId }, typeof availableModels === 'function' ? availableModels() : null)
       if (r)
         sel = {
           provider: r.provider,

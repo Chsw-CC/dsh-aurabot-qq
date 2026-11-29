@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { runPermissionsCommand } from '../../packages/modules/commands/permissions-command.ts'
+import { runPermissionsCommand } from '../helpers/community-command-functions.js'
 
 const owner = { kind: 'private', userId: '123456' }
 const guest = { kind: 'private', userId: '10000002' }

@@ -103,12 +103,12 @@ ctx.tool((where) => ({
 | `ctx.proactive.submit(input)` / `statusOf(id)` | 主动消息排队，交给档位与预算决定何时发 |
 | `ctx.chatLog.read(target, day)` / `append(target, who, text, userId?)` | 日流水 |
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
-| `ctx.server.get/post/put/patch/delete` + `ctx.http.body/raw/query/send` | 面板接口，默认走面板鉴权 |
+| `ctx.server.get/post/put/patch/delete` + `ctx.server.body/raw/query/send` | 面板接口，默认走面板鉴权 |
 | `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
-| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 返回 Fetch Response。HTTP 请求插件按调用插件或实例 ID 匹配代理。 |
+| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，停用时 ctx.http 为 null。返回 Fetch Response。插件按调用插件或实例 ID 匹配代理。 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
 | `ctx.accessOf(session)` / `ctx.isOwner(session, { detail: true })` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |

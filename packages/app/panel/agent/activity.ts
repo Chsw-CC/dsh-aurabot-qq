@@ -45,7 +45,9 @@ export function registerActivityRoutes({
   route('/panel/purpose/run', async req => {
     const pu = use('purpose')
     if (typeof pu?.run !== 'function') return { ok: false, available: false, message: '目的引擎模块没在跑' }
-    const r = await pu.run('面板', selectedTarget((await readBody(req)).target))
+    const { target } = await readBody(req)
+    if (!target?.selfId) return { ok: false, message: '请选择在线机器人和主人' }
+    const r = await pu.run('面板', selectedTarget(target))
     const msg =
       r &&
       {

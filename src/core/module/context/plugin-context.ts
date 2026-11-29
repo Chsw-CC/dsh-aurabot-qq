@@ -178,12 +178,10 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('think', (prompt: string, options?: ThinkOptions) => api.think(prompt, options).then((out: unknown) => String(out ?? '')))
   value('thinkCooldown', (key?: string) => api.thinkCooldown(key))
   value('chat', createChatFacade(api.core))
-  const request = (url: string | URL, init?: RequestInit) => {
-    api.assertActive?.()
-    return ctx.require<{ fetch(caller: string, instance: string, url: string | URL, init?: RequestInit): Promise<Response> }>('http').fetch(api.id, api.instanceId ?? api.id, url, init)
-  }
-  value('http', { ...api.http, fetch: request, ...Object.fromEntries(['get', 'post', 'put', 'patch', 'delete', 'head'].map(method =>
-    [method, (url: string | URL, init?: RequestInit) => request(url, { ...init, method: method.toUpperCase() })])) })
+  getter('http', () => {
+    const service = services?.get('http')
+    return service?.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http) ?? null
+  })
   value('media', api.media)
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))
   value('text', api.text)
@@ -296,6 +294,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     return api.route(path, handler, { method, access })
   }
   value('server', {
+    ...api.http,
     get: (path: string, handler: any, options?: any) => registerRoute('GET', path, handler, options),
     post: (path: string, handler: any, options?: any) => registerRoute('POST', path, handler, options),
     put: (path: string, handler: any, options?: any) => registerRoute('PUT', path, handler, options),

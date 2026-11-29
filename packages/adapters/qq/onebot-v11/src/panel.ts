@@ -111,7 +111,7 @@ export function registerOneBotPanel(ctx: PluginContext, endpoint: () => Endpoint
   ctx.server.post('/avatar', async (req) => {
     const target = bot()
     if (!target) return { ok: false, message: 'OneBot 还没连上' }
-    const body: Record<string, any> = await ctx.http.body(req).catch(() => ({}))
+    const body: Record<string, any> = await ctx.server.body(req).catch(() => ({}))
     const data = String(body?.data || '').replace(/^data:[^,]+,/, '')
     if (!data || data.length > 8 * 1024 * 1024) return { ok: false, message: '图片是空的或太大' }
     try {

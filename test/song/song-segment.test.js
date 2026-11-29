@@ -47,10 +47,10 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   bot.sendPrivateMessage = async (id, m) => { sent.push([{ ...target, id }, m]); return true }
   const ctx = {
     root:{config:cfg}, dataDir:()=>root, logger:{info(){},warn(){}}, effect:f=>disposal.push(f),
-    get:id=>id==='song-renderer'?renderer:null, provide(){},emit(){},http:{body:async b=>b},
+    get:id=>id==='song-renderer'?renderer:null, provide(){},emit(){},
     tool:f=>{tool=f},defineTool:x=>x, command:()=>({alias:()=>({action:f=>{command=f}})}),
     isOwner:id=>owner && (id==='owner'||id?.userId==='owner'),bots:{get:()=>bot,list:()=>[bot]},
-    server:{get(){},post:(p,f)=>routes.set(p,f)}, h:{voice:url=>({type:'voice',url})},
+    server:{body:async b=>b,get(){},post:(p,f)=>routes.set(p,f)}, h:{voice:url=>({type:'voice',url})},
     text:{sent:v=>v===true}
   }
   const studio=module.apply(ctx)

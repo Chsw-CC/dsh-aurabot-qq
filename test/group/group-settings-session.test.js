@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 // 通过真实宿主/模块装载/主人会话工具循环写入，再从面板读取，验证共用状态和冲突保护。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,6 +13,7 @@ const OWNER = '10000001', G = '30000003'
 test('主人会话工具修改可持久化、面板能读、旧草稿不能覆盖，其他会话不挂工具', async t => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-group-settings-session-'))
   process.env.AURABOT_DATA_DIR = root
+  installOwnerCommands(root)
   process.env.AURABOT_WORKSPACE = join(root, 'workspace')
   const adapter = 'adapter-qq-onebot-v11'
   const key = JSON.stringify(['qq', 'group', G])
@@ -45,7 +47,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   await app.hub.pushToSession(ownerChat, [{ type: 'text', text: '不是主人尝试修改' }], '10000002')
   assert.deepEqual(app.getConfig().chatRooms, current.chatRooms)
   assert.equal(fake.turns.at(-1).toolCalls[0].result.ok, false)
-  const { createMutes } = await import('../../packages/modules/commands/mutes.ts')
+  const { createMutes } = await import('../../src/chat/policy/mutes.ts')
   createMutes().set(`group:${G}#qq/adapter-qq-onebot-v11`, 0)
   const pausedFile = readFileSync(join(root, 'mutes.json'), 'utf8')
   const read = (await fake.call('/modules/tool', { as: 'owner', kind: 'private', name: 'group_settings', args: { action: 'get', group_id: G } })).json()

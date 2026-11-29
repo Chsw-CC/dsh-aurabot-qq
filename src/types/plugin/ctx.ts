@@ -97,7 +97,7 @@ export type RouteHandler = (req: any, res: any) => unknown
  * 默认带 `access: 'panel'`（复用宿主的回环 / 可信代理 / Host / CSRF 闸），
  * 确实要对外开放时传 `{ access: null }`，自己在处理函数里验签。
  */
-export interface ServerFacade {
+export interface ServerFacade extends Pick<HttpHelpers, 'body' | 'raw' | 'query' | 'send'> {
   get(path: string, handler: RouteHandler, options?: { access?: 'panel' | null }): () => void
   post(path: string, handler: RouteHandler, options?: { access?: 'panel' | null }): () => void
   put(path: string, handler: RouteHandler, options?: { access?: 'panel' | null }): () => void
@@ -235,7 +235,7 @@ export interface ChatFacade {
   }
 }
 
-/** `ctx.http`：面板路由里读请求、回响应的小工具。 */
+/** HTTP 插件提供的出站请求，以及兼容旧面板的入站请求辅助方法。 */
 export interface HttpHelpers {
   fetch(url: string | URL, init?: RequestInit): Promise<Response>
   get(url: string | URL, init?: RequestInit): Promise<Response>
@@ -406,7 +406,7 @@ export interface PluginContext extends ScopeFactory {
   thinkCooldown(key?: string): { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
   chat: ChatFacade
-  http: HttpHelpers
+  http: HttpHelpers | null
   media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   /** 工具执行时：这一轮说话的人是不是全是主人。 */
   turnFromOwner: (sessionId: string) => boolean

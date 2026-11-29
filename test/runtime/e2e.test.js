@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 // 端到端：假 DSH 宿主 + 假 QQ 网关，跑通 Aurabot 整条链路。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -101,6 +102,7 @@ let outsideFilePath
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'aurabot-e2e-'))
   process.env.AURABOT_DATA_DIR = dataDir
+  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   sendFilePath = join(dataDir, 'ws', '发个文件.txt')

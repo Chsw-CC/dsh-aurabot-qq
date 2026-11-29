@@ -4,7 +4,7 @@ import { PANEL_UPLOAD_MAX_BYTES } from './store.ts'
 import type { stickerLibraries } from './library.ts'
 
 export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>) {
-  const http = ctx.http
+  const http = ctx.server
   const account = (req) => {
     const q = http.query(req)
     const bot = libraries.pick(q.botId, q.platform, q.selfId)

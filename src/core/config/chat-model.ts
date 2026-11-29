@@ -1,4 +1,4 @@
-import { roomOf } from '../bot/room.ts'
+import { botAccountKey } from '../bot/account-key.ts'
 
 // 按聊天选模型：主人在面板 / 配置里指定「哪个私聊、哪个群、所有私聊、所有群」各用哪个模型。纯函数。
 //
@@ -40,10 +40,14 @@ const EMPTY = () => ({ provider: '', model: '', reasoningEffort: '' })
 /** 配置归一化：坏数据一律当没写。 */
 export function normalizeChatModels(raw) {
   const r = isObj(raw) ? raw : {}
+  const normalizeBots = (raw): Record<string, ReturnType<typeof normalizeSelection>> => Object.fromEntries(Object.entries(isObj(raw) ? raw : {})
+    .map(([id, value]) => [id, normalizeSelection(value)] as const).filter(([, selection]) => selection))
+  const entries = Object.entries(normalizeBots(r.bots))
   return {
     privateDefault: normalizeSelection(r.privateDefault) || EMPTY(),
     groupDefault: normalizeSelection(r.groupDefault) || EMPTY(),
-    bots: Object.fromEntries(Object.entries(isObj(r.bots) ? r.bots : {}).map(([id, value]) => [id, normalizeSelection(value)]).filter(([, sel]) => sel)),
+    bots: Object.fromEntries(entries.filter(([id]) => id.startsWith('['))),
+    pendingBots: { ...Object.fromEntries(entries.filter(([id]) => !id.startsWith('['))), ...normalizeBots(r.pendingBots) },
     privates: normalizeMap(r.privates),
     groups: normalizeMap(r.groups),
   }
@@ -63,8 +67,8 @@ export function resolveChatModel(cfg, chat, available = null) {
   let order = []
   if (chat.kind === 'private') order = [['private', c.privates[String(chat.userId ?? '')]], ['privateDefault', normalizeSelection(c.privateDefault)]]
   else if (chat.kind === 'group') order = [['group', c.groups[String(chat.groupId ?? '')]], ['groupDefault', normalizeSelection(c.groupDefault)]]
-  const botId = chat.botId || roomOf(chat.chatId)?.botId
-  if (botId) order.push(['bot', c.bots[botId]])
+  const account = botAccountKey({ platform: chat.platform, id: chat.botId, selfId: chat.selfId })
+  if (account) order.push(['bot', c.bots[account]])
   for (const [source, sel] of order) if (ok(sel)) return { ...sel, source }
   return null
 }

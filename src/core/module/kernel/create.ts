@@ -268,6 +268,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       log.info(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`)
       bumpNavigation() // 新实例进了注册表：导航摘要可能变（新增/替换）
       emit('module/start', id, key)
+      if (typeof exports.testService === 'function') {
+        queueMicrotask(() => {
+          if (live.get(key) !== rec) return
+          void probes.test(key, undefined).then(() => { if (live.get(key) === rec) bumpNavigation() })
+        })
+      }
     } catch (error) {
       if (disposed || rec.stopped || live.get(key) !== rec) return null
       if (error instanceof RegistrationConflict) { rejectConflict(rec, error); return null }
@@ -689,6 +695,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (fromUser && (!isUserOn() || source?.single)) return ''
     const def = rec?.def ?? installedDefinition(id, source)
     const root = rec?.dir || (fromUser ? source?.dir : builtin?.packageDir || (builtin && join(BUILTIN_DIR, id)))
+    if (typeof def.panel === 'function') return def.panel
     if (!root || !def.panel) return ''
     try {
       const base = realpathSync(root)
@@ -698,6 +705,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   }
   function panelSource(id) {
     const file = panelFile(id)
+    if (typeof file === 'function') return 'return (' + file.toString() + ')(React, h, ui, call)'
     return file ? readFileSync(file, 'utf8') : null
   }
 

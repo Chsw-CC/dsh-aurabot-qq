@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -33,6 +34,7 @@ test('授权按私聊、命令和用户分别检查，扩展命令按模块身�
 test('消息入口执行已授权重开，拒绝未授权的全局开关和群内命令（任意平台）', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-delegated-'))
   process.env.AURABOT_DATA_DIR = dir
+  installOwnerCommands(dir)
   const room = `private:${guest}#alpha/alpha:debug`
   const config = { enabled: true, owners: [{ platform: 'alpha', userId: owner }],
     allow: { private: [guest], groups: ['30000003'] }, commandAllow: { reset: [guest], help: [guest], model: [guest], 'ext:probe:hello': [guest] },
@@ -99,4 +101,10 @@ test('模型选择按登录身份与房间保存，重启后可单独清除', t 
   models.set(first, 'login', null)
   assert.equal(load().get(first, 'login'), null)
   assert.deepEqual(load().get(other, 'login'), choice)
+})
+
+test('市场版主人命令沿用原有授权键和敏感指令限制', async () => {
+  const { commandKey } = await import('../../src/chat/policy/rules/delegation.ts')
+  assert.equal(commandKey({ module: 'shangxueink/commands', name: 'status' }), 'status')
+  assert.equal(commandKey({ module: 'shangxueink/commands', name: 'permissions' }), '')
 })

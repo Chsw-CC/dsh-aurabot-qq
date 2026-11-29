@@ -1,8 +1,8 @@
+import { ownerChoices } from '../../core/ui/bot-account.ts'
 import { CommandList } from '../chat/access.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
-import { targetKey } from '../../../src/core/pipeline/target.ts'
 import { pluginSettingsTab, pluginEnabled } from '../../core/nav.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -58,11 +58,12 @@ function Overview({ st, toast, go, openGuide }) {
   const cfg = st.config
   const s = st.stats || {}
   const accounts = (st.connections || []).filter(row => row.instanceId !== 'sandbox')
-  const connected = accounts.filter(row => row.stage === 'connected')
+  const connected = (st.connections || []).filter(row => row.stage === 'connected')
   const targets = onlineOwnerTargets(cfg.owners || [], connected)
   const [recipient, setRecipient] = useState('')
   const [sending, setSending] = useState(false)
-  const destination = targets.find(target => targetKey(target) === recipient) || (!recipient && targets.length === 1 ? targets[0] : undefined)
+  const choices = ownerChoices(targets, connected)
+  const destination = choices.some(option => option.value === recipient) ? JSON.parse(recipient) : undefined
   const hasOwner = targets.length > 0
   const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
   const quick = (path) => async () => {
@@ -107,8 +108,8 @@ function Overview({ st, toast, go, openGuide }) {
         !hasOwner ? h('div', { className: 'ab-grid' },
           h('p', { className: 'ab-muted' }, !accounts.length ? '暂未接入任何平台。先添加适配器并登录机器人。' : !connected.length ? '机器人当前离线。连接后即可发送。' : '在机器人页面绑定主人后，即可发送自测消息。'),
           h(Btn, { small: true, onClick: () => go('bots') }, '前往机器人页面')) : h('div', { className: 'ab-flex' },
-          h(Select, { ariaLabel: '接收自测与主动消息的主人私聊', value: destination ? targetKey(destination) : '', onChange: setRecipient,
-            placeholder: '选择机器人和主人', options: targets.map(t => ({ value: targetKey(t), label: t.platform + ' · ' + t.botId + ' → ' + t.id })) }),
+          h(Select, { ariaLabel: '接收自测与主动消息的主人私聊', value: destination ? recipient : '', onChange: setRecipient,
+            placeholder: '选择机器人和主人', options: choices }),
           h(Btn, { kind: 'primary', disabled: !destination || sending || cfg.debug, onClick: quick('/test-send') }, '给主人发一条自测'),
           h(Btn, { disabled: !destination || sending || cfg.debug, onClick: quick('/purpose/fire') }, '让ta现在来找你'),
         ),

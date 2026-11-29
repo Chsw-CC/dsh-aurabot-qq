@@ -42,6 +42,7 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
       row.platform === target.platform && row.botId === target.botId && row.id === target.id)
     if (!destination) return { ok: false, message: '请选择在线机器人已绑定的主人私聊' }
     const selfId = accounts.find(row => row.platform === destination.platform && row.id === destination.botId)?.selfId
+    if (!selfId || selfId !== target.selfId) return { ok: false, message: '登录账号已变化，请重新选择机器人' }
     const isCurrent = () => {
       const current = getConfig()
       const account = connections().find(row => row.platform === destination.platform && row.id === destination.botId)

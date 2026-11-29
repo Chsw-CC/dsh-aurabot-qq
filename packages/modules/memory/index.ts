@@ -1,4 +1,4 @@
-import { syncOwnerFacts } from './owner-facts.ts'
+import { removeSeededOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
@@ -55,7 +55,7 @@ export function apply(ctx, config) {
   ctx.provide('room-memory', rooms)
   ctx.effect(() => rooms.close())
   const registerNativePreview = ctx.nativePreview
-  const { chat: hub, http } = ctx
+  const { chat: hub, server: http } = ctx
   const stores = new Map() // 目录 → 记忆库
   const scoped = new Map()
   ctx.effect(() => {
@@ -69,7 +69,10 @@ export function apply(ctx, config) {
   function storeOf(pid) {
     if (!active) throw new Error('记忆模块已关闭')
     const directory = personaDataDir(ctx.root.config, pid)
-    if (!stores.has(directory)) stores.set(directory, createMemoryStore({ dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) }))
+    if (!stores.has(directory)) {
+      stores.set(directory, createMemoryStore({ dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) }))
+      removeSeededOwnerFacts(stores.get(directory))
+    }
     const key = pid + '|' + directory
     if (!scoped.has(key)) scoped.set(key, new Proxy(stores.get(directory), { get: (t, k) => (typeof t[k] === 'function' ? (...args) => personaScope.run(pid, () => t[k](...args)) : t[k]) }))
     return scoped.get(key)
@@ -104,12 +107,6 @@ export function apply(ctx, config) {
     has: (_, k) => k !== NATIVE_MEMORY_VIEW && (k in extra || k in current()),
   })
   memory.list('') // 启动时完成旧 JSON 迁移，不必等第一条聊天或打开面板。
-  const syncOwners = () => syncOwnerFacts(ctx, storeOf)
-  syncOwners()
-  ctx.on('bot/online', syncOwners)
-  ctx.on('config', (next, before) => {
-    if (JSON.stringify([next.owners, next.persona, next.memory?.enabled, next.debug]) !== JSON.stringify([before.owners, before.persona, before.memory?.enabled, before.debug])) syncOwners()
-  })
   registerNativePreview?.(({ personaId, chatId }, page) => {
     const cfg = ctx.root.config
     if (!cfg.memory.enabled) return null

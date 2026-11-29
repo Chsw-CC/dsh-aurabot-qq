@@ -78,7 +78,7 @@ export const DEFAULTS = {
   // 按聊天选模型（主人在面板「模型」页设）：私聊 QQ 号 > 群号 > 所有私聊 / 所有群默认 > 上面的全局模型；没写的一级退到下一级
   chatRooms: {} as Record<string, Record<string, unknown>>,
   chatEfforts: {}, // QQ 聊天单独选择的思考档位
-  chatModels: { bots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, privateDefault: { provider: '', model: '', reasoningEffort: '' }, groupDefault: { provider: '', model: '', reasoningEffort: '' }, privates: {}, groups: {} },
+  chatModels: { pendingBots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, bots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, privateDefault: { provider: '', model: '', reasoningEffort: '' }, groupDefault: { provider: '', model: '', reasoningEffort: '' }, privates: {}, groups: {} },
   merge: { enabled: true, waitSec: 2.5, maxSec: 8, groupWaitSec: 5, groupMaxSec: 15 }, // 连发合并：对方停顿 waitSec 秒再一起回，最多等 maxSec 秒；群里等得久一点，把一段话攒齐
   imageGen: {
     enabled: false,
@@ -325,7 +325,7 @@ export const DEFAULTS = {
   // useBuiltin：自己写了同名模块，但想先用回内置的
   // 框架出厂不预设任何指令：内置命令表住在 commands 模块里，默认关着，要用自己在面板打开。
   // 聊天沙盒会开一个本地端口，同样默认关着。
-  modules: { commands: { enabled: false } } as ModuleSwitchTable,
+  modules: {} as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
   ext: {} as ModuleSettings, // 自己写的模块的设置：{ 模块id: {...} }
   // 联动：让别的程序、DSH 里别的会话和插件也能用她

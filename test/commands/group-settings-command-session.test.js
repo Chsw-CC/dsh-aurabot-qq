@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -9,6 +10,7 @@ const OWNER = 'boss', G = '30000003', H = '40000004'
 test('指令走管线、绕过模型：单群、批量确认、面板同步、关闭后拒绝且不落入 LLM', async t => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-group-command-'))
   process.env.AURABOT_DATA_DIR = root; process.env.AURABOT_WORKSPACE = join(root, 'workspace')
+  installOwnerCommands(root)
   writeFileSync(join(root, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
     owners: [{ platform: 'alpha', userId: OWNER }], allow: { private: ['guest'], groups: [G] }, voice: { enabled: false },
     merge: { enabled: false }, modules: { commands: { enabled: true }, sandbox: { enabled: false } } }))

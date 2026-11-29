@@ -28,8 +28,8 @@ function setup(t) {
   apply({
     root: { config: { owners }, read: () => ({ owners }) },
     bots: { list: () => bots, get: (id, platform) => bots.find(b => b.id === id && b.platform === platform) },
-    get: key => key === 'asr' ? asr : null, server: { get() {}, post: (path, handler) => routes.set(path, handler) },
-    http: { body: async body => body }, effect: cleanup => t.after(cleanup), setInterval() {}, provide() {},
+    get: key => key === 'asr' ? asr : null, server: { body: async body => body, get() {}, post: (path, handler) => routes.set(path, handler) },
+    effect: cleanup => t.after(cleanup), setInterval() {}, provide() {},
   }, {})
   return { call: routes.get('/voice/asr-last'), calls, user, bots, asr, owners }
 }

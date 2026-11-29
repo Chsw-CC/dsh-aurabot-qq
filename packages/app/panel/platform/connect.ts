@@ -121,8 +121,17 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const botIds = new Set([instance, ...connections().filter(row => row.instance === instance).map(row => row.id)])
     const platforms = new Set(connections().filter(row => row.instance === instance).map(row => row.platform))
     const removedScope = (scope: { botId?: string; platform: string }) => scope.botId && botIds.has(scope.botId) && (scope.botId === instance || platforms.has(scope.platform))
-    const bots = { ...cfg.chatModels?.bots }; delete bots[instance]
-    setConfig({ ...cfg, modules, chatModels: { ...cfg.chatModels, bots }, ext: { ...cfg.ext, [id]: settings },
+    const bots = { ...cfg.chatModels?.bots }
+    const pendingBots = { ...cfg.chatModels?.pendingBots }
+    delete pendingBots[instance]
+    for (const key of Object.keys(bots)) {
+      if (!key.startsWith('[')) continue
+      try {
+        const [platform, botId] = JSON.parse(key)
+        if (removedScope({ platform, botId })) delete bots[key]
+      } catch { /* 早期版本允许任意键。 */ }
+    }
+    setConfig({ ...cfg, modules, chatModels: { ...cfg.chatModels, bots, pendingBots }, ext: { ...cfg.ext, [id]: settings },
       ...(cfg.persona && { persona: { ...cfg.persona, bindings: (cfg.persona.bindings || []).filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
     await mods.sync()
@@ -218,8 +227,8 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (body.newAccount === true) {
       next.setupGuideDismissed = true
       if (setupModel) {
-        if (setupModel.model) next.chatModels.bots[key] = setupModel
-        else delete next.chatModels.bots[key]
+        if (setupModel.model) next.chatModels.pendingBots[key] = setupModel
+        else delete next.chatModels.pendingBots[key]
       }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
       const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))

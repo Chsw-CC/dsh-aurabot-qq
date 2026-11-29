@@ -11,7 +11,7 @@ const COMMAND_GRANTS = {
 }
 
 export const DELEGATED_COMMANDS = Object.keys(COMMAND_GRANTS)
-const OWN = new Set(['commands', 'song'])
+const OWN = new Set(['commands', 'shangxueink/commands', 'song'])
 const EXT = /^ext:(?:[a-z][a-z0-9-]{1,39}|[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9][a-z0-9-]{0,39}):[A-Za-z0-9一-龥_-]+$/
 
 /** 指令的授权键：内置表与 sing 用名字，其他插件用 ext:模块:名字。 */

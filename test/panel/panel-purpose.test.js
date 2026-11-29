@@ -150,7 +150,11 @@ test('追问开关写 ext.purpose.nudge（P1 翻键），读侧双层兼容', as
 })
 
 test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并投递私聊', async () => {
-  const r0 = await call('/panel/purpose/run')
+  const target = { platform: 'qq', botId: 'adapter-qq-onebot-v11', selfId: BOT, id: OWNER, type: 'private' }
+  const missing = await call('/panel/purpose/run')
+  assert.equal(missing.ok, false)
+  assert.match(missing.message, /选择/)
+  const r0 = await call('/panel/purpose/run', { target })
   assert.equal(r0.ok, false, '默认关：run 明确报「开关是关的」')
   assert.match(String(r0.message || ''), /开关/)
   // 打开时顺手把醒着窗口设成全日（0~24）：真跑一轮断言不能依赖测试运行的墙钟时间，
@@ -158,7 +162,7 @@ test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并�
   const on = await call('/panel/purpose/config', { enabled: true, awakeFrom: 0, awakeTo: 24 })
   assert.equal(on.ok, true)
   const before = sentToOwner().length
-  const r = await call('/panel/purpose/run')
+  const r = await call('/panel/purpose/run', { target })
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(sentToOwner().length, before + 1, '真跑一轮：私聊里多发了一条')
   // 写回默认作息，不污染后面的用例

@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 // #14：同一条 QQ 消息被重复投递（重连后网关重放 / 两条 WS 同时在线）时，命令只能执行一次。
 // 用真实 host + 假 OneBot：同 message_id 推两遍，/help 只能回一条。
 import { test, before, after } from 'node:test'
@@ -24,6 +25,7 @@ const seen = {}
 before(async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-dup-command-'))
   process.env.AURABOT_DATA_DIR = dataDir
+  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
   mkdirSync(dataDir, { recursive: true })

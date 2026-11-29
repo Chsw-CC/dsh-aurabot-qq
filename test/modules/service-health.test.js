@@ -23,3 +23,10 @@ test('服务实际执行成功才就绪，重载和改配置使结果失效', as
   live.delete('voice')
   assert.equal(probes.state('voice'), 'untested')
 })
+
+test('服务显式报告未就绪时保持黄灯', async () => {
+  const rec = { def: { kind: 'service' }, exports: { serviceReady: () => true, testService: () => ({ ok: false, message: '未配置' }) } }
+  const health = serviceHealth(new Map([['svc', rec]]), () => ({}))
+  assert.deepEqual(await health.test('svc'), { ok: false, message: '未配置' })
+  assert.equal(health.state('svc'), 'failed')
+})

@@ -1,4 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { ownerAuthorizationRevision, ownerScopeHash } from '../owner-authorization.ts'
+export { ownerAuthorizationRevision } from '../owner-authorization.ts'
+import { randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson } from '../../store/index.ts'
 import { normalize } from './normalize.ts'
 import type { AurabotConfig } from '../shape/defaults.ts'
@@ -7,20 +9,6 @@ const FILE = () => dataDir('config.json')
 
 export function loadConfig() {
   return normalize(readJson(FILE(), {}))
-}
-
-type OwnerConfig = Partial<Pick<AurabotConfig, 'owners' | 'ownerAuthorization'>>
-
-function ownerScopeHash(cfg: OwnerConfig): string {
-  if (!cfg.owners?.length) return ''
-  const scopes = cfg.owners.map(({ platform, botId, userId }) => JSON.stringify([platform, botId ?? null, userId])).sort()
-  return createHash('sha256').update(JSON.stringify(scopes)).digest('hex')
-}
-
-export function ownerAuthorizationRevision(cfg: OwnerConfig): string {
-  const binding = cfg.ownerAuthorization
-  return binding?.scopeHash && binding.scopeHash === ownerScopeHash(cfg) && typeof binding.revision === 'string'
-    && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(binding.revision) ? binding.revision : ''
 }
 
 // vector.mode 是 normalize 里的不可枚举派生值；JSON.stringify 会丢掉它，

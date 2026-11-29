@@ -53,7 +53,7 @@ export function apply(ctx, config) {
     return fn(req)
   }
   ctx.server.post('/image/models', accountAction(async (req) => {
-    const body = await ctx.http.body(req)
+    const body = await ctx.server.body(req)
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
     const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
     if (c.provider === 'custom') return { ok: false, message: '自定义接口没有统一的模型列表接口，请手动填写模型名' }
@@ -68,7 +68,7 @@ export function apply(ctx, config) {
     }
   }))
   ctx.server.post('/image/test', accountAction(async (req) => {
-    const body = await ctx.http.body(req)
+    const body = await ctx.server.body(req)
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
     const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
     if (body.id) {
@@ -84,18 +84,18 @@ export function apply(ctx, config) {
   }))
   // 她的画作：面板底下的图库（直接读存图目录，可以单张删、开文件夹）
   ctx.server.get('/image/gallery', async (req) => {
-    const q = ctx.http.query(req)
+    const q = ctx.server.query(req)
     const limit = q && q.limit ? Number(q.limit) : ctx.root.config.imageGen.galleryShown
     return { ok: true, ...listPaintings({ limit }), dir: dataDir('imagegen') }
   })
   ctx.server.get('/image/gallery/image', async (req, res) => {
-    const p = paintingPath(ctx.http.query(req).file)
-    if (!p) return ctx.http.send(res, 404, '')
+    const p = paintingPath(ctx.server.query(req).file)
+    if (!p) return ctx.server.send(res, 404, '')
     const buf = readFileSync(p)
-    ctx.http.send(res, 200, buf, String(mimeOf(buf) || 'image/png'))
+    ctx.server.send(res, 200, buf, String(mimeOf(buf) || 'image/png'))
   })
   ctx.server.post('/image/gallery/delete', async (req) => {
-    const b = await ctx.http.body(req).catch(() => ({}))
+    const b = await ctx.server.body(req).catch(() => ({}))
     return removePainting(String((b && b.file) || ''))
   })
   ctx.server.post('/image/open-folder', async () => openPaintFolder())

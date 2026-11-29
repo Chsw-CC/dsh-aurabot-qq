@@ -1,4 +1,4 @@
-import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
+import { dataDir, readJson, writeJson } from '../../core/store/index.ts'
 
 export interface Mutes {
   muted(room: string, now?: number): boolean

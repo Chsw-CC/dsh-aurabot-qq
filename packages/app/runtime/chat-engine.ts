@@ -5,6 +5,7 @@ import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts
 export function createChatHub({
   scope,
   bot,
+  resolveBot,
   local,
   ctx,
   getConfig,
@@ -26,6 +27,7 @@ export function createChatHub({
     getConfig,
     log: logger.child('chat'),
     bot,
+    resolveBot,
     stickers,
     tts,
     asr: () => modules()?.services?.get?.('asr') ?? null,

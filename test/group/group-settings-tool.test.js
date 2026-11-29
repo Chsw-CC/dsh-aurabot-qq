@@ -4,7 +4,7 @@ import { groupSettingsTool, planGroupSettings } from '../../packages/modules/cha
 import { normalize } from '../../src/core/config/index.ts'
 import { decideGroupReply, policyFor } from '../../src/chat/policy/rules/group.ts'
 import { chatSettingsKey, roomSettings } from '../../src/chat/policy/room-settings.ts'
-import { runBuiltin } from '../../packages/modules/commands/table.ts'
+import { runBuiltin } from '../helpers/community-command-functions.js'
 import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', G = '30000003', H = '40000004'

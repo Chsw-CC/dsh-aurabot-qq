@@ -1,3 +1,4 @@
+import { ownerChoices } from '../../core/ui/bot-account.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, h, useField } from '../../core/ui/ui.ts'
@@ -11,7 +12,8 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
   const [selected, setSelected] = useState('')
   const [detail, setDetail] = useState(null)
   const targets = st.purpose?.targets || []
-  const key = targets.some(t => JSON.stringify(t) === selected) ? selected : targets.length === 1 ? JSON.stringify(targets[0]) : ''
+  const choices = ownerChoices(targets, st.connections || [])
+  const key = choices.some(option => option.value === selected) ? selected : ''
   const target = key ? JSON.parse(key) : undefined
   useEffect(() => {
     let active = true
@@ -20,7 +22,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     }).catch(() => {})
     return () => { active = false }
   }, [key, st])
-  const current = detail?.key === key ? detail.purpose : targets.length === 1 ? st.purpose : null
+  const current = detail?.key === key ? detail.purpose : null
   const reminders = (current?.reminders || []).filter((r) => !closedReminders.has(JSON.stringify([key, r.id])))
   const closeReminder = async (id) => {
     const r = await post('/purpose/reminder/close', { id, target }).catch(() => ({ ok: false, message: '关闭失败' }))
@@ -31,14 +33,14 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     // ===== 可见区 ① 什么时候来找你（4 项核心节奏，纯行式：label 左、控件右）=====
     h(Card, { title: '什么时候来找你',
       desc: '只在和你的私聊里：闲的时候主动来找你说一句——每次由头不一样（分享小事、接着上次的话题、想起你的事、按时间问候……），内容是ta现想的，不是模板。群里不会这样。' },
-      targets.length > 1 ? h(Row, { label: '主人私聊' }, h(Select, { value: key, onChange: setSelected,
-        options: [{ value: '', label: '选择账号' }, ...targets.map(t => ({ value: JSON.stringify(t), label: t.platform + ' · ' + t.botId + ' · ' + t.id }))] })) : null,
+      h(Row, { label: '联系主人的机器人' }, h(Select, { value: key, onChange: setSelected,
+        options: [{ value: '', label: '选择账号' }, ...choices] })),
       h(Row, { label: '多久没聊才找你' }, f.num('speakUp.idleMinutes', { min: 5 }), h('span', { className: 'ab-muted' }, '分钟')),
       h(Row, { label: '两次之间隔', hint: '在这个范围里随机' }, f.num('speakUp.minIntervalMinutes', { min: 5 }), h('span', { className: 'ab-muted' }, '到'), f.num('speakUp.maxIntervalMinutes', { min: 5 }), h('span', { className: 'ab-muted' }, '分钟')),
       h(Row, { label: '每天最多', hint: '每个人单独算；留空就是 20，不封顶' }, f.num('speakUp.maxPerDay', { min: 0 }), h('span', { className: 'ab-muted' }, '次')),
       h(Row, { label: 'ta醒着的时间', hint: '这段时间外不打扰你；终点填 24 表示醒到午夜（比如 7 到 24 = 早上 7 点到当天结束，0 点到 7 点不打扰）；起止相同 = 全天不打扰关闭；小闹钟按她定的时间触发，不受这里限制' }, f.num('speakUp.awakeFrom', { min: 0, max: 23 }), h('span', { className: 'ab-muted' }, '点到'), f.num('speakUp.awakeTo', { min: 1, max: 24 }), h('span', { className: 'ab-muted' }, '点')),
       h('div', { className: 'ab-flex', style: { marginTop: 10 } },
-        h('span', { className: 'ab-muted ab-small' }, '今天已经找过你 ' + (current?.count || 0) + ' 次'),
+        h('span', { className: 'ab-muted ab-small' }, current ? '今天已经找过你 ' + current.count + ' 次' : '请选择机器人和主人'),
         h('div', { className: 'ab-spacer' }),
         h(Btn, { small: true, disabled: !target, onClick: async () => { const r = await post('/panel/purpose/run', { target }); toast(r.message, r.ok ? 'ok' : 'err') } }, '现在就让ta来找我')),
     ),

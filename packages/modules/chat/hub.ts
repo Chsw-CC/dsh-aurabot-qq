@@ -53,6 +53,7 @@ export function createHub({
   getConfig: sharedConfig,
   log,
   bot: botOf,
+  resolveBot,
   stickers,
   outbox: injectedOutbox,
   tts,
@@ -298,6 +299,11 @@ export function createHub({
     dispose: disposeMounts,
   } = bindings
   const sessions = createSessionManager({
+    resolveBot: (id, platform) => {
+      if (id && platform && resolveBot) return resolveBot(id, platform)
+      const account = botOf?.()
+      return (!id || id === account?.id) && (!platform || platform === account?.platform) ? account : undefined
+    },
     dsh,
     getConfig,
     log,

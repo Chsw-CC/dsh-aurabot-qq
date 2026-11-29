@@ -4,7 +4,7 @@ import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader
 
 interface CatalogOptions {
   installedDefinition: (id: string, source?: UserModule) => ModuleDef
-  panelFile: (id: string, rec?: ModuleRecord, source?: UserModule) => string
+  panelFile: (id: string, rec?: ModuleRecord, source?: UserModule) => unknown
   serviceState?: (id: string) => string | undefined
   builtinDefs: ReadonlyMap<string, ModuleDef>
   live: ReadonlyMap<string, ModuleRecord>

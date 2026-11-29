@@ -1,3 +1,4 @@
+import { roomKey } from '../../src/core/bot/room.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { join } from 'node:path'
 import { createTransport } from '../../packages/app/runtime/transport.ts'
 import { currentPersona, personaNow, personaDataDir } from '../../src/persona/personas.ts'
 import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
-import { syncOwnerFacts } from '../../packages/modules/memory/owner-facts.ts'
+import { removeSeededOwnerFacts } from '../../packages/modules/memory/owner-facts.ts'
 
 test('同一位主人并发发来私聊和群聊，各自的提示词取对应角色卡', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-persona-bind-'))
@@ -51,15 +52,12 @@ test('同一位主人并发发来私聊和群聊，各自的提示词取对应�
     return stores.get(id)
   }
   const close = () => { for (const store of stores.values()) store.close(); stores.clear() }
-  const ctx = { root: { config: cfg }, bots: { list: () => [bot] } }
-  syncOwnerFacts(ctx, memory)
-  syncOwnerFacts(ctx, memory)
-  close()
-  assert.equal(memory('xiaohui').list('').length, 1)
-  assert.equal(memory('xiaohui').list('')[0].text, 'owner 是此机器人的主人。')
-  close()
-  cfg.owners = []
-  syncOwnerFacts(ctx, memory)
-  assert.deepEqual(memory('xiaohui').list(''), [])
+  const chatId = roomKey({ platform: bot.platform, botId: bot.id, type: 'private', id: 'owner' })
+  const store = memory('xiaohui')
+  store.add({ chatId, about: 'owner', text: 'owner 是此机器人的主人。', source: 'owner-binding' })
+  store.add({ chatId, about: 'owner', text: '喜欢海边', source: 'manual' })
+  removeSeededOwnerFacts(store)
+  removeSeededOwnerFacts(store)
+  assert.deepEqual(store.list('').map(row => row.text), ['喜欢海边'])
   close()
 })

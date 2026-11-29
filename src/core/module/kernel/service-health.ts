@@ -1,7 +1,7 @@
 import { redact } from '../../support/log/redact.ts'
 import type { ModuleRecord } from '../loader.ts'
 
-const sections = { voice: 'voice', asr: 'voice', imagegen: 'imageGen', video: 'video', song: 'song' }
+const sections = { browser: 'browser', voice: 'voice', asr: 'voice', imagegen: 'imageGen', video: 'video', song: 'song' }
 export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig) {
   const probes = new WeakMap<ModuleRecord, { settings: string; status: string }>()
   const snapshot = (key: string) => {
@@ -12,21 +12,29 @@ export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig
   function state(id: string) {
     const rec = live.get(id)
     if (!Object.hasOwn(sections, id) && rec?.def?.kind !== 'service' && typeof rec?.exports?.testService !== 'function') return undefined
-    if (typeof rec?.exports?.serviceReady === 'function') {
+    const result = rec && probes.get(rec)
+    if (result?.settings === snapshot(id)) {
+      if (result.status !== 'ready') return result.status
+      if (typeof rec.exports.serviceReady === 'function') {
+        try { return rec.exports.serviceReady() ? 'ready' : 'failed' } catch { return 'failed' }
+      }
+      return 'ready'
+    }
+    if (typeof rec?.exports?.testService !== 'function' && typeof rec?.exports?.serviceReady === 'function') {
       try { return rec.exports.serviceReady() ? 'ready' : 'failed' } catch { return 'failed' }
     }
-    const result = rec && probes.get(rec)
-    return result && result.settings === snapshot(id) ? result.status : 'untested'
+    return 'untested'
   }
   async function test(id: string, account) {
     const rec = live.get(id)
     if (typeof rec?.exports?.testService !== 'function') return { ok: false, message: '请先启用提供此服务的插件。' }
     const settings = snapshot(id)
-    if (state(id) === 'testing') return { ok: false, message: '服务测试进行中。' }
+    if (probes.get(rec)?.status === 'testing' && probes.get(rec)?.settings === settings) return { ok: false, message: '服务测试进行中。' }
     const probe = { settings, status: 'testing' }
     probes.set(rec, probe)
     try {
-      await rec.exports.testService(account)
+      const result = await rec.exports.testService(account)
+      if (result === false || result?.ok === false) throw Error(result?.message || '服务未就绪')
       if (live.get(id) !== rec || settings !== snapshot(id)) throw Error('配置已变化，请重新测试。')
       probe.status = 'ready'
       return { ok: true, message: '服务测试通过。' }

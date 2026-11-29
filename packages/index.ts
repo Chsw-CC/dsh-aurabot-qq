@@ -25,7 +25,6 @@ import * as autotelic from './modules/autotelic/index.ts'
 import * as song from './modules/song/index.ts'
 import * as video from './modules/video/index.ts'
 import * as imageRecovery from './modules/image-recovery/index.ts'
-import * as commands from './modules/commands/index.ts'
 import * as sandbox from './modules/sandbox/index.ts'
 import * as official from './adapters/qq/qq-official/src/plugin.ts'
 import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
@@ -51,7 +50,6 @@ const entries: Array<[string, Record<string, any>]> = [
   ['song', song],
   ['video', video],
   ['image-recovery', imageRecovery],
-  ['commands', commands],
   ['sandbox', sandbox],
 ]
 

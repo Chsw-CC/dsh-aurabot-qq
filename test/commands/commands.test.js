@@ -11,8 +11,8 @@ let normalize
 
 before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-cmd-'))
-  ;({ runBuiltin } = await import('../../packages/modules/commands/table.ts'))
-  ;({ createMutes } = await import('../../packages/modules/commands/mutes.ts'))
+  ;({ runBuiltin } = await import('../helpers/community-command-functions.js'))
+  ;({ createMutes } = await import('../../src/chat/policy/mutes.ts'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
 })
 

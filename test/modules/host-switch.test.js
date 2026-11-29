@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -20,6 +21,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   const root = mkdtempSync(join(tmpdir(), 'aurabot-host-switch-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
+  installOwnerCommands(root)
   const fake = createFakeDsh({ brain: async () => '收到' })
   t.after(() => {
     fake.dispose()

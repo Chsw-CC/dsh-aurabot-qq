@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { normalize } from '../../src/core/config/index.ts'
-import { runBuiltin } from '../../packages/modules/commands/table.ts'
-import { parseGroupSettingsCommand, runGroupSettingsCommand } from '../../packages/modules/commands/group-settings-command.ts'
+import { runBuiltin } from '../helpers/community-command-functions.js'
+import { parseGroupSettingsCommand, runGroupSettingsCommand } from '../helpers/community-command-functions.js'
 import { canDelegate, commandKey } from '../../src/chat/policy/rules/delegation.ts'
 const OWNER = '10000001', G = '30000003', H = '40000004', OTHER = '10000002'
 const owner = { kind: 'private', userId: OWNER, platform: 'qq', botId: 'adapter-qq-onebot-v11' }

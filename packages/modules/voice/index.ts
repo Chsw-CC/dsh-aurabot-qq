@@ -51,7 +51,7 @@ export const description = '发语音条：把她的话念出来（关掉后想�
 export const tab = 'voice'
 
 export function apply(ctx, config) {
-  const { http } = ctx
+  const { server: http } = ctx
   const local = ctx.get('local-scripts')
 
   async function speak(text, voice = ctx.root.config.voice, { useLocal = true } : SpeakOptions = {}) {

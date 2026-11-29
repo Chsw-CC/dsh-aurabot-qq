@@ -370,6 +370,10 @@ export interface TtsFacade {
 }
 
 export interface ServerFacade {
+  body(req: any): Promise<Record<string, any>>
+  raw(req: any, maxBytes: number): Promise<Buffer>
+  query(req: any): Record<string, string>
+  send(res: any, status: number, body: unknown, type?: string): void
   get(path: string, handler: (req: any, res: any) => unknown, options?: { access?: 'panel' | null }): () => void
   post(path: string, handler: (req: any, res: any) => unknown, options?: { access?: 'panel' | null }): () => void
   put(path: string, handler: (req: any, res: any) => unknown, options?: { access?: 'panel' | null }): () => void
@@ -685,7 +689,7 @@ export interface Ctx {
     raw(req: any, maxBytes: number): Promise<Buffer>
     query(req: any): Record<string, string>
     send(res: any, status: number, body: unknown, type?: string): void
-  }
+  } | null
   readonly media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   accessOf(session: Session): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
   isOwner(session: Session, options: { detail: true }): 'owner' | 'whitelisted' | 'blacklisted' | 'ordinary'
@@ -745,4 +749,34 @@ declare global {
   const Schema: SchemaFactory
   /** 宿主注入的消息元素工厂，无需导入。 */
   const h: ElementFactory
+}
+
+/** 主人管理插件使用的宿主策略。权限判断与运行时共用当前绑定。 */
+export declare namespace ownerPolicy {
+  type Config = Record<string, any>
+  function createMutes(): { muted(room: string, now?: number): boolean; set(room: string, minutes: number): void; clear(room: string): void; until(room: string): number | undefined }
+  function chatSettingsKey(target: Pick<Target, 'platform' | 'type' | 'id'>): string
+  function roomSettings(cfg: Config, key?: string): Config
+  function withRoomGroup(cfg: Config, key: string, group: Config): Config
+  const GROUP_RESPONSE_LABELS: Record<string, string>
+  const PERM_LEVELS: readonly string[]
+  function isOwner(cfg: Config, userId: string, where?: unknown): boolean
+  function whitelistLevel(cfg: Config): string
+  function groupSettingsKey(platform: string, id: string): string
+  function isGroupSettingsId(id: unknown): id is string
+  function planGroupSettings(cfg: Config, args: Config, platform: string): any
+  function readSettings(cfg: Config, id: string, platform: string, pausedUntil?: number): Config
+  const DEFAULT_GROUP_POLICY: Config
+  function policyFor(global: Config, overrides: Config, groupId: string): Config
+  function changePermissions(cfg: Config, options: Config, commands?: CommandInfo[]): any
+  function privatePermissionCatalog(commands: CommandInfo[]): any[]
+  function isChatId(id: unknown): boolean
+  function scopeOfRoom(key: unknown): Pick<Target, 'platform' | 'botId'> | null
+  function targetOfRoom(key: unknown): Target | null
+  function chatEffortFor(cfg: Config, chatId: string, model: ChatModelChoice): string | undefined
+  const chatKey: RegExp
+  function effortId(value: unknown): boolean
+  function saveEffort(cfg: Config, chatId: string, model: ChatModelChoice, effort: string, setConfig: (cfg: Config) => unknown): void
+  function ownerId(cfg: Config): string
+  function ownerAuthorizationRevision(cfg: Config): string
 }

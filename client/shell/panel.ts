@@ -627,11 +627,12 @@ function AurabotPage() {
           }
           if (mod && t.instance) {
             const instance = mod.instances?.find(row => row.id === t.instance)
-            const pending = mod.serviceState && instance?.serviceState !== 'ready'
-            return h('i', { className: cx('ab-dot', instance?.running && (pending ? 'warn' : 'ok')), title: !instance?.running ? '实例已停用' : pending ? '服务尚未通过测试' : '实例运行中' })
+            const saved = cfg.ext?.[mod.id]?.instances?.find(row => row.id === t.instance)
+            const pending = mod.serviceState && pluginEnabled(mod) && saved?.enabled !== false && instance?.serviceState !== 'ready'
+            return h('i', { className: cx('ab-dot', pending ? 'warn' : instance?.running && 'ok'), title: pending ? '服务尚未通过测试' : instance?.running ? '实例运行中' : '实例已停用' })
           }
           if (mod) {
-            const on = pluginEnabled(mod) && mod.running
+            const on = pluginEnabled(mod) && (mod.serviceState || mod.running)
             const pending = mod.serviceState && mod.serviceState !== 'ready'
             return h('i', { className: cx('ab-dot', on && (pending ? 'warn' : 'ok')), title: !on ? '已停用' : pending ? '服务尚未通过测试' : mod.serviceState ? '服务测试通过' : '运行中' })
           }
@@ -655,6 +656,8 @@ function AurabotPage() {
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
         pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : '') },
           pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : (pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
+        !curTab.page && !disabledPage && pageMod?.serviceState && (curTab.instance ? pageMod.instances?.find(row => row.id === curTab.instance)?.serviceState : pageMod.serviceState) !== 'ready' &&
+          h('p', { className: 'ab-note', role: 'status' }, '插件已启用，但服务未就绪。'),
         !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
         !curTab.page && displayedCommands.length > 0 && (displayedCommands.length > 5
           ? h('div', { className: 'ab-commands-overview' },

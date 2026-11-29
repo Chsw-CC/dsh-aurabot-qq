@@ -24,3 +24,13 @@ export function AccountIdentity({ row, rows }) {
     h('span', { className: 'ab-account-name' }, h('b', null, name),
       h('small', null, [row.platform, row.selfId || row.instanceId].filter(Boolean).join(' · '))))
 }
+
+export function ownerChoices(targets, accounts) {
+  return targets.flatMap(target => {
+    const bot = accounts.find(row => isAccountEnabled(row) && row.status === 'online' &&
+      row.platform === target.platform && row.id === target.botId && row.selfId)
+    if (!bot) return []
+    const value = JSON.stringify({ ...target, selfId: bot.selfId })
+    return [{ value, label: [accountName(bot, accounts), bot.platform, bot.selfId].filter((value, index, values) => values.indexOf(value) === index).join(' · ') + ' → ' + target.id }]
+  })
+}

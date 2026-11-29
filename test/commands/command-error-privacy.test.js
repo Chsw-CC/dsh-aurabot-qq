@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {normalize} from '../../src/core/config/index.ts'
-const {runBuiltin}=await import('../../packages/modules/commands/table.ts')
+const {runBuiltin}=await import('../helpers/community-command-functions.js')
 const {createSongStudio,songFailureReason}=await import('../../packages/modules/song/studio/index.ts')
 const errors=['ENOENT C:\\Users\\Private\\config.json','failed at /home/private/run.js:20:3','Traceback \\wsl.localhost\\Ubuntu\\root\\secret','const password = "hidden"; internal detail']
 const owner='10000001',cfg=normalize({enabled:true,owners:[{platform:'qq',userId:owner}],merge:{enabled:false},voice:{enabled:false}})

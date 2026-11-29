@@ -1,3 +1,4 @@
+import { installOwnerCommands } from '../helpers/community-commands.js'
 // 模块系统 + 联动：自己写的模块、替换 / 关掉内置模块、热重载、安全模式、复制内置模块、开放接口、DSH 联动工具。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -73,6 +74,7 @@ async function brain({ text }) {
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'aurabot-mod-'))
   process.env.AURABOT_DATA_DIR = dataDir
+  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({

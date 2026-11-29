@@ -26,7 +26,7 @@ export interface ModuleDef {
   kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置；适配器默认 true。 */
   reusable?: boolean
-  panel?: string
+  panel?: string | ((...args: any[]) => unknown)
   inject?: string[]
   capabilities?: string[]
   defaults?: Record<string, unknown>

@@ -12,6 +12,7 @@ import type { createSessionStore } from '../store/sessions.ts'
 
 export function createSessionManager({
   dsh,
+  resolveBot,
   getConfig,
   log,
   store,
@@ -365,6 +366,7 @@ export function createSessionManager({
 
   const { targetModel, resolveTarget, keyOf, applyModel } = createSessionModels({
     dsh,
+    resolveBot,
     getConfig,
     availableModels,
     hooks,

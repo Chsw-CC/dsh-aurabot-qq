@@ -2,7 +2,7 @@ import { ownerTarget, ownerTargets } from './destination.ts'
 import { checkRoot, listDrives } from './studio/env/install.ts'
 
 export function installSongPanel(ctx, song, request) {
-  const http = ctx.http
+  const http = ctx.server
   ctx.server.get('/song/status', async () => ({ ok: true, ...song.status(), targets: ownerTargets(ctx) }))
   ctx.server.post('/song/install', async () => song.install())
   ctx.server.get('/song/root/check', async (req) => ({ ok: true, ...checkRoot(http.query(req).path || '') }))

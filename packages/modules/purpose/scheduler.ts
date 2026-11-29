@@ -72,7 +72,8 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     if (!active || !ctx.root.config.enabled || ctx.root.config.debug) return { outcome: 'disabled' }
     if (working) return { outcome: 'skipped-busy' }
     const all = entries()
-    const row = target ? all.find(entry => targetKey(entry.target) === targetKey(target)) : all.length === 1 ? all[0] : undefined
+    const row = target && all.find(entry => targetKey(entry.target) === targetKey(target) &&
+      (!('selfId' in target) || ctx.bots.get(target.botId, target.platform)?.selfId === target.selfId))
     if (!row) return { outcome: all.length ? 'select-owner' : 'no-owner' }
     working = true
     try { return await row.engine.fire(reason) } finally { working = false }

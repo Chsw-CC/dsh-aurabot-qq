@@ -79,15 +79,16 @@ export function apply(ctx, config) {
     return '【她的小闹钟】\n' + list.map((r) => `- ${r.id}｜${r.atText}｜${r.note}`).join('\n') + '\n要关闭某条用 purpose_close_reminder。'
   })
   ctx.server.post('/purpose/reminder/close', async (req) => {
-    const body = await ctx.http.body(req).catch(() => ({}))
+    const body = await ctx.server.body(req).catch(() => ({}))
     if (!body?.target || body.target.type !== 'private') return { ok: false, message: '请选择提醒所属的主人私聊' }
     assertTarget(body.target)
     return purpose.closeReminder(body.id, body.target)
   })
   ctx.server.post('/purpose/fire', async req => {
     if (!ctx.config.enabled) return { ok: false, message: '目的引擎没开（主动搭话页可以打开）' }
-    const body = await ctx.http.body(req)
-    if (body?.target !== undefined) assertTarget(body.target)
+    const body = await ctx.server.body(req)
+    if (!body?.target?.selfId) return { ok: false, message: '请选择在线机器人和主人' }
+    assertTarget(body.target)
     const r = await purpose.fire('手动', body?.target)
     if (!r) return { ok: false, message: '没有结果' }
     if (r.outcome === 'select-owner') return { ok: false, message: '请选择要联系的主人账号', targets: purpose.targets() }
@@ -100,7 +101,7 @@ export function apply(ctx, config) {
     return { ok: true, message: `这轮结束：${r.outcome}` }
   })
   const panelEngine = req => {
-    const q = ctx.http.query(req)
+    const q = ctx.server.query(req)
     const explicit = ['platform', 'botId', 'id'].some(key => q[key] !== undefined)
     const target = explicit ? { platform: q.platform, botId: q.botId, id: q.id, type: 'private' as const } : undefined
     if (target) assertTarget(target)

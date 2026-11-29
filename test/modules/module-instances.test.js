@@ -1,3 +1,4 @@
+import { resolveChatModel } from '../../src/core/config/chat-model.ts'
 import { registerModuleRoutes } from '../../packages/app/panel/system/modules.ts'
 import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
 // S8：一份插件多份配置。主实例仍是模块 id，额外实例是 `id@名字`，
@@ -147,7 +148,7 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
     assert.equal(writes, 0)
   }
   const main = await create({ setupModel: { provider: 'local', model: 'sample' } })
-  assert.equal(cfg.chatModels.bots[main.instance].model, 'sample')
+  assert.equal(cfg.chatModels.pendingBots[main.instance].model, 'sample')
   assert.notEqual(cfg.model.model, 'sample')
   assert.equal(main.instance, 'transport')
   assert.equal(writes, 1)
@@ -385,12 +386,20 @@ test('复用适配器复制所选账号的参数；新实例停用且不返回�
 test('聊天与后台思考按目标机器人选模型，同号会话可通过房间键找到实例', async () => {
   const { createSessionModels } = await import('../../packages/modules/chat/session/models.ts')
   const selection = model => ({ provider: 'fixture', model })
-  const config = { model: selection('global'), chatModels: { bots: { first: selection('one'), second: selection('two') } } }
-  const { targetModel } = createSessionModels({ dsh: {}, getConfig: () => config })
+  const config = { model: selection('global'), chatModels: { bots: { '["qq","first","bot-a"]': selection('one'), '["qq","second","bot-b"]': selection('two') } } }
+  const { targetModel } = createSessionModels({ dsh: {}, getConfig: () => config,
+    resolveBot: (id, platform) => ({ id, platform, selfId: id === 'first' ? 'bot-a' : 'bot-b' }) })
   assert.equal(targetModel({ chatId: 'private:42#qq/first', kind: 'private', userId: '42' }).model, 'one')
   const target = { platform: 'qq', botId: 'second', type: 'private', id: '42' }
   const thinking = { kind: 'system', chatId: 'system:job', roomTarget: target }
   assert.equal(targetModel(thinking).model, 'two')
   config.chatModels.privates = { 42: selection('person') }
   assert.equal(targetModel(thinking).model, 'person')
+})
+
+test('适配器切换登录账号后独立选择模型', () => {
+  const chat = { kind: 'private', platform: 'qq', botId: 'satori', selfId: '100' }
+  const config = { chatModels: { bots: { '["qq","satori","100"]': { provider: 'p', model: 'a' } } } }
+  assert.equal(resolveChatModel(config, chat)?.model, 'a')
+  assert.equal(resolveChatModel(config, { ...chat, selfId: '101' }), null)
 })

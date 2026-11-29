@@ -1,3 +1,4 @@
+import { botAccountKey } from '../../src/core/bot/account-key.ts'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
 import { createPluginJournal } from './runtime/journal.ts'
@@ -219,6 +220,22 @@ export function apply(ctx) {
       return claimed ? claimed.result : mods?.emitAsync('llm', session)
     },
   })
+  // 向导首次登录和旧版本只记了适配器实例；拿到实际账号后只迁移一次。
+  ctx.effect(() => adapterRegistry.onChange(() => {
+    const models = cfg.chatModels
+    if (!models || !Object.keys(models.pendingBots).length) return
+    const pendingBots = { ...models.pendingBots }
+    const bots = { ...models.bots }
+    let bound = false
+    for (const row of adapterRegistry.connections()) {
+      const account = botAccountKey(row)
+      if (row.status !== 'online' || !account || !Object.hasOwn(pendingBots, row.instance)) continue
+      bots[account] ??= pendingBots[row.instance]
+      delete pendingBots[row.instance]
+      bound = true
+    }
+    if (bound) setConfig({ ...cfg, chatModels: { ...models, bots, pendingBots } })
+  }))
   ctx.effect(() => botRegistry.on('online', bot => mods?.emit('bot/online', bot)))
   ctx.effect(() => botRegistry.on('offline', (bot, reason) => mods?.emit('bot/offline', bot, reason)))
   ctx.effect(() => () => adapterRegistry.stopAll(), 'aurabot: 适配器下线')
@@ -268,7 +285,7 @@ export function apply(ctx) {
   const engines = createChatEngines({
     registry: botRegistry, log: logger.child('chat'),
     create: (bot, scope) => createChatHub({
-      bot, scope,
+      bot, scope, resolveBot: (id, platform) => botRegistry.get(id, platform),
       getConfig: () => !cfg.enabled && adapterRegistry.instanceOf(scope.platform, scope.botId) === 'sandbox' ? { ...cfg, enabled: true } : cfg,
       local, ctx, logger, stickers: stickersFor(bot), tts, use, mutes, personaMemoryRuntime, generate,
       modules: () => mods, models: () => modelCache, deniedTools: () => bridge?.deniedTools() || [],

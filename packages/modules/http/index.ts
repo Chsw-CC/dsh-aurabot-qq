@@ -31,7 +31,7 @@ export function apply(ctx: PluginContext) {
     for (const agent of agents.values()) void agent.destroy()
     agents.clear()
   })
-  ctx.provide('http', {
+  const service = {
     fetch(caller: string, instance: string, url: string | URL, init: RequestInit = {}) {
       const rules = ctx.config.rules || []
       const rule = rules.find(row => row.plugin === instance) || rules.find(row => row.plugin === caller)
@@ -44,7 +44,18 @@ export function apply(ctx: PluginContext) {
       }
       return fetch(url, { ...init, dispatcher, signal } as RequestInit)
     },
-  })
+    client(caller: string, instance: string, active, routeHelpers) {
+      const request = (url: string | URL, init?: RequestInit) => {
+        active?.()
+        return service.fetch(caller, instance, url, init)
+      }
+      // 旧版插件使用 http.body 等读取面板请求。
+      return { ...routeHelpers, fetch: request,
+        ...Object.fromEntries(['get', 'post', 'put', 'patch', 'delete', 'head'].map(method =>
+          [method, (url, init) => request(url, { ...init, method: method.toUpperCase() })])) }
+    },
+  }
+  ctx.provide('http', service)
   return { async testService() {
     const server = createServer((_request, response) => response.end('aurabot-http'))
     try {

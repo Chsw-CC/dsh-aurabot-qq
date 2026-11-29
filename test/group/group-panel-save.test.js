@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { runBuiltin } from '../../packages/modules/commands/table.ts'
+import { runBuiltin } from '../helpers/community-command-functions.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 let fake, app, dir
