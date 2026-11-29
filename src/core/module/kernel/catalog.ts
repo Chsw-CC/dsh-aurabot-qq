@@ -17,6 +17,7 @@ interface CatalogOptions {
   routesAtRoot: (id: string) => boolean
   modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string; removed?: boolean }
   revision: () => number
+  registeredToolNames?: (rec: ModuleRecord, builder: unknown) => ReadonlySet<string> | undefined
   commandsOf: (id: string) => string[]
 }
 
@@ -33,7 +34,7 @@ export function createModuleCatalog({
   routesAtRoot,
   modCfg,
   revision,
-  commandsOf,
+  commandsOf, registeredToolNames,
 }: CatalogOptions) {
   function instancesByModule() {
     const groups = new Map<string, ModuleRecord[]>()
@@ -138,7 +139,9 @@ export function createModuleCatalog({
     const names = new Set<string>()
     for (const b of rec.tools) {
       for (const name of b?.declaredNames || []) names.add(name)
-      if (b.declaredNames?.length) continue
+      const registered = registeredToolNames?.(rec, b)
+      for (const name of registered || []) names.add(name)
+      if (b.declaredNames?.length || registered?.size) continue
       try {
         const r =
           typeof b === 'function'

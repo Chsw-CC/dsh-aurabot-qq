@@ -128,10 +128,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
 
   const probes = serviceHealth(live, getConfig)
-  const { status, summarizeModules } = createModuleCatalog({ installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+  const { registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
+  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
-  const { validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
 
   const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)

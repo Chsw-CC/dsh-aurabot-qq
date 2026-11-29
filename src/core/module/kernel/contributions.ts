@@ -23,6 +23,10 @@ export function createContributions(
     if (!entries.has(builder)) entries.set(builder, new Set())
     entries.get(builder)!.add(name)
   }
+  function registeredToolNames(rec: ModuleRecord, builder): ReadonlySet<string> | undefined {
+    return claims.get(rec)?.get(builder)
+  }
+
   function validateTools(rec: ModuleRecord) {
     for (const builder of rec.tools) {
       if (builder.declaredNames) {
@@ -124,5 +128,5 @@ export function createContributions(
     [...live.values()].flatMap((r) =>
       r.dshTools.map((t) => ({ ...t, module: r.moduleId, instance: r.instance })),
     )
-  return { validateTools, buildTools, contextFor, rules, dshTools }
+  return { registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools }
 }

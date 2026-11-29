@@ -33,6 +33,21 @@ function PanelLayout({ navigation, children }) {
   return h('div', { className: 'ab-wrap' }, navigation, h('main', { className: 'ab-content' }, children))
 }
 
+function CapabilityNotice({ title, usage, names, command = false }: {
+  title: string; usage: string; names?: string[]; command?: boolean
+}) {
+  if (!names?.length) return null
+  const list = (items: string[]) => h('ul', null, items.map(name =>
+    h('li', { key: name }, h('code', null, command ? '/' + name : name))))
+  const preview = names.length > 5 ? 2 : names.length
+  return h('section', { className: 'ab-note ab-capability-note', 'aria-label': title },
+    h('header', null, h('strong', null, title), h('span', { className: 'ab-muted' }, usage)),
+    list(names.slice(0, preview)),
+    preview < names.length && h('details', null,
+      h('summary', null, '其余 ' + (names.length - preview) + (command ? ' 条指令' : ' 个工具')),
+      list(names.slice(preview))))
+}
+
 function describeChanges(base, draft) {
   const changes: string[] = []
   function visit(before, after, path: string[]) {
@@ -566,11 +581,10 @@ function AurabotPage() {
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
   const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || curTab.ext || pagePlugin(curTab.id)))
-  const instanceCommands = curTab.instance && mods.find(m => m.id === curTab.ext)?.instances?.find(row => row.id === curTab.instance)?.commands
+  const contributions = curTab.instance ? pageMod?.instances?.find(row => row.id === curTab.instance) : pageMod
   const pageConnection = pageMod?.kind === 'adapter' && st.connections?.find(row => row.instanceId === curTab.id.slice(4))
   const selectedInstance = curTab.instance && cfg.ext?.[pageMod?.id]?.instances?.find(row => row.id === curTab.instance)
   const disabledPage = pageMod && (!pluginEnabled(pageMod) || selectedInstance?.enabled === false)
-  const displayedCommands = curTab.instance ? instanceCommands || [] : pageMod?.commands || []
   const routeOf = id => pageTabs.find(t => t.page.moduleId === id)
   const navTabs = tabs.map(t => {
     const id = t.page ? t.id : pagePlugin(t.id) || t.id
@@ -659,15 +673,8 @@ function AurabotPage() {
         !curTab.page && !disabledPage && pageMod?.serviceState && (curTab.instance ? pageMod.instances?.find(row => row.id === curTab.instance)?.serviceState : pageMod.serviceState) !== 'ready' &&
           h('p', { className: 'ab-note', role: 'status' }, '插件已启用，但服务未就绪。'),
         !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
-        !curTab.page && displayedCommands.length > 0 && (displayedCommands.length > 5
-          ? h('div', { className: 'ab-commands-overview' },
-              h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
-                displayedCommands.slice(0, 2).map(name => h('code', { key: name }, '/' + name))),
-              h('details', { className: 'ab-command-directory' },
-                h('summary', null, '其余 ' + (displayedCommands.length - 2) + ' 条指令'),
-                h('ul', null, displayedCommands.slice(2).map(name => h('li', { key: name }, h('code', null, '/' + name))))))
-          : h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),
-              displayedCommands.map(name => h('code', { key: name }, '/' + name)))),
+        !curTab.page && h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
+        !curTab.page && h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools }),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
           h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
