@@ -168,6 +168,31 @@ test('first messages share a fork and close/reopen reuses its mapping', async ()
   assert.deepEqual(data().chats, ordinary)
 })
 
+test('禁用共享或暂时失去网关绑定时不退役，恢复后复用原会话', async () => {
+  const { service, calls, data } = fixture()
+  const first = await service.ensure(scope)
+
+  // 关闭共享并切到旧版 QQ 直连：enabled=false，primary binding 和 level/preset 消失。
+  service.sync({ ...scope, enabled: false, binding: null, level: '', preset: '' })
+  assert.equal(service.read().sessions.live.state, 'active')
+  assert.equal(service.read().sessions.live.sessionId, first.branch.sessionId)
+  assert.deepEqual(service.read().retiredSessions, {})
+
+  // 重新开启共享并回到同一个网关绑定：不能重新分叉，直接复用。
+  service.sync(scope)
+  const second = await service.ensure(scope)
+  assert.equal(second.branch.sessionId, first.branch.sessionId)
+  assert.deepEqual(calls, [['fork', 'base-live']])
+
+  // 网关临时消失但共享开关仍开着，也不能把活动分支退役。
+  service.sync({ ...scope, enabled: true, binding: null, level: '', preset: '' })
+  assert.equal(service.read().sessions.live.state, 'active')
+  assert.equal(service.read().sessions.live.sessionId, first.branch.sessionId)
+  service.sync(scope)
+  assert.equal((await service.ensure(scope)).branch.sessionId, first.branch.sessionId)
+  assert.deepEqual(data().multiPrivate.retiredSessions, {})
+})
+
 test('an active branch from the canonical duplicate is rebased to the legacy bare chat', async () => {
   const canonical = {
     ...scope, sessionId: 'canonical-live', sessions: { live: 'canonical-live' },

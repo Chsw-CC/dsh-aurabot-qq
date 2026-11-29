@@ -157,7 +157,13 @@ export function createSharedPrivateSessions({ read, readSharedMap = () => read()
       const changedOwner = shared.ownerPersonId !== ownerPersonId
         || shared.ownerAuthorizationRevision !== ownerAuthorizationRevision
         || !isDeepStrictEqual(shared.primaryBinding, binding)
-      const changedPolicy = shared.level !== level || shared.preset !== preset
+      // 关闭共享或暂时失去网关主绑定（例如切到旧版 QQ 直连）时，scope 的
+      // level/preset 会变空。这并不代表主人真的改了权限策略，不能因此退役
+      // 仍可复用的共享会话；否则再次开启共享时只能重新分叉或归档。
+      // 只有共享仍处于开启状态且有有效主绑定时，权限/预设变化才需要换代。
+      const hasPrimaryBinding = Boolean(binding)
+      const adoptScope = enabled && hasPrimaryBinding
+      const changedPolicy = adoptScope && (shared.level !== level || shared.preset !== preset)
       // 迁移后可能出现「旧裸键 private:<号> + 网关键 qq:private:<号>」两份映射。
       // 如果当前分支是从后建的空会话分叉的，切回旧裸键并重新分叉，别把错的历史继续带下去。
       let rebased = false
@@ -173,12 +179,17 @@ export function createSharedPrivateSessions({ read, readSharedMap = () => read()
       if (!changedOwner && !changedPolicy && !rebased && shared.enabled === enabled && shared.mode === mode) {
         return interrupted ? undefined : false
       }
-      if (changedOwner || changedPolicy) {
+      if ((adoptScope && changedOwner) || changedPolicy) {
         for (const key of SHARED_MODES) {
           retireMode(shared, key, shared.sessions[key].historyPolicy)
         }
       }
-      Object.assign(shared, { ownerPersonId, ownerAuthorizationRevision, primaryBinding: binding, enabled, mode, level, preset })
+      // 关闭共享期间保留最后一次有效的 owner/binding/level/preset 快照；
+      // 这样重新开启时若能回到同一主绑定和策略，就能直接复用原会话。
+      // owner 或策略确实变化时，下一次 enabled=true 的 sync 会再退役。
+      Object.assign(shared, adoptScope
+        ? { ownerPersonId, ownerAuthorizationRevision, primaryBinding: binding, level, preset, enabled, mode }
+        : { enabled, mode })
       shared.routingRevision++
       for (const key of SHARED_MODES) retireIdlePending(shared, key)
     })

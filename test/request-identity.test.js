@@ -52,7 +52,12 @@ function setup(t, beforeCall) {
       execute: async () => ({ ok: hub.turnSendersAllOwner(sessionId) }) }],
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
-  t.after(() => { hub.dispose(); fake.dispose(); if (previous === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = previous; rmSync(dir, { recursive: true, force: true }) })
+  t.after(() => {
+    hub.dispose(); fake.dispose()
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }) } catch {}
+  })
   const chat = { kind: 'group', chatId: 'group:30000003', groupId: '30000003' }
   return { hub, fake, captures, previousTexts, send: (uid, opts = {}, text = '执行测试操作') => hub.pushToSession(chat, [{ type: 'text', text }], uid, opts) }
 }
