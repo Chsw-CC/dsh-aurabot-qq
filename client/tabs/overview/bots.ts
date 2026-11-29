@@ -1,7 +1,7 @@
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { Btn, Card, Row, cx, h } from '../../core/ui/ui.ts'
+import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
 import { AccountIdentity, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
@@ -31,14 +31,13 @@ function useAdapters() {
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '填写主人 ID']
-const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', sandbox: '沙盒', koishi: 'Koishi' }[id] || id)
+const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' }[id] || id)
 
 function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
   const [step, setStep] = useState(0)
-  const initialModel = st.config.model || {}
-  const [model, setModel] = useState(initialModel.provider && initialModel.model ? JSON.stringify([initialModel.provider, initialModel.model]) : '')
+  const [model, setModel] = useState('')
   const [models, setModels] = useState([])
   useEffect(() => { let live = true; get('/models').then(r => { if (live) setModels(r.list || []) }); return () => { live = false } }, [])
   const modelOptions = models.map(m => ({ value: JSON.stringify([m.provider, m.model]), label: m.name || m.model }))
@@ -85,8 +84,7 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
     onBusy(true)
     try {
       const [provider, selectedModel] = model ? JSON.parse(model) : ['', '']
-      const modelChanged = provider !== (initialModel.provider || '') || selectedModel !== (initialModel.model || '')
-      const setupModel = modelChanged || !st.config.modelConfirmed ? { provider, model: selectedModel } : undefined
+      const setupModel = model ? { provider, model: selectedModel } : undefined
       const r = await post('/panel/connect', { setupModel, adapterId, platform, ownerIds, persona, requestId, newAccount: true, settings })
       if (!r.ok) { setError(r.message || '无法添加机器人'); return }
       await onDone(r.instance)
@@ -98,9 +96,8 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
   return h('div', { className: 'ab-connect ab-guide' },
     h('div', { className: 'ab-guide-progress', 'aria-label': '第 ' + (step + 1) + ' 步，共 ' + steps.length + ' 步' }, steps.map((label, i) => h('i', { key: label, className: i <= step ? 'filled' : '' }))),
     h('h3', { ref: heading, tabIndex: -1 }, h('small', null, (step + 1) + ' / ' + steps.length), steps[step]),
-    step === 0 && h('label', { className: 'ab-guide-fields' }, '全局聊天模型',
-      h('select', { className: 'ab-input', value: model, onChange: event => setModel(event.target.value) },
-        h('option', { value: '' }, '跟随 DSH 默认模型'), modelOptions.map(m => h('option', { key: m.value, value: m.value }, m.label)))),
+    step === 0 && h('div', { className: 'ab-guide-fields' }, '此机器人的聊天模型',
+      h(Select, { value: model, onChange: setModel, options: [{ value: '', label: '跟随全局模型' }, ...modelOptions] })),
     step === 1 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), platform, setPlatform)),
       !platformIds.length && h('p', { className: 'ab-muted' }, '请先在模块市场安装声明了平台的适配器。')),
     step === 2 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, a.name, adapterId, changeAdapter))),
@@ -157,7 +154,7 @@ export function AccountCards({ rows, go, right, toast, reload }) {
     })) : h(Btn, { small: true, onClick: () => go('bots') }, '添加第一个机器人'))
 }
 
-function BotList({ rows, owners, toast, reload }) {
+function BotList({ rows, owners, toast, reload, go }) {
   const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   if (!rows.length) return h('div', { className: 'ab-muted ab-small' }, '还没有机器人。')
   return h('div', { className: 'ab-list' },
@@ -175,6 +172,7 @@ function BotList({ rows, owners, toast, reload }) {
         toast(result.ok ? '机器人已移除' : result.message, result.ok ? 'ok' : 'err')
         if (result.ok) await reload()
       } }, '删除机器人'),
+      row.status !== 'online' && row.instance && h(Btn, { small: true, onClick: () => go('ext:' + row.instance) }, '编辑连接参数'),
       row.status !== 'online' && row.instance ? h(Btn, { small: true, kind: 'ghost', onClick: () => reconnect(row.instance) }, '重连') : null)))
 }
 
@@ -212,6 +210,6 @@ export function Bots({ toast, st, go, reloadAccounts }) {
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '机器人账号', desc: h('span', null, '按平台添加机器人，每个账号可独立设置主人与人格。 ', h('a', { href: docsUrl, target: '_blank', rel: 'noreferrer' }, '查看接入文档 ↗')), right: h(Btn, { kind: 'primary', disabled: !data, onClick: () => setAdding(true) }, '添加机器人') },
-      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
+      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { go, rows: data.connections.filter(row => row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
     adding && data ? h(AddBotDialog, { data, st, go, toast, reload: async () => { await reloadAccounts(); await load() }, close: () => setAdding(false) }) : null)
 }

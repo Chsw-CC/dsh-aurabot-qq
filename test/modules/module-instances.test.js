@@ -54,11 +54,13 @@ function multiModuleSource(key, { reusable = true } = {}) {
   return `
     const { Schema } = globalThis.aurabot
     const state = globalThis[${JSON.stringify(key)}]
+    import { join } from 'node:path'
     export const name = 'multi'
     export const reusable = ${reusable}
     export const kind = 'adapter'
     export const config = Schema.object({ tag: Schema.string().title('Tag') })
     export function apply(ctx, config) {
+      if (ctx.dataDir() !== join(ctx.baseDir, 'data')) throw Error('实例的数据目录不在 baseDir/data')
       state.runs.push({ id: ctx.id, tag: ctx.config.tag, dir: ctx.dataDir() })
       ctx.server.get('/who', () => ({ tag: ctx.config.tag }))
       return { dispose() { state.disposed++ } }
@@ -145,8 +147,8 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
     assert.equal(writes, 0)
   }
   const main = await create({ setupModel: { provider: 'local', model: 'sample' } })
-  assert.equal(cfg.model.model, 'sample')
-  assert.equal(cfg.modelConfirmed, true)
+  assert.equal(cfg.chatModels.bots[main.instance].model, 'sample')
+  assert.notEqual(cfg.model.model, 'sample')
   assert.equal(main.instance, 'transport')
   assert.equal(writes, 1)
   assert.deepEqual(cfg.owners.map(owner => owner.userId), ['a', 'b'])
@@ -378,4 +380,17 @@ test('复用适配器复制所选账号的参数；新实例停用且不返回�
   def.reusable = false
   assert.equal((await copy('second')).ok, false)
   assert.equal(cfg.ext[id].instances.length, 2)
+})
+
+test('聊天与后台思考按目标机器人选模型，同号会话可通过房间键找到实例', async () => {
+  const { createSessionModels } = await import('../../packages/modules/chat/session/models.ts')
+  const selection = model => ({ provider: 'fixture', model })
+  const config = { model: selection('global'), chatModels: { bots: { first: selection('one'), second: selection('two') } } }
+  const { targetModel } = createSessionModels({ dsh: {}, getConfig: () => config })
+  assert.equal(targetModel({ chatId: 'private:42#qq/first', kind: 'private', userId: '42' }).model, 'one')
+  const target = { platform: 'qq', botId: 'second', type: 'private', id: '42' }
+  const thinking = { kind: 'system', chatId: 'system:job', roomTarget: target }
+  assert.equal(targetModel(thinking).model, 'two')
+  config.chatModels.privates = { 42: selection('person') }
+  assert.equal(targetModel(thinking).model, 'person')
 })

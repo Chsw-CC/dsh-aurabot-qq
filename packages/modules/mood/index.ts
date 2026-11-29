@@ -28,7 +28,7 @@ export function apply(ctx, config) {
   let active = true
   ctx.effect(() => { active = false })
   const mood = createMood({
-    getConfig: ctx.root.read, dsh: ctx.harness, log: ctx.logger, generate: ctx.ask,
+    getConfig: () => ctx.root.config, dsh: ctx.harness, log: ctx.logger, generate: ctx.ask,
     active: () => active, available: () => ctx.services.has('llm'),
   })
   // 理由的相对时间每轮变化，和相关记忆一样放进本轮消息，避免上下文快照膨胀。

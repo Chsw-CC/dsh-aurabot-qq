@@ -404,9 +404,9 @@ export function apply(ctx, config) {
     if (!s.enabled) return // 总开关关着：什么都不做（场景 1）
     // 接管兜底：主人手动把它改回 true → 压回去并留痕
     try {
-      const flipped = findFlipped({ getConfig: ctx.root.read, backup: takeoverBackup() })
+      const flipped = findFlipped({ getConfig: () => ctx.root.config, backup: takeoverBackup() })
       if (flipped.length) {
-        repressTakeover({ getConfig: ctx.root.read, setConfig: ctx.root.update, backup: takeoverBackup() })
+        repressTakeover({ getConfig: () => ctx.root.config, setConfig: ctx.root.update, backup: takeoverBackup() })
         note({ kind: 'autotelic/takeover', args: { action: 'resuppress', targets: flipped.map((f) => f.id) }, outcome: '主人手动改回，接管期间被压回' })
         log.info?.(`自驱：接管兜底，压回 ${flipped.map((f) => f.id).join('、')}`)
       }
@@ -469,7 +469,7 @@ export function apply(ctx, config) {
       return list.filter((m) => m && m.running !== false).map((m) => m.id).filter(Boolean)
     } catch { return [] }
   }
-  const takeoverProbe = () => probeTakeovers({ getConfig: ctx.root.read, liveIds: liveModuleIds(), extra: settings().takeoverExtra || [] })
+  const takeoverProbe = () => probeTakeovers({ getConfig: () => ctx.root.config, liveIds: liveModuleIds(), extra: settings().takeoverExtra || [] })
   const takeoverBackup = () => {
     const current = settings()
     return current.takeover ? current.takenOver : {}
@@ -477,7 +477,7 @@ export function apply(ctx, config) {
   function repressIfNeeded() {
     const backup = takeoverBackup()
     if (!Object.keys(backup).length) return []
-    const done = repressTakeover({ getConfig: ctx.root.read, setConfig: ctx.root.update, backup })
+    const done = repressTakeover({ getConfig: () => ctx.root.config, setConfig: ctx.root.update, backup })
     if (done.length) {
       log.info?.(`自驱：恢复接管，重压 ${done.map((d) => d.id).join('、')}`)
       note({ kind: 'autotelic/takeover', args: { action: 'repress', targets: done }, outcome: '重启后恢复接管（幂等重压）' })

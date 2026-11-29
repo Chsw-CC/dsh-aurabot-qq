@@ -1,3 +1,4 @@
+import { isSendReceipt } from '../bot/send-events.ts'
 import { RegistrationConflict } from '../module/conflict.ts'
 // 入站消息管线：command → middleware → llm。
 //
@@ -192,7 +193,7 @@ export class Pipeline {
         if (parsed.prefixed) return { handled: true, by: 'command' }
       } else try {
         const { waiting, value } = await runInteractiveCommand(() => handler(session, parsed.args, parsed.command), error => this.report('command', error))
-        if (waiting || !this.config.middlewareAfterCommand) return { handled: true, by: 'command', value }
+        if (waiting || !this.config.middlewareAfterCommand) return { handled: true, by: 'command', value: isSendReceipt(value) ? undefined : value }
       } catch (error) {
         this.report('command', error)
         return { handled: true, by: 'command', error: messageOf(error) }

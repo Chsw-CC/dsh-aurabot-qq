@@ -14,7 +14,7 @@ export { config } from './config.ts'
 
 export function apply(ctx, config) {
   const purpose = createPurposeScheduler(ctx, {
-    getConfig: ctx.root.read,
+    getConfig: () => ctx.root.config,
     setConfig: ctx.root.update,
     hub: ctx.chat,
     log: ctx.logger,

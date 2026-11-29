@@ -74,7 +74,7 @@ export function apply(ctx, config) {
     try { return normalize(mergeFromPanel(saved, { voice: body.voice })).voice } catch (error) { return saved.voice }
   }
 
-  const songVoice = createSongVoice({ getConfig: ctx.root.read, getSong: () => ctx.get('convertSpeech') || ctx.get('sing'), dataDir: ctx.dataDir, log: ctx.logger })
+  const songVoice = createSongVoice({ getConfig: () => ctx.root.config, getSong: () => ctx.get('convertSpeech') || ctx.get('sing'), dataDir: ctx.dataDir, log: ctx.logger })
   voiceConverters.push(songVoice)
   ctx.effect(() => {
     const i = voiceConverters.indexOf(songVoice)

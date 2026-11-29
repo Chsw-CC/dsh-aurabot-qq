@@ -87,19 +87,19 @@ ctx.tool((where) => ({
 | 写法 | 说明 |
 | --- | --- |
 | `ctx.config` / `ctx.updateConfig(patch)` | 本插件配置（活值） |
-| `ctx.root.config` / `ctx.root.read()` | 全局配置（主人、指令前缀、白名单……） |
+| `ctx.root.config` | 全局配置（主人、指令前缀、白名单……） |
 | `ctx.logger` | `info / warn / error / debug`；`debug` 只在调试模式输出 |
 | `ctx.setInterval / setTimeout / effect` | 定时器与清理函数，随卸载回收 |
 | `ctx.middleware(fn, options?)` | 入站中间件 |
 | `ctx.command(signature)` / `ctx.commands(session?)` | 注册 / 列出指令 |
 | `ctx.tool(spec \| (where) => spec[])` | 给模型调用的工具 |
 | `ctx.prompt(fn)` / `ctx.rule(fn)` | 每轮追加上下文 / 系统提示规则 |
-| `ctx.think(prompt, options?)` / `ctx.thinkCooldown(key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
+| `ctx.think(bot, session.target, prompt, options?)` / `await ctx.thinkCooldown(bot, session.target, key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
 | `ctx.ask(options)` | 直接问一次模型（无人格、无会话） |
 | `ctx.llm.generate / polish / rewrite / summarize` | 由 `llm` 服务提供的文本能力；失败抛错 |
 | `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型。模型目录的 reasoning.efforts 列出支持的档位，用 setEffort(target, selfId, choice, effort) 保存选择 |
-| `ctx.sendTo(target, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
-| `ctx.broadcast(targets, content)` | 批量发送，返回每个目标的结果 |
+| `ctx.bots.get(botId, platform).sendMessage(channelId, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
+| `ctx.broadcast(bot, channelIds, content)` | 批量发送，返回每个目标的结果 |
 | `ctx.proactive.submit(input)` / `statusOf(id)` | 主动消息排队，交给档位与预算决定何时发 |
 | `ctx.chatLog.read(target, day)` / `append(target, who, text, userId?)` | 日流水 |
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
@@ -108,6 +108,10 @@ ctx.tool((where) => ({
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
+| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 返回 Fetch Response。HTTP 请求插件按调用插件或实例 ID 匹配代理。 |
+| `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
+| `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
+| `ctx.accessOf(session)` / `ctx.isOwner(session, { detail: true })` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
 | `ctx.isOwner(session)` / `ctx.isOwner(userId, platform, botId?)` | 主人判定，按平台和 Bot 匹配 |
 | `ctx.turnFromOwner(sessionId)` | 工具执行时，这一轮说话的人是否都是主人 |
 | `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |

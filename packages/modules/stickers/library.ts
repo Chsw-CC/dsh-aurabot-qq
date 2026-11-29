@@ -29,7 +29,7 @@ export function stickerLibraries(ctx: PluginContext) {
     if (known && known.bot === bot && known.self === self) return known.store
     drop(key)
     const store = createStickerStore({
-      dsh: ctx.harness, generate: ctx.ask, getConfig: ctx.root.read, log: ctx.logger,
+      dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, log: ctx.logger,
       directory: ctx.dataDir('accounts', libraryDir(bot.platform, bot.id, self)),
       source: () => live(bot, self) ? source(bot) : undefined,
     })

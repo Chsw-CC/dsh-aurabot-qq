@@ -20,6 +20,10 @@ const actor = document.querySelector<HTMLSelectElement>('#actor')!
 const addUser = document.querySelector<HTMLButtonElement>('#add-user')!
 const suggestions = document.querySelector<HTMLElement>('#suggestions')!
 const reply = document.querySelector<HTMLElement>('#reply')!
+function closeMenu() { document.querySelector('.message-menu')?.remove() }
+document.addEventListener('pointerdown', e => { if (!(e.target as Element).closest('.message-menu')) closeMenu() })
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu() })
+window.addEventListener('resize', closeMenu)
 let quoteId = ''
 function setQuote(id = '', summary = '') {
   quoteId = id
@@ -130,6 +134,7 @@ suggestions.onkeydown = event => {
   else options[Math.min(options.length - 1, index + (event.key === 'ArrowUp' ? -1 : 1))].focus()
 }
 
+let currentVoice: HTMLAudioElement | undefined
 function voicePlayer(audio: HTMLAudioElement, fallback: HTMLAnchorElement) {
   const player = document.createElement('div')
   player.className = 'voice-player'
@@ -144,9 +149,14 @@ function voicePlayer(audio: HTMLAudioElement, fallback: HTMLAnchorElement) {
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0
     elapsed.textContent = clock(audio.currentTime) + ' / ' + clock(duration)
     seek.disabled = !duration; seek.max = String(duration); seek.value = String(audio.currentTime)
-    play.textContent = audio.paused ? '▶' : 'Ⅱ'
+    play.dataset.playing = String(!audio.paused)
+    play.textContent = ''
     play.setAttribute('aria-label', audio.paused ? '播放语音' : '暂停语音')
   }
+  audio.addEventListener('play', () => {
+    if (currentVoice !== audio) currentVoice?.pause()
+    currentVoice = audio
+  })
   audio.controls = false; audio.hidden = true
   for (const ev of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended']) audio.addEventListener(ev, refresh)
   play.onclick = () => { if (audio.paused) audio.play().catch(() => { status.textContent = '语音播放失败，请重试' }); else audio.pause() }
@@ -209,10 +219,47 @@ function append(message: SandboxMessage, prepend = false) {
   const bubble = document.createElement('div')
   bubble.className = 'bubble'
   renderMessage(bubble, message)
-  const quote = document.createElement('button')
-  quote.type = 'button'; quote.className = 'quote-action'; quote.textContent = '引用'
-  quote.onclick = () => { setQuote(message.id, message.userName + ' · ' + (bubble.textContent || '附件').slice(0, 100)); input.focus() }
-  const meta = document.createElement('div'); meta.className = 'meta'; meta.append(who, quote)
+  const actions = document.createElement('button')
+  actions.type = 'button'; actions.className = 'quote-action'; actions.textContent = '⋯'; actions.setAttribute('aria-label', '消息操作')
+  const open = (x: number, y: number) => {
+    closeMenu()
+    const menu = document.createElement('div')
+    menu.className = 'message-menu'; menu.setAttribute('role', 'menu')
+    const copy = (value: string) => navigator.clipboard.writeText(value)
+    const channelQuery = query()
+    const items: Array<[string, () => unknown]> = [
+      ['引用', () => { setQuote(message.id, message.userName + ' · ' + (bubble.textContent || '附件').slice(0, 100)); input.focus() }],
+      ['复制', () => copy((bubble.innerText || message.content).trim())],
+      ['复制元素消息', () => copy(JSON.stringify(message.elements?.length ? message.elements : [{ type: 'text', attrs: { content: message.content } }], null, 2))],
+      ['删除', async () => {
+        const response = await fetch('/_sandbox/delete?' + channelQuery, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: message.id }) })
+        if (!response.ok) throw Error('删除失败')
+      }],
+    ]
+    for (const [label, action] of items) {
+      const button = document.createElement('button')
+      button.type = 'button'; button.textContent = label; button.setAttribute('role', 'menuitem')
+      button.onclick = async () => { closeMenu(); try { await action() } catch { status.textContent = label + '失败，请重试' } }
+      menu.append(button)
+    }
+    document.body.append(menu)
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + 'px'
+    menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + 'px'
+    menu.querySelector('button')?.focus()
+  }
+  let hold: ReturnType<typeof setTimeout> | undefined
+  let startX = 0, startY = 0
+  const cancelHold = () => { clearTimeout(hold); hold = undefined }
+  bubble.onpointerdown = e => {
+    if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button,input,a,video')) return
+    cancelHold(); startX = e.clientX; startY = e.clientY
+    hold = setTimeout(() => { if (row.isConnected) open(startX, startY) }, 550)
+  }
+  bubble.onpointermove = e => { if (Math.hypot(e.clientX - startX, e.clientY - startY) > 8) cancelHold() }
+  bubble.onpointerup = bubble.onpointercancel = cancelHold
+  row.oncontextmenu = e => { e.preventDefault(); cancelHold(); open(e.clientX, e.clientY) }
+  actions.onclick = () => { const rect = actions.getBoundingClientRect(); open(rect.left, rect.bottom) }
+  const meta = document.createElement('div'); meta.className = 'meta'; meta.append(who, actions)
   row.append(meta, bubble)
   const previous = rows.get(message.id)
   if (previous) previous.replaceWith(row)
@@ -243,6 +290,7 @@ earlier.onclick = async () => {
 
 let stream: EventSource
 function connect() {
+  closeMenu(); currentVoice?.pause()
   stream?.close()
   snapshotVersion++
   earlier.hidden = true

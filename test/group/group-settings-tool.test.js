@@ -20,7 +20,7 @@ function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {
   const bot = { getGuildList: async () => [] }
   const api = {
     root: {
-      read: () => cfg,
+      get config() { return cfg },
       update(fn) {
         if (failSave) throw new Error('EACCES /home/private/secret-config.json\n at internal.js:12')
         if (beforeSave) cfg = normalize(beforeSave(cfg))

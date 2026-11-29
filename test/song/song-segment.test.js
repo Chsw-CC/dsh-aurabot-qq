@@ -44,13 +44,14 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   writeFileSync(file, Buffer.from([0xff,0xfb,0x90,0x64]))
   let tool, command, advance, owner = true
   const renderer = { async render(input) { requests.push(input); await new Promise(r => { advance = r }); return {file} } }
+  bot.sendPrivateMessage = async (id, m) => { sent.push([{ ...target, id }, m]); return true }
   const ctx = {
     root:{config:cfg}, dataDir:()=>root, logger:{info(){},warn(){}}, effect:f=>disposal.push(f),
     get:id=>id==='song-renderer'?renderer:null, provide(){},emit(){},http:{body:async b=>b},
     tool:f=>{tool=f},defineTool:x=>x, command:()=>({alias:()=>({action:f=>{command=f}})}),
     isOwner:id=>owner && (id==='owner'||id?.userId==='owner'),bots:{get:()=>bot,list:()=>[bot]},
     server:{get(){},post:(p,f)=>routes.set(p,f)}, h:{voice:url=>({type:'voice',url})},
-    text:{sent:v=>v===true},sendTo:async(t,m)=>{sent.push([t,m]);return true}
+    text:{sent:v=>v===true}
   }
   const studio=module.apply(ctx)
   async function finish(){ advance(); for(let i=0;i<100 && studio.status().current;i++) await new Promise(r=>setTimeout(r,5)); assert.equal(studio.status().current,null) }

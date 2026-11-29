@@ -135,17 +135,19 @@ export function createModuleCatalog({
     })
   }
   function toolNames(rec: ModuleRecord) {
-    const names = []
+    const names = new Set<string>()
     for (const b of rec.tools) {
+      for (const name of b?.declaredNames || []) names.add(name)
+      if (b.declaredNames?.length) continue
       try {
         const r =
           typeof b === 'function'
             ? b({ chat: { chatId: 'private:0', kind: 'private', userId: '0' }, level: 'full', sessionId: '' })
             : b
-        for (const t of [].concat(r || [])) if (t?.name) names.push(t.name)
+        for (const t of [].concat(r || [])) if (t?.name) names.add(t.name)
       } catch (error) {}
     }
-    return names
+    return [...names]
   }
 
   function summarizeModules() {

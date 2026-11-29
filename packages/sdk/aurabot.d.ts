@@ -44,6 +44,8 @@ export type Capability =
 export type BotStatus = 'registered' | 'connecting' | 'online' | 'offline' | 'error'
 
 export interface SendOptions {
+  proactive?: boolean
+  proactiveCause?: string
   replyTo?: string
   timeoutMs?: number
 }
@@ -122,7 +124,7 @@ export declare abstract class Bot {
   getChannelList(guildId: string): Promise<Channel[]>
   getMessage(channelId: string, messageId: string): Promise<Message>
   getMessageList(id: string, query?: { address?: 'channel' | 'user'; channelType?: Message['channelType']; limit?: number; next?: string; order?: 'asc' | 'desc' }): Promise<Message[]>
-  deleteMessage(channelId: string, messageId: string): Promise<void>
+  deleteMessage(channelId: string, messageId: string | readonly string[]): Promise<void>
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>
   /** 平台原生调用：QQ 是 OneBot action，Telegram 是 Bot API 方法名。不支持的平台抛错。 */
   internal<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
@@ -184,9 +186,10 @@ export interface Session {
   readonly timestamp: number
   readonly target: Target
   readonly platform: string
+  readonly isDirect: boolean
   readonly isPrivate: boolean
   /** 发回当前会话；可以多次调用，每次一条独立消息。 */
-  send(content: unknown, options?: SendOptions): Promise<unknown>
+  send(content: unknown, options?: SendOptions): Promise<string[]>
   sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
   sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
   /**
@@ -221,7 +224,7 @@ export interface SendEvent {
   readonly messageId?: string
 }
 
-export type NoticeName = 'guild-added' | 'guild-updated' | 'guild-removed' | 'guild-request' | 'friend-request'
+export type NoticeName = 'poke' | 'guild-added' | 'guild-updated' | 'guild-removed' | 'guild-request' | 'friend-request'
   | 'guild-member-added' | 'guild-member-updated' | 'guild-member-removed' | 'guild-member-request'
   | 'guild-role-created' | 'guild-role-updated' | 'guild-role-deleted'
   | 'message-deleted' | 'message-updated' | 'reaction-added' | 'reaction-removed'
@@ -567,11 +570,12 @@ export interface Ctx {
   readonly version: string
   readonly apiVersion: number
   readonly baseDir: string
+  readonly pluginDir: string
   /** 本插件配置（活值；面板保存后立刻读到新值）。 */
   readonly config: Record<string, any>
-  /** 全局配置：ctx.root.config 直接读，ctx.root.read() 每次拿最新。 */
-  readonly root: { readonly config: Record<string, any>; read(): Record<string, any>; update(patch: any): unknown }
-  updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>)): Record<string, any>
+  /** 全局配置：每次读取 ctx.root.config 都获取当前配置。 */
+  readonly root: { readonly config: Record<string, any>; update(patch: any): unknown }
+  updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>), scope?: 'plugin' | 'root'): Record<string, any>
 
   readonly logger: Logger
   /** 定时器随插件卸载自动清。 */
@@ -650,15 +654,14 @@ export interface Ctx {
     list(): Bot[]
   }
   readonly bots: BotsAccessor
-  broadcast(targets: Target[], content: ElementSource, options?: { timeoutMs?: number }): Promise<Array<{ target: Target; ok: boolean; error?: string }>>
+  broadcast(bot: Bot, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<Array<{ target: Target; ok: boolean; error?: string }>>
   adapter(spec: AdapterSpec, config?: unknown): Promise<{ bot: Bot; dispose(): Promise<void> }>
 
-  sendTo(target: Target, content: ElementSource, options?: ModuleSendOptions): Promise<unknown>
   ask(options: any): Promise<any>
   /** 以她的人格跑一轮后台会话（不发到聊天），返回正文。 */
-  think(prompt: string, options?: { title?: string; key?: string; timeoutMs?: number; noTools?: boolean; level?: string }): Promise<string>
+  think(bot: Bot, channel: string | Pick<Target, 'type' | 'id'>, prompt: string, options?: { title?: string; key?: string; timeoutMs?: number; noTools?: boolean; level?: string }): Promise<string>
   /** 后台会话在退避期时返回重试时间，否则 null。 */
-  thinkCooldown(key?: string): { retryAt: number; message?: string } | null
+  thinkCooldown(bot: Bot, channel: string | Pick<Target, 'type' | 'id'>, key?: string): Promise<{ retryAt: number; message?: string } | null>
   readonly chatLog: {
     read(target: Target, day: string): Array<{ t: number; target: Target; who: string; text: string; userId?: string; forgottenAt?: number }>
     append(target: Target, who: string, text: string, userId?: string): boolean
@@ -671,12 +674,21 @@ export interface Ctx {
     sent(receipt: unknown): boolean
   }
   readonly http: {
+    fetch(url: string | URL, init?: RequestInit): Promise<Response>
+    get(url: string | URL, init?: RequestInit): Promise<Response>
+    post(url: string | URL, init?: RequestInit): Promise<Response>
+    put(url: string | URL, init?: RequestInit): Promise<Response>
+    patch(url: string | URL, init?: RequestInit): Promise<Response>
+    delete(url: string | URL, init?: RequestInit): Promise<Response>
+    head(url: string | URL, init?: RequestInit): Promise<Response>
     body(req: any): Promise<Record<string, any>>
     raw(req: any, maxBytes: number): Promise<Buffer>
     query(req: any): Record<string, string>
     send(res: any, status: number, body: unknown, type?: string): void
   }
   readonly media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
+  accessOf(session: Session): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  isOwner(session: Session, options: { detail: true }): 'owner' | 'whitelisted' | 'blacklisted' | 'ordinary'
   isOwner(session: Session): boolean
   isOwner(userId: string | number, platform: string, botId?: string): boolean
   /** 本插件的数据目录（已建好）。 */

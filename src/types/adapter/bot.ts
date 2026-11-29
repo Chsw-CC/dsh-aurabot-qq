@@ -27,6 +27,8 @@ export type Capability =
   | 'reaction'
 
 export interface SendOptions {
+  proactive?: boolean
+  proactiveCause?: string
   replyTo?: string
   timeoutMs?: number
 }
@@ -120,7 +122,7 @@ export interface BotLike {
 
   getMessage(channelId: string, messageId: string): Promise<Message>
   getMessageList(channelId: string, query?: MessageQuery): Promise<Message[]>
-  deleteMessage(channelId: string, messageId: string): Promise<void>
+  deleteMessage(channelId: string, messageId: string | readonly string[]): Promise<void>
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>
 
   /** 平台原生调用：QQ 是 OneBot action，Telegram 是 Bot API 方法名。没有原生口的平台抛 UnsupportedApiError。 */

@@ -79,7 +79,9 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
       draft = undefined
       if (!expected?.valid()) return false
       const { card } = expected
-      const receipt = await ctx.sendTo(target, h.text(text), { proactive: true, proactiveCause: 'purpose' })
+      const account = ctx.bots.get(target.botId, target.platform)
+      if (!account || account.selfId !== self) return false
+      const receipt = await account.sendPrivateMessage(target.id, h.text(text), { proactive: true, proactiveCause: 'purpose' })
       if (!acknowledged(receipt)) return false
       if (active() && ctx.get<RoomTimeline>('room-timeline')?.enabled()) timeline().record(target, self, card.id,
         { role: 'assistant', speaker: card.name, text, at: Date.now() })

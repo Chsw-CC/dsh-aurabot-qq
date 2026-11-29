@@ -7,6 +7,7 @@ import * as telegramPlugin from './adapters/telegram/src/plugin.ts'
 import * as satoriPlugin from './adapters/satori/src/plugin.ts'
 import * as outboundFilter from './modules/outbound-filter/index.ts'
 import * as llm from './modules/llm/index.ts'
+import * as httpService from './modules/http/index.ts'
 import * as ffmpeg from './modules/ffmpeg/index.ts'
 import * as browser from './modules/browser/index.ts'
 import * as logger from './modules/logger/index.ts'
@@ -31,6 +32,7 @@ import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
+  ['http', httpService],
   ['browser', browser],
   ['ffmpeg', ffmpeg],
   ['outbound-filter', outboundFilter],

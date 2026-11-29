@@ -564,6 +564,19 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     m.useBuiltin = bool(m.useBuiltin, false)
   }
   if (!isObj(c.ext)) c.ext = {}
+  const satori = c.ext['adapter-satori']
+  if (isObj(satori)) {
+    const migrate = (settings, botId) => {
+      if (!isObj(settings) || !['sandbox', 'koishi'].includes(String(settings.platform))) return
+      const old = settings.platform
+      settings.platform = 'satori'
+      for (const row of [...c.owners, ...(c.persona.bindings || [])]) {
+        if (row.platform === old && row.botId === botId) row.platform = 'satori'
+      }
+    }
+    migrate(satori, 'adapter-satori')
+    for (const instance of Array.isArray(satori.instances) ? satori.instances : []) migrate(instance?.config, 'adapter-satori@' + instance?.id)
+  }
   const outbound = c.ext['outbound-filter']
   if (isObj(outbound) && Array.isArray(outbound.keywords)) {
     const literals = outbound.keywords.filter((word): word is string => typeof word === 'string' && Boolean(word.trim()))

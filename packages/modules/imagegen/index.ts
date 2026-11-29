@@ -33,7 +33,7 @@ export function apply(ctx, config) {
   // 用 lazy 拿，模块后装 / 重载都能跟上；没装时这里恒为 null，行为与改动前一致。
   const external = ctx.lazy('dsh-image')
   const gen = createImageGen({
-    getConfig: ctx.root.read,
+    getConfig: () => ctx.root.config,
     log: ctx.logger,
     local,
     dsh: ctx.harness,

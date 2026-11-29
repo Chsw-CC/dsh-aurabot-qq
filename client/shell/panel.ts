@@ -563,9 +563,12 @@ function AurabotPage() {
   const pageTabs = (boot.pages || []).filter(p => mods.some(m => m.id === p.moduleId && (m.running || m.instances?.some(instance => instance.running)))).map((p) => ({ id: 'page:' + p.path, label: p.name, page: p, navGroup: 'platform' }))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...pageTabs)
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
-  const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || pagePlugin(curTab.id)))
+  const pageMod = mods.find(m => m.id === (curTab.page?.moduleId || curTab.ext || pagePlugin(curTab.id)))
   const instanceCommands = curTab.instance && mods.find(m => m.id === curTab.ext)?.instances?.find(row => row.id === curTab.instance)?.commands
-  const displayedCommands = instanceCommands || pageMod?.commands || []
+  const pageConnection = pageMod?.kind === 'adapter' && st.connections?.find(row => row.instanceId === curTab.id.slice(4))
+  const selectedInstance = curTab.instance && cfg.ext?.[pageMod?.id]?.instances?.find(row => row.id === curTab.instance)
+  const disabledPage = pageMod && (!pluginEnabled(pageMod) || selectedInstance?.enabled === false)
+  const displayedCommands = curTab.instance ? instanceCommands || [] : pageMod?.commands || []
   const routeOf = id => pageTabs.find(t => t.page.moduleId === id)
   const navTabs = tabs.map(t => {
     const id = t.page ? t.id : pagePlugin(t.id) || t.id
@@ -615,6 +618,11 @@ function AurabotPage() {
         mark: (t) => {
           if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
           const mod = mods.find(m => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
+          if (mod?.kind === 'adapter') {
+            const account = st.connections?.find(row => row.instanceId === t.id.slice(4))
+            return h('i', { className: cx('ab-dot', account?.status === 'online' ? 'ok' : account?.status === 'error' ? 'err' : ''),
+              title: account?.status === 'online' ? '已连接' : account?.reason || '未连接' })
+          }
           if (mod && t.instance) {
             const instance = mod.instances?.find(row => row.id === t.instance)
             const pending = mod.serviceState && instance?.serviceState !== 'ready'
@@ -643,6 +651,9 @@ function AurabotPage() {
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
+        pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : '') },
+          pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : (pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
+        !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
         !curTab.page && displayedCommands.length > 0 && (displayedCommands.length > 5
           ? h('div', { className: 'ab-commands-overview' },
               h('div', { className: 'ab-plugin-commands' }, h('b', null, '已注册指令'),

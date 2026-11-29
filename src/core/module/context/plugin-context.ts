@@ -1,5 +1,6 @@
+import { listMembership } from '../../../chat/inbound/filter/global-access.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
-import { acknowledged, withSendTarget } from '../../bot/send-events.ts'
+import { acknowledged, knownChannel, withSendTarget } from '../../bot/send-events.ts'
 import { assertTarget } from '../../pipeline/target.ts'
 import type { HttpMethod, RouteOptions } from '../kernel/routes.ts'
 // 模块拿到的 ctx：只有 v2 能力，没有 v1 的 setup(api) 字段。
@@ -40,6 +41,7 @@ export type {
 
 /** 内核内部的注册器；插件作者看不到这个对象，只看到它投出来的 ctx。 */
 interface KernelApi {
+  legacySend?: boolean
   assertActive?: () => void
   id: string
   instanceId?: string
@@ -56,7 +58,7 @@ interface KernelApi {
   use: (id: string) => Record<string, any> | null
   lazy: (id: string) => Record<string, any>
   has: (id: string) => boolean
-  isOwner: PluginContext['isOwner']
+  isOwner: (source: any, platform?: string, botId?: string) => boolean
   defineTool: (spec: any) => any
   tool: (builder: any, names?: readonly string[]) => () => void
   on: (event: string, fn: (...args: any[]) => unknown) => () => void
@@ -66,14 +68,17 @@ interface KernelApi {
   onDispose: (fn: () => unknown) => () => void
   context: (fn: (args: any) => unknown) => () => void
   rule: (fn: any) => () => void
+  pluginHome?: () => string
   dataDir: (...parts: string[]) => string
   deliver?: (target: Target, content: ElementSource, transmit: () => Promise<unknown>, options?: ModuleSendOptions) => Promise<unknown>
   proactive: PluginContext['proactive']
   ask: (options: any) => Promise<any>
+  scopedThink?: (target: Target, prompt: string, options?: ThinkOptions) => Promise<string>
+  scopedCooldown?: (target: Target, key?: string) => { retryAt: number; message?: string } | null
   think: (prompt: string, options?: ThinkOptions) => Promise<string>
   thinkCooldown: (key?: string) => { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
-  http: HttpHelpers
+  http: Pick<HttpHelpers, 'body' | 'raw' | 'query' | 'send'>
   media: PluginContext['media']
   turnFromOwner: (sessionId: string) => boolean
   text: TextHelpers
@@ -89,18 +94,17 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('instanceId', api.instanceId ?? api.id)
   value('version', api.version)
   value('apiVersion', api.apiVersion)
-  value('baseDir', api.dir || '')
+  getter('baseDir', () => api.pluginHome?.() ?? api.dir ?? '')
+  value('pluginDir', api.dir || '')
   // 本插件自己的配置：live 视图，面板存完立刻读到新值
   getter('config', () => api.settings())
-  // 全局配置：ctx.root.config 直接读，ctx.root.read() 是函数形态（给回调用）
   const readRoot = () => (extras.rootConfig ? extras.rootConfig() : api.config())
   const root = {}
   Object.defineProperty(root, 'config', { enumerable: true, get: readRoot })
   value('root', root)
-  Object.defineProperty(root, 'read', { enumerable: false, value: readRoot })
   Object.defineProperty(root, 'update', { enumerable: false, value: (patch: any) => api.setConfig(patch) })
 
-  value('updateConfig', (patch: any) => api.saveSettings(typeof patch === 'function' ? patch(api.settings()) : patch))
+  value('updateConfig', (patch: any, scope = 'plugin') => scope === 'root' ? api.setConfig(patch) : api.saveSettings(typeof patch === 'function' ? patch(api.settings()) : patch))
   value('logger', api.log)
   value('harness', api.dsh)
 
@@ -135,7 +139,11 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     names: () => services?.names() ?? [],
   })
   value('has', (id: string) => api.has(id))
-  value('isOwner', api.isOwner)
+  value('accessOf', (session: Parameters<PluginContext['accessOf']>[0]) => {
+    const membership = listMembership(readRoot().inboundAccess, session.bot, session)
+    return membership === 'blacklisted' ? membership : api.isOwner(session) ? 'owner' : membership
+  })
+  value('isOwner', (source, platform, botId) => platform?.detail === true ? ctx.accessOf(source) : api.isOwner(source, platform, botId))
   value('lazy', (id: string) => lazyService(id))
   const generation = (name: 'generateImage' | 'generateVideo') => async (prompt, options?) => {
     api.assertActive?.()
@@ -170,7 +178,12 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('think', (prompt: string, options?: ThinkOptions) => api.think(prompt, options).then((out: unknown) => String(out ?? '')))
   value('thinkCooldown', (key?: string) => api.thinkCooldown(key))
   value('chat', createChatFacade(api.core))
-  value('http', api.http)
+  const request = (url: string | URL, init?: RequestInit) => {
+    api.assertActive?.()
+    return ctx.require<{ fetch(caller: string, instance: string, url: string | URL, init?: RequestInit): Promise<Response> }>('http').fetch(api.id, api.instanceId ?? api.id, url, init)
+  }
+  value('http', { ...api.http, fetch: request, ...Object.fromEntries(['get', 'post', 'put', 'patch', 'delete', 'head'].map(method =>
+    [method, (url: string | URL, init?: RequestInit) => request(url, { ...init, method: method.toUpperCase() })])) })
   value('media', api.media)
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))
   value('text', api.text)
@@ -345,8 +358,8 @@ function makeBotAccessor(bots?: BotsAccessor, fallback?: BotLike): BotAccessor {
 }
 
 /** 只保留满足条件的机器人；取法（下标 / 调用 / list）保持一致。 */
-function filterBots(source: BotsAccessor, keep: (bot: BotLike) => boolean): BotsAccessor {
-  const list = (): BotLike[] => source.list().filter(keep)
+function filterBots(source: BotsAccessor, keep: (bot: BotLike) => boolean, wrap: (bot: BotLike) => BotLike = bot => bot): BotsAccessor {
+  const list = (): BotLike[] => source.list().filter(keep).map(wrap)
   const lookup = (id: string, platform?: string) => findBot(list(), String(id), platform)
   const accessor = lookup as BotsAccessor
   Object.defineProperties(accessor, {
@@ -364,7 +377,7 @@ function filterBots(source: BotsAccessor, keep: (bot: BotLike) => boolean): Bots
 }
 
 async function broadcast(
-  ctx: PluginContext,
+  send: (target: Target, content: ElementSource, options?: ModuleSendOptions) => Promise<unknown>,
   targets: Target[],
   content: ElementSource,
   options: { timeoutMs?: number } = {},
@@ -374,7 +387,7 @@ async function broadcast(
   for (const target of Array.isArray(targets) ? targets : []) {
     assertActive?.()
     try {
-      const receipt = await ctx.sendTo(target, content, options)
+      const receipt = await send(target, content, options)
       if (!acknowledged(receipt)) throw Error('消息未投递')
       results.push({ target, ok: true })
     } catch (error) {
@@ -425,7 +438,24 @@ function installScopes(ctx: PluginContext, api: KernelApi): PluginContext {
       })
     }
 
-    if (ctx.bots) view.bots = filterBots(ctx.bots, (bot) => rules.platform(bot.platform))
+    const scopedBots = new WeakMap<BotLike, BotLike>()
+    const scopedBot = (bot: BotLike) => {
+      let wrapped = scopedBots.get(bot)
+      if (wrapped) return wrapped
+      wrapped = new Proxy(bot, {
+        get(original, key) {
+          if (key === 'sendMessage' || key === 'sendPrivateMessage') {
+            return (id, content, options) => send({ platform: original.platform, botId: original.id,
+              type: key === 'sendPrivateMessage' ? 'private' : knownChannel(original, id)?.type === 'group' ? 'group' : 'channel', id }, content, options, original)
+          }
+          const member = Reflect.get(original, key, original)
+          return typeof member === 'function' ? member.bind(original) : member
+        },
+      })
+      scopedBots.set(bot, wrapped)
+      return wrapped
+    }
+    if (ctx.bots) view.bots = filterBots(ctx.bots, (bot) => rules.platform(bot.platform), scopedBot)
     const fallback = view.bots ? undefined : ctx.bot?.()
     view.bot = makeBotAccessor(view.bots, fallback && rules.platform(fallback.platform) ? fallback : undefined)
     const checkTarget = (target: Target) => {
@@ -433,10 +463,11 @@ function installScopes(ctx: PluginContext, api: KernelApi): PluginContext {
       assertTarget(target)
       if (!rules.session({ platform: target.platform, type: target.type, channelId: target.id })) throw Error('目标不在当前插件作用域内')
     }
-    view.sendTo = async (destination, content, options) => {
+    const send = async (destination: Target, content: ElementSource, options?: ModuleSendOptions, expected?: BotLike) => {
       checkTarget(destination)
       const target = { ...destination }
-      const bot = view.bots?.get(target.botId, target.platform)
+      const bot = ctx.bots?.get(target.botId, target.platform)
+      if (expected && bot !== expected) throw Error('机器人实例已更换')
       if (bot?.status !== 'online') throw Error(`没有可用的「${target.platform}」机器人 ${target.botId}`)
       const sendOptions = options && { replyTo: options.replyTo, timeoutMs: options.timeoutMs }
       const transmit = () => withSendTarget(bot, target, () => target.type === 'private'
@@ -444,7 +475,45 @@ function installScopes(ctx: PluginContext, api: KernelApi): PluginContext {
         : bot.sendMessage(target.id, content, sendOptions))
       return api.deliver ? api.deliver(target, content, transmit, options) : transmit()
     }
-    view.broadcast = (targets, content, options) => broadcast(view, targets, content, options, api.assertActive)
+    const thoughtTarget = async (bot: BotLike, channel: string | Pick<Target, 'id' | 'type'>) => {
+      if (!bot || (bot !== view.bots?.get(bot.id, bot.platform) && bot !== ctx.bots?.get(bot.id, bot.platform))) throw Error('请选择当前机器人实例')
+      let address: Pick<Target, 'id' | 'type'>
+      if (typeof channel !== 'string') address = channel
+      else {
+        const known = knownChannel(ctx.bots.get(bot.id, bot.platform), channel)
+        if (known === null) throw Error('频道 ID 有多个会话，请传入 session.target')
+        if (known) { checkTarget(known); return known }
+        const info = await bot.getChannel(channel)
+        if (info.type === 'direct') {
+          const user = (info.raw as { recipient?: { id?: string } })?.recipient?.id
+          if (!user) throw Error('适配器尚未提供私聊用户 ID，请传入 session.target')
+          address = { type: 'private', id: user }
+        } else address = { type: info.guildId === info.id ? 'group' : 'channel', id: channel }
+      }
+      const target = { id: address.id, type: address.type, botId: bot.id, platform: bot.platform }
+      checkTarget(target)
+      return target
+    }
+    view.think = (async (bot: BotLike | string, channel, prompt?, options?) => {
+      if (typeof bot === 'string') return ctx.think(bot, channel)
+      return api.scopedThink(await thoughtTarget(bot, channel), prompt, options)
+    }) as PluginContext['think']
+    view.thinkCooldown = ((bot, channel?, key?) => typeof bot === 'object'
+      ? thoughtTarget(bot, channel).then(target => api.scopedCooldown(target, key))
+      : ctx.thinkCooldown(bot)) as PluginContext['thinkCooldown']
+    // 已安装的旧版本仍按原有投递规则发送。
+    if (api.legacySend) Object.defineProperty(view, 'sendTo', { value: send, configurable: true })
+    view.broadcast = ((bot: any, channels: any, content: any, options?: ModuleSendOptions) => {
+      if (Array.isArray(bot)) return broadcast(send, bot, channels, content, api.assertActive)
+      if (!bot || (bot !== view.bots?.get(bot.id, bot.platform) && bot !== ctx.bots?.get(bot.id, bot.platform))) throw Error('请选择已连接的机器人')
+      const selectedBot = ctx.bots.get(bot.id, bot.platform)
+      const targets: Target[] = channels.map(id => {
+        const known = knownChannel(ctx.bots.get(bot.id, bot.platform), String(id))
+        if (known === null) throw Error('频道 ID 有多个会话')
+        return known ?? { platform: bot.platform, botId: bot.id, type: 'channel', id: String(id) }
+      })
+      return broadcast((target, value, opts) => send(target, value, opts, selectedBot), targets, content, options, api.assertActive)
+    }) as PluginContext['broadcast']
     view.chatLog = {
       read(target, day) { checkTarget(target); return api.chatLog.read(target, day) },
       append(target, who, text, userId) { checkTarget(target); return api.chatLog.append(target, who, text, userId) },

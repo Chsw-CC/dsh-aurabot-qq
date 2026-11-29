@@ -446,7 +446,6 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
   })
   const visible = (m.settings || []).filter(s => fieldVisible(s, draftSettings))
   return h('div', { className: 'ab-grid' },
-    !m.running && !m.error && h('p', { className: 'ab-note' }, '插件已停用。配置可以先保存，启用后生效。'),
     (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
       h(SchemaRows, { fields: visible, render: field }),

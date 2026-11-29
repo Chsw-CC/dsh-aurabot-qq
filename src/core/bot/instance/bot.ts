@@ -47,6 +47,12 @@ export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): Bo
   const overrides = {
     ...(options.instanceId && { id: options.instanceId }),
     supports,
+    async deleteMessage(channelId: string, ids: string | readonly string[]) {
+      for (const id of Array.isArray(ids) ? ids : [ids]) {
+        if (!options.allowed()) throw Error('机器人已断开')
+        await bot.deleteMessage(channelId, id)
+      }
+    },
     sendMessage: (channelId: string, content: unknown, sendOptions?: SendOptions) =>
       send('sendMessage', channelId, content, sendOptions),
     sendPrivateMessage: (userId: string, content: unknown, sendOptions?: SendOptions) =>

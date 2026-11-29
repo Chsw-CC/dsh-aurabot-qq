@@ -1,3 +1,7 @@
+import { compareVersions } from '../../runtime/update.ts'
+import { createHash } from 'node:crypto'
+import { roomKey } from '../../bot/room.ts'
+import { boundPersona } from '../../../persona/bindings.ts'
 import type { ChatLogFacade, ModuleSendOptions } from '../../../types/plugin/ctx.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
 import type { Target } from '../../../types/core/target.ts'
@@ -5,7 +9,7 @@ import { pluginSettings } from './settings.ts'
 import type { ModuleRoutes, RouteOptions } from './routes.ts'
 // 内核给插件包的内部句柄：归属、停止、权限都在这里收口；插件看到的是 v2 的 ctx 视图。
 
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { API_VERSION, BUILTIN_DIR, INSTANCE_RE } from '../loader.ts'
 import type { ModuleDef, ModuleRecord } from '../loader.ts'
@@ -61,6 +65,10 @@ function freezeTree(value: unknown) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return
   for (const child of Object.values(value)) freezeTree(child)
   Object.freeze(value)
+}
+
+function thoughtKey(instance: string, room: string, persona: string, key = '') {
+  return createHash('sha256').update(JSON.stringify([instance, room, persona, key])).digest('hex').slice(0, 32)
 }
 
 export function createApi(deps: ApiDeps) {
@@ -138,6 +146,24 @@ export function createApi(deps: ApiDeps) {
         return bridgeActive() ? personaMemoryBridge : undefined
       },
     })
+    let home: string
+    const pluginHome = () => {
+      if (home) return home
+      const suffix = rec.instance ? [id, 'instances', rec.instance] : [id]
+      const legacy = dataDir('modules-data', ...suffix)
+      const root = dataDir('module-homes', ...suffix)
+      mkdirSync(legacy, { recursive: true })
+      mkdirSync(root, { recursive: true })
+      const link = (path: string, destination: string) => {
+        if (!existsSync(path)) symlinkSync(destination, path, process.platform === 'win32' ? 'junction' : 'dir')
+        if (realpathSync(path) !== realpathSync(destination)) throw Error('插件目录映射不一致')
+      }
+      link(join(root, 'data'), legacy)
+      // 已发布的面板插件使用 baseDir/dist 定位静态资源。
+      const assets = join(rec.dir || join(BUILTIN_DIR, id), 'dist')
+      if (existsSync(assets)) link(join(root, 'dist'), assets)
+      return home = root
+    }
     const api = {
       assertActive: writable('插件接口', () => {}),
       id,
@@ -145,6 +171,7 @@ export function createApi(deps: ApiDeps) {
       source,
       // 模块自己的文件夹（读自己带的数据文件用这个；import.meta.url 指向的是加载快照）
       dir: rec.dir || join(BUILTIN_DIR, id),
+      legacySend: source === 'user' && typeof def.minPluginVersion === 'string' && Boolean(def.minPluginVersion) && compareVersions(def.minPluginVersion, '2.0.0-beta.20') <= 0,
       apiVersion: API_VERSION,
       version,
       log: mlog,
@@ -158,13 +185,8 @@ export function createApi(deps: ApiDeps) {
         setConfig({ ...cfg, ext: { ...cfg.ext, [id]: next } })
         return config.settings()
       }),
-      dataDir: (...parts) => {
-        const d = rec.instance
-          ? dataDir('modules-data', id, 'instances', rec.instance)
-          : dataDir('modules-data', id)
-        mkdirSync(d, { recursive: true })
-        return join(d, ...parts)
-      },
+      pluginHome,
+      dataDir: (...parts) => join(pluginHome(), 'data', ...parts),
       // ---- 别的模块和插件内部 ----
       use: (other) => exportsOf(other),
       lazy: (other) => lazyProxy(() => exportsOf(other)),
@@ -221,6 +243,20 @@ export function createApi(deps: ApiDeps) {
       // module: id —— 这次模型调用的用量记到哪个模块名下（面板「概览」的 token 明细）
       ask: writable('ask', (opts) => core.ask(typeof opts === 'string' ? { text: opts, module: id } : { ...opts, module: id })),
       think: writable('think', (prompt, opts : ThinkOptions = {}) => core.hub.runSystemTurn(`ext-${id}`, opts.title || def.name || id, String(prompt), opts)),
+      scopedThink: writable('think', async (target: Target, prompt: string, options: ThinkOptions = {}) => {
+        const persona = boundPersona(getConfig(), target)
+        const room = roomKey(target)
+        const key = thoughtKey(rec.key, room, persona, options.key)
+        const out = await personaScope.run(persona, () => core.hub.runRoomSystemTurn(room, 'ext-' + id,
+          options.title || def.name || id, prompt, { ...options, key, roomTarget: target }))
+        if (!active() || boundPersona(getConfig(), target) !== persona) throw Error('插件或会话人格已更改')
+        personaScope.run(persona, () => deps.chatLog?.append(target, 'bot', '【' + (def.name || id) + ' 后台记录】' + [prompt, out].filter(Boolean).join('\n')))
+        return String(out ?? '')
+      }),
+      scopedCooldown: (target: Target, subkey?: string) => {
+        const room = roomKey(target)
+        return core.hub.roomSystemCooldown(room, 'ext-' + id, { key: thoughtKey(rec.key, room, boundPersona(getConfig(), target), subkey) })
+      },
       thinkCooldown: (key = '') => core.hub.systemSessionCooldown?.(`ext-${id}`, { key }) ?? null,
       chatLog: deps.chatLog,
       http: core.http,

@@ -31,7 +31,13 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
   const preparing = new Set<string>()
   let active = true
   ctx.effect(() => { active = false; pending.clear(); descriptions.clear() })
-  const send = (r: Request, el: Element) => ctx.sendTo(r.target, el, { timeoutMs: 120000 })
+  const send = (r: Request, el: Element) => {
+    const { target } = r
+    const bot = ctx.bots.get(target.botId, target.platform)
+    if (!bot) throw Error('此机器人已断开')
+    const options = { timeoutMs: 120000 }
+    return target.type === 'private' ? bot.sendPrivateMessage(target.id, el, options) : bot.sendMessage(target.id, el, options)
+  }
 
   async function render(key: string, r: Request) {
     if (!r.current()) return

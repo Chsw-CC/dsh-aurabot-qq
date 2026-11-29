@@ -4,7 +4,7 @@ const resourceEvents = new Set([
   'guild-added', 'guild-updated', 'guild-removed', 'guild-request', 'friend-request',
   'guild-member-added', 'guild-member-updated', 'guild-member-removed', 'guild-member-request',
   'guild-role-created', 'guild-role-updated', 'guild-role-deleted', 'message-deleted', 'message-updated',
-  'reaction-added', 'reaction-removed',
+  'reaction-added', 'reaction-removed', 'poke',
 ])
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}

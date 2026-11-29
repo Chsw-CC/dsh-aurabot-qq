@@ -86,6 +86,7 @@ export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | nu
   if (incomingGroup.overrides) next.group.overrides = incomingGroup.overrides as AurabotConfig['group']['overrides']
   // 按聊天选模型：两张表整张替换（deepMerge 会让删掉的条目又回来）
   const incomingChatModels = isObj(incoming?.chatModels) ? incoming.chatModels : {} as RawConfig
+  if (isObj(incomingChatModels.bots)) next.chatModels.bots = incomingChatModels.bots as AurabotConfig['chatModels']['bots']
   if (incomingChatModels.privates) next.chatModels.privates = incomingChatModels.privates as AurabotConfig['chatModels']['privates']
   if (incomingChatModels.groups) next.chatModels.groups = incomingChatModels.groups as AurabotConfig['chatModels']['groups']
   if (isObj(incoming?.allow)) next.allow = { ...current.allow, ...incoming.allow }

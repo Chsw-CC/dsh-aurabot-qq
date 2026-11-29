@@ -1,3 +1,4 @@
+import { boundPersona } from '../../../../src/persona/bindings.ts'
 import { ownerRoom, primaryOwner, ownerId } from '../../../../src/core/config/owners.ts'
 import { type ReplyWait, sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { randomUUID } from 'node:crypto'
@@ -187,6 +188,7 @@ export function createBackgroundTurns({
     {
       timeoutMs = 180000,
       noTools = false,
+      roomTarget,
       key: scope = '',
       presetId = '',
       level: levelName = '',
@@ -195,6 +197,7 @@ export function createBackgroundTurns({
   ) {
     const chat = {
       chatId: systemChatId(name, scope),
+      ...(roomTarget ? { roomTarget } : {}),
       kind: 'system',
       title,
       noTools: !!noTools,
@@ -204,7 +207,7 @@ export function createBackgroundTurns({
     assertActive()
 
     const pinned = personaScope.getStore()
-    if (pinned && pinned !== safeId(getConfig().persona?.current))
+    if (pinned && pinned !== (roomTarget ? boundPersona(getConfig(), roomTarget) : safeId(getConfig().persona?.current)))
       throw new Error('人格已切换，这次后台任务作废')
     if (systemStarting.has(chat.chatId)) throw new Error('这个后台会话的上一轮还没结束')
     systemStarting.add(chat.chatId)

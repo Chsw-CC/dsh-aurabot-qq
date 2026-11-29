@@ -321,7 +321,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
         ] })),
     ),
     h(WhitelistLevel, { draft, setDraft }),
-    h(CommandList, { st, go }),
     h(ResetData, { toast }),
   )
 }
@@ -340,7 +339,8 @@ function WhitelistLevel({ draft, setDraft }) {
 
 function CommandList({ st, go }) {
   const [list, setList] = useState([])
-  useEffect(() => { get('/commands').then((r) => setList(r.list || [])) }, [])
+  const revision = JSON.stringify((st.modules || []).map(m => [m.id, m.commands, m.instances?.map(i => i.commands)]))
+  useEffect(() => { let live = true; get('/commands').then(r => { if (live) setList(r.list || []) }); return () => { live = false } }, [revision])
   return h(Card, { title: '聊天命令', desc: '主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
     h('table', { className: 'ab-table' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
       h('td', { style: { whiteSpace: 'nowrap' } }, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),

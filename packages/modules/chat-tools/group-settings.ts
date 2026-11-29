@@ -9,7 +9,7 @@ const visible = (cfg, chat, scope) => chat.kind === 'private' && isOwner(cfg, ch
 
 export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
   const scope = { platform: target.platform, botId: target.botId }
-  if (!visible(env.root.read(), chat, scope)) return null
+  if (!visible(env.root.config, chat, scope)) return null
   const report = (cfg, id) => readSettings(cfg, id, scope.platform, env.chat.mutedUntil(roomKey({ ...scope, type: 'group', id })))
   const permitted = cfg => visible(cfg, chat, scope) && env.turnFromOwner(sessionId)
   return defineTool({
@@ -26,7 +26,7 @@ export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
     },
     required: ['action'],
     execute: async args => {
-      const cfg = env.root.read()
+      const cfg = env.root.config
       if (!permitted(cfg)) return { ok: false, message: '只有主人私聊且名单管理权限开启时才能管理群设置；未修改。' }
       if (args.action === 'list') {
         // 只接受真正的数字（字符串 "20"、小数、负数都算填错），别把参数悄悄转成合法值。
@@ -39,7 +39,7 @@ export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
           env.logger.warn('读取全群列表失败：', error.message)
           return { ok: false, message: '暂时读取不到所在群列表，本次未完成全群查询。可稍后重试，或指定群号单独查看。' }
         }
-        const current = env.root.read()
+        const current = env.root.config
         if (!permitted(current)) return { ok: false, message: '查询期间管理权限已改变，未返回群列表。' }
         if (!Array.isArray(rows) || rows.some(row => !isGroupSettingsId(row?.group_id))) return { ok: false, message: '收到的群列表不完整，本次未完成全群查询，请稍后重试。' }
         const joined = [...new Map(rows.map(row => [String(row.group_id), row])).values()].sort((a, b) => a.group_id.localeCompare(b.group_id, 'en', { numeric: true }) || a.group_id.localeCompare(b.group_id, 'en'))
@@ -74,7 +74,7 @@ export function groupSettingsTool(env, { chat, sessionId, bot, target }) {
         env.logger.warn('群设置保存未确认：', error.message)
         return { ok: false, message: '群设置保存未确认，请先查看当前设置后再决定是否重试。' }
       }
-      const result = report(env.root.read(), plan.id)
+      const result = report(env.root.config, plan.id)
       return { ok: true, changed: plan.changed, ...result, message: (args.action === 'reset' ? '已恢复跟随全局，旁听名单没改。' : '已保存。') + '\n' + result.message }
     },
   })

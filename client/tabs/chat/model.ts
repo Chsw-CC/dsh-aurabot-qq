@@ -16,7 +16,7 @@ const pitchText = (n) => (n < 0 ? '-' : '+') + Math.abs(n) + 'Hz'
 
 const pitchLabel = (n) => (n === 0 ? '正常（+0Hz）' : (n > 0 ? '+' : '') + n + ' Hz')
 
-function ChatModels({ draft, setDraft, list }) {
+function ChatModels({ draft, setDraft, list, connections = [] }) {
   const cm = draft.chatModels || { privateDefault: {}, groupDefault: {}, privates: {}, groups: {} }
   const [open, setOpen] = useState(false)
   const [add, setAdd] = useState({ kind: 'private', id: '', sel: '' })
@@ -62,7 +62,10 @@ function ChatModels({ draft, setDraft, list }) {
     else delete cur[cid]
     setDraft(setPath(draft, 'chatEfforts', cur))
   }
-  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '单独会话的设置优先，其次是对应的私聊或群聊默认值，最后使用全局设置中的模型。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
+  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '单独会话的设置优先，其次是私聊或群聊默认值，再使用此机器人的模型，最后使用全局模型。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
+    ...Array.from(new Set<string>([...connections.map(bot => bot.instanceId), ...Object.keys(cm.bots || {})].filter(Boolean))).map(id =>
+      h(Row, { key: id, label: '机器人 · ' + id }, h(Select, { value: val(cm.bots?.[id]), width: 280, options: optsFor(val(cm.bots?.[id])),
+        onChange: v => { const bots = { ...cm.bots }; if (v) bots[id] = toSel(v); else delete bots[id]; setCm({ bots }) } }))),
     h(Row, { label: '私聊默认模型' }, h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v) }) })),
     h(Row, { label: '群聊默认模型' }, h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v) }) })),
     h('div', { style: { marginTop: 8 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）')),
@@ -112,10 +115,10 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
   )
 }
 
-function Model({ draft, setDraft }) {
+function Model({ draft, setDraft, st }) {
   const [list, setList] = useState([])
   useEffect(() => { getCached('/models').then(r => setList(r.list || [])) }, [])
-  return h(ChatModels, { draft, setDraft, list })
+  return h(ChatModels, { draft, setDraft, list, connections: st?.connections || [] })
 }
 
 /** 语音条变声：用「翻唱」页导入的 RVC 音色模型（TTS 后接一层 RVC）。

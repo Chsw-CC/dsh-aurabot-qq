@@ -293,11 +293,12 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
         },
         onReady: logins => {
           singleLogin = logins.length === 1
+          const generic = !selected && ['satori', 'koishi', 'sandbox'].includes(cfg.platform || '')
           const platform = selected?.platform || cfg.platform
           const selfId = selected?.user?.id || cfg.selfId
-          const matches = logins.filter(login => login.user?.id && (!platform || login.platform === platform || (!selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
-          if (matches.length !== 1) {
-            bot.markOffline('登录账号缺失或有多个匹配，请检查平台和账号 ID')
+          const matches = logins.filter(login => login.user?.id && (generic || !platform || login.platform === platform || (!selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
+          if (matches.length !== 1 || (matches[0].status != null && matches[0].status !== 1)) {
+            bot.markOffline(matches.length === 1 ? '服务端报告该账号未在线' : matches.length ? '多个登录账号匹配，请填写机器人账号 ID' : '服务端没有匹配的登录账号，请检查平台和账号 ID')
             runtime.statusChanged?.(bot.lastError)
             return
           }
@@ -308,8 +309,24 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
           runtime.statusChanged?.()
         },
         onEvent: (event) => {
+          const eventPlatform = event.login?.platform ?? event.platform
+          const eventAccount = event.login?.user?.id ?? event.self_id
+          if (eventPlatform != null && eventPlatform !== selected?.platform || eventAccount != null && String(eventAccount) !== selected?.user?.id ||
+              !singleLogin && (eventPlatform == null || eventAccount == null)) return
+          if (event.type === 'login-updated' || event.type === 'login-removed') {
+            if (event.type === 'login-updated' && event.login?.status == null) return
+            if (event.type === 'login-removed' || event.login?.status !== 1) bot.markOffline('服务端报告该账号离线')
+            else bot.markOnline()
+            runtime.statusChanged?.(bot.lastError || undefined)
+          }
           if (bot?.status !== 'online') return
-          if (event.login ? event.login.platform !== selected?.platform || event.login.user?.id !== selected?.user?.id : !singleLogin) return
+          if (event.type === 'internal') {
+            const inner = event._data as Record<string, unknown> | undefined
+            if (inner?.sub_type === 'poke' || /(?:^|[./-])poke$/.test(String(event._type || ''))) {
+              runtime.emitEvent?.('poke', { ...event, user: event.user ?? { id: String(inner?.user_id || '') },
+                channel: event.channel ?? { id: String(inner?.group_id ?? inner?.user_id ?? ''), type: inner?.group_id ? 0 : 1 } })
+            }
+          }
           const message = inboundOf(event, bot)
           if (message) {
             runtime.emitMessage(message)

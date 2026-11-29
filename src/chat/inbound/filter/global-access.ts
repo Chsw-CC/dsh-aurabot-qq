@@ -39,12 +39,20 @@ export function validInboundAccess(value: unknown): value is InboundAccess {
 
 export function acceptsInbound(gate: InboundAccess | undefined, bot: Actor, message: Incoming): boolean {
   if (!gate) return true
+  const membership = listMembership(gate, bot, message)
+  if (membership === 'blacklisted') return false
+  const local = gate.platformLimits?.find(r => r.platform === bot.platform)
+  const limited = message.type === 'private' ? gate.limitPrivate || local?.limitPrivate : gate.limitGroups || local?.limitGroups
+  return !limited || membership === 'whitelisted'
+}
+
+export function listMembership(gate: InboundAccess | undefined, bot: Actor, message: Incoming): 'blacklisted' | 'whitelisted' | 'ordinary' {
+  if (!gate) return 'ordinary'
   const listed = (list: InboundRule[], id: string) => list.some(rule => rule.id === id &&
     (rule.platform === '*' || rule.platform === bot.platform) && (!rule.botId || rule.botId === bot.id))
   const local = gate.platformLimits?.find(r => r.platform === bot.platform)
   if ((gate.blacklistEnabled || local?.blacklistEnabled) &&
-      (listed(gate.blockedUsers, message.userId) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId)))) return false
-  return message.type === 'private'
-    ? !(gate.limitPrivate || local?.limitPrivate) || listed(gate.privateUsers, message.userId)
-    : !(gate.limitGroups || local?.limitGroups) || listed(gate.groups, message.channelId)
+      (listed(gate.blockedUsers, message.userId) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId)))) return 'blacklisted'
+  const listedHere = message.type === 'private' ? listed(gate.privateUsers, message.userId) : listed(gate.groups, message.channelId)
+  return listedHere ? 'whitelisted' : 'ordinary'
 }

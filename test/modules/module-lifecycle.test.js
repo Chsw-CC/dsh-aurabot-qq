@@ -45,11 +45,12 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
     warnings,
     config: () => cfg,
     setConfig: (next) => { cfg = next },
-    write(id, code, enabled = true) {
+    write(id, code, enabled = true, minPluginVersion) {
       if (enabled) cfg = { ...cfg, modules: { ...cfg.modules, [id]: { ...cfg.modules[id], enabled: true } } }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, 'index.mjs'), code)
+      if (minPluginVersion) writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { minPluginVersion } }))
     },
   }
 }
@@ -202,7 +203,7 @@ test('异步 setup 停止后，迟到的写操作不能发送消息或修改配�
         }
         return { dispose() { gate.disposed++ } }
       }
-    `)
+    `, true, '2.0.0-beta.20')
     const syncing = f.modules.sync()
     t.after(async () => { g.release(); await syncing })
     await bounded(g.entered)
@@ -459,7 +460,7 @@ test('主动发言只在指定实例确认收件后记入该会话', async t => 
       await ctx.sendTo(target, '主动消息', { proactive: true, proactiveCause: '提醒' })
       await ctx.sendTo(target, '默认原因', { proactive: true })
     }
-  `)
+  `, true, '2.0.0-beta.20')
   await f.modules.sync()
   assert.deepEqual(spoken.map(([room, segments, options]) => [room, segments[0].data.text, options.proactiveCause]), [
     ['group:1#fixture/a', '主动消息', '提醒'],

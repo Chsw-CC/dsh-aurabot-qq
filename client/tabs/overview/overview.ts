@@ -1,3 +1,4 @@
+import { CommandList } from '../chat/access.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
@@ -215,7 +216,13 @@ function Manage({ st, toast, go, onModuleChange, reloadAccounts, changePlugin })
           title: (enabled ? '停用' : '启用') + mod.name }),
           !account && (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
             disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载'))))),
-    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
+    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'),
+    h(CommandList, { st, go }),
+    h(Card, { title: 'AI 工具' }, mods.flatMap(mod => [
+      { id: mod.id, tools: mod.running ? mod.tools : [] },
+      ...(mod.instances || []).filter(item => item.running).map(item => ({ id: mod.id + '@' + item.id, tools: item.tools })),
+    ].flatMap(({ id, tools }) => (tools || []).map(name => h(Btn, { key: id + '/' + name, small: true,
+      onClick: () => go(id.includes('@') ? 'ext:' + id : pluginSettingsTab(id, mod.kind, st)) }, name + ' · ' + mod.name))))))
 }
 
 /** 「关于」页：三张通栏大卡（这是谁 / 加入我们 / 核心开发者），贡献者与许可默认折叠。

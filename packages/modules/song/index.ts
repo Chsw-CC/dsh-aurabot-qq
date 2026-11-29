@@ -36,7 +36,9 @@ export function apply(ctx) {
     async say({ destination: delivery, chatId, title, why }) {
       if (!delivery.current()) return
       const key = 'fail:' + createHash('sha256').update(chatId).digest('hex').slice(0, 16)
-      const line = cleanFailLine(await ctx.think(failPrompt(title, why), { title: '翻唱失败', key, noTools: true, timeoutMs: 30_000 }))
+      const bot = ctx.bots.get(delivery.target.botId, delivery.target.platform)
+      if (!bot) return
+      const line = cleanFailLine(await ctx.think(bot, delivery.target, failPrompt(title, why), { title: '翻唱失败', key, noTools: true, timeoutMs: 30_000 }))
       if (!line) throw Error('模型未生成失败提示')
       await delivery.text(line)
     },

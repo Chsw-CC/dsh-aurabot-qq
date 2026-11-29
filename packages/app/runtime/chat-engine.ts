@@ -129,6 +129,11 @@ export function createChatEngines({ registry, create, log }) {
     },
     get(_target, prop) {
       const name = String(prop)
+      if (name === 'runRoomSystemTurn' || name === 'roomSystemCooldown') return (room, ...args) => {
+        const hub = ofRoom(room)
+        if (!hub) throw Error('此机器人没有可用的聊天引擎')
+        return withChatSettings(room, () => hub[name === 'runRoomSystemTurn' ? 'runSystemTurn' : 'systemSessionCooldown'](...args))
+      }
       if (name === 'receiveOwnerMessage') return async (room, options) => {
         const hub = ofRoom(room)
         if (!hub) throw Object.assign(new Error('会话不存在'), { status: 404, code: 'chat_not_found' })

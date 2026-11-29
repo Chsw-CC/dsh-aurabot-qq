@@ -7,7 +7,7 @@ import type { Element, ElementSource } from '../../types/core/element.ts'
 import type { PipelineResult, PipelineRunner } from '../../types/plugin/pipeline.ts'
 import type { MessageQuote, SessionInit, SessionLike } from '../../types/core/session.ts'
 import type { Target, TargetType } from '../../types/core/target.ts'
-import { acknowledged, withSendSession } from '../bot/send-events.ts'
+import { acknowledged, sentIds, observeChannel, withSendSession } from '../bot/send-events.ts'
 import { targetOfBot } from '../bot/index.ts'
 import type { InboundMessage } from '../../types/adapter/adapter.ts'
 import { waitForMessage } from './prompt.ts'
@@ -117,19 +117,21 @@ export class Session implements SessionLike {
     return this.bot.platform
   }
 
+  get isDirect(): boolean { return this.type === 'private' }
+
   get isPrivate(): boolean {
     return this.type === 'private'
   }
 
   /** 发回当前会话（群发群、私聊发私聊）。可以多次调用，每次都是一条独立消息。 */
-  async send(content: unknown, options?: SendOptions): Promise<unknown> {
+  async send(content: unknown, options?: SendOptions): Promise<string[]> {
     this.sentCount += 1
     const reply = replyContent(content, this.userId)
     const result = await withSendSession(this, () => this.type === 'private'
       ? this.bot.sendPrivateMessage(this.userId, reply, options)
       : this.bot.sendMessage(this.channelId, reply, options))
     if (acknowledged(result)) this.rememberSent(content)
-    return result
+    return sentIds(result)
   }
 
   /** 主动私聊指定用户，和当前会话在哪儿无关。 */
@@ -198,7 +200,9 @@ export class Session implements SessionLike {
 export function inboundSession(bot: BotLike, message: InboundMessage, pipeline: PipelineRunner, quote?: MessageQuote, authority = 1, grant?: SessionInit['grant']): Session {
   const elements = message.elements?.length ? normalize(message.elements) : undefined
   const content = message.content ?? (elements ? toText(elements) : '')
-  return new Session({ ...message, bot, pipeline, authority, grant, elements, content, quote, userName: message.userName ?? message.userId })
+  const session = new Session({ ...message, bot, pipeline, authority, grant, elements, content, quote, userName: message.userName ?? message.userId })
+  observeChannel(bot, message.channelId, session.target)
+  return session
 }
 
 /** 定时任务等没有真实入站消息的场景，用这个造一个 Session。 */

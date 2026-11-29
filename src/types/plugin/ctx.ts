@@ -237,6 +237,13 @@ export interface ChatFacade {
 
 /** `ctx.http`：面板路由里读请求、回响应的小工具。 */
 export interface HttpHelpers {
+  fetch(url: string | URL, init?: RequestInit): Promise<Response>
+  get(url: string | URL, init?: RequestInit): Promise<Response>
+  post(url: string | URL, init?: RequestInit): Promise<Response>
+  put(url: string | URL, init?: RequestInit): Promise<Response>
+  patch(url: string | URL, init?: RequestInit): Promise<Response>
+  delete(url: string | URL, init?: RequestInit): Promise<Response>
+  head(url: string | URL, init?: RequestInit): Promise<Response>
   body(req: any): Promise<Record<string, any>>
   raw(req: any, maxBytes: number): Promise<Buffer>
   query(req: any): Record<string, string>
@@ -331,14 +338,15 @@ export interface PluginContext extends ScopeFactory {
   readonly id: string
   readonly version: string
   readonly apiVersion: number
-  /** 插件自己的源码目录（只读；要写数据用 dataDir）。 */
+  /** 实例工作目录，data 子目录与 dataDir() 相同。 */
   readonly baseDir: string
+  readonly pluginDir: string
   /** 本插件的配置对象（活值）。 */
   readonly config: Record<string, any>
   /** 全局配置。 */
-  readonly root: { readonly config: Record<string, any>; read(): Record<string, any>; update(patch: any): unknown }
+  readonly root: { readonly config: Record<string, any>; update(patch: any): unknown }
   /** 保存本插件的配置。 */
-  updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>)): Record<string, any>
+  updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>), scope?: 'plugin' | 'root'): Record<string, any>
   /** 定时器随模块卸载自动回收（Cordis 的 effect 语义），不要用裸 setInterval。 */
   setInterval: (ms: number, fn: () => unknown, label?: string) => () => void
   setTimeout: (ms: number, fn: () => unknown) => () => void
@@ -378,21 +386,24 @@ export interface PluginContext extends ScopeFactory {
   /** 另一个模块是否在跑。 */
   has: (id: string) => boolean
   /** 这个 ID 是不是主人（支持多个主人 ID）。 */
+  accessOf(session: SessionLike): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
+  isOwner(session: SessionLike, options: { detail: true }): 'owner' | 'whitelisted' | 'blacklisted' | 'ordinary'
   isOwner(session: SessionLike): boolean
   isOwner(userId: string | number, platform: string, botId?: string): boolean
   /** 每轮回复前追加一段上下文。 */
   prompt: (fn: (args: any) => unknown) => () => void
   /** 追加到系统提示的规则行。 */
   rule: (fn: any) => () => void
-  sendTo: (target: Target, content: ElementSource, options?: ModuleSendOptions) => Promise<unknown>
   /** 出站治理面。 */
   proactive: { available: boolean; submit(input?: any): any; statusOf(id: any): any }
   /** 直接问一次模型（不进会话）。 */
   ask: (options: any) => Promise<any>
   /** 以人格跑一轮后台会话，返回正文；失败抛错。 */
-  think: (prompt: string, options?: ThinkOptions) => Promise<string>
+  think(bot: BotLike, channel: string | Pick<Target, 'type' | 'id'>, prompt: string, options?: ThinkOptions): Promise<string>
+  think(prompt: string, options?: ThinkOptions): Promise<string>
   /** 后台会话还在退避期就返回重试时间，否则 null。 */
-  thinkCooldown: (key?: string) => { retryAt: number; message?: string } | null
+  thinkCooldown(bot: BotLike, channel: string | Pick<Target, 'type' | 'id'>, key?: string): Promise<{ retryAt: number; message?: string } | null>
+  thinkCooldown(key?: string): { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
   chat: ChatFacade
   http: HttpHelpers
@@ -406,7 +417,9 @@ export interface PluginContext extends ScopeFactory {
   bots?: BotsAccessor
   /** 按 id 取机器人：`ctx.bot()` 默认、`ctx.bot('号')` 指定。 */
   bot?: BotAccessor
-  broadcast: (targets: Target[], content: ElementSource, options?: { timeoutMs?: number }) => Promise<BroadcastResult[]>
+  broadcast(bot: BotLike, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
+  /** @deprecated 仅供已发布的插件兼容。 */
+  broadcast(targets: Target[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
   /** 往模块总线发一个自定义事件（别的模块 `ctx.on(名字)` 能收到）。 */
   emit: (event: string, ...args: any[]) => void
   /** 事件：`dispose` 走卸载队列，其它自定义事件照常。 */

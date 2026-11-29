@@ -369,6 +369,13 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       return
     }
     if (req.method === 'GET' && await servePage(path, res)) return
+    if (req.method === 'POST' && path === '/_sandbox/delete') {
+      const body = await readBody(req)
+      const channel = selectedChannel(url)
+      if (!channel || typeof body.id !== 'string' || !body.id) return json(res, 400, { ok: false })
+      const result = apiResult('message.delete', { channel_id: channel, message_id: body.id })
+      return json(res, result ? 200 : 404, { ok: Boolean(result) })
+    }
     if (path === '/_sandbox/users') {
       if (req.method === 'GET') return json(res, 200, roster())
       if (req.method === 'POST') {

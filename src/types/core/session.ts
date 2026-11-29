@@ -64,9 +64,10 @@ export interface SessionLike {
   readonly timestamp: number
   readonly target: Target
   readonly platform: string
+  readonly isDirect: boolean
   readonly isPrivate: boolean
   /** 发回当前会话：群发群、私聊发私聊。可以多次调用，每次一条独立消息。 */
-  send(content: unknown, options?: SendOptions): Promise<unknown>
+  send(content: unknown, options?: SendOptions): Promise<string[]>
   /** 主动私聊指定用户，和当前会话在哪儿无关。 */
   sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
   /** 主动发到指定频道。 */

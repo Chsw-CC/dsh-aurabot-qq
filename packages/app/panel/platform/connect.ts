@@ -46,9 +46,13 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       for (const item of instances) {
         const instance = item.id ? instanceKey(adapter.id, String(item.id)) : adapter.id
         configured.add(instance)
-        if (rows.some(row => row.instance === instance)) continue
         const settings = record(item.config)
         const platform = String(settings.platform || base.platform || adapter.platforms.find(p => p !== '*') || '')
+        const existing = rows.find(row => row.instance === instance)
+        if (existing) {
+          if (!existing.platform) existing.platform = platform
+          continue
+        }
         rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
       }
     }
@@ -99,7 +103,8 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const botIds = new Set([instance, ...connections().filter(row => row.instance === instance).map(row => row.id)])
     const platforms = new Set(connections().filter(row => row.instance === instance).map(row => row.platform))
     const removedScope = (scope: { botId?: string; platform: string }) => scope.botId && botIds.has(scope.botId) && (scope.botId === instance || platforms.has(scope.platform))
-    setConfig({ ...cfg, modules, ext: { ...cfg.ext, [id]: settings },
+    const bots = { ...cfg.chatModels?.bots }; delete bots[instance]
+    setConfig({ ...cfg, modules, chatModels: { ...cfg.chatModels, bots }, ext: { ...cfg.ext, [id]: settings },
       ...(cfg.persona && { persona: { ...cfg.persona, bindings: (cfg.persona.bindings || []).filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
     await mods.sync()
@@ -195,8 +200,8 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (body.newAccount === true) {
       next.setupGuideDismissed = true
       if (setupModel) {
-        next.model = { ...next.model, provider: setupModel.provider, model: setupModel.model }
-        next.modelConfirmed = true
+        if (setupModel.model) next.chatModels.bots[key] = setupModel
+        else delete next.chatModels.bots[key]
       }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
       const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))

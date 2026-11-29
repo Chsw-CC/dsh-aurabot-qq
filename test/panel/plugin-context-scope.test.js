@@ -92,8 +92,8 @@ test('同 ID 的 Bot 按平台定位，指定实例缺失时广播不会改投�
   const { ctx } = contextWith(createBotsAccessor(registry))
   const target = { platform: 'discord', botId: '42', type: 'channel', id: 'channel' }
   assert.equal(ctx.bot('42'), undefined)
-  assert.equal(ctx.bot('42', 'discord'), discord)
-  assert.equal(ctx.platform('telegram').bots('42'), telegram)
+  assert.equal(ctx.bot('42', 'discord'), ctx.bots.get('42', 'discord'))
+  assert.equal(ctx.platform('telegram').bots('42').platform, 'telegram')
   assert.deepEqual((await ctx.broadcast([target, { ...target, botId: 'missing' }], 'hello')).map(result => result.ok), [true, false])
   assert.equal((await ctx.platform('telegram').broadcast([target], 'hello'))[0].ok, false)
   assert.equal(telegram.sends.length, 0)
@@ -123,11 +123,11 @@ test('多账号投递保留元素，拒绝无类型目标、离线账号与作�
   const { ctx } = contextWith(createBotsAccessor(registry))
   const target = { platform: 'matrix', botId: 'alice', type: 'channel', id: '!1:example' }
   const tree = [{ type: 'img', attrs: { src: 'fixture' } }]
-  await ctx.sendTo(target, tree)
+  assert.equal('sendTo' in ctx, false)
+  await ctx.bots.get('alice', 'matrix').sendMessage(target.id, tree)
   assert.deepEqual(active.sends, [['channel', '!1:example', tree]])
-  await assert.rejects(ctx.sendTo('private:1#qq/adapter-qq-onebot-v11', 'x'), /发送目标/)
-  await assert.rejects(ctx.sendTo({ ...target, botId: 'bob' }, 'x'), /没有可用/)
-  await assert.rejects(ctx.private().sendTo(target, 'x'), /作用域/)
+  await assert.rejects(ctx.bots.get('bob', 'matrix').sendMessage(target.id, 'x'), /没有可用/)
+  await assert.rejects(ctx.private().bots.get('alice', 'matrix').sendMessage(target.id, 'x'), /作用域/)
   assert.equal(active.sends.length, 1)
   assert.equal(offline.sends.length, 0)
 })

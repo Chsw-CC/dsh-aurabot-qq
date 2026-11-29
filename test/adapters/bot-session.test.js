@@ -135,3 +135,26 @@ test('元素树发出前会被序列化成 OneBot 消息段', async () => {
     { type: 'image', data: { file: 'http://x/y.png' } },
   ])
 })
+
+test('session.send 返回能撤回的 ID 数组，指令的发送回执不会作为内容再次返回', async () => {
+  const { Pipeline } = await import('../../src/core/pipeline/index.ts')
+  const { wrapAdapterBot } = await import('../../src/core/bot/instance/bot.ts')
+  const deleted = [], sent = []
+  const bot = wrapAdapterBot({ id: 'bot', platform: 'example', supports: () => true,
+    async sendMessage(id, text) { sent.push([id, text]); return [{ id: '32' }, { message_id: 33 }] },
+    async deleteMessage(channel, id) { deleted.push([channel, id]) },
+  }, { allowed: () => true, log() {} })
+  const session = new Session({ bot, type: 'group', channelId: 'private-looking', userId: 'member', content: '/demo' })
+  assert.equal(session.isDirect, false)
+  const pipe = new Pipeline()
+  pipe.command('demo', async () => {
+    const ids = await session.send('hello')
+    assert.deepEqual(ids, ['32','33'])
+    await bot.deleteMessage(session.channelId, ids)
+    return ids
+  })
+  const result = await pipe.dispatch(session)
+  assert.equal(result.value, undefined)
+  assert.deepEqual(sent, [['private-looking','hello']])
+  assert.deepEqual(deleted, [['private-looking','32'], ['private-looking','33']])
+})

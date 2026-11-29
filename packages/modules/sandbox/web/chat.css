@@ -65,3 +65,10 @@ blockquote strong { display:block; color:var(--accent) }
 .voice-player input { flex:1; min-width:28px; height:24px; min-height:24px; padding:0; accent-color:var(--accent) }
 .voice-player time { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap }
 .voice-player audio[hidden] { display:none }
+
+.message-menu { position:fixed; z-index:8; display:grid; min-width:142px; padding:5px; background:var(--ab-card); border:1px solid var(--line); border-radius:12px; box-shadow:0 5px 18px #0003 }
+.message-menu button { text-align:start; background:transparent; color:inherit; padding:7px 14px }
+.message-menu button:hover,.message-menu button:focus-visible { background:var(--ab-accent-wash); color:var(--accent) }
+.voice-player button::before { content:''; display:inline-block; border:6px solid transparent; border-right:0; border-left:10px solid currentColor; margin-left:2px }
+.voice-player button[data-playing=true]::before { width:4px; height:12px; border:solid currentColor; border-width:0 3px; margin:0 }
+#send button[type=submit] { width:auto; min-width:58px; padding-inline:12px; white-space:nowrap }

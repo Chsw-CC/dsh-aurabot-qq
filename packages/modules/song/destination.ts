@@ -23,6 +23,7 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
     ctx.bots.get(target.botId, target.platform) === bot && bot.supports('voice') &&
     (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) && permitted())
   if (!current()) return null
+  const send = (content) => target.type === 'private' ? bot.sendPrivateMessage(target.id, content) : bot.sendMessage(target.id, content)
   return {
     target, room: JSON.stringify([target.platform, target.botId, self, target.type, target.id]), current,
     async voice(file) {
@@ -35,10 +36,10 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
         if (!st.isFile() || !st.size || st.size > 32 * 1024 * 1024) throw Error('音频文件为空或超过 32 MB')
         const bytes = await fd.readFile()
         if (!current()) return false
-        return ctx.text.sent(await ctx.sendTo(target, ctx.h.voice('data:' + mime + ';base64,' + bytes.toString('base64'))))
+        return ctx.text.sent(await send(ctx.h.voice('data:' + mime + ';base64,' + bytes.toString('base64'))))
       } finally { await fd.close() }
     },
-    text: line => current() ? ctx.sendTo(target, line) : Promise.resolve(false),
+    text: line => current() ? send(line) : Promise.resolve(false),
   }
 }
 

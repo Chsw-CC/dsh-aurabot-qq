@@ -1,9 +1,16 @@
+import { roomKey } from '../../../../src/core/bot/room.ts'
 import { defaultModel, pickReasoningEffort } from '../../../../src/core/llm/index.ts'
 import { resolveChatModel } from '../../../../src/core/config/chat-model.ts'
 import { chatEffortFor } from '../../../../src/core/config/chat-effort.ts'
 
 export function createSessionModels({ dsh, getConfig, availableModels, hooks, controller, log }) {
-  function targetModel(chat) {
+  function targetModel(sessionChat) {
+    const target = sessionChat?.roomTarget
+    const chat = target ? {
+      ...sessionChat, chatId: roomKey(target), botId: target.botId, platform: target.platform,
+      kind: target.type === 'private' ? 'private' : 'group',
+      userId: target.type === 'private' ? target.id : '', groupId: target.type === 'private' ? '' : target.id,
+    } : sessionChat
     const cfg = getConfig()
     const t = defaultModel(dsh, cfg)
     let sel = t

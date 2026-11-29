@@ -1,10 +1,12 @@
+import { roomOf } from '../bot/room.ts'
+
 // 按聊天选模型：主人在面板 / 配置里指定「哪个私聊、哪个群、所有私聊、所有群」各用哪个模型。纯函数。
 //
 // 配置 cfg.chatModels：
 //   privateDefault / groupDefault：{ provider, model, reasoningEffort? }，空 = 不单独指定
 //   privates：{ QQ号: 选择 }   groups：{ 群号: 选择 }
 // 查找顺序（前一级没写或不可用就退到下一级）：
-//   这个私聊（QQ 号）> 这个群（群号）> 所有私聊 / 所有群默认 > 全局模型（面板「聊天用的模型」或 DSH 默认）
+//   这个私聊（QQ 号）> 这个群（群号）> 所有私聊 / 所有群默认 > 机器人实例 > 全局模型（面板「聊天用的模型」或 DSH 默认）
 // 只有主人能改这份配置（面板 / config.json）；聊天里的人说什么都不会换模型。
 
 export const CHAT_MODEL_EFFORTS = ['', 'low', 'high', 'max']
@@ -41,6 +43,7 @@ export function normalizeChatModels(raw) {
   return {
     privateDefault: normalizeSelection(r.privateDefault) || EMPTY(),
     groupDefault: normalizeSelection(r.groupDefault) || EMPTY(),
+    bots: Object.fromEntries(Object.entries(isObj(r.bots) ? r.bots : {}).map(([id, value]) => [id, normalizeSelection(value)]).filter(([, sel]) => sel)),
     privates: normalizeMap(r.privates),
     groups: normalizeMap(r.groups),
   }
@@ -49,9 +52,9 @@ export function normalizeChatModels(raw) {
 /**
  * 这个聊天该用哪个模型。
  * @param {object} cfg 插件配置
- * @param {{kind:string, userId?:string, groupId?:string}} chat
+ * @param {{kind:string, userId?:string, groupId?:string,botId?:string,chatId?:string}} chat
  * @param {{provider:string, model:string}[]|null} [available] DSH 里现有的模型；给了（且非空）就跳过已经不存在的
- * @returns {{provider:string, model:string, reasoningEffort:string, source:'private'|'group'|'privateDefault'|'groupDefault'}|null} null = 没有专门设置，用全局模型
+ * @returns {{provider:string, model:string, reasoningEffort:string, source:'private'|'group'|'privateDefault'|'groupDefault'|'bot'}|null} null = 没有专门设置，用全局模型
  */
 export function resolveChatModel(cfg, chat, available = null) {
   if (!chat) return null
@@ -60,6 +63,8 @@ export function resolveChatModel(cfg, chat, available = null) {
   let order = []
   if (chat.kind === 'private') order = [['private', c.privates[String(chat.userId ?? '')]], ['privateDefault', normalizeSelection(c.privateDefault)]]
   else if (chat.kind === 'group') order = [['group', c.groups[String(chat.groupId ?? '')]], ['groupDefault', normalizeSelection(c.groupDefault)]]
+  const botId = chat.botId || roomOf(chat.chatId)?.botId
+  if (botId) order.push(['bot', c.bots[botId]])
   for (const [source, sel] of order) if (ok(sel)) return { ...sel, source }
   return null
 }

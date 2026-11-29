@@ -17,6 +17,26 @@ export interface SendEvent {
 }
 
 type SendContext = Pick<SessionLike, 'bot' | 'platform' | 'target' | 'type' | 'channelId' | 'isPrivate'>
+// 频道 ID 与私聊用户 ID 在部分协议中不同；保留适配器最近提供的映射。
+const conversations = new WeakMap<BotLike, Map<string, Target | null>>()
+export function observeChannel(bot: BotLike, channel: string, target: Target) {
+  let rooms = conversations.get(bot)
+  if (!rooms) conversations.set(bot, rooms = new Map())
+  const old = rooms.get(channel)
+  rooms.delete(channel)
+  rooms.set(channel, old === undefined || old?.type === target.type && old.id === target.id ? { ...target } : null)
+  if (rooms.size > 4096) rooms.delete(rooms.keys().next().value)
+}
+export function knownChannel(bot: BotLike, id: string) { return conversations.get(bot)?.get(id) }
+
+const receipts = new WeakSet<string[]>()
+export function sentIds(result: unknown): string[] {
+  const ids = acknowledged(result) ? messageIds(result).flatMap(receipt => receipt.id ? [receipt.id] : []) : []
+  receipts.add(ids)
+  return ids
+}
+export function isSendReceipt(value: unknown) { return Array.isArray(value) && receipts.has(value) }
+
 const current = new AsyncLocalStorage<SendContext>()
 export function withSendTarget<T>(bot: BotLike, target: Target, send: () => T): T {
   return current.run({ bot, platform: target.platform, target, type: target.type,
@@ -31,7 +51,7 @@ export function acknowledged(result: unknown): boolean {
   return receipt.ok !== false && !receipt.simulated && !receipt.queued && !receipt.skipped && !receipt.cancelled
 }
 
-function messageIds(result: unknown): Array<{ id?: string; channelId?: string }> {
+export function messageIds(result: unknown): Array<{ id?: string; channelId?: string }> {
   if (Array.isArray(result)) return result.flatMap(messageIds)
   if (typeof result === 'string' || typeof result === 'number') return [{ id: String(result) }]
   if (!result || typeof result !== 'object') return []

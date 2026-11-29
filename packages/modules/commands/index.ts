@@ -9,15 +9,16 @@ import { BUILTIN, runBuiltin, SENSITIVE, type ChatRef } from './table.ts'
 
 export const name = '主人命令'
 
+export const reloadOnConfig = true
+
 export const version = '2.0.0'
 
 export const description = '主人可以在聊天中查看运行状态、调整回复方式和保存记忆。'
 
 export const usage = BUILTIN.map(item => '- `/' + item.name + '` · ' + item.description).join('\n')
 
-export const Config = Schema.object({
-  registerCommands: Schema.boolean().default(true).description('注册主人命令'),
-})
+export const Config = Schema.object(Object.fromEntries(BUILTIN.map(item =>
+  [item.name, Schema.boolean().default(true).description('/' + item.name + ' · ' + item.description)])))
 
 function chatOf(session: SessionLike): ChatRef {
   const kind = session.isPrivate ? 'private' : 'group'
@@ -36,6 +37,7 @@ export function apply(ctx: PluginContext) {
   const mutes = createMutes()
   ctx.provide('mutes', mutes)
   for (const item of BUILTIN) {
+    if (ctx.config?.[item.name] === false) continue
     const command = SENSITIVE.has(item.name) ? ctx.private().command(item.name + ' [arg:text]') : ctx.command(item.name + ' [arg:text]')
     command.alias(...item.aliases).description(item.description).authority(5).action(async ({ session, args }) => {
       const chat = chatOf(session as SessionLike)
@@ -43,7 +45,7 @@ export function apply(ctx: PluginContext) {
       const owner = ctx.isOwner(session as SessionLike)
       let reply
       try { reply = await runBuiltin(item.name, args, chat, {
-        getConfig: ctx.root.read,
+        getConfig: () => ctx.root.config,
         setConfig: (next) => ctx.root.update(next),
         mutes,
         chat: ctx.chat,

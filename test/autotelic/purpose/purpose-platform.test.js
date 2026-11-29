@@ -28,6 +28,11 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     speakUp: { reminderEnabled: true }, ext: { purpose: { enabled: true, minMaterials: 0 } } })
   const bots = targets.map(t => ({ platform: t.platform, id: t.botId, selfId: t.botId + '-login', status: 'online' }))
   const services = new Map(), sent = [], prompts = []
+  const sendPrivateMessage = async function(id, el) {
+    sent.push({ target: { platform: this.platform, botId: this.id, type: 'private', id }, text: el.attrs.content })
+    return { id: 'sent' }
+  }
+  for (const bot of bots) bot.sendPrivateMessage = sendPrivateMessage
   let tools, during, answer = '排练顺利吗？\n【目的】私人备忘'
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
@@ -39,7 +44,6 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     effect: fn => disposers.push(fn), logger: { info() {}, warn() {}, debug() {} },
     on() {}, prompt() {}, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
     llm: { generate: async prompt => { prompts.push(prompt); await during?.(); return answer } },
-    sendTo: async (target, el) => { sent.push({ target, text: el.attrs.content }); return { id: 'sent' } },
   }
   services.set('persona', { current: () => card })
   const rows = new Map()
@@ -64,7 +68,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal(timeline.read(bob, bots[0].selfId, card.id).messages.at(-1).text, sent[0].text)
 
   const alsoWork = { ...bob, botId: 'work-2' }
-  bots.push({ platform: bob.platform, id: alsoWork.botId, selfId: 'second-login', status: 'online' })
+  bots.push({ platform: bob.platform, id: alsoWork.botId, selfId: 'second-login', status: 'online', sendPrivateMessage })
   delete cfg.owners.find(owner => owner.platform === bob.platform).botId
   assert.deepEqual(purpose.targets(), [bob, alice, alsoWork])
   assert.equal((await purpose.fire()).outcome, 'select-owner')
