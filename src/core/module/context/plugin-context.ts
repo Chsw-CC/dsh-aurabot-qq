@@ -71,6 +71,7 @@ interface KernelApi {
   context: (fn: (args: any) => unknown) => () => void
   rule: (fn: any) => () => void
   pluginHome?: () => string
+  tempDir: (...parts: string[]) => string
   dataDir: (...parts: string[]) => string
   deliver?: (target: Target, content: ElementSource, transmit: () => Promise<unknown>, options?: ModuleSendOptions) => Promise<unknown>
   proactive: PluginContext['proactive']
@@ -205,6 +206,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('media', api.media)
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))
   value('text', api.text)
+  value('tempDir', (...parts: string[]) => api.tempDir(...parts))
   value('dataDir', (...parts: string[]) => api.dataDir(...parts))
 
   // 定时器随模块卸载自动回收（Cordis 的 effect 语义），不要用裸 setInterval

@@ -172,3 +172,31 @@ test('Windows 原地归档中断后使用同一个归档继续', { skip: process
   assert.equal(readFileSync(join(archive, 'config.json'), 'utf8'), '{}')
   assert.equal(readdirSync(dir).length, 0)
 })
+
+test('无备份重置清除本实例的数据和临时文件，不跟随插件目录联接', async t => {
+  const parent = mkdtempSync(join(tmpdir(), 'aurabot-purge-'))
+  const dir = join(parent, 'data')
+  mkdirSync(dir)
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = dir
+  t.after(() => {
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+    cleanupDir(parent)
+  })
+  const { symlinkSync } = await import('node:fs')
+  const { cacheDirectory } = await import('../../src/core/store/temp.ts')
+  const { scheduleReset, applyPendingReset } = await import('../../packages/app/backup/reset.ts')
+  const audio = join(cacheDirectory('voice'), 'sample.wav')
+  writeFileSync(audio, 'cache')
+  mkdirSync(join(parent, 'external'))
+  writeFileSync(join(parent, 'external', 'keep'), 'keep')
+  symlinkSync(join(parent, 'external'), join(dir, 'link'), 'junction')
+  writeFileSync(join(dir, 'config.json'), '{}')
+  scheduleReset(false)
+  applyPendingReset()
+  assert.deepEqual(readdirSync(dir), [])
+  assert.deepEqual(readdirSync(parent).sort(), ['data', 'external'])
+  assert.ok(existsSync(join(parent, 'external', 'keep')))
+  assert.equal(existsSync(audio), false)
+})

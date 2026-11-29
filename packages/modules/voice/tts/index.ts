@@ -13,7 +13,7 @@ import { buildWav } from '../../../../src/core/message/media/wav.ts'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { dataDir } from '../../../../src/core/store/index.ts'
+import { cacheDirectory } from '../../../../src/core/store/temp.ts'
 
 type RunOptions = Partial<Record<'timeoutMs' | 'input' | 'env', any>>
 type BreezeSynthOptions = Partial<Record<'url' | 'mode' | 'instruct' | 'spkId' | 'sampleRate' | 'textLang' | 'refAudio' | 'promptText' | 'promptLang' | 'key' | 'voiceId' | 'outputFormat' | 'model' | 'languageCode' | 'timeoutMs' | 'instructions' | 'guidanceScale' | 'urlTemplate' | 'method' | 'headers' | 'body' | 'accountKey' | 'keyOrigin' | 'apiKey' | 'voiceType' | 'resourceId' | 'speedRatio' | 'baseUrl' | 'speed' | 'pitch' | 'emotion', any>>
@@ -55,9 +55,11 @@ function run(cmd, args, { timeoutMs = 60000, input, env } : RunOptions = {}): Pr
   })
 }
 
+let nextSweep = 0
 function outDir() {
-  const d = dataDir('voice-cache')
-  mkdirSync(d, { recursive: true })
+  const d = cacheDirectory('voice')
+  if (Date.now() < nextSweep) return d
+  nextSweep = Date.now() + 3600_000
   // 顺手清掉一天前的旧文件
   try {
     for (const n of readdirSync(d)) {

@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
-import { dirname, join, relative } from 'node:path'
+import { resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { filesOf, SNAP, stampOfTarget } from './loader.ts'
+import { stampOfTarget } from './loader.ts'
 
 type Source = { dir: string; file: string; single?: boolean }
 
 export function createImporter(root: string) {
-  const prefix = pathToFileURL(root).href + '/'
+  const prefix = pathToFileURL(resolve(root) + sep).href
+  const versions = new Map<string, string>()
+  const host = randomUUID()
   let hooks: ReturnType<typeof registerHooks> | undefined
-  const roots = new Map<string, string>()
   let closed = false
   let pending = 0
 
@@ -18,17 +19,33 @@ export function createImporter(root: string) {
     hooks ??= registerHooks({
       resolve(specifier, context, next) {
         if (!context.parentURL?.startsWith(prefix)) return next(specifier, context)
+        const parent = new URL(context.parentURL)
+        const version = parent.searchParams.get('aurabot')
+        const directory = versions.get(version)
+        if (!directory) return next(specifier, context)
         if (specifier === '@aurabot/plugin-api') {
           const file = import.meta.url.endsWith('.ts') ? './public-api.ts' : './public-api.js'
           return next(new URL(file, import.meta.url).href, context)
         }
-        if (context.parentURL.includes('/' + SNAP + '/')
-          && specifier.startsWith('.') && specifier.endsWith('.js')) {
-          const js = new URL(specifier, context.parentURL)
+        if (specifier.startsWith('.') && specifier.endsWith('.js')) {
+          const js = new URL(specifier, parent)
           const ts = new URL(js.href.slice(0, -3) + '.ts')
-          if (!existsSync(fileURLToPath(js)) && existsSync(fileURLToPath(ts))) return next(ts.href, context)
+          if (!existsSync(fileURLToPath(js)) && existsSync(fileURLToPath(ts))) specifier = ts.href
         }
-        return next(specifier, context)
+        const result = next(specifier, context)
+        if (!result.url.startsWith(directory) || result.url.includes('/node_modules/')) return result
+        const url = new URL(result.url)
+        url.searchParams.set('aurabot', version)
+        return { ...result, url: url.href }
+      },
+      load(url, context, next) {
+        if (!url.startsWith(prefix) || !versions.has(new URL(url).searchParams.get('aurabot'))) return next(url, context)
+        const path = fileURLToPath(url)
+        if (path.endsWith('.ts')) {
+          return { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(path, 'utf8'), { mode: 'transform' }) }
+        }
+        if (path.endsWith('.js')) return next(url, { ...context, format: 'module' })
+        return next(url, context)
       },
     })
   }
@@ -36,47 +53,18 @@ export function createImporter(root: string) {
   async function importSource(source: Source) {
     enableResolution()
     const stamp = stampOfTarget(source)
-    if (source.single) return { mod: await import(pathToFileURL(source.file).href + '?v=' + stamp), stamp }
-
-    let parent = roots.get(source.dir)
-    if (!parent) {
-      const cache = join(source.dir, SNAP)
-      mkdirSync(cache, { recursive: true })
-      parent = mkdtempSync(join(cache, 'host-'))
-      roots.set(source.dir, parent)
-    }
-    const target = join(parent, stamp)
-    const entry = relative(source.dir, source.file)
-    const typescript = entry.endsWith('.ts')
-    if (!existsSync(target)) {
-      const stage = join(parent, randomUUID())
-      mkdirSync(stage, { recursive: true })
-      try {
-        for (const file of filesOf(source.dir)) {
-          const from = join(source.dir, file)
-          const to = join(stage, file)
-          mkdirSync(dirname(to), { recursive: true })
-          if (typescript && file.endsWith('.ts') && !file.endsWith('.d.ts')) {
-            writeFileSync(to, stripTypeScriptTypes(readFileSync(from, 'utf8'), { mode: 'transform' }))
-          } else copyFileSync(from, to)
-        }
-        const pkgFile = join(stage, 'package.json')
-        const pkg = existsSync(pkgFile) ? JSON.parse(readFileSync(pkgFile, 'utf8')) : {}
-        if (!pkg.type) writeFileSync(pkgFile, JSON.stringify({ ...pkg, type: 'module' }))
-        renameSync(stage, target)
-      } finally {
-        if (existsSync(stage)) rmSync(stage, { recursive: true, force: true })
-      }
-    }
-    const mod = await import(pathToFileURL(join(target, entry)).href)
-    return { mod, stamp }
+    const directory = pathToFileURL(resolve(source.dir) + sep).href
+    const version = host + ':' + directory + ':' + stamp
+    versions.set(version, directory)
+    const url = pathToFileURL(source.file)
+    url.searchParams.set('aurabot', version)
+    return { mod: await import(url.href), stamp }
   }
 
   function cleanup() {
     if (!closed || pending) return
     hooks?.deregister()
-    for (const dir of roots.values()) rmSync(dir, { recursive: true, force: true })
-    roots.clear()
+    versions.clear()
   }
 
   return {

@@ -8,7 +8,7 @@ import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-fi
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ bootId, resetError = '', restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
+export function registerConfigRoutes({ bootId, resetError = '', archiveSessions = async () => {}, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
 
   let restarting = false
@@ -23,7 +23,10 @@ export function registerConfigRoutes({ bootId, resetError = '', restart = undefi
       log.info('已取消数据重置')
     } else {
       if (body?.confirmation !== '重置全部数据') return { ok: false, message: '请输入完整确认文字' }
-      scheduleReset()
+      try {
+        await archiveSessions()
+        scheduleReset(body.backup !== false)
+      } catch (error) { return { ok: false, message: '重置前准备失败：' + error.message } }
       resetError = ''
       if (restart) {
         restarting = true

@@ -344,7 +344,7 @@ export default { id: 'multi', api: 1, setup(api) {
   await sleep(1100) // 文件修改时间按毫秒取整，隔开一点
   writeFileSync(join(d, 'lib', 'val.mjs'), "export const v = 'v2'")
   await until(async () => (await fake.call('/ext/multi/val')).json().v === 'v2-pkg-d1', 15000)
-  assert.ok(!existsSync(join(d, '.aurabot-cache', 'node_modules')), '依赖不拍进快照')
+  assert.ok(!existsSync(join(d, '.aurabot-cache')), '热加载无需在插件目录生成副本')
 })
 
 test('模拟测试：消息、命令、她的回复都走一遍模块，但不真发到 QQ；工具能直接调', async () => {

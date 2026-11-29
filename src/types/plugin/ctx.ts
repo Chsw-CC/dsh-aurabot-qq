@@ -429,6 +429,8 @@ export interface PluginContext extends ScopeFactory {
   on: (event: string, fn: (...args: any[]) => unknown) => () => void
   /** 这个模块专属的数据目录（自动建好）：`modules-data/<id>/`，多实例时按实例分开。 */
   dataDir: (...parts: string[]) => string
+  /** 本插件实例的系统临时目录，可再生成的缓存放在这里。 */
+  tempDir: (...parts: string[]) => string
   Schema?: unknown
   h?: ElementFactory
   readonly llm: LlmFacade

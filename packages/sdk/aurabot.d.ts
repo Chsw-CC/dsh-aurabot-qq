@@ -715,6 +715,8 @@ export interface Ctx {
   isOwner(userId: string | number, platform: string, botId?: string): boolean
   /** 本插件的数据目录（已建好）。 */
   dataDir(...parts: string[]): string
+  /** 本插件实例的系统临时目录，可再生成的缓存放在这里。 */
+  tempDir(...parts: string[]): string
 }
 
 /** 插件入口：使用具名导出。 */

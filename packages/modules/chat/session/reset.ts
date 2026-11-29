@@ -1,4 +1,4 @@
-import { mappedIds, rememberSessions, sameLogin, type SessionAccount } from './ownership.ts'
+import { archiveHarnessSession, mappedIds, rememberSessions, sameLogin, type SessionAccount } from './ownership.ts'
 import { roomKey, userOf } from '../../../../src/core/bot/room.ts'
 import { sessionKey } from '../context/context.ts'
 import { personaDataRoots } from '../../../../src/persona/personas.ts'
@@ -128,8 +128,7 @@ export function createSessionReset({
     const archived = new Set<string>()
     for (const [key, sid] of targets) {
       try {
-        const result = await reg.archiveSession(registered.get(key) || sid)
-        if (result === false || result?.ok === false) throw new Error(result?.message || '宿主拒绝归档')
+        await archiveHarnessSession(reg, registered.get(key) || sid)
         archived.add(key)
       } catch (error) {
         log.warn?.('Harness 会话 ' + sid + ' 归档失败：' + error.message)

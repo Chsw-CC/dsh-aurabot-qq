@@ -1,3 +1,4 @@
+import { cacheDirectory } from '../../store/temp.ts'
 import { compareVersions } from '../../runtime/update.ts'
 import { createHash } from 'node:crypto'
 import { roomKey } from '../../bot/room.ts'
@@ -146,13 +147,17 @@ export function createApi(deps: ApiDeps) {
         return bridgeActive() ? personaMemoryBridge : undefined
       },
     })
+    const suffix = rec.instance ? [id, 'instances', rec.instance] : [id]
+    const persistent = () => {
+      const path = dataDir('modules-data', ...suffix)
+      mkdirSync(path, { recursive: true })
+      return path
+    }
     let home: string
     const pluginHome = () => {
       if (home) return home
-      const suffix = rec.instance ? [id, 'instances', rec.instance] : [id]
-      const legacy = dataDir('modules-data', ...suffix)
+      const legacy = persistent()
       const root = dataDir('module-homes', ...suffix)
-      mkdirSync(legacy, { recursive: true })
       mkdirSync(root, { recursive: true })
       const link = (path: string, destination: string) => {
         if (!existsSync(path)) symlinkSync(destination, path, process.platform === 'win32' ? 'junction' : 'dir')
@@ -187,7 +192,8 @@ export function createApi(deps: ApiDeps) {
         return config.settings()
       }),
       pluginHome,
-      dataDir: (...parts) => join(pluginHome(), 'data', ...parts),
+      dataDir: (...parts) => join(persistent(), ...parts),
+      tempDir: (...parts) => join(cacheDirectory('plugins', ...suffix), ...parts),
       // ---- 别的模块和插件内部 ----
       use: (other) => exportsOf(other),
       lazy: (other) => lazyProxy(() => exportsOf(other)),

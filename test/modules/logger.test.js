@@ -19,6 +19,7 @@ test('日志归档在订阅期写入，重启续写且只清理自己的文件',
   logger.child('a').warn('first warning')
   logger.debug('hidden')
   off()
+  sink.flush()
   logger.warn('disabled')
   sink = archive()
   const stop = logger.onEntry(sink.write, { replayStartup: true })

@@ -108,7 +108,7 @@ const CONFIG_ONLY_SKIP = ['imagegen', 'stickers', 'video-out']
 // 记忆库在根目录（数据归属人格），其他人格的在 persona-data/<id>/，两处一样对待
 const memoryPrefix = (rel: string): string => rel.match(/^persona-data\/[^/]+\//)?.[0] || ''
 const memoryRel = (rel: string): string => rel.slice(memoryPrefix(rel).length)
-export const skipped = (rel: string): boolean => SKIP.some((s) => rel === s || rel.startsWith(s + '/')) || rel.split('/').includes('node_modules') || rel.endsWith('.tmp') || memoryRel(rel) === 'memory.sqlite-shm' || memoryRel(rel).startsWith('memory.sqlite.migrating')
+export const skipped = (rel: string): boolean => SKIP.some((s) => rel === s || rel.startsWith(s + '/')) || rel.split('/').some(part => part === 'node_modules' || part === '.aurabot-cache') || rel.endsWith('.tmp') || memoryRel(rel) === 'memory.sqlite-shm' || memoryRel(rel).startsWith('memory.sqlite.migrating')
 
 // 旧版生活推进的暂存可能仍在数据目录。只在导出时排除，历史归档仍可导入。
 const LIFE_UUID = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}'

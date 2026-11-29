@@ -50,7 +50,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
     server, ready,
     async dispose() {
       disposed = true
-      try { await adapter?.dispose() } finally { await server.close() }
+      await Promise.all([server.close(), adapter?.dispose()])
     },
   }
 }

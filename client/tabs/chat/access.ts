@@ -237,13 +237,14 @@ function ResetData({ toast }) {
   const [pending, setPending] = useState(false)
   const [restarting, setRestarting] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [backup, setBackup] = useState(true)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => { get('/data/reset').then(r => setPending(Boolean(r.pending))).catch(() => toast('读取数据重置状态失败', 'err')) }, [])
   const submit = async cancel => {
     setBusy(true)
     try {
-      const r = await post('/data/reset', cancel ? { cancel: true } : { confirmation: pending ? '重置全部数据' : text })
+      const r = await post('/data/reset', cancel ? { cancel: true } : { backup, confirmation: pending ? '重置全部数据' : text })
       if (!r.ok) return toast(r.message, 'err')
       setPending(r.pending); setConfirming(false); setText('')
       if (r.restarting) {
@@ -254,9 +255,10 @@ function ResetData({ toast }) {
       toast(r.restarting ? '正在重置并重新加载 AuraBot' : r.pending ? '已预约重置，等待宿主重新加载插件' : '已取消重置', 'ok')
     } catch { toast('重置请求失败，请刷新后查看状态', 'err') } finally { setBusy(false) }
   }
-  return h(Card, { title: '重置全部数据', desc: '确认后归档现有数据并自动重新加载 AuraBot。账号、配置、市场插件和聊天记录将恢复到初始状态。' },
+  return h(Card, { title: '重置全部数据', desc: '清除账号、配置、市场插件和聊天记录，归档关联的 Harness 会话，然后自动重新加载 AuraBot。' },
     restarting ? h('p', { role:'status' }, '正在重新加载，完成后将返回概览…') : pending ? h(Row, { label: '有一条待执行的重置请求' }, h(Btn, { disabled: busy, onClick: () => submit(false) }, '重置并重新加载'), h(Btn, { disabled: busy, onClick: () => submit(true) }, '取消重置'))
       : confirming ? h(Row, { label: '输入「重置全部数据」以确认' },
+        h('label', null, h('input', { type: 'checkbox', checked: backup, onChange: e => setBackup(e.target.checked) }), '保留重置前的数据备份'),
         h('input', { className: 'ab-input', autoFocus: true, 'aria-label': '重置确认文字', value: text, onChange: e => setText(e.target.value) }),
         h(Btn, { kind: 'ghost', onClick: () => { setConfirming(false); setText('') } }, '取消'),
         h(Btn, { kind: 'danger', disabled: busy || text !== '重置全部数据', onClick: () => submit(false) }, '确认重置'))

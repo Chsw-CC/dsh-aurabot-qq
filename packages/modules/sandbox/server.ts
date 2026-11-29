@@ -617,8 +617,8 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       const current = server
       server = null
       current.closeAllConnections?.()
-      await new Promise<void>((resolve) => current.close(() => resolve()))
       history.close()
+      await new Promise<void>((resolve) => current.close(() => resolve()))
     },
   }
 }

@@ -134,7 +134,8 @@ export function apply(ctx: Context) {
 | `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |
 | `ctx.text.clean / isSilence / sent` | 模型输出进平台前的清洗 |
 | `ctx.media.download / inspect` | 下载并识别媒体 |
-| `ctx.dataDir(...parts)` | 本插件数据目录（已建好） |
+| `ctx.dataDir(...parts)` | 当前实例的持久数据目录（已建好） |
+| `ctx.tempDir(...parts)` | 当前实例的系统临时目录（已建好）。缓存可以被系统清理，插件应限制容量并处理缓存未命中。 |
 | `ctx.harness` | DeepSeek Harness 原生 ctx |
 
 ## 目标与房间

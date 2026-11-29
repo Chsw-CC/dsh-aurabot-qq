@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { migrateSessionTitles } from '../../packages/modules/chat/session/ownership.ts'
+import { archiveMappedSessions, migrateSessionTitles } from '../../packages/modules/chat/session/ownership.ts'
 import { createSessionReset } from '../../packages/modules/chat/session/reset.ts'
 import { createSessionStore } from '../../packages/modules/chat/store/sessions.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -104,4 +104,19 @@ test('旧标题按原房间的平台迁移，无法确认归属的后台任务�
   }
   await migrateSessionTitles(dsh, getConfig, console)
   assert.deepEqual(titles, { 'session-satori': 'satori 私聊 · Alice', 'session-sandbox': 'sandbox 私聊 · Alice', 'session-background': '后台 · 搜索' })
+})
+
+test('全局重置前归档各人格登记的 Harness 会话，并核对宿主回执', async t => {
+  const { store, getConfig } = createTestStore(t)
+  store.saveMap({ chats: { 'system:legacy': { sessionId: 'background' } } })
+  store.saveMap({ chats: {}, bindings: { old: { sessionId: 'old' } } }, 'another')
+  const registry = {
+    list: () => [{ sessionIds: ['session-background', 'session-old', 'unrelated'] }],
+    archivedSessionIds: [],
+    archiveSession() {},
+  }
+  await assert.rejects(archiveMappedSessions(registry, getConfig), /尚未确认/)
+  registry.archiveSession = sid => registry.archivedSessionIds.push(sid)
+  await archiveMappedSessions(registry, getConfig)
+  assert.deepEqual(registry.archivedSessionIds, ['session-background', 'session-old'])
 })
