@@ -38,9 +38,9 @@ function setup(t, { patch = {}, brain = async () => '收到', hooks = {} } = {})
   return { cfg, fake, hub, calls, logs }
 }
 
-test('三种模式复用白名单；恢复接话默认、旧加白操作不解除仅模块限制', () => {
+test('群默认响应；明确关闭和仅模块独立于全局名单', () => {
   let cfg = normalize({ allow: { groups: [H] }, group: { overrides: { [G]: { engagedEnabled: false } } } })
-  assert.equal(groupResponseMode(cfg, H), 'chat'); assert.equal(groupResponseMode(cfg, G), 'off')
+  assert.equal(groupResponseMode(cfg, H), 'chat'); assert.equal(groupResponseMode(cfg, G), 'chat')
   const old = structuredClone(cfg)
   cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'modules' }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'modules')
@@ -51,7 +51,7 @@ test('三种模式复用白名单；恢复接话默认、旧加白操作不解�
   assert.equal(groupResponseMode(cfg, G), 'off')
   const add = planWhitelist(cfg, { action: 'add', kind: 'group', id: G })
   cfg = { ...cfg, allow: { ...cfg.allow, groups: add.next } }
-  assert.match(add.message, /仍为仅模块/); assert.equal(groupResponseMode(cfg, G), 'modules')
+  assert.match(add.message, /仍为仅模块/); assert.equal(groupResponseMode(cfg, G), 'off')
   assert.equal(readSettings(cfg, G, 'qq').state.can_reply_by_settings, false)
   cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'chat' }, 'qq').next
   assert.equal(groupResponseMode(cfg, G), 'chat'); assert.equal(groupResponseMode(cfg, H), 'chat')
@@ -82,7 +82,7 @@ test('仅模块：普通消息、@、引用、唤醒词和戳一戳不进入 AI�
 
 test('未加白群仍不调用消息模块；仅模块不会绕过白名单', async t => {
   let count = 0
-  const s = setup(t, { patch: { allow: { groups: [H] } }, hooks: { message: () => { count++; return true } } })
+  const s = setup(t, { patch: { inboundAccess: {limitGroups:true, groups:[{platform:'*',id:H}]}, allow: { groups: [H] } }, hooks: { message: () => { count++; return true } } })
   await s.hub.onMessage(event('#表情列表', G, [at])); assert.equal(count, 0); assert.equal(s.fake.turns.length, 0)
 })
 

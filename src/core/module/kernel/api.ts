@@ -172,7 +172,15 @@ export function createApi(deps: ApiDeps) {
       core: scopedCore,
       dsh: ctx,
       // ---- 往插件里加东西 ----
-      tool: (builder) => { rec.tools.push(builder); return () => remove(rec.tools, builder) },
+      tool: (builder, names?: readonly string[]) => {
+        if (names && (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))
+          throw new Error('工具名称声明需要非空字符串数组')
+        // 各次注册独立，两个实例共用同一工厂时可以分别卸载。
+        const registration = Object.assign(where => typeof builder === 'function' ? builder(where) : builder,
+          { declaredNames: names ? [...names] : undefined })
+        rec.tools.push(registration)
+        return () => remove(rec.tools, registration)
+      },
       defineTool,
       context: (fn) => { rec.contexts.push(fn); return () => remove(rec.contexts, fn) },
       rule: (fn) => { rec.rules.push(fn); return () => remove(rec.rules, fn) },

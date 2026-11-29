@@ -62,7 +62,7 @@ test('单群独立覆盖，移除后跟随；不破坏其他单群设置', () =>
 
 test('旁听名单默认空，群号归一化；不增加聊天权限', () => {
   assert.deepEqual(normalize({}).memory.passiveGroups, [])
-  const cfg = normalize({ enabled: true, memory: { passiveGroups: `${G}, ${G}\nabc\n40000004` } })
+  const cfg = normalize({ enabled: true, inboundAccess: {limitGroups: true}, memory: { passiveGroups: `${G}, ${G}\nabc\n40000004` } })
   assert.deepEqual(cfg.memory.passiveGroups, [G, 'abc', '40000004'])
   const msg = { kind: 'group', groupId: G, userId: U }
   assert.equal(shouldObserveGroup(cfg, msg), true)
@@ -74,6 +74,7 @@ function setup(t, patch = {}) {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-passive-'))
   process.env.AURABOT_DATA_DIR = root
   const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '10000001' }],
+    inboundAccess: {limitGroups: true, limitPrivate:true, groups: (patch.allow?.groups || []).map(id => ({platform:'*', id}))},
     workspaceDir: join(root, 'workspace'), merge: { enabled: false }, titleFilter: { enabled: false },
     group: { proactiveEnabled: false, engagedEnabled: false },
     memory: { enabled: true, passiveGroups: [G] }, ...patch })

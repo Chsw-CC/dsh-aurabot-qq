@@ -342,6 +342,7 @@ type Replace<T, U> = Omit<T, keyof U> & U
 
 /** 群聊策略：DEFAULTS 的形状 + normalize 派生/兼容的字段。 */
 type GroupConfig = Replace<typeof DEFAULTS.group, {
+  disabledGroups?: string[]
   moduleOnlyGroups?: string[]
   crossRead?: 'off' | 'group' | 'private'
   /** 旧版的对外静默窗口（单个字符串），载入时删掉。 */

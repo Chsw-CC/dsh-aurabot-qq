@@ -41,7 +41,7 @@ export function isOwnerOf(cfg: { owners?: Owner[] }, source: OwnerSession | stri
   const user = identifier(session?.userId ?? source)
   const bot = session?.bot?.id ?? botId
   if (!origin || !user) return false
-  return Boolean((bot && sandboxAccount(origin, bot)) || cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
+  return Boolean((user === 'admin' && bot && sandboxAccount(origin, bot)) || cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
 }
 
 type OwnerBot = { platform: string; id: string; status?: string }

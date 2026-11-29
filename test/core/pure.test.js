@@ -57,7 +57,7 @@ test('回复按行拆成多条气泡；列表、代码、长文不拆；最多 5
 })
 
 const base = (o) => ({
-  policy: policyFor({}, {}, 1),
+  policy: policyFor({ wakeWords: ['肥鱼'] }, {}, 1),
   mentioned: false,
   repliedToBot: false,
   text: '今天吃什么',
@@ -220,6 +220,8 @@ test('imageSize 读 PNG 宽高', () => {
 const cfg = { owners: [{ platform: 'qq', userId: '10000001' }], ownerLevel: 'full', allow: { private: ['10000001'], groups: ['555'] } }
 
 test('白名单', () => {
+  const cfg = { inboundAccess: {limitGroups:true, limitPrivate:true, groups:[{platform:'*',id:'555'}],
+    privateUsers:[{platform:'*',id:'10000001'}], blockedUsers:[]} }
   assert.equal(checkAllowed(cfg, { kind: 'private', userId: '10000001' }).allowed, true)
   assert.equal(checkAllowed(cfg, { kind: 'private', userId: '999' }).allowed, false)
   assert.equal(checkAllowed(cfg, { kind: 'group', groupId: '555', userId: '1' }).allowed, true)

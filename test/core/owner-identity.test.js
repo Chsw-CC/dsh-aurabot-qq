@@ -47,9 +47,10 @@ test('主人按平台与实例区分，面板换主人保留其他平台与限�
   assert.equal(ownerId(loadConfig()), '')
 })
 
-test('只有宿主登记的沙盒机器人给所有参与者主人权限', t => {
+test('只有宿主登记的沙盒机器人给 Admin 主人权限', t => {
   t.after(setOwnerBots(() => [], (platform, bot) => platform === 'sandbox' && bot === 'local'))
-  assert.equal(isOwnerOf({}, 'visitor', 'sandbox', 'local'), true)
+  assert.equal(isOwnerOf({}, 'admin', 'sandbox', 'local'), true)
+  assert.equal(isOwnerOf({}, 'visitor', 'sandbox', 'local'), false)
   assert.equal(isOwnerOf({}, 'visitor', 'external', 'local'), false)
   assert.equal(isOwnerOf({}, 'visitor', 'sandbox', 'other'), false)
 })

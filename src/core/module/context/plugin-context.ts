@@ -58,7 +58,7 @@ interface KernelApi {
   has: (id: string) => boolean
   isOwner: PluginContext['isOwner']
   defineTool: (spec: any) => any
-  tool: (builder: any) => () => void
+  tool: (builder: any, names?: readonly string[]) => () => void
   on: (event: string, fn: (...args: any[]) => unknown) => () => void
   emit: (event: string, ...args: any[]) => void
   every: (ms: number, fn: () => unknown, label?: string) => () => void
@@ -271,7 +271,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
 
   value('commands', (session?: unknown) => pipeline?.list?.(session as any) ?? [])
 
-  value('tool', (builder: unknown) => api.tool(builder))
+  value('tool', (builder: unknown, names?: readonly string[]) => api.tool(builder, names))
 
   const registerRoute = (
     method: HttpMethod,

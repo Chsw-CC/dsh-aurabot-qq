@@ -4,6 +4,7 @@ import { validPortRange, portDefaults } from './ports.ts'
 import crypto from 'node:crypto'
 import { openHistory, PAGE_SIZE } from './history.ts'
 import { archiveMedia, mediaType } from './media.ts'
+import { toText } from '../../../src/core/message/element/element.ts'
 import { fromSatori } from '../../../src/core/message/satori/satori.ts'
 import { servePage } from './page.ts'
 import type { SandboxMessage } from './protocol.ts'
@@ -13,6 +14,7 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_MESSAGES = 300
 
 export interface SandboxServerOptions {
+  commands?: (actor: { userId: string; channelId: string; type: 'group' | 'private' }) => { name: string; description?: string }[]
   database?: string
   host?: string
   port?: number
@@ -128,8 +130,8 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const selfId = String(options.selfId || 'sandbox-bot')
   const selfName = String(options.selfName || '沙盒机器人')
   const platform = String(options.platform || 'sandbox')
-  const defaultUserId = String(options.defaultUserId || 'sandbox-user')
-  const defaultUserName = String(options.defaultUserName || '沙盒用户')
+  const defaultUserId = String(options.defaultUserId || 'admin')
+  const defaultUserName = String(options.defaultUserName || 'Admin')
   const log = options.log || (() => {})
 
   let history: ReturnType<typeof openHistory>
@@ -158,7 +160,20 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   let closing = false
 
   function browserMessage(message: SandboxMessage) {
-    return message.direction === 'out' || message.rich ? { ...message, elements: fromSatori(message.content) } : message
+    if (message.direction !== 'out' && !message.rich) return message
+    const elements = fromSatori(message.content)
+    for (const node of elements) {
+      if (node.type === 'at') node.attrs.name ||= users.get(String(node.attrs.id))?.name
+      if (node.type !== 'quote') continue
+      const original = history.get(message.channelId, String(node.attrs.id))
+      if (!original) continue
+      node.attrs.name = original.userName
+      const preview = original.rich || original.direction === 'out'
+        ? fromSatori(original.content).map(e => e.type === 'at' ? '@' + (String(e.attrs.id) === selfId ? selfName : users.get(String(e.attrs.id))?.name || e.attrs.id) : toText(e)).join('')
+        : original.content
+      node.attrs.preview = preview.slice(0, 140) || '附件'
+    }
+    return { ...message, elements }
   }
 
   function browserPage(before = '', channel = '') {
@@ -202,11 +217,12 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
 
   const users = new Map<string, { id: string; name: string }>()
   const userOf = (id: string, name?: string) => {
-    const uid = String(id || 'sandbox-user')
-    if (!users.has(uid)) users.set(uid, { id: uid, name: String(name || `沙盒用户${users.size + 1}`) })
-    const user = users.get(uid)!
-    if (name) user.name = String(name)
+    const uid = String(id || defaultUserId)
+    const existing = users.get(uid)
+    if (existing && (!name || name === existing.name)) return existing
+    const user = { id: uid, name: String(name || '沙盒用户' + (users.size + 1)) }
     history.saveUser(user)
+    users.set(uid, user)
     return user
   }
 
@@ -305,9 +321,20 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     }
   }
 
+  const names = ['Andy', 'Bob', 'Sandy', 'Alice', 'Ben', 'Emma', 'Jack', 'Lily', 'Max', 'Zoe']
+  const guestId = (name: string) => 'guest-' + name.toLowerCase()
+  const roster = () => [userOf(defaultUserId, defaultUserName), ...names.flatMap(name => users.get(guestId(name)) ?? [])]
+  function actorOf(url: URL) {
+    const id = url.searchParams.get('userId')
+    if (!id || id === defaultUserId) return userOf(defaultUserId, defaultUserName)
+    const actor = users.get(id)
+    if (!actor) throw new RequestError(404, '找不到沙盒用户')
+    return actor
+  }
+
   function selectedChannel(url: URL) {
     switch (url.searchParams.get('kind')) {
-      case 'private': return directChannel(userOf(defaultUserId)).id
+      case 'private': return directChannel(actorOf(url)).id
       case 'group': return 'sandbox-1'
       default: return ''
     }
@@ -342,6 +369,19 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       return
     }
     if (req.method === 'GET' && await servePage(path, res)) return
+    if (path === '/_sandbox/users') {
+      if (req.method === 'GET') return json(res, 200, roster())
+      if (req.method === 'POST') {
+        const available = names.filter(name => !users.has(guestId(name)))
+        if (!available.length) return json(res, 409, { message: '已添加全部 10 位用户' })
+        const name = available[crypto.randomInt(available.length)]
+        return json(res, 201, userOf(guestId(name), name))
+      }
+    }
+    if (req.method === 'GET' && path === '/_sandbox/commands') {
+      const actor = actorOf(url)
+      return json(res, 200, options.commands?.({ userId: actor.id, channelId: selectedChannel(url), type: url.searchParams.get('kind') === 'private' ? 'private' : 'group' }) ?? [])
+    }
     if (req.method === 'GET' && path === '/_sandbox/history') {
       return json(res, 200, browserPage(url.searchParams.get('before') || '', selectedChannel(url)))
     }
@@ -386,11 +426,20 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         uploads.forEach((f, index) => media.push(storeFile(f, Boolean(image && index === 0 && body.sticker))))
       } catch { return json(res, 400, { ok: false, message: '无效的附件' }) }
       if (!text && !media.length) return json(res, 400, { ok: false, message: '消息不能为空' })
-      const mention = body.mention === selfId && body.kind !== 'private'
-      const parts = mention ? text.split('@' + selfName) : [text]
-      const content = parts.map(part => part ? '<text>' + escapeXml(part) + '</text>' : '').join('<at id="' + escapeXml(selfId).replaceAll('"','&quot;') + '"/>')
       const kind = body.kind === 'private' ? 'private' : 'group'
-      const user = userOf(String(body.userId || defaultUserId), String(body.userName || defaultUserName))
+      const id = String(body.userId || defaultUserId)
+      const user = userOf(id, id === defaultUserId ? defaultUserName : body.userName || users.get(id)?.name)
+      const mentions = new Map([...roster(), botUser].map(u => [u.name, u.id]))
+      let mention = false
+      const spellings = [...mentions.keys()].sort((a,b) => b.length - a.length)
+        .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      const pattern = new RegExp('(@(?:' + spellings.join('|') + '))(?![a-zA-Z0-9_-])', 'gu')
+      const content = text.split(pattern).map(part => {
+        const target = part.startsWith('@') && mentions.get(part.slice(1))
+        if (!target) return part ? '<text>' + escapeXml(part) + '</text>' : ''
+        mention = true
+        return '<at id="' + escapeXml(target).replaceAll('"', '&quot;') + '"/>'
+      }).join('')
       const channelId = kind === 'private' ? directChannel(user).id : String(body.channelId || 'sandbox-1')
       if (kind === 'group' && channels.get(channelId)?.type === 1) return json(res, 400, { ok: false, message: '此标识用于沙盒私聊，请另选群标识' })
       if (!channels.has(channelId)) {
@@ -407,7 +456,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         channelName: channels.get(channelId)!.name, kind,
         userId: user.id,
         userName: user.name,
-        rich: Boolean(media.length || mention), content: media.length || mention ? content + media.map(part => part.preview).join('') : text,
+        rich: Boolean(media.length || mention || quoted), content: media.length || mention || quoted ? (quoted ? '<quote id="' + quoted.id + '"/>' : '') + content + media.map(part => part.preview).join('') : text,
         direction: 'in',
       }
       remember(message)

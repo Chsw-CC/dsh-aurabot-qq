@@ -1,5 +1,7 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { AdapterHandle } from '../../../src/types/adapter/adapter.ts'
+import { Session } from '../../../src/core/pipeline/session.ts'
+import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
 import { consoleNetwork } from '../../../src/core/config/listen.ts'
 import { satoriAdapter } from '../../adapters/index.ts'
 import { createSandboxServer, type SandboxServerOptions } from './server.ts'
@@ -12,7 +14,17 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = 'sandbox'
-  const server = createSandboxServer({ ...settings, database: ctx.dataDir('chat.sqlite'), platform, ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
+  const server = createSandboxServer({ ...settings, database: ctx.dataDir('chat.sqlite'), platform, defaultUserId: 'admin', defaultUserName: 'Admin',
+    commands(actor) {
+      const bot = adapter?.bot
+      if (!bot || !acceptsInbound(ctx.root.config.inboundAccess, bot, actor)) return []
+      const authority = ctx.services.get('session-authority')?.read({ platform, botId: bot.id }, actor)
+      if (!authority) return []
+      const session = new Session({ ...actor, bot, content: '', authority })
+      return ctx.commands(session).flatMap(({ name, aliases, description }) =>
+        [...new Set([name, ...(aliases || [])])].map(name => ({ name, description })))
+    },
+    ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''

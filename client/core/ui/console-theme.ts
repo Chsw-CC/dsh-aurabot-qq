@@ -419,4 +419,9 @@ ${appearanceCss}
 @media(prefers-reduced-motion:reduce){
   .ab-root *,.ab-root *::before,.ab-root *::after,.ab-drawer::backdrop{animation:none!important;transition:none!important}
 }
+
+.ab-root:has(.ab-sandbox-frame) { overflow:hidden; padding-bottom:0 }
+.ab-root:has(.ab-sandbox-frame) .ab-wrap { height:100%; min-height:0; box-sizing:border-box }
+.ab-root:has(.ab-sandbox-frame) .ab-content { flex:1; min-height:0; overflow:hidden; padding-bottom:8px }
+.ab-root:has(.ab-sandbox-frame) .ab-view { flex:1 1 0; min-height:0 }
 `

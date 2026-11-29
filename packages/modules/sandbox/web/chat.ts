@@ -16,10 +16,22 @@ const log = document.querySelector<HTMLElement>('#log')!
 const form = document.querySelector<HTMLFormElement>('#send')!
 const input = form.querySelector<HTMLInputElement>('#text')!
 const kind = document.querySelector<HTMLSelectElement>('#kind')!
-const nick = document.querySelector<HTMLInputElement>('#name')!
+const actor = document.querySelector<HTMLSelectElement>('#actor')!
+const addUser = document.querySelector<HTMLButtonElement>('#add-user')!
+const suggestions = document.querySelector<HTMLElement>('#suggestions')!
+const reply = document.querySelector<HTMLElement>('#reply')!
+let quoteId = ''
+function setQuote(id = '', summary = '') {
+  quoteId = id
+  reply.hidden = !id
+  reply.querySelector('span')!.textContent = summary
+}
+reply.querySelector('button')!.onclick = () => setQuote()
+function query() { return new URLSearchParams({kind: kind.value, userId: actor.value}).toString() }
+
 const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!
 const status = document.querySelector<HTMLElement>('#status')!
-const endpoint = document.querySelector<HTMLElement>('#endpoint')!
+
 const rows = new Map<string, HTMLElement>()
 
 const picker = document.querySelector<HTMLInputElement>('#files')!
@@ -29,7 +41,7 @@ let self = { id: '', name: '' }
 let files: File[] = []
 let previews: string[] = []
 let cursor = -1, draft = ''
-const historyKey = () => 'aurabot.sandbox.history.' + kind.value
+const historyKey = () => 'aurabot.sandbox.history.' + query()
 function history(): string[] {
   try { const items = JSON.parse(localStorage.getItem(historyKey()) || '[]'); return Array.isArray(items) ? items : [] } catch { return [] }
 }
@@ -60,24 +72,90 @@ input.onpaste = e => {
 }
 const suggest = () => { mention.hidden = kind.value !== 'group' || !self.id || !/@[^\s@]*$/.test(input.value.slice(0, input.selectionStart ?? 0)); mention.textContent = '@' + self.name }
 mention.onclick = () => { const at = input.selectionStart ?? input.value.length; input.setRangeText('@' + self.name + ' ', input.value.lastIndexOf('@', at - 1), at, 'end'); mention.hidden = true; input.focus() }
-input.oninput = () => { cursor = -1; suggest() }
+let commandRequest = 0
+let catalog: { name: string; description?: string }[] = []
+async function showCommands() {
+  const version = ++commandRequest
+  const match = /^\/([^\s]*)$/.exec(input.value)
+  const load = suggestions.hidden
+  suggestions.hidden = !match
+  suggestions.replaceChildren()
+  if (!match) return
+  try {
+    if (load || !catalog.length) {
+      const res = await fetch('/_sandbox/commands?' + query())
+      if (!res.ok) throw Error()
+      const data = await res.json()
+      if (version !== commandRequest) return
+      catalog = data
+    }
+    const items = catalog.filter(c => c.name.toLowerCase().includes(match[1].toLowerCase()))
+    for (const c of items) {
+      const option = document.createElement('button')
+      option.type = 'button'
+      option.textContent = '/' + c.name + (c.description ? ' · ' + c.description : '')
+      option.onclick = () => { input.value = '/' + c.name + ' '; suggestions.hidden = true; input.focus() }
+      suggestions.append(option)
+    }
+    if (!items.length) suggestions.textContent = '当前没有匹配的指令'
+  } catch { if (version === commandRequest) suggestions.textContent = '指令加载失败，请重新输入 /' }
+}
+input.oninput = () => { cursor = -1; suggest(); void showCommands() }
 try { if (sessionStorage.getItem('aurabot.sandbox.room') === 'private') kind.value = 'private' } catch {}
 kind.onchange = () => {
   try { sessionStorage.setItem('aurabot.sandbox.room', kind.value) } catch {}
   cursor = -1
+  setQuote(); suggestions.hidden = true; commandRequest++; catalog = []
   suggest()
   connect()
 }
 input.onkeydown = e => {
   if (e.isComposing) return
   if (!mention.hidden && ['Tab','Enter'].includes(e.key)) { e.preventDefault(); mention.click(); return }
-  if (e.key === 'Escape') { mention.hidden = true; return }
+  if (['Tab','ArrowDown'].includes(e.key) && !suggestions.hidden && suggestions.firstElementChild) { e.preventDefault(); (suggestions.firstElementChild as HTMLElement).focus(); return }
+  if (e.key === 'Escape') { mention.hidden = true; suggestions.hidden = true; commandRequest++; return }
   if (!['ArrowUp','ArrowDown'].includes(e.key)) return
   const items = history(); if (!items.length || cursor < 0 && e.key === 'ArrowDown') return
   e.preventDefault(); if (cursor < 0) { draft = input.value; cursor = items.length }
   cursor = Math.max(0, Math.min(items.length, cursor + (e.key === 'ArrowUp' ? -1 : 1)))
-  input.value = cursor === items.length ? draft : items[cursor]; suggest()
+  input.value = cursor === items.length ? draft : items[cursor]; suggest(); void showCommands()
 }
+suggestions.onkeydown = event => {
+  const options = Array.from(suggestions.querySelectorAll('button'))
+  const index = options.indexOf(document.activeElement as HTMLButtonElement)
+  if (event.key === 'Escape') { suggestions.hidden = true; input.focus(); return }
+  if (!options.length || !['ArrowUp', 'ArrowDown'].includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'ArrowUp' && index <= 0) input.focus()
+  else options[Math.min(options.length - 1, index + (event.key === 'ArrowUp' ? -1 : 1))].focus()
+}
+
+function voicePlayer(audio: HTMLAudioElement, fallback: HTMLAnchorElement) {
+  const player = document.createElement('div')
+  player.className = 'voice-player'
+  const play = document.createElement('button')
+  play.type = 'button'; play.textContent = '▶'; play.setAttribute('aria-label', '播放语音')
+  const seek = document.createElement('input')
+  seek.type = 'range'; seek.min = '0'; seek.max = '0'; seek.step = '0.1'; seek.value = '0'
+  seek.setAttribute('aria-label', '语音播放进度'); seek.disabled = true
+  const elapsed = document.createElement('time')
+  const clock = (s: number) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0')
+  const refresh = () => {
+    const duration = Number.isFinite(audio.duration) ? audio.duration : 0
+    elapsed.textContent = clock(audio.currentTime) + ' / ' + clock(duration)
+    seek.disabled = !duration; seek.max = String(duration); seek.value = String(audio.currentTime)
+    play.textContent = audio.paused ? '▶' : 'Ⅱ'
+    play.setAttribute('aria-label', audio.paused ? '播放语音' : '暂停语音')
+  }
+  audio.controls = false; audio.hidden = true
+  for (const ev of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended']) audio.addEventListener(ev, refresh)
+  play.onclick = () => { if (audio.paused) audio.play().catch(() => { status.textContent = '语音播放失败，请重试' }); else audio.pause() }
+  seek.oninput = () => { audio.currentTime = Number(seek.value) }
+  audio.onerror = () => { fallback.textContent = '语音无法预览 · 打开附件'; player.replaceWith(fallback) }
+  player.append(play, seek, elapsed, audio); refresh()
+  return player
+}
+
 function renderMessage(bubble: HTMLElement, message: SandboxMessage) {
   if (message.direction === 'in' && !message.rich) { bubble.textContent = message.content; return }
   function render(node: NonNullable<SandboxMessage['elements']>[number]) {
@@ -97,11 +175,21 @@ function renderMessage(bubble: HTMLElement, message: SandboxMessage) {
       else { media.controls = true; media.preload = 'metadata'; media.setAttribute('aria-label', label) }
       media.onerror = () => { link.textContent = label + '无法预览 · 打开附件'; media.replaceWith(link) }
       media.src = url.href
-      bubble.append(media)
-    } else if (tag === 'at') bubble.append('@' + (attrs.id === self.id ? self.name : String(attrs.name || attrs.id || '')))
+      bubble.append(media instanceof HTMLAudioElement ? voicePlayer(media, link) : media)
+    } else if (tag === 'at') {
+      const at = document.createElement('span')
+      at.className = 'at'; at.textContent = '@' + (attrs.id === self.id ? self.name : String(attrs.name || attrs.id || ''))
+      bubble.append(at)
+    }
     else if (tag === 'br') bubble.append('\n')
     else if (tag === 'text') bubble.append(String(attrs.content || ''))
-    else if (tag === 'quote') bubble.append('[引用消息] ')
+    else if (tag === 'quote') {
+      const ref = document.createElement('blockquote')
+      const author = document.createElement('strong')
+      author.textContent = String(attrs.name || '引用消息')
+      ref.append(author, String(attrs.preview || '原消息不可用'))
+      bubble.append(ref)
+    }
     else node.children?.forEach(render)
   }
   message.elements?.forEach(render)
@@ -113,14 +201,19 @@ function append(message: SandboxMessage, prepend = false) {
   row.dataset.id = message.id
   row.dataset.kind = message.kind
   row.hidden = row.dataset.kind !== kind.value
-  row.className = 'row ' + (message.direction === 'out' ? 'out' : 'me')
+  row.className = 'row ' + (message.direction === 'in' && message.userId === actor.value ? 'me' : 'out')
   const who = document.createElement('span')
   who.className = 'who'
   who.textContent = message.userName
+  who.title = message.userId
   const bubble = document.createElement('div')
   bubble.className = 'bubble'
   renderMessage(bubble, message)
-  row.append(who, bubble)
+  const quote = document.createElement('button')
+  quote.type = 'button'; quote.className = 'quote-action'; quote.textContent = '引用'
+  quote.onclick = () => { setQuote(message.id, message.userName + ' · ' + (bubble.textContent || '附件').slice(0, 100)); input.focus() }
+  const meta = document.createElement('div'); meta.className = 'meta'; meta.append(who, quote)
+  row.append(meta, bubble)
   const previous = rows.get(message.id)
   if (previous) previous.replaceWith(row)
   else if (prepend) log.prepend(row)
@@ -136,7 +229,7 @@ earlier.onclick = async () => {
   const version = snapshotVersion
   earlier.disabled = true
   try {
-    const res = await fetch('/_sandbox/history?before=' + encodeURIComponent(before) + '&kind=' + kind.value)
+    const res = await fetch('/_sandbox/history?before=' + encodeURIComponent(before) + '&' + query())
     if (!res.ok) throw Error()
     const page: Pick<SandboxSnapshot, 'messages' | 'hasEarlier'> = await res.json()
     if (version !== snapshotVersion) return
@@ -155,7 +248,7 @@ function connect() {
   earlier.hidden = true
   log.replaceChildren()
   rows.clear()
-  stream = new EventSource('/_sandbox/stream?kind=' + kind.value)
+  stream = new EventSource('/_sandbox/stream?' + query())
   stream.addEventListener('snapshot', event => {
     const state: SandboxSnapshot = JSON.parse(event.data)
     snapshotVersion++
@@ -163,8 +256,7 @@ function connect() {
     log.replaceChildren()
     rows.clear()
     self = state.self
-    endpoint.textContent = state.url
-    if (!nick.value) nick.value = state.user.name
+
     for (const message of state.messages) append(message)
     log.scrollTop = log.scrollHeight
   })
@@ -181,21 +273,52 @@ function connect() {
     rows.delete(change.message.id)
   })
 }
-connect()
+async function loadUsers(selected: string | null) {
+  const res = await fetch('/_sandbox/users')
+  if (!res.ok) throw Error()
+  const users: {id: string; name: string}[] = await res.json()
+  actor.replaceChildren(...users.map(u => new Option(u.name, u.id)))
+  if (users.some(u => u.id === selected)) actor.value = selected!
+  addUser.disabled = users.length >= 11
+  switchActor()
+}
+function switchActor() {
+  try { sessionStorage.setItem('aurabot.sandbox.actor', actor.value) } catch {}
+  actor.title = '发言用户 ID · ' + actor.value
+  input.value = ''; files = []; showFiles(); cursor = -1; setQuote(); suggest()
+  suggestions.hidden = true; catalog = []; commandRequest++
+  connect()
+}
+actor.onchange = switchActor
+addUser.onclick = async () => {
+  addUser.disabled = true
+  try {
+    const res = await fetch('/_sandbox/users', { method: 'POST' })
+    if (!res.ok && res.status !== 409) throw Error()
+    await loadUsers(res.ok ? (await res.json()).id : actor.value)
+  } catch { status.textContent = '添加失败，请重试'; addUser.disabled = false }
+}
+let savedActor: string | null = null
+try { savedActor = sessionStorage.getItem('aurabot.sandbox.actor') } catch {}
+loadUsers(savedActor).catch(() => { status.textContent = '用户列表加载失败'; connect() })
 
 form.addEventListener('submit', async event => {
   event.preventDefault()
   const text = input.value.trim()
   if ((!text && !files.length) || button.disabled) return
   const sending = [...files]
+  const room = kind.value, userId = actor.value, quoted = quoteId, key = historyKey()
   button.disabled = true
   try {
     const uploads = await Promise.all(sending.map(file => new Promise<{ name: string; data: string }>((resolve, reject) => {
       const reader = new FileReader(); reader.onload = () => resolve({ name: file.name, data: String(reader.result) }); reader.onerror = reject; reader.readAsDataURL(file)
     })))
     const response = await fetch('/_sandbox/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, files: uploads, mention: text.includes('@' + self.name) ? self.id : undefined, kind: kind.value, userName: nick.value.trim() || undefined }) })
+      body: JSON.stringify({ text, files: uploads, kind: room, userId, quoteId: quoted || undefined }) })
     if (!response.ok) throw new Error('HTTP ' + response.status)
+    if (historyKey() !== key) return
+    if (quoteId === quoted) setQuote()
+    suggestions.hidden = true; commandRequest++
     if (text) { try { const items = history(); if (items.at(-1) !== text) localStorage.setItem(historyKey(), JSON.stringify([...items, text].slice(-80))) } catch {} }
     files = files.filter(f => !sending.includes(f)); showFiles(); cursor = -1; mention.hidden = true
     if (input.value.trim() === text) input.value = ''

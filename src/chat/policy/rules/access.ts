@@ -1,15 +1,11 @@
+import { acceptsInbound } from '../../inbound/filter/global-access.ts'
 import { scopeOfRoom } from '../../../core/bot/room.ts'
-import { isOwnerOf, isSandboxAccount, ownerId } from '../../../core/config/owners.ts'
+import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
 
 const scopeOf = (where) => {
   if (where?.platform && where?.botId) return { platform: String(where.platform), botId: String(where.botId) }
   return where?.chatId ? scopeOfRoom(where.chatId) : null
 }
-const open = (where) => {
-  const scope = scopeOf(where)
-  return scope && isSandboxAccount(scope.platform, scope.botId)
-}
-
 export const LEVELS = ['full', 'social', 'chat']
 
 /**
@@ -18,24 +14,17 @@ export const LEVELS = ['full', 'social', 'chat']
  * @returns {{allowed: boolean, reason: string}}
  */
 export function checkAllowed(cfg, msg) {
-  if (open(msg)) return { allowed: true, reason: '沙盒' }
-  if (msg.kind === 'private') {
-    if (isOwner(cfg, msg.userId, msg)) return { allowed: true, reason: '主人' }
-    const list = (cfg.allow?.private || []).map(String)
-    return list.includes(msg.userId)
-      ? { allowed: true, reason: '私聊白名单' }
-      : { allowed: false, reason: '不在私聊白名单' }
-  }
-  const groups = (cfg.allow?.groups || []).map(String)
-  return groups.includes(msg.groupId)
-    ? { allowed: true, reason: '群白名单' }
-    : { allowed: false, reason: '不在群白名单' }
+  const scope = scopeOf(msg) ?? { platform: msg.platform || '', botId: msg.botId || '' }
+  const allowed = acceptsInbound(cfg.inboundAccess, { platform: scope.platform, id: scope.botId }, {
+    type: msg.kind, channelId: String(msg.groupId || msg.channelId || ''), userId: String(msg.userId || ''),
+  })
+  if (msg.kind !== 'private' && cfg.group?.disabledGroups?.includes(String(msg.groupId || msg.channelId))) return { allowed: false, reason: '群响应已关闭' }
+  return { allowed, reason: allowed ? '允许响应' : '会话限制' }
 }
 
 export function groupResponseMode(cfg, groupId, where?) {
-  if (open(where)) return 'chat'
   const id = String(groupId)
-  if (!(cfg.allow?.groups || []).map(String).includes(id)) return 'off'
+  if (!checkAllowed(cfg, { ...where, kind: 'group', groupId: id }).allowed) return 'off'
   return (cfg.group?.moduleOnlyGroups || []).map(String).includes(id) ? 'modules' : 'chat'
 }
 export const GROUP_RESPONSE_LABELS = { off: '不响应群消息', modules: '仅模块', chat: '允许 AI 聊天' }

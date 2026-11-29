@@ -393,6 +393,7 @@ export function apply(ctx) {
   })
   core.autotelicAuditOn = true
   mods.services.provide('autotelic-audit', autotelicAudit)
+  mods.services.provide('session-authority', { read: directory.authority })
   mods.services.provide('modules', { list: () => mods.summarizeModules().modules })
   ctx.effect(() => {
     let off = null

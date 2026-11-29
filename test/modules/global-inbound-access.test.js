@@ -8,7 +8,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 import { acceptsInbound, defaultInboundAccess } from '../../src/chat/inbound/filter/global-access.ts'
 
 test('白名单区分平台、机器人和会话类型，黑名单优先', () => {
-  const policy = { ...defaultInboundAccess, limitGroups: true, limitPrivate: true,
+  const policy = { ...defaultInboundAccess, blacklistEnabled: true, limitGroups: true, limitPrivate: true,
     groups: [{ platform: 'alpha', botId: 'second', id: 'g' }],
     privateUsers: [{ platform: 'alpha', id: 'u' }], blockedUsers: [{ platform: '*', id: 'blocked' }] }
   const pass = (platform, id, type, userId, channelId) => acceptsInbound(policy, { platform, id }, { type, userId, channelId })
@@ -51,6 +51,7 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
       ctx.on('adapter/message', () => seen.push('adapter'))
       ctx.on('before-parse', () => seen.push('parse'))
       ctx.command('probe', () => { seen.push('command') })
+      ctx.command('probe-admin').authority(5).action(() => {})
       ctx.middleware(() => { seen.push('middleware') })
       ctx.server.get('/seen', () => ({ seen }))
     }
@@ -63,9 +64,26 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   const send = (platform, type, userId, text = '/probe') => call('/debug/adapter', {
     platform, ...(platform === 'sandbox' && { botId: 'sandbox-bot' }), type, userId, channelId: type === 'private' ? userId : 'room', text,
   })
-  const policy = { ...defaultInboundAccess, limitGroups: true, limitPrivate: true,
+  let sandbox = await call('/sandbox/status')
+  for (let i = 0; i < 100 && !sandbox.connected; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+    sandbox = await call('/sandbox/status')
+  }
+  assert.equal(sandbox.connected, true, sandbox.error)
+  assert.ok(sandbox.url)
+  async function commands(userId) {
+    const res = await fetch(sandbox.url + '/_sandbox/commands?kind=group&userId=' + userId)
+    return (await res.json()).map(command => command.name)
+  }
+  const guest = await (await fetch(sandbox.url + '/_sandbox/users', {method:'POST'})).json()
+  const adminCommands = await commands('admin')
+  assert.ok(adminCommands.includes('probe-admin'), JSON.stringify(adminCommands))
+  assert.ok((await commands(guest.id)).includes('probe'))
+  assert.ok(!(await commands(guest.id)).includes('probe-admin'))
+  const policy = { ...defaultInboundAccess, blacklistEnabled: true, limitGroups: true, limitPrivate: true,
     privateUsers: [{ platform: 'alpha', id: 'friend' }], blockedUsers: [{ platform: 'alpha', id: 'boss' }] }
   assert.equal((await call('/save', { inboundAccess: policy })).ok, true)
+  assert.deepEqual(await commands('admin'), [])
   await send('alpha', 'group', 'friend', 'hello')
   await send('alpha', 'private', 'boss')
   await send('sandbox', 'private', 'owner-1')
@@ -78,4 +96,15 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   const invalid = { ...policy, blockedUsers: [{ platform: '*', botId: 'wrong', id: 'boss' }] }
   assert.equal((await call('/save', { inboundAccess: invalid })).ok, false)
   assert.deepEqual((await call('/panel/config')).config.inboundAccess, policy)
+})
+
+test('沙盒的两个开关独立，关掉名单后保留规则，黑名单可屏蔽整个群', () => {
+  const room = { platform: 'sandbox', id: 'sandbox-1' }
+  const gate = { ...defaultInboundAccess, groups: [room], blockedGroups: [room] }
+  const match = () => acceptsInbound(gate, { platform: 'sandbox', id: 'bot' }, { type: 'group', channelId: room.id, userId: 'admin' })
+  for (const [allow, deny, result] of [[false,false,true], [true,false,true], [false,true,false], [true,true,false]]) {
+    gate.limitGroups = allow
+    gate.blacklistEnabled = deny
+    assert.equal(match(), result)
+  }
 })

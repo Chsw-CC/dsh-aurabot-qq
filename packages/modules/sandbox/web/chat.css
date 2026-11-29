@@ -33,15 +33,35 @@ button:disabled { opacity:.5; cursor:default }
 .channel { display:grid }
 .channel strong { font-size:16px }
 .channel #status { font-size:11px }
-.identity { position:relative }
-.identity summary { cursor:pointer; display:flex; align-items:center; padding:6px 12px; min-height:38px; border-radius:9px; background:var(--bg) }
-.identity>div { position:absolute; z-index:2; right:0; top:calc(100% + 8px); background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; box-shadow:0 6px 24px #30273e12 }
-.identity label { display:grid; gap:5px }
-.identity #name { width:12rem }
-.identity small { color:var(--dim) }
 #send { flex-wrap:nowrap; border-radius:24px; gap:4px; box-shadow:0 2px 8px #31203908 }
 #send .attach, #send button { flex:none; border-radius:50%; width:40px; height:40px; display:grid; place-items:center; padding:0 }
 #send button:hover { filter:brightness(1.08) }
 #text { min-height:40px }
 
 #earlier { align-self:center; min-height:30px; background:var(--card); color:var(--accent); border:1px solid var(--line) }
+
+html.ab-root { height:100%; min-height:0; margin:0; padding:0; overflow:hidden }
+body { height:100%; min-height:0; overflow:hidden }
+header { flex:none }
+main { overflow:hidden }
+#log { min-height:0 }
+.meta { display:flex; align-items:center; gap:8px }
+.quote-action { min-height:24px; padding:1px 5px; color:var(--accent); background:transparent; font-size:12px }
+.at { color:var(--accent); font-weight:650 }
+blockquote,#reply { margin:0 0 4px; padding:4px 10px; border-inline-start:3px solid var(--accent); background:var(--bg); border-radius:4px; color:var(--dim); font-size:13px }
+blockquote strong { display:block; color:var(--accent) }
+#reply:not([hidden]) { display:flex; align-items:center; justify-content:space-between }
+#reply button { min-height:28px; padding:0 8px; background:transparent; color:var(--fg) }
+#suggestions { max-height:min(28vh,220px); overflow:auto; border:1px solid var(--line); border-radius:12px; padding:6px; background:var(--card) }
+#suggestions button { display:block; width:100%; text-align:start; background:transparent; color:var(--fg) }
+#suggestions button:hover,#suggestions button:focus-visible { background:var(--ab-accent-wash); color:var(--accent) }
+@media(max-width:480px) {
+  header { gap:4px; padding:8px }
+  header select,#add-user { padding:4px 6px; font-size:13px }
+}
+
+.voice-player { display:flex; align-items:center; gap:10px; color:var(--accent); width:min(52vw,270px) }
+.voice-player button { flex:none; width:34px; height:34px; min-height:34px; padding:0; border-radius:50%; background:var(--ab-accent-wash); color:var(--accent) }
+.voice-player input { flex:1; min-width:28px; height:24px; min-height:24px; padding:0; accent-color:var(--accent) }
+.voice-player time { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap }
+.voice-player audio[hidden] { display:none }

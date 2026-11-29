@@ -513,6 +513,16 @@ function AurabotPage() {
         draftBaseRef.current = change.reconcile(draftBaseRef.current || cfg, snap, false)
         setDraft(current => change.reconcile(current, snap))
       }
+      const savedModule = result.modules?.find(item => item.id === mod.id)
+      const changed = mod.instance ? savedModule?.instances?.find(item => item.id === mod.instance) : savedModule
+      if (enabled && changed?.conflictWith) {
+        const key = changed.key || changed.id
+        const result = await askDialog({ title: '插件开启失败', message: changed.error,
+          accept: '配置 ' + key, discard: '配置 ' + changed.conflictWith })
+        if (result.action === 'accept') go(pluginTab(key))
+        if (result.action === 'discard') go(pluginTab(changed.conflictWith))
+        throw Error(changed.error)
+      }
       if (change.hasDraft) toast('已保存此插件的配置并启用', 'ok')
       return result
     } finally { savingRef.current = false }

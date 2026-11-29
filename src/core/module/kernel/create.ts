@@ -1,3 +1,4 @@
+import { RegistrationConflict } from '../conflict.ts'
 import { instanceSettings } from '../../config/plugin-settings.ts'
 import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
@@ -128,7 +129,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const { status, summarizeModules } = createModuleCatalog({ installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
-  const { buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, log, note)
+  const { validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
 
   const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
@@ -263,17 +264,34 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         return null
       }
       rec.exports = exports
+      validateTools(rec)
       log.info(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`)
       bumpNavigation() // 新实例进了注册表：导航摘要可能变（新增/替换）
       emit('module/start', id, key)
     } catch (error) {
       if (disposed || rec.stopped || live.get(key) !== rec) return null
+      if (error instanceof RegistrationConflict) { rejectConflict(rec, error); return null }
       stop(key, { quiet: true })
       errors.set(key, { message: String(error && error.message ? error.message : error).slice(0, 800), at: Date.now(), source, adapter: def.kind === 'adapter', service: error instanceof ServiceError ? error : undefined })
       bumpNavigation() // 启动失败也进导航（availability=error）
       log.warn(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}启动失败：`, error.message)
     }
     return live.get(key)
+  }
+
+  function rejectConflict(rec: ModuleRecord, error: RegistrationConflict) {
+    stop(rec.key, { quiet: true })
+    errors.set(rec.key, { source: rec.source, at: Date.now(), message: error.message, conflictWith: error.owner })
+    const cfg = getConfig()
+    if (rec.instance) {
+      const own = cfg.ext[rec.id]
+      const instances = (own.instances as any[]).map(item => (item.id ?? item.name) === rec.instance ? { ...item, enabled: false } : item)
+      setConfig({ ...cfg, ext: { ...cfg.ext, [rec.id]: { ...own, instances } } })
+    } else {
+      setConfig({ ...cfg, modules: { ...cfg.modules, [rec.id]: { ...cfg.modules[rec.id], enabled: false } } })
+    }
+    bumpNavigation()
+    log.warn(error.message)
   }
 
   /** 停一个实例（key 是注册表键）。 */
@@ -437,7 +455,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp)) inspected.delete(id)
         const def = installedDefinition(id, u)
         fields.set(id, (def.settings ?? []) as SettingsField[])
-        for (const key of errors.keys()) if (key === id || key.startsWith(id + '@')) errors.delete(key)
+        for (const key of errors.keys()) if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith) errors.delete(key)
         continue
       }
       if (modCfg(id).baseDisabled) {
@@ -513,7 +531,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const enabledInstances = reusable && isEnabled(id) && source ? instancesOf(id).filter((item) => item.enabled) : []
     for (const key of errors.keys()) {
       if (key.startsWith(id + '@') && !instancesOf(id).some(item => item.enabled && instanceKey(id, item.id) === key)) {
-        errors.delete(key)
+        if (!errors.get(key)?.conflictWith || !instancesOf(id).some(item => instanceKey(id, item.id) === key)) errors.delete(key)
         instanceSeen.delete(key)
       }
     }

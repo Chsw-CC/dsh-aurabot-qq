@@ -1,3 +1,4 @@
+import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
@@ -434,6 +435,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
       toast(result.message, result.ok ? 'ok' : 'err')
     }
     return h(Card, { title: '实例配置', className: 'ab-schema-form', right: m.serviceState && h(Btn, { small: true, disabled: !runtime?.running, onClick: probe }, runtime?.serviceState === 'ready' ? '重新测试服务' : '测试服务') }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
+      h(ConflictNotice, { mod: runtime, go }),
       h(SchemaRows, { fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
         h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
           onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }))

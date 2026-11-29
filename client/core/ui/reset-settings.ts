@@ -1,10 +1,17 @@
 import { confirmRemoval } from './dialog.ts'
-import { pluginEnabled } from '../nav.ts'
+import { pluginEnabled, pluginTab } from '../nav.ts'
 import { useState } from './react.ts'
 import { navIcon } from './icons.ts'
 import { Btn, Switch, h } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
+
+export function ConflictNotice({ mod, go }) {
+  if (!mod?.conflictWith) return null
+  const keys = [...new Set([mod.key || mod.id, mod.conflictWith])]
+  return h('div', { role: 'alert', className: 'ab-note err' }, mod.error, ' ',
+    keys.map(id => h(Btn, { key: id, small: true, onClick: () => go(pluginTab(id)) }, id + ' 配置')))
+}
 
 export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reload, go, changePlugin, pluginSwitch }) {
   const [busy, setBusy] = useState(false)
@@ -91,6 +98,7 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
     } catch (error) { toast(error.message, 'err') } finally { setBusy(false) }
   }
   return h('div', { className: 'ab-plugin-controls' },
+    h(ConflictNotice, { mod, go }),
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
     mod.serviceState && mod.serviceState !== 'ready' && mod.running && !['browser', 'ffmpeg'].includes(mod.id) && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),

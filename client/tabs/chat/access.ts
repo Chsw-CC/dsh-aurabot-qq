@@ -29,7 +29,7 @@ function OwnersField({ st, draft, setDraft }) {
       h('input', { className:'ab-input', 'aria-label':'主人 ID', placeholder:'平台上的用户 ID', value:row.userId, onChange:e=>edit(i,{userId:e.target.value.trim()}) }),
       h(Btn,{small:true,onClick:()=>update(rows.filter((_,j)=>j!==i))},'移除'))
   }), accounts.length ? h(Btn,{small:true,onClick:()=>update([...rows,{ platform:accounts[0].platform,botId:accounts[0].id,userId:'' }])},'添加主人') :
-    h('span',{className:'ab-muted'},'请先连接一个平台机器人，再添加主人。沙盒用户默认拥有主人权限。'))
+    h('span',{className:'ab-muted'},'请先连接一个平台机器人，再添加主人。沙盒的主人账号是 Admin。'))
 }
 
 function Access(props) {
@@ -410,13 +410,13 @@ function MemberFilter({ draft, setDraft }) {
 
 function GroupOverrides({ draft, setDraft, setSection }) {
   const overrides = draft.group.overrides || {}
-  const groupIds = [...new Set([...draft.allow.groups, ...(draft.group.moduleOnlyGroups || []), ...Object.keys(overrides), ...(draft.memory.passiveGroups || [])])]
+  const groupIds = [...new Set([...draft.allow.groups, ...(draft.group.disabledGroups || []), ...(draft.group.moduleOnlyGroups || []), ...Object.keys(overrides), ...(draft.memory.passiveGroups || [])])]
   const [newGid, setNewGid] = useState('')
   const [selected, setSelected] = useState('')
   const selectedId = groupIds.includes(selected) ? selected : groupIds[0]
   const groupId = newGid.trim()
   const validGroupId = isChannelId(groupId)
-  const modeLabel = id => !draft.allow.groups.includes(id) ? '不响应' : (draft.group.moduleOnlyGroups || []).includes(id) ? '仅模块' : 'AI 聊天'
+  const modeLabel = id => draft.group.disabledGroups?.includes(id) ? '不响应' : (draft.group.moduleOnlyGroups || []).includes(id) ? '仅模块' : 'AI 聊天'
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '选择群', desc: '选一个群，设置它能做什么；改好后点「保存设置」。' },
       h('div', { className: 'ab-flex', style: { marginBottom: 12 } },
@@ -432,11 +432,13 @@ function GroupOverrides({ draft, setDraft, setSection }) {
       groupIds.length === 0 ? h('div', { className: 'ab-muted', style: { marginBottom: 10 } }, '输入群号后选择模式；添加一行不会自动开放聊天。') :
         [selectedId].map((gid) => {
           const raw = overrides[gid]
-          const mode = !draft.allow.groups.includes(gid) ? 'off' : (draft.group.moduleOnlyGroups || []).includes(gid) ? 'modules' : 'chat'
+          const mode = draft.group.disabledGroups?.includes(gid) ? 'off' : (draft.group.moduleOnlyGroups || []).includes(gid) ? 'modules' : 'chat'
           const changeMode = value => {
             setSelected(gid)
             const n = clone(draft)
             n.allow.groups = value === 'off' ? n.allow.groups.filter(x => x !== gid) : [...new Set([...n.allow.groups, gid])]
+            const disabled = n.group.disabledGroups || []
+            n.group.disabledGroups = value === 'off' ? [...new Set([...disabled, gid])] : disabled.filter(x => x !== gid)
             const restricted = n.group.moduleOnlyGroups || []
             n.group.moduleOnlyGroups = value === 'chat' ? restricted.filter(x => x !== gid) : value === 'modules' ? [...new Set([...restricted, gid])] : restricted
             n.group.overrides[gid] = { ...o }

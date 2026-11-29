@@ -9,8 +9,8 @@ export function PluginPageFrame({ page, appearance }: { page: { name: string; pa
   return frame && isHtml(url)
       ? h('iframe', {
           src: page.path === '/sandbox' ? url.split('#')[0] + '#' + new URLSearchParams(appearance) : url,
-          title: page.name,
-          style: { display: 'block', boxSizing: 'border-box', width: '100%', height: 'calc(100dvh - 100px)', minHeight: 320, border: '1px solid var(--ab-line)', borderRadius: 8, background: 'var(--ab-bg)' },
+          title: page.name, className: page.path === '/sandbox' ? 'ab-sandbox-frame' : undefined,
+          style: { display: 'block', boxSizing: 'border-box', width: '100%', height: page.path === '/sandbox' ? '100%' : 'calc(100dvh - 100px)', minHeight: page.path === '/sandbox' ? 0 : 320, border: '1px solid var(--ab-line)', borderRadius: 8, background: 'var(--ab-bg)' },
         })
       : h('div', { className: 'ab-note' }, h('a', { href: url, target: '_blank', rel: 'noreferrer' }, url))
 }

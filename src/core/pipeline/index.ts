@@ -1,3 +1,4 @@
+import { RegistrationConflict } from '../module/conflict.ts'
 // 入站消息管线：command → middleware → llm。
 //
 // 语义（定稿）：
@@ -140,6 +141,11 @@ export class Pipeline {
    * 不满足的会话直接当作「没有这条指令」，继续走中间件与模型，不会被指令吞掉。
    */
   command(name: string, handler: CommandHandler, options: CommandOptions = {}): () => void {
+    for (const [registered, existing] of this.commands) {
+      if (registered.toLowerCase() === name.toLowerCase()) {
+        throw new RegistrationConflict('指令', name, existing.instance || existing.module || 'core', options.instance || options.module || 'core')
+      }
+    }
     const entry = { ...options, handler }
     this.commands.set(name, entry)
     return () => { if (this.commands.get(name) === entry) this.commands.delete(name) }

@@ -37,7 +37,7 @@ export function normalizeRoomSettings(value: unknown) {
 function changes(base: Settings, next: Settings) {
   const patch: Settings = {}
   for (const key of Object.keys(base)) {
-    if (['overrides', 'moduleOnlyGroups', '__proto__', 'constructor', 'prototype'].includes(key) || !Object.hasOwn(next, key)) continue
+    if (['overrides', 'moduleOnlyGroups','disabledGroups', '__proto__', 'constructor', 'prototype'].includes(key) || !Object.hasOwn(next, key)) continue
     const a = base[key], b = next[key]
     if (object(a) && object(b)) {
       const nested = changes(a, b)
@@ -59,7 +59,7 @@ export function roomSettingsDiff(base: Settings, next: Settings) {
 function apply(base: Settings, patch: Settings) {
   const result = { ...base }
   for (const [key, value] of Object.entries(patch)) {
-    if (!Object.hasOwn(base, key) || ['overrides','moduleOnlyGroups','__proto__','constructor','prototype'].includes(key)) continue
+    if (!Object.hasOwn(base, key) || ['overrides','moduleOnlyGroups','disabledGroups','__proto__','constructor','prototype'].includes(key)) continue
     result[key] = object(base[key]) && object(value) ? apply(base[key], value) : value
   }
   return result

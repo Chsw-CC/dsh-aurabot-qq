@@ -95,7 +95,7 @@ export function createModuleCatalog({
             .filter(([, route]) => route.id === item.key)
             .map(([p]) => p.replace('/aurabot/api', '')),
         })), ...[...errors].filter(([key]) => key.startsWith(id + '@') && !live.has(key)).map(([key, error]) => ({
-          id: key.slice(id.length + 1), key, running: null, startedAt: null, error: error.message,
+          id: key.slice(id.length + 1), key, running: null, startedAt: null, error: error.message, conflictWith: error.conflictWith,
           errors: [], tools: [], commands: [], routes: [],
         }))],
         fallback: Boolean(rec?.fallback),
@@ -103,7 +103,7 @@ export function createModuleCatalog({
         useBuiltin: Boolean(m.useBuiltin),
         forkedFrom: m.forkedFrom || '',
         outdated: Boolean(b && rec?.source === 'user' && m.forkedFrom && m.forkedFrom !== b.version),
-        error: err ? err.message : '',
+        error: err ? err.message : '', conflictWith: err?.conflictWith,
         errors: rec ? rec.errors : [],
         tools: rec ? toolNames(rec) : [],
         commands: commandsOf(id),
@@ -186,7 +186,7 @@ export function createModuleCatalog({
         instanceCount: instanceRecs.length,
         platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : [],
         availability, // ready | error | disabled | stopped | unloaded
-        error: err && !rec ? err.message : '',
+        error: err && !rec ? err.message : '', conflictWith: err?.conflictWith,
       }
     })
     return { navigationRevision: revision(), modules }

@@ -1,3 +1,4 @@
+import { Pipeline } from '../../src/core/pipeline/index.ts'
 // 模块 import / setup 跨过插件卸载时，不能复活旧模块或留下定时任务。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -464,4 +465,32 @@ test('主动发言只在指定实例确认收件后记入该会话', async t => 
     ['group:1#fixture/a', '主动消息', '提醒'],
     ['group:1#fixture/a', '默认原因', 'module:say-log'],
   ])
+})
+
+test('重名指令和工具回滚后启用的插件，释放部分注册并保留冲突双方', async t => {
+  const pipeline = new Pipeline()
+  const f = fixture(t, {core: {pipeline}})
+  f.write('original', "export function apply(ctx) { ctx.command('ping', () => {}); ctx.tool({name:'probe'}) }")
+  await f.modules.boot()
+  for (const [id, register] of [['command-dupe', "ctx.command('PING', () => {})"], ['tool-dupe', "ctx.tool(() => [{name:'probe'}])"], ['declared-dupe', "ctx.tool(() => [], ['probe'])"]]) {
+    f.write(id, "export function apply(ctx) { ctx.command('partial', () => {}); " + register + " }")
+    await f.modules.sync()
+    await f.modules.sync()
+    const row = f.modules.status().find(m => m.id === id)
+    assert.equal(row.enabled, false)
+    assert.equal(row.running, null)
+    assert.equal(row.conflictWith, 'original')
+    assert.deepEqual(pipeline.list().map(c => c.name), ['ping'])
+  }
+})
+
+test('旧式工厂在真实会话才生成同名工具时，后开启者退出并释放自己的其他工具', async t => {
+  const f = fixture(t)
+  f.write('first-tool', "export function apply(ctx) { ctx.tool(w => w.sessionId === 'real' ? [{name:'late'}] : []) }")
+  await f.modules.boot()
+  f.write('second-tool', "export function apply(ctx) { ctx.tool([{name:'orphan'},{name:'late'}]) }")
+  await f.modules.sync()
+  const tools = f.modules.buildTools({sessionId:'real', chat:{kind:'group'}})
+  assert.deepEqual(tools.map(t => t.name), ['late'])
+  assert.equal(f.modules.status().find(m => m.id === 'second-tool').conflictWith, 'first-tool')
 })

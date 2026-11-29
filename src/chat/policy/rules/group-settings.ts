@@ -23,7 +23,7 @@ export function readSettings(cfg, id, platform: string, pausedUntil?) {
   const listed = (cfg.memory?.passiveGroups || []).includes(id)
   const whitelisted = (cfg.allow?.groups || []).includes(id)
   const state: Record<string, any> = {
-    group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id),
+    group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id, { platform }),
     follows_defaults: !Object.keys(DEFAULT_GROUP_POLICY).some(field => Object.hasOwn(override, field)),
     reply_paused: pausedUntil === 0 || pausedUntil > Date.now(),
     overrides: { proactive: override.proactiveEnabled ?? null, engaged: override.engagedEnabled ?? null },
@@ -49,7 +49,7 @@ export function readSettings(cfg, id, platform: string, pausedUntil?) {
   ]
   const notices = []
   if (state.response_mode === 'modules') notices.push('仅模块：@、叫名字、窗口接话和主动插话都不触发 AI；模块仍按各自开关和权限工作。记忆与定时推送另按原设置。')
-  if (!whitelisted) notices.push('不在聊天白名单，不会接话；未自动加入白名单。')
+  if (!whitelisted) notices.push('未列入群白名单；实际接话取决于会话限制和群响应模式。')
   else notices.push('白名单群的记忆另按原有设置处理，移出旁听名单不等于停止记录。')
   if (!cfg.enabled) notices.push('总开关已关闭：不会回复，也不新增旁听记录。')
   else if (cfg.debug) notices.push('调试模式：不发消息，也不新增旁听记录。')
@@ -109,7 +109,8 @@ export function planGroupSettings(cfg, args, platform: string) {
     const restricted = cfg.group?.moduleOnlyGroups || []
     next.allow = { ...cfg.allow, groups: args.mode === 'off' ? groups.filter(x => x !== id) : [...new Set([...groups, id])] }
     // 移出白名单不抹掉限制：旧的“加白”入口不能悄悄把仅模块群恢复成 AI 聊天。
-    next.group = { ...(next.group || cfg.group), moduleOnlyGroups: args.mode === 'chat' ? restricted.filter(x => x !== id)
+    const disabled = cfg.group?.disabledGroups || []
+    next.group = { ...(next.group || cfg.group), disabledGroups: args.mode === 'off' ? [...new Set([...disabled, id])] : disabled.filter(x => x !== id), moduleOnlyGroups: args.mode === 'chat' ? restricted.filter(x => x !== id)
       : args.mode === 'modules' ? [...new Set([...restricted, id])] : restricted }
   }
   return { ok: true, id, next, changed: !isDeepStrictEqual(next, cfg) }

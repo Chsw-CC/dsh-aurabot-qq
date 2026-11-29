@@ -14,16 +14,16 @@
   </div>
   <span class="grow"></span>
   <select id="kind" aria-label="会话类型"><option value="group">群聊</option><option value="private">私聊</option></select>
-  <details class="identity">
-    <summary>身份</summary>
-    <div><label>发言昵称<input id="name" type="text" autocomplete="nickname"></label><small id="endpoint"></small></div>
-  </details>
+  <select id="actor" aria-label="发言用户"><option value="admin">Admin</option></select>
+  <button type="button" id="add-user">添加用户</button>
 </header>
 <main>
   <button id="earlier" type="button" hidden>加载更早的消息</button>
   <div id="log" role="log" aria-label="消息"></div>
   <div id="attachments" aria-live="polite"></div>
   <button type="button" id="mention" hidden></button>
+  <div id="suggestions" aria-label="可用指令" hidden></div>
+  <div id="reply" hidden><span></span><button type="button" aria-label="取消引用">×</button></div>
   <form id="send">
     <label class="attach" title="选择图片或文件"><span aria-hidden="true">＋</span><input id="files" aria-label="添加附件" type="file" multiple></label>
     <input aria-label="消息内容" id="text" type="text" placeholder="写消息…" autocomplete="off">

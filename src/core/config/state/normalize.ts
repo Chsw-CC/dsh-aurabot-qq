@@ -141,6 +141,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     .map((s) => String(s).trim()).filter((s) => /^([a-zA-Z]:[\\/]|\/)/.test(s)).slice(0, 20)
   const g = c.group
   g.privateCommandsEnabled = bool(g.privateCommandsEnabled, true)
+  g.disabledGroups = channelIdList(g.disabledGroups)
   g.moduleOnlyGroups = channelIdList(g.moduleOnlyGroups)
   const legacyGroup = isObj(raw?.group) ? raw.group : {}
   const words = raw?.wakeWords ?? legacyGroup.wakeWords ?? DEFAULTS.wakeWords
@@ -427,6 +428,9 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.merge.groupWaitSec = num(c.merge.groupWaitSec, 5, 0, BIG)
   c.merge.groupMaxSec = Math.max(c.merge.groupWaitSec, num(c.merge.groupMaxSec, 15, 0, BIG))
   delete (c as RawConfig).forward
+  // 旧版用户黑名单始终生效；升级时保留明确配置过的拦截。
+  if (isObj(raw?.inboundAccess) && !Object.hasOwn(raw.inboundAccess, 'blacklistEnabled') &&
+      Array.isArray(raw.inboundAccess.blockedUsers) && raw.inboundAccess.blockedUsers.length) c.inboundAccess.blacklistEnabled = true
   if (!validInboundAccess(c.inboundAccess)) c.inboundAccess = { ...structuredClone(DEFAULTS.inboundAccess), limitGroups: true, limitPrivate: true }
   c.memberFilter = normalizeMemberFilter(c.memberFilter)
   delete (c as RawConfig).titleFilter
