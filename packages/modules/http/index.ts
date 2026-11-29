@@ -12,7 +12,7 @@ export const Config = Schema.object({
   rules: Schema.array(Schema.object({
     plugin: Schema.string().required().description('插件或实例 ID'),
     proxy: Schema.string().default('http://127.0.0.1:7890').required().description('HTTP 代理地址'),
-  })).role('table').default([]).description('插件代理规则'),
+  })).role('table').default([]).title('插件代理规则').description('未添加或未匹配规则的插件默认直连。'),
 })
 
 export function apply(ctx: PluginContext) {

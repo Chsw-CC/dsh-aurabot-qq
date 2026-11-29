@@ -70,6 +70,7 @@ export function createModuleCatalog({
         name: def.name || id,
         description: def.description || '',
         usage: def.usage || '',
+        configSections: def.configSections,
         version: def.version || '',
         kind: def.kind || 'plugin',
         serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),

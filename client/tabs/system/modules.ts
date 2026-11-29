@@ -27,7 +27,7 @@ const MOD_STATE = (m) => {
 
 /** 一个模块一行：开关、状态、报错，能复制来改 / 用回内置的 / 重新加载。 */
 
-function ModuleRow({ m, draft, setModules, toast, reload, changePlugin }) {
+function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }) {
   const s = MOD_STATE(m)
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(null)
@@ -69,11 +69,15 @@ function ModuleRow({ m, draft, setModules, toast, reload, changePlugin }) {
         h('div', { style: { cursor: 'pointer' }, onClick: () => setOpen(!open) }, (open ? '▾ ' : '▸ ') + errs.length + ' 条报错：' + String(errs[0].message).split('\n')[0].slice(0, 120)),
         open ? h('div', { className: 'ab-code' }, errs.map((e: any) => (e.at ? new Date(e.at).toLocaleTimeString() + ' ' : '') + (e.label || '') + '：' + e.message).join('\n\n')) : null) : null,
       h('div', { className: 'acts' },
-        m.hasUser ? h(Btn, { small: true, onClick: () => post('/modules/open?id=' + encodeURIComponent(m.id)).then((r) => toast(r.message)) }, '打开文件夹') : null,
-        m.hasUser ? h(Btn, { small: true, onClick: () => get('/modules/prompt?id=' + encodeURIComponent(m.id)).then((r) => copy(r.prompt, toast, '复制好了，粘给 DSH，把【】里那句换成你想要的')) }, '复制给 DSH 的话') : null,
-        m.hasUser && !m.safeSkipped ? h(Btn, { small: true, onClick: () => act('/modules/reload', { id: m.id }, '重新加载好了') }, '重新加载') : null,
-        m.hasUser && !(m.builtin && m.kind === 'adapter') && m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/community/remove', '卸载'), title: '从市场卸载，源码和本地改动会归档到 modules/.trash' }, '卸载') : null,
-        m.hasUser && !(m.builtin && m.kind === 'adapter') && !m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/remove', m.builtin ? '删除副本' : '删除'), title: m.builtin ? '删掉你复制 / 改的版本，之后用回内置模块' : '删掉 modules/' + m.id + ' 和它的缓存' }, m.builtin ? '删除副本' : '删除') : null)),
+        h(Btn, { small: true, onClick: () => go(pluginSettingsTab(m.id, m.kind, st)) }, '去设置'),
+        m.hasUser && h('details', { className: 'ab-module-actions' },
+          h('summary', null, '更多操作'),
+          h('div', { className: 'ab-flex' },
+            h(Btn, { small: true, onClick: () => post('/modules/open?id=' + encodeURIComponent(m.id)).then((r) => toast(r.message)) }, '打开文件夹'),
+            h(Btn, { small: true, onClick: () => get('/modules/prompt?id=' + encodeURIComponent(m.id)).then((r) => copy(r.prompt, toast, '复制好了，粘给 DSH，把【】里那句换成你想要的')) }, '复制给 DSH 的话'),
+            !m.safeSkipped ? h(Btn, { small: true, onClick: () => act('/modules/reload', { id: m.id }, '重新加载好了') }, '重新加载') : null,
+            !(m.builtin && m.kind === 'adapter') && m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/community/remove', '卸载'), title: '从市场卸载，源码和本地改动会归档到 modules/.trash' }, '卸载') : null,
+            !(m.builtin && m.kind === 'adapter') && !m.community ? h(Btn, { small: true, kind: 'danger', onClick: () => remove('/modules/remove', m.builtin ? '删除副本' : '删除'), title: m.builtin ? '删掉你复制 / 改的版本，之后用回内置模块' : '删掉 modules/' + m.id + ' 和它的缓存' }, m.builtin ? '删除副本' : '删除') : null)))),
     h('div', { className: 'side' },
       saving && h('span', { role: 'status', className: 'ab-muted ab-small' }, saving),
       h(Switch, { disabled: Boolean(saving), on: m.enabled, onChange: (v) => setMod({ enabled: v }), title: m.enabled ? '关掉这个模块' : '打开这个模块' }),
@@ -313,7 +317,7 @@ function Market({ st, toast, reload, go }) {
       missingTimes ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。') : null,
       ((data && data.revoked) || []).map((r) => h('div', { key: r.id, className: 'ab-note err', style: { marginTop: 10 } }, '「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'))),
     (!data && cat !== 'builtin') ? h(Empty, { icon: '⏳', text: '加载中…' }) : null,
-    cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message) : null,
+    cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message, ' ', h(Btn, { small: true, onClick: () => load(true) }, '重试')) : null,
     data && data.ok !== false && !shown.length ? h(Empty, { icon: '🐟', text: list.length ? '没有符合条件的模块' : '市场里还没有模块' }) : null,
     shown.length ? h('div', { className: 'ab-grid ab-market-grid' }, shown.map(card)) : null,
     h('a', { href: DEVELOPMENT_GUIDE, target: '_blank', rel: 'noreferrer' }, '插件开发指南（llms.txt）'))
@@ -333,7 +337,7 @@ function Modules({ st, draft, setDraft, toast, reload, go, changePlugin }) {
   const builtin = list.filter((m) => m.builtin)
   const mine = list.filter((m) => !m.builtin && !m.community)
   const fromCommunity = list.filter((m) => m.community)
-  const props = { draft, setModules, toast, changePlugin, reload: () => { reload(); load() } }
+  const props = { st, go, draft, setModules, toast, changePlugin, reload: () => { reload(); load() } }
   const copyGuide = async () => {
     let guide = ''
     try {
@@ -399,23 +403,34 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
   return h(PanelBoundary, null, h(Comp, { running: Boolean(m.running), settings, draftSettings, setSettings, save, toast, reload, go }))
 }
 
-function SchemaRows({ fields, render }) {
+function SchemaRows({ fields, render, sections = [] }) {
   const [query, setQuery] = useState('')
   const searchable = fields.length >= 12
   const needle = searchable ? query.trim().toLocaleLowerCase() : ''
   const matches = needle ? fields.filter(field => [field.label, field.key, field.hint]
     .some(text => text?.toLocaleLowerCase().includes(needle))) : fields
+  const row = field => h(Row, { key: field.key, label: field.label || field.key,
+    hint: field.hint !== field.label ? field.hint : undefined }, render(field))
+  const remaining = new Map(matches.map(field => [field.key, field] as const))
+  const groups = sections.map(section => {
+    const rows = []
+    for (const key of section.fields) {
+      if (!remaining.has(key)) continue
+      rows.push(row(remaining.get(key)))
+      remaining.delete(key)
+    }
+    return rows.length ? h(React.Fragment, { key: section.title }, h('h4', { className: 'ab-schema-heading' }, section.title), rows) : null
+  })
   return h(React.Fragment, null,
     searchable && h('div', { className: 'ab-schema-find' },
       h('input', { className: 'ab-input', type: 'search', placeholder: '查找配置项', 'aria-label': '查找配置项',
         value: query, onChange: event => setQuery(event.target.value) }),
       h('small', { role: 'status' }, needle ? matches.length + ' / ' + fields.length + ' 项' : fields.length + ' 项')),
     needle && !matches.length && h('p', { className: 'ab-desc' }, '没有匹配的配置项。'),
-    matches.map(field => h(Row, { key: field.key, label: field.label || field.key,
-      hint: field.hint !== field.label ? field.hint : undefined }, render(field))))
+    groups, [...remaining.values()].map(row))
 }
 
-function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go }) {
+function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
@@ -432,7 +447,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
     const runtime = m.instances?.find(row => row.id === instance)
     return h(Card, { title: '实例配置', className: 'ab-schema-form' }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
       h(ConflictNotice, { mod: runtime, go }),
-      h(SchemaRows, { fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
+      h(SchemaRows, { sections: m.configSections, fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
         h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
           onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }),
       m.id === 'adapter-satori' && h(SatoriAccount, { settings: { ...values, token: item.config?.token }, instance: m.id + '@' + instance,
@@ -446,7 +461,9 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
   return h('div', { className: 'ab-grid' },
     (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
-      h(SchemaRows, { fields: visible, render: field }),
+      m.running && (boot?.pages || []).filter(page => page.moduleId === m.id).map(page =>
+        h(Btn, { key: page.path, small: true, onClick: () => go('page:' + page.path) }, '打开 ' + page.name)),
+      h(SchemaRows, { sections: m.configSections, fields: visible, render: field }),
       m.id === 'adapter-satori' && h(SatoriAccount, { settings: draftSettings, instance: m.id, change: setSettings }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.usage && h(PluginUsage, { usage: m.usage }),

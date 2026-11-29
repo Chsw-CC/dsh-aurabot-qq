@@ -87,12 +87,16 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
     menu.showPopover()
     const position = () => {
       const anchor = ref.current.getBoundingClientRect()
-      const below = innerHeight - anchor.bottom - 10
-      const above = anchor.top - 10
+      const gutter = 8
+      const viewport = document.documentElement.clientWidth
+      menu.style.minWidth = Math.min(anchor.width, viewport - gutter * 2) + 'px'
+      const width = menu.offsetWidth
+      const left = Math.max(gutter, Math.min(anchor.left, viewport - width - gutter))
+      const below = innerHeight - anchor.bottom - gutter
+      const above = anchor.top - gutter
       const up = below < Math.min(menu.scrollHeight, 260) && above > below
-      Object.assign(menu.style, { width: Math.min(anchor.width, innerWidth - 16) + 'px',
-        maxHeight: Math.max(32, Math.min(300, up ? above : below)) + 'px',
-        left: Math.max(8, Math.min(anchor.left, innerWidth - anchor.width - 8)) + 'px' })
+      menu.style.left = left + 'px'
+      menu.style.maxHeight = Math.max(32, Math.min(320, (up ? above : below) - 4)) + 'px'
       menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px'
     }
     position()
@@ -124,9 +128,9 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
     lastGroup = o.group || lastGroup
     items.push(h('div', { key: 'o' + i, id: listId.current + '-' + i, role: 'option', 'aria-selected': o.value === value, className: cx('ab-sel-opt', o.value === value && 'on', i === act && 'act'), onMouseEnter: () => setAct(i), onMouseDown: (e) => e.preventDefault(), onClick: () => pick(o) },
       h('span', { className: 'ck' }, o.value === value ? '✓' : ''),
-      h('span', { className: 'tx' }, o.label, o.desc ? h('span', { className: 'ds' }, o.desc) : null)))
+      h('span', { className: 'tx' }, h('span', { className: 'ab-sel-label' }, o.optionLabel || o.label), o.desc ? h('span', { className: 'ds' }, o.desc) : null)))
   })
-  return h('div', { className: cx('ab-sel', open && 'open'), ref, style: width ? { minWidth: width } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
+  return h('div', { className: cx('ab-sel', open && 'open'), ref, style: width ? { width, maxWidth: '100%' } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
     h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', 'data-empty': value == null || value === '' ? true : undefined, onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
       h('span', { className: 'v' }, cur ? cur.label : h('span', { className: 'ab-muted' }, placeholder || '请选择')),
       h('svg', { className: 'chev', width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }, h('path', { d: 'M3 4.5 6 7.5 9 4.5' }))),
@@ -271,7 +275,7 @@ function BoundField({ path, draft, setDraft, children }) {
 function useField(draft, setDraft): any {
   const controls = {
     sw: (path, extra) => h(Switch, { on: !!getPath(draft, path), onChange: (v) => setDraft(setPath(draft, path, v)), ...(extra || {}) }),
-    text: (path, props) => h('input', { className: cx('ab-input', props && props.size), value: getPath(draft, path) ?? '', placeholder: props && props.placeholder, type: (props && props.type) || 'text', onChange: (e) => setDraft(setPath(draft, path, e.target.value)) }),
+    text: (path, props) => h('input', { id: props?.id, className: cx('ab-input', props && props.size), value: getPath(draft, path) ?? '', placeholder: props && props.placeholder, type: (props && props.type) || 'text', onChange: (e) => setDraft(setPath(draft, path, e.target.value)) }),
     area: (path, props) => h('textarea', { className: cx('ab-input', props && props.size), rows: (props && props.rows) || 3, spellCheck: false, style: { fontFamily: 'ui-monospace, Consolas, monospace', fontSize: 12, lineHeight: 1.5, resize: 'vertical' }, value: getPath(draft, path) ?? '', placeholder: props && props.placeholder, onChange: (e) => setDraft(setPath(draft, path, e.target.value)) }),
     num: (path, props) => h('input', { className: 'ab-input sm', type: 'number', min: props && props.min, max: props && props.max, step: (props && props.step) || 1, value: getPath(draft, path) ?? '', onChange: (e) => setDraft(setPath(draft, path, e.target.value === '' ? '' : Number(e.target.value))) }),
     percent: (path) => h(Range, { min: 0, max: 100, value: pct(getPath(draft, path)), onChange: (v) => setDraft(setPath(draft, path, v / 100)), fmt: (v) => v + '%' }),

@@ -189,18 +189,11 @@ function VoiceEngineChoices({ options, value, active, onChange, toast }) {
             },
           }, h(PinIcon, { filled: pinnedNow })))
       }),
-      h('div', {
-        key: '__more',
-        className: 'ab-choice ab-choice-more',
-        role: 'button',
-        tabIndex: 0,
-        onClick: () => setMore((v) => !v),
-        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setMore((v) => !v) } },
-      },
-        h('b', null, more ? '收起' : '更多'),
-        h('small', null, more ? '只看常用接口' : '还有 ' + Math.max(0, options.length - visible.length) + ' 个接口')),
     ]),
-    h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '常用的声音来源可以置顶，最多四个。'))
+    h('div', { className: 'ab-provider-footer' },
+      h('span', { className: 'ab-muted ab-small' }, '常用的声音来源可以置顶，最多四个。'),
+      h('button', { type: 'button', className: 'ab-btn sm', 'aria-expanded': more, onClick: () => setMore(!more) },
+        more ? '收起' : '更多接口（' + (options.length - visible.length) + '）')))
 }
 
 const VOICE_SERVICES = { 'fish-free': 'Fish Audio', breeze: 'Breeze', edge: '微软在线语音', volcano: '豆包语音', minimax: 'MiniMax', cosyvoice: 'CosyVoice', gptsovits: 'GPT-SoVITS', http: '自定义 HTTP' }

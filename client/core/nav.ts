@@ -104,17 +104,25 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename =
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
   }, [])
-  const open = () => {
-    if (mobile && !drawer.current?.open) { drawer.current?.showModal(); setOpened(true) }
-    search.current?.focus()
+  const open = (focusSearch = false) => {
+    if (mobile && !drawer.current?.open) {
+      const group = navGroupOf(cur)
+      if (group) setFolded(list => list.filter(id => id !== group.id))
+      drawer.current?.showModal()
+      setOpened(true)
+    }
+    if (!mobile || focusSearch) search.current?.focus()
   }
   useEffect(() => {
+    if (opened) drawer.current?.querySelector('.ab-tree-item[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+  }, [opened])
+  useEffect(() => {
     const shortcut = (event) => {
-      if (event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); open() }
+      if (event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); open(true) }
     }
     window.addEventListener('keydown', shortcut)
     return () => window.removeEventListener('keydown', shortcut)
-  }, [mobile])
+  }, [mobile, cur.id])
   const needle = query.trim().toLowerCase()
   const matches = (page, group = '') => [page.label, page.navLabel, group, page.id, NAV_ALIAS[page.id]].join(' ').toLowerCase().includes(needle)
   const pinned = PINNED.map(id => tabs.find(page => page.id === id)).filter(page => page && matches(page))
@@ -171,7 +179,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename =
       navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : t.id === 'appearance' ? 'M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation, menu.content)
   return h('div', { className: 'ab-menu-bar' },
-    h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: open }, navIcon('M4 6h16M4 12h11M4 18h16')),
+    h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: () => open() }, navIcon('M4 6h16M4 12h11M4 18h16')),
     h('span', null, navGroupOf(cur)?.label || 'AuraBot'),
     h('dialog', { className: 'ab-drawer', ref: drawer, 'aria-label': '功能菜单',
       onClose: () => { setOpened(false); setQuery('') },

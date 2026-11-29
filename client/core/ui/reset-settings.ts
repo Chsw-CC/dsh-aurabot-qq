@@ -115,5 +115,10 @@ export function PluginControls({ mod, instance, probeService, st, setDraft, toas
         fields.filter(f => (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase())).map(field =>
           h('button', { key: JSON.stringify(field.path), type: 'button', onClick: () => resetField(field), title: field.path.join('.') }, field.label)),
         !fields.length && h('small', null, '插件没有声明配置项'))),
-    mod.hasUser && !(mod.builtin && mod.kind === 'adapter') && h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, navIcon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5'), mod.builtin ? '卸载副本' : '卸载'))
+    mod.hasUser && !(mod.builtin && mod.kind === 'adapter') && h('details', { className: 'ab-plugin-more',
+      onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false },
+      onKeyDown: e => { if (e.key === 'Escape') { e.currentTarget.open = false; e.currentTarget.querySelector('summary')?.focus() } } },
+      h('summary', { 'aria-label': '更多插件操作' }, '更多'),
+      h('div', { className: 'ab-reset-options' },
+        h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, mod.builtin ? '卸载副本' : '卸载'))))
 }

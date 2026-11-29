@@ -23,7 +23,7 @@ export function createFfmpegPanel(React, h, ui, call) {
       } catch (error) { toast(error.message || '下载失败', 'err') }
       finally { setBusy(false) }
     }
-    const configure = h(ui.Btn, { onClick: () => go('local') }, '配置 FFmpeg 路径')
+    const configure = h(ui.Btn, { onClick: () => go('local', 'ab-ffmpeg-path') }, '配置 FFmpeg 路径')
     const download = h('a', { className: 'ab-btn', href: 'https://ffmpeg.org/download.html', target: '_blank', rel: 'noreferrer' }, '官方下载')
     const found = running && state?.path
     const status = !running ? '插件已停用' : !state ? '正在检测…' : found ? '已找到 FFmpeg' : state.message || '未找到 FFmpeg'

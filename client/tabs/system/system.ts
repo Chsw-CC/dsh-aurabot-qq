@@ -20,7 +20,7 @@ function LocalApi({ draft, setDraft, toast }) {
       h('div', { className: 'ab-flex' },
         h('code', { className: 'ab-small', style: { wordBreak: 'break-all', flex: 1 } }, st ? st.dir : '…'),
         h(Btn, { small: true, onClick: () => post('/local/open').then((r) => toast(r.message)) }, '打开文件夹'))),
-    h(Card, { title: '媒体工具' }, h(Row, { label: 'FFmpeg 路径', hint: st ? ((st.ffmpeg && '已加载 · ' + st.ffmpeg) || '未找到 FFmpeg。请安装后加入 PATH，或填入可执行文件的完整路径。') : '留空时使用 PATH 中的 ffmpeg' }, f.text('local.ffmpegPath'))),
+    h(Card, { title: '媒体工具' }, h(Row, { label: 'FFmpeg 路径', hint: st ? ((st.ffmpeg && '已加载 · ' + st.ffmpeg) || '未找到 FFmpeg。请安装后加入 PATH，或填入可执行文件的完整路径。') : '留空时使用 PATH 中的 ffmpeg' }, f.text('local.ffmpegPath', { id: 'ab-ffmpeg-path' }))),
     !st ? h(Empty, { icon: '⏳', text: '加载中…' }) : st.list.map((x) => h(Card, { key: x.slot, title: x.title + '（' + x.file + '）', right: f.sw('local.' + x.slot) },
       h('div', { className: 'ab-flex', style: { marginBottom: 8 } },
         h('span', { className: 'ab-small', style: { color: x.active ? 'var(--ab-ok)' : 'var(--ab-muted)' } },
@@ -355,12 +355,12 @@ function Logs({ st }) {
     }).catch(() => setFiles([]))
   }, [view])
   const debugOn = Boolean(st?.config?.debug)
-  return h(Card, { title: '日志', desc: '所有后台动作都在这里，令牌和密码已自动打码。完整日志按天写在数据目录的 logs\\ 下，默认保留 14 天。' + (debugOn ? '' : ' debug 级别只在打开「调试日志」后记录。'),
-    right: h('div', { className: 'ab-flex' },
+  return h(Card, { title: '日志', desc: '所有后台动作都在这里，令牌和密码已自动打码。完整日志按天写在数据目录的 logs\\ 下，默认保留 14 天。' + (debugOn ? '' : ' debug 级别只在打开「调试日志」后记录。') },
+    h('div', { className: 'ab-log-toolbar' },
       h(Seg, { value: view, onChange: setView, options: [{ value: 'live', label: '实时' }, { value: 'files', label: '文件' }] }),
       h(Select, { value: level, onChange: setLevel, width: 110, options: [['debug', '调试'], ['info', '一般'], ['warn', '警告'], ['error', '错误']].map(([value, label]) => ({ value, label })) }),
       h(Select, { value: area, onChange: setArea, width: 130, options: [['', '所有模块'], ['core', '核心'], ['modules', '插件管理'], ['chat', '聊天'], ['adapter', '平台适配器'], ['sticker', '表情'], ['voice', '语音'], ['imagegen', '生图'], ['speakup', '搭话']].map(([value, label]) => ({ value, label })) }),
-      h('span', { className: 'ab-switch-row' }, h(Switch, { on: auto, onChange: setAuto }), h('span', { className: 'ab-muted ab-small' }, '自动刷新'))) },
+      h('span', { className: 'ab-switch-row' }, h(Switch, { on: auto, onChange: setAuto }), h('span', { className: 'ab-muted ab-small' }, '自动刷新'))),
     view === 'files'
       ? h('div', null,
           h('div', { className: 'ab-flex', style: { marginBottom: 8 } },

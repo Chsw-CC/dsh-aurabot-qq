@@ -89,7 +89,7 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
     } finally { setModelsLoading(false) }
   }
   const modelField = () => h(Fragment, null,
-    h(Row, { label: '模型' }, h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap' } },
+    h(Row, { label: '模型' }, h('div', { className: 'ab-model-fetch' },
       f.text('imageGen.model', { size: 'wide', placeholder: '例如 Kwai-Kolors/Kolors' }),
       h(Btn, { small: true, disabled: modelsLoading, onClick: fetchModels, title: '按上面的服务地址和 API Key 拉一次 /models' }, modelsLoading ? '获取中…' : '获取模型'))),
     models.length ? h(Row, { label: '可用模型', hint: '点选后填入上面的模型名；也可以继续手动输入' },

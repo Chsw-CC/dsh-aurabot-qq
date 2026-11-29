@@ -110,7 +110,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
   } else if (field.type === 'switch' || field.type === 'boolean') {
     input = h(Switch, { on: value === true, onChange, title: label })
   } else if (field.type === 'select' && field.role === 'radio') {
-    input = h('div', { className: 'ab-flex', role: 'radiogroup', 'aria-label': label }, (field.options || []).map(option => {
+    input = h('div', { className: 'ab-radio-options', role: 'radiogroup', 'aria-label': label }, (field.options || []).map(option => {
       const choice = typeof option === 'string' ? { value: option, label: option } : option
       return h('label', { key: choice.value, className: 'ab-radio-option' }, h('input', {
         type: 'radio', name: groupName, checked: choice.value === (value ?? initial(field)), onChange: () => onChange(choice.value),
@@ -146,7 +146,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
       const url = new URL(String(value || ''))
       if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) href = url.href
     } catch {}
-    return h('div', { className: 'ab-flex', style: { flex: 1, minWidth: 0 } }, input,
+    return h('div', { className: 'ab-link-field' }, input,
       href && h('a', { href, target: '_blank', rel: 'noopener noreferrer', 'aria-label': '访问' + label, title: '访问链接' }, '↗'))
   }
   if (saved && field.type === 'password' && (field.fields || field.item)) {

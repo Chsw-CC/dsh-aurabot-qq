@@ -8,7 +8,7 @@ import { Btn, Card, Empty, Fold, Row, Select, cx, h, useField } from '../../core
 import { AssocPreview, PersonaMemory, RecallLog } from '../persona/persona-graph.ts'
 
 function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }) {
-  const view = memoryView === 'entries' ? 'entries' : 'person'
+  const view = ['entries', 'sharing'].includes(memoryView) ? memoryView : 'person'
   const tab = (id, label) => h('button', {
     key: id, type: 'button', role: 'tab',
     'aria-selected': view === id,
@@ -17,9 +17,10 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }
   }, label)
   const f = useField(draft, setDraft)
   const seg = h('div', { className: 'ab-seg', role: 'tablist', 'aria-label': '记忆子视图' },
-    tab('person', '人物'), tab('entries', '记忆条目'))
+    tab('person', '人物'), tab('entries', '记忆条目'), tab('sharing', '跨会话记忆'))
   return h('div', null,
-    h(Card, { title: '跨会话记忆', desc: '同一个机器人账号和人格可以回忆最近 24 小时的授权群消息。每个聊天仍保留独立的会话记录。' },
+    h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
+    view === 'sharing' ? h(Card, { title: '跨会话记忆', desc: '同一个机器人账号和人格可以回忆最近 24 小时的授权群消息。每个聊天仍保留独立的会话记录。' },
       h(Row, { label: '共享范围' }, f.choices('memory.sharing', [
         { value: 'off', label: '不跨会话记忆' },
         { value: 'owner', label: '仅主人私聊可知道群里的事情' },
@@ -28,8 +29,7 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }
       draft.memory.sharing !== 'off' && h(Row, { label: '每个群的摘要条数' },
         f.range('memory.sharedLines', 1, 30, 1, value => value + ' 条')),
       draft.memory.sharing !== 'off' && h(Row, { label: '参与共享的群或频道', hint: '每行一个 ID。留空时使用该机器人白名单里的所有群。' },
-        f.list('memory.sharedGroups', { placeholder: '群或频道 ID' }))),
-    h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
+        f.list('memory.sharedGroups', { placeholder: '群或频道 ID' }))) :
     view === 'person'
       ? h(PersonaMemory, { toast })
       : h(MemoryPage, { st, draft, setDraft, toast, go }))

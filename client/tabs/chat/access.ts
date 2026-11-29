@@ -1,5 +1,6 @@
 import { isChannelId } from '../../../src/core/bot/id.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
+import { accountName } from '../../core/ui/bot-account.ts'
 import { SchemaField } from '../system/schema-field.ts'
 import { GlobalModel } from './model.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
@@ -17,11 +18,12 @@ const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('
 
 function OwnersField({ st, draft, setDraft }) {
   const accounts = (st.connections || []).filter(r => r.status === 'online' && r.platform !== 'sandbox' && r.instanceId?.split('@')[0] !== 'sandbox' && r.id)
-  const options = accounts.map(r => ({ value: JSON.stringify([r.platform, r.id]), label: r.platform + ' · ' + (r.nickname || r.id) }))
+  const options = accounts.map(r => ({ value: JSON.stringify([r.platform, r.id]), label: [r.nickname || accountName(r, accounts), r.selfId || r.id].join(' · '),
+    optionLabel: r.nickname || r.id, desc: [r.platform, r.selfId, r.id].filter(Boolean).join(' · ') }))
   const rows = draft.owners || []
   const update = next => setDraft(setPath(draft, 'owners', next))
   const edit = (i, patch) => update(rows.map((row,j) => j === i ? { ...row,...patch } : row))
-  return h('div', { className: 'ab-grid' }, rows.map((row,i) => {
+  return h('div', { className: 'ab-grid ab-owner-bindings' }, rows.map((row,i) => {
     const key = JSON.stringify([row.platform, row.botId])
     return h('div', { key: i, className: 'ab-flex' },
       h(Select, { ariaLabel: '主人所属机器人', value: key, options: options.some(o=>o.value===key) ? options : [{value:key,label:[row.platform,row.botId || '全平台账号'].join(' · ')},...options],

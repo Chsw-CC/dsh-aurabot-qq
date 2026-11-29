@@ -31,6 +31,9 @@ export function ownerChoices(targets, accounts) {
       row.platform === target.platform && row.id === target.botId && row.selfId)
     if (!bot) return []
     const value = JSON.stringify({ ...target, selfId: bot.selfId })
-    return [{ value, label: [accountName(bot, accounts), bot.platform, bot.selfId].filter((value, index, values) => values.indexOf(value) === index).join(' · ') + ' → ' + target.id }]
+    const identity = [accountName(bot, accounts), bot.platform, bot.selfId]
+      .filter((value, index, values) => values.indexOf(value) === index).join(' · ')
+    return [{ value, label: identity + ' → ' + target.id, optionLabel: accountName(bot, accounts),
+      desc: bot.platform + ' · ' + bot.selfId + ' → ' + target.id }]
   })
 }

@@ -136,7 +136,7 @@ function AurabotPage() {
   const [memoryView, setMemoryView] = useState(() => {
     try {
       const v = localStorage.getItem('aurabot.memory-view')
-      return v === 'entries' ? v : 'person'
+      return v === 'entries' || v === 'sharing' ? v : 'person'
     } catch (e) { return 'person' }
   })
   const pickMemoryView = (v) => { setMemoryView(v); try { localStorage.setItem('aurabot.memory-view', v) } catch (e) {} }
@@ -302,7 +302,13 @@ function AurabotPage() {
     return () => { stopped = true; clear(); document.removeEventListener('visibilitychange', onVis) }
   }, [ready])
   const navigating = useRef(false)
-  const go = async (id) => {
+  const focusAfterNavigation = useRef('')
+  useEffect(() => {
+    const target = focusAfterNavigation.current
+    focusAfterNavigation.current = ''
+    if (target) document.getElementById(target)?.focus()
+  }, [tab])
+  const go = async (id, focusId = '') => {
     if (id === tab || navigating.current) return
     if (dirtyRef.current) {
       navigating.current = true
@@ -314,6 +320,7 @@ function AurabotPage() {
         if (choice.action === 'discard') discardDraft()
       } finally { navigating.current = false }
     }
+    focusAfterNavigation.current = focusId
     setTab(id); try { localStorage.setItem('aurabot.tab', id) } catch (e) {} }
 
   // 未保存标记对的是「草稿基线」（/panel/config 快照），不再是 /state 的配置——

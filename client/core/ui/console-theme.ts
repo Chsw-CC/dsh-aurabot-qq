@@ -40,9 +40,9 @@ export const consoleTheme = `
 .ab-rule-composer>.ab-setting-actions{flex:1;min-width:0}.ab-rule-composer .ab-setting-actions textarea{max-width:none}.ab-rule-composer:focus-within{border-color:var(--ab-sea)}.ab-rule-composer .ab-textarea{border:0;flex:1;min-width:0;background:transparent;width:auto}.ab-rule-composer .ab-btn{border-radius:16px}.ab-rule-example{background:none;border:0;color:var(--ab-sea);font:inherit;font-size:12px;padding:6px;cursor:pointer}
 .ab-about-foot:not(:empty){border-top:1px solid var(--ab-hair);padding-top:5px}
 .ab-about-foot:empty,.ab-pinned:empty{display:none}
-.ab-pinned{padding-bottom:7px;margin-bottom:6px;border-bottom:1px solid var(--ab-hair)}
+.ab-pinned{padding-bottom:4px;margin-bottom:0;border-bottom:1px solid var(--ab-hair)}
 .ab-directory .ab-pinned button{min-height:34px;color:var(--ab-ink);font-weight:550}
-.ab-tree section{margin-top:4px}
+.ab-tree section{margin-top:4px}.ab-tree>section:first-child{margin-top:0}
 .ab-tree h2{margin:0;font:inherit}
 .ab-directory .ab-tree-head{display:flex;align-items:center;gap:9px;width:100%;min-height:34px;padding:6px 8px;border-radius:8px;color:var(--ab-ink);font-size:13.5px;font-weight:500;text-align:left;transition:background .18s var(--ab-ease),color .18s}
 .ab-tree-head svg{flex:none;width:16px;height:16px;fill:none;stroke:var(--ab-sub);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;transition:stroke .18s}
@@ -162,7 +162,7 @@ export const consoleTheme = `
 .ab-accounts header{justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:14px}
 .ab-accounts h2{font-size:17px;margin:0}
 .ab-account-controls{flex-wrap:wrap;gap:14px;font-size:12px;color:var(--ab-sub)}
-.ab-account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}
+.ab-account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:8px}
 .ab-account{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid var(--ab-hair);border-radius:11px;background:var(--ab-card-2);color:inherit;text-align:left;cursor:pointer;font:inherit}
 .ab-account:hover{border-color:var(--ab-sea)}
 .ab-account-identity{display:flex;align-items:center;gap:9px;min-width:0}.ab-account-avatar{position:relative;display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;overflow:hidden;background:var(--ab-accent-wash);color:var(--ab-deep);font-size:18px}
@@ -425,7 +425,11 @@ ${appearanceCss}
 .ab-root:has(.ab-sandbox-frame) .ab-content { flex:1; min-height:0; overflow:hidden; padding-bottom:8px }
 .ab-root:has(.ab-sandbox-frame) .ab-view { flex:1 1 0; min-height:0 }
 
-.ab-root .ab-sel-pop[popover]{position:fixed;inset:auto;margin:0;box-sizing:border-box;min-width:0;max-width:calc(100vw - 16px);overflow:auto;color:var(--ab-ink)}
+.ab-root .ab-sel-pop[popover]{
+  position:fixed;inset:auto;margin:0;box-sizing:border-box;width:max-content;
+  max-width:min(38rem,calc(100vw - 16px));overflow:auto;color:var(--ab-ink)
+}
+.ab-sel-label{word-break:normal;overflow-wrap:anywhere;text-wrap:pretty}
 .ab-sel-pop .tx{min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ab-satori-account{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .ab-root .ab-row>.ab-label{min-width:0;text-align:left;align-self:start;padding-top:0;white-space:normal;overflow-wrap:anywhere}
@@ -445,7 +449,7 @@ ${appearanceCss}
   .ab-bot-list .ab-input{max-width:100%;box-sizing:border-box}
 }
 
-.ab-proactive-account{min-width:0;height:42px}
+
 .ab-proactive-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:8px;margin:12px 0}
 .ab-proactive-presets button,.ab-proactive-contacts label{color:var(--ab-ink);background:var(--ab-card);border:1px solid var(--ab-line);border-radius:10px;padding:9px 12px;text-align:start;cursor:pointer}
 .ab-proactive-presets button{display:grid;gap:3px;font:inherit}
@@ -457,4 +461,69 @@ ${appearanceCss}
   .ab-root .ab-proactive-timing .ab-row{grid-template-columns:minmax(220px,.9fr) minmax(280px,1fr);gap:24px}
   .ab-root .ab-proactive-timing .ab-row>.ab-ctl{justify-content:flex-start}
 }
+
+/* A setting has one reading column and one control edge. Compact switches
+   reserve only their actual width, even inside a narrow desktop host. */
+.ab-root{--ab-field-width:20rem}
+.ab-root .ab-directory>.ab-pinned{margin-bottom:-5px}
+.ab-root .ab-model-fetch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:min(100%,calc(var(--ab-field-width) + 7rem))}
+.ab-root .ab-model-fetch .ab-setting-actions,.ab-root .ab-model-fetch input{width:100%;min-width:0;max-width:100%}
+.ab-root .ab-model-fetch .ab-setting-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.ab-link-field{display:flex;align-items:center;gap:5px;min-width:0;flex:1}
+.ab-root .ab-link-field>.ab-input{flex:1;min-width:0;width:100%}
+.ab-link-field a{color:var(--ab-sea);padding:4px;text-decoration:none}
+.ab-root .ab-ctl>.ab-setting-actions:has(>.ab-link-field){width:min(100%,calc(var(--ab-field-width) + 2rem));gap:6px}
+.ab-root .ab-account-name small{overflow-wrap:anywhere;white-space:normal}
+.ab-root .ab-proactive-timing .ab-row>.ab-ctl{justify-content:flex-end}
+
+.ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-switch:only-child),
+.ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child){
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:4px 16px;align-items:center
+}
+.ab-root .ab-card .ab-row:has(>.ab-ctl :is(.ab-switch))>.ab-label{width:auto;min-width:0}
+.ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child)>.ab-label small{max-width:none}
+.ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-switch:only-child),
+.ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-setting-actions:only-child>.ab-switch:first-child){
+  justify-self:end;width:auto;align-self:center
+}
+.ab-root .ab-card .ab-ctl>.ab-setting-actions:has(>.ab-switch:first-child){width:auto;justify-content:flex-end;gap:6px}
+.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child:has(>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-textarea):first-child){
+  display:flex;width:min(100%,calc(var(--ab-field-width) + 2rem));max-width:100%;gap:6px
+}
+.ab-root .ab-row>.ab-ctl>.ab-setting-actions:only-child>:is(input.ab-input:not([type=number]):not([type=time]),.ab-sel,.ab-textarea):first-child{
+  width:var(--ab-field-width);min-width:0;flex:1 1 auto
+}
+.ab-root .ab-row>.ab-ctl>:is(.ab-sel,input.ab-input:not([type=number]):not([type=time])):only-child{width:min(100%,var(--ab-field-width))}
+.ab-root .ab-setting-actions>.ab-field-reset{flex:none}
+.ab-root :where(.ab-card:not(.ab-sticker-preferences)) .ab-choices{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.ab-root .ab-choice{min-width:0;overflow-wrap:anywhere}
+.ab-root .ab-row>.ab-label b,.ab-root .ab-choice b{text-wrap:pretty}
+@container ab-content (max-width:640px){
+  .ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child)>.ab-label{display:contents}
+  .ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child)>.ab-label b{grid-column:1;grid-row:1;align-self:center}
+  .ab-root .ab-card .ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>.ab-switch:first-child)>.ab-label small{grid-column:1/-1;grid-row:2;margin:0}
+  .ab-root .ab-card .ab-row>.ab-ctl:has(>.ab-setting-actions:only-child>.ab-switch:first-child){grid-column:2;grid-row:1}
+}
+.ab-root .ab-owner-bindings{width:min(100%,42rem)}
+.ab-root .ab-owner-bindings>.ab-flex{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto;gap:8px}
+.ab-root .ab-owner-bindings>.ab-flex>:is(.ab-sel,.ab-input){width:100%;min-width:0}
+.ab-root .ab-owner-bindings>.ab-btn{justify-self:start}
+@container ab-content (max-width:560px){
+  .ab-root .ab-owner-bindings>.ab-flex{grid-template-columns:minmax(0,1fr) auto}
+  .ab-owner-bindings .ab-sel{grid-column:1/-1}
+}
+.ab-root .ab-radio-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr));gap:6px;width:min(100%,32rem)}
+.ab-root .ab-radio-options .ab-radio-option{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 10px}
+.ab-root .ab-provider-footer,.ab-root .ab-log-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ab-root .ab-provider-footer{justify-content:space-between;margin-top:10px}
+.ab-root .ab-log-toolbar{margin:12px 0 16px}
+.ab-root .ab-sticker-sources{border-inline-start:2px solid var(--ab-line);padding-inline-start:16px;margin:0 0 12px 4px}
+.ab-root .ab-sticker-sources>.ab-row{padding-block:8px}
+.ab-root .ab-tool-entry>summary{background:transparent;color:var(--ab-ink)}
+.ab-root .ab-schema-heading{font-size:1rem;margin:22px 0 5px;color:var(--ab-ink)}
+.ab-root .ab-module-actions>summary{cursor:pointer;color:var(--ab-sub);padding:6px 8px;border-radius:8px;list-style-position:inside}
+.ab-root .ab-module-actions>div{padding:6px 8px}
+.ab-root .ab-plugin-more{position:relative}
+.ab-root .ab-plugin-more>summary{box-sizing:border-box;height:100%;min-height:38px;margin:0;border:1px solid var(--ab-hair-2);background:var(--ab-card);color:var(--ab-sub)}
+.ab-root .ab-plugin-more>.ab-reset-options{width:max-content;min-width:8rem;margin-top:4px}
 `

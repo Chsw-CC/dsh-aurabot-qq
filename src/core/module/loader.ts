@@ -19,6 +19,7 @@ export interface ModuleDef {
   name?: string
   description?: string
   usage?: string
+  configSections?: Array<{ title: string; fields: string[] }>
   version?: string
   api?: number
   /** 插件类型：`plugin` 普通插件 / `adapter` 适配器插件。 */
@@ -204,6 +205,8 @@ export function namedModuleDef(mod) {
   const raw = {
     name: mod.name,
     description: mod.description,
+    configSections: Array.isArray(mod.configSections) ? mod.configSections.filter(section =>
+      typeof section?.title === 'string' && Array.isArray(section.fields) && section.fields.every(key => typeof key === 'string')) : undefined,
     usage: typeof mod.usage === 'string' ? mod.usage : undefined,
     version: mod.version,
     kind: mod.kind,
