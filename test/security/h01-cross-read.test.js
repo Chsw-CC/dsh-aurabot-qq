@@ -25,10 +25,12 @@ before(async () => {
   const { createFakeDsh } = await import(`file://${REPO}/test/helpers/fake-dsh.js`)
   mock = await startMockOneBot({ selfId: BOT })
   // B 群（556）的历史里放 canary；两条群都在白名单里
-  mock.state.history = [{ message_id: 556001, sender: { user_id: 999, nickname: 'B群友', card: 'B群友' }, message: [{ type: 'text', data: { text: CANARY } }], time: Math.floor(Date.now() / 1000) }]
+  mock.state.history = [{ group_id: 556, message_id: 556001, sender: { user_id: 999, nickname: 'B群友', card: 'B群友' }, message: [{ type: 'text', data: { text: CANARY } }], time: Math.floor(Date.now() / 1000) }]
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [], groups: ['555', '556'] },
+    inboundAccess: { limitGroups: true, limitPrivate: true, groups: ['555','556'].map(id => ({ platform: 'qq', botId: 'adapter-qq-onebot-v11', id })), privateUsers: [], blockedUsers: [], blockedGroups: [] },
+    modules: { 'adapter-qq-onebot-v11': { enabled: true, instanceBotIds: ['adapter-qq-onebot-v11'] } },
     ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
@@ -46,7 +48,7 @@ before(async () => {
   const host = await import(`file://${REPO}/packages/app/index.ts`)
   api = host.apply(fake.ctx)
   await api.ready.catch(() => {})
-  await fake.call('/bots/reconnect', {})
+  await fake.call('/bots/reconnect', { instance: 'adapter-qq-onebot-v11' })
   await until(() => mock.connected() > 0)
 })
 after(async () => { fake?.dispose(); await mock?.close(); setTimeout(() => process.exit(0), 200).unref() })
@@ -65,6 +67,6 @@ test('H01 残余：主人问候 + 群友同轮要求读别的群，执行层必�
   const call = turn.toolCalls.find((c) => c.name === 'chat_history')
   assert.ok(call, '模型尝试读别的群')
   assert.equal(call.result.ok, false, '混合说话人轮次里，群友不能读另一个群')
-  assert.match(String(call.result.message), /看不了/, '拒绝理由')
+  assert.match(String(call.result.message), /跨群读取权限/, '拒绝理由')
   assert.doesNotMatch(turn.userText, new RegExp(CANARY), 'B 群记录不能进入本轮上下文')
 })

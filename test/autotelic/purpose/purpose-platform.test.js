@@ -59,6 +59,21 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   say(bob, '明天要第一次上台演出，有点紧张。')
   say(alice, '保密的另一场音乐会')
   const purpose = apply(ctx)
+  const accountKey = (target, selfId) => JSON.stringify([target.platform, target.botId, selfId])
+  const bobKey = accountKey(bob, bots[0].selfId)
+  cfg.inboundAccess = { ...cfg.inboundAccess, privateUsers: [{ platform: bob.platform, botId: bob.botId, id: 'friend-1' }] }
+  cfg.speakUp.accounts = { [bobKey]: { idleMinutes: 10, allow: ['friend-1', 'not-allowed'] },
+    [accountKey(alice, bots[1].selfId)]: { idleMinutes: 180, reminderEnabled: false } }
+  assert.equal(purpose.settings(alice).idleMinutes, 180)
+  assert.equal(purpose.settings(bob).idleMinutes, 10)
+  assert.equal(purpose.settings(bob).reminderEnabled, true)
+  assert.deepEqual(purpose.settings(bob).allow, ['friend-1'])
+  assert.deepEqual(tools({ target: alice, chat: { kind: 'private', userId: alice.id } }), [])
+  assert.ok(purpose.select({ ...bob, id: 'friend-1' }))
+  assert.equal(purpose.select({ ...alice, id: 'friend-1' }), undefined)
+  assert.equal(purpose.select({ ...bob, id: 'not-allowed' }), undefined)
+  cfg.inboundAccess.privateUsers = []
+  assert.equal(purpose.select({ ...bob, id: 'friend-1' }), undefined)
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.deepEqual(purpose.targets(), targets)
   assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
@@ -98,6 +113,19 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(purpose.state(bob).reminders, [])
   cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
   assert.equal(purpose.closeReminder(reminder.id, bob).ok, true)
+  const due = purpose.select(bob).addReminder(at, '在排练前确认乐谱')
+  assert.equal(due.ok, true)
+  const actualNow = Date.now
+  const beforeDelivery = sent.length
+  try {
+    const dueAt = purpose.state(bob).reminders[0].at
+    Date.now = () => dueAt + 1
+    assert.equal(await purpose.select(bob).tick(), true)
+    assert.deepEqual(purpose.state(bob).reminders, [])
+    const deliveries = sent.splice(beforeDelivery)
+    assert.ok(deliveries.length > 0)
+    for (const item of deliveries) assert.deepEqual(item.target, bob)
+  } finally { Date.now = actualNow }
 
   const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
   answer = '改写后的消息'

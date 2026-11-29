@@ -75,7 +75,7 @@ test('整理：提炼记忆、相处经验和说话方式；同一天再整理�
   assert.equal(r.ok, true, r.message)
   assert.equal(r.added, 1)
   assert.equal(mem.insights()[0].list[0].text, '他喜欢被吐槽')
-  assert.deepEqual(mem.styles()['qq:10000001'], ['消息很短，常一句话分几条发', '爱用 hhh'])
+  assert.deepEqual(mem.styles()['private:10000001#qq/adapter-qq-onebot-v11'], ['消息很短，常一句话分几条发', '爱用 hhh'])
   assert.ok(logs.has(today), '今天的流水留着（写日记要用）')
 
   // 下午再整理：前面那 4 行不会再交给模型
@@ -115,7 +115,7 @@ test('检索：同时偏向好几个说话人（群里这一段谁在说）', as
 })
 
 test('经历：她做过的事常驻上下文；群里优先想起正在说话的人', () => {
-  mem.addEvent({ text: '给主人唱了《小幸运》', about: '10000001', tags: ['唱歌'] })
+  mem.addEvent({ chatId: 'private:10000001#qq/adapter-qq-onebot-v11', text: '给主人唱了《小幸运》', about: '10000001', tags: ['唱歌'] })
   assert.equal(mem.recentEvents()[0].text, '给主人唱了《小幸运》')
   const ctx = mem.contextFor({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }, 's1')
   assert.match(ctx, /你最近做过的事：刚才给主人唱了《小幸运》/)
@@ -276,8 +276,8 @@ test('主人私聊群聊摘要：默认关，不会把群聊流水补进私聊',
   logs.clear()
   logs.set(day(new Date()), [groupLog('777', '小明', '今晚开黑打本', Date.now() - 60_000)])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
-  cfg.group.ownerBrief.enabled = false
-  assert.equal(normalize({}).group.ownerBrief.enabled, true, '本地默认开'); assert.equal(normalize({}).group.ownerBrief.lines, 24, '本地默认 24 行')
+  cfg.memory.sharing = 'off'
+  assert.equal(normalize({}).memory.sharing, 'groups', '本地默认开'); assert.equal(normalize({}).memory.sharedLines, 24, '本地默认 24 行')
   const hint = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }, '群里今晚在聊什么')
   assert.doesNotMatch(hint, /群「测试群」/)
 })
@@ -290,10 +290,10 @@ test('主人私聊群聊摘要：开启后只在主人问群相关时补最近�
     groupLog('777', '阿花', '我晚点到', t0 - 30_000),
   ])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
-  cfg.group.ownerBrief.enabled = true
+  cfg.memory.sharing = 'owner'
   cfg.inboundAccess.groups = [{ platform: 'qq', id: '777' }]
-  cfg.group.ownerBrief.lines = 12
-  cfg.group.ownerBrief.groups = []
+  cfg.memory.sharedLines = 12
+  cfg.memory.sharedGroups = []
   const chat = { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }
   const hint = mem.recallHint(chat, '群里今晚在聊什么')
   assert.match(hint, /群 777/)
@@ -314,18 +314,18 @@ test('主人私聊群聊摘要：群白名单与每个群条数限制生效', ()
     groupLog('888', '阿花', '888-1', t0 - 20_000),
   ])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
-  cfg.group.ownerBrief.enabled = true
+  cfg.memory.sharing = 'owner'
   cfg.inboundAccess.groups = ['777', '888'].map(id => ({ platform: 'qq', id }))
-  cfg.group.ownerBrief.lines = 2
-  cfg.group.ownerBrief.groups = ['777']
+  cfg.memory.sharedLines = 2
+  cfg.memory.sharedGroups = ['777']
   const hint = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }, '群里在聊什么')
   assert.match(hint, /777/)
   assert.doesNotMatch(hint, /777-1/, '每个群只取最后 2 条')
   assert.match(hint, /777-2/)
   assert.match(hint, /777-3/)
   assert.doesNotMatch(hint, /888-1/, '只取白名单里的群')
-  cfg.group.ownerBrief.enabled = false
-  cfg.group.ownerBrief.groups = []
+  cfg.memory.sharing = 'off'
+  cfg.memory.sharedGroups = []
 })
 
 test('新的话：流水留着时，会话重置后也能从没提炼的原话里想起来，只看这个聊天', () => {

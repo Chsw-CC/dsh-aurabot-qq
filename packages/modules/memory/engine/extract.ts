@@ -124,7 +124,9 @@ export function createExtraction(deps: Record<string, any>) {
     const ownerScope = isOwnerRoom(getConfig(), chatId)
     // 群聊/非主人私聊不把主人相关的旧记忆塞进整理候选，避免被模型看到并可改写
     const privateQQ = isPrivateRoom(chatId) ? roomId(chatId) : ''
-    const allowed = (m) => (!m.chatId || sameRoomAccount(m.chatId, chatId)) && rememberedItem(m) && isCurrent(m) && m.kind !== 'seen' && m.source !== 'event' && m.source !== 'diary' && (m.scope !== 'group' || m.chatId === chatId || ownerScope) && (ownerScope || (!owners.has(String(m.about || '')) && (!privateQQ || !m.about || String(m.about) === privateQQ) && (!isSharedRoom(chatId) || !m.about || ppl.has(String(m.about)))))
+    // A person may correct their own profile during consolidation. Shared public facts are revised only in their source room.
+    const personalCorrection = (m) => privateQQ && m.about === privateQQ && m.scope !== 'group' && isSharedRoom(m.chatId) && sameRoomAccount(m.chatId, chatId)
+    const allowed = (m) => (!m.chatId || m.chatId === chatId || personalCorrection(m)) && rememberedItem(m) && isCurrent(m) && m.kind !== 'seen' && m.source !== 'event' && m.source !== 'diary' && (m.scope !== 'group' || m.chatId === chatId || ownerScope) && (ownerScope || (!owners.has(String(m.about || '')) && (!privateQQ || !m.about || String(m.about) === privateQQ) && (!isSharedRoom(chatId) || !m.about || ppl.has(String(m.about)))))
     const items = load().items.filter((m) => allowed(m) && (getConfig().memory.groupMemory !== false || m.scope !== 'group'))
     const own = items.filter((m) => m.about && ppl.has(String(m.about)))
     const out = own.sort((a, b) => Number(Boolean(b.followUp)) - Number(Boolean(a.followUp)) || b.at - a.at).slice(0, 10)
@@ -142,6 +144,9 @@ export function createExtraction(deps: Record<string, any>) {
   async function extractFacts(chatId, transcript, checkpoint, firstAt = 0, lastAt = 0, speakers = new Set<string>(), hasHuman = true, version = shared.forgetVersion(), ownerNames = [], human = []) {
     const cfg = getConfig()
     const owners = new Set(ownersForRoom(getConfig(), chatId))
+    const first = human[0]
+    const origin = first?.personaId && first.selfId && human.every(row => row.selfId === first.selfId && row.personaId === first.personaId)
+      ? { selfId: first.selfId, personaId: first.personaId } : {}
     const ownerScope = isOwnerRoom(getConfig(), chatId)
     const ppl = new Set(speakers)
     if (isPrivateRoom(chatId)) ppl.add(roomId(chatId))
@@ -249,7 +254,7 @@ export function createExtraction(deps: Record<string, any>) {
           if (status !== 'fact' || (!ownerScope && ['hearsay', 'guess'].includes(target.status) && speaker !== String(target.about || ''))) continue
           const before = load()
           invalidate(target.id, '', saidAt)
-          const r = add({ text: x.text, aboutName: x.about || target.aboutName || '', about: about || target.about || '', importance: x.importance ?? target.importance ?? 0.5, source: 'auto', chatId, saidAt, speaker, status, scope, tier: x.tier ?? target.tier, followUp: x.follow_up, ...validity, guard: canRevise })
+          const r = add({ text: x.text, aboutName: x.about || target.aboutName || '', about: about || target.about || '', importance: x.importance ?? target.importance ?? 0.5, source: 'auto', chatId, saidAt, speaker, status, scope, ...origin, tier: x.tier ?? target.tier, followUp: x.follow_up, ...validity, guard: canRevise })
           if (r.id || r.updated) {
             // 同一件未完的事换了说法：保留问过的次数与排程，不从零开始。
             if (target.followUp && x.follow_up !== null) {
@@ -268,7 +273,7 @@ export function createExtraction(deps: Record<string, any>) {
           }
           continue
         }
-        const r = add({ text: x.text, aboutName: x.about || '', about, importance: x.importance ?? 0.5, source: 'auto', chatId, saidAt, speaker, status, scope, tier: x.tier, followUp: x.follow_up, ...validity, guard: canRevise })
+        const r = add({ text: x.text, aboutName: x.about || '', about, importance: x.importance ?? 0.5, source: 'auto', chatId, saidAt, speaker, status, scope, ...origin, tier: x.tier, followUp: x.follow_up, ...validity, guard: canRevise })
         if (r.ok && r.id) n++
       }
       checkpoint()

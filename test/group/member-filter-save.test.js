@@ -13,14 +13,14 @@ before(async () => {
 })
 after(() => { fake?.dispose(); cleanupDir(dir) })
 const save = async body => (await fake.call('/save', body)).json()
-test('错填不保存任何项目；多个面板同时改名单会提示冲突', async () => {
-  const before = structuredClone(app.getConfig()), next = { enabled: true, rules: [{ userId: '50000005', scope: 'groups', groups: ['room-general'] }] }
-  const bad = await save({ memberFilter: { ...next, rules: [{ ...next.rules[0], groups: ['bad/../id'] }] }, enabled: true })
-  assert.equal(bad.code, 'invalid_member_filter'); assert.deepEqual(app.getConfig(), before)
-  const ok = await save({ memberFilter: next, _groupSettingsBase: { memberFilter: before.memberFilter } }); assert.notEqual(ok.ok, false)
-  const saved = structuredClone(app.getConfig())
-  const conflict = await save({ memberFilter: before.memberFilter, _groupSettingsBase: { memberFilter: before.memberFilter }, enabled: true })
-  assert.equal(conflict.code, 'group_settings_conflict'); assert.deepEqual(app.getConfig(), saved)
-  assert.notEqual((await save({ approvalTimeoutSec: 600 })).ok, false)
-  assert.deepEqual(app.getConfig().memberFilter, next)
+test('旧面板不能写入隐藏名单，改动必须经过平台黑名单', async () => {
+  const initial = structuredClone(app.getConfig())
+  const obsolete = await save({ memberFilter: { enabled: true, rules: [] }, enabled: true })
+  assert.equal(obsolete.code, 'obsolete_member_filter')
+  assert.deepEqual(app.getConfig(), initial)
+  const invalid = await save({ inboundAccess: { ...initial.inboundAccess, blockedUsers: [{ platform: '*', id: 'user', channels: {} }] } })
+  assert.equal(invalid.code, 'invalid_inbound_access')
+  const inboundAccess = { ...initial.inboundAccess, blacklistEnabled: true, blockedUsers: [{ platform: 'sample', id: 'user', channels: ['room-general'] }] }
+  assert.equal((await save({ inboundAccess })).ok, true)
+  assert.deepEqual(app.getConfig().inboundAccess, inboundAccess)
 })

@@ -161,7 +161,7 @@ export function apply(ctx, config) {
     } catch (error) { return content }
   })
   ctx.on('prompt', (content, info) => {
-    if (!Array.isArray(content) || info?.chat?.kind !== 'private') return content
+    if (!Array.isArray(content) || !info?.chat || info.chat.kind === 'system') return content
     const room = roomOf(info.chat.chatId)
     const account = room && ctx.bots?.get(room.botId, room.platform)
     if (!account?.selfId) return content

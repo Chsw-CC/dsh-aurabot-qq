@@ -40,7 +40,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   // 内驱力、目标、惦记的事是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）。
   // 人格卡片段做的目标依据也就只留在原人格的状态里，不会被换上的人格读到。出站额度在 outbound-policy，仍共用。
   const purposeDir = (...parts) => personaDataDir(getConfig(), personaNow(getConfig()), 'purpose', ...(channel ? ['rooms', channel.namespace] : []), ...parts)
-  const stateFile = (friend?) => purposeDir(...(friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
+  const stateFile = (friend?) => purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
   const { addReminder, closeReminder, reminderList, tickReminders } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanReply(raw, {}, getConfig()) })
@@ -234,7 +234,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   }
 
   function promptFor(cfg, config, selected, ctx, state, now = Date.now(), friend = '') {
-    const name = friend ? friendName(friend) : cfg.ownerName || '主人'
+    const name = friend ? (channel ? '这位朋友' : friendName(friend)) : cfg.ownerName || '主人'
     const prompt = buildPurposePrompt({
       now, config, mode: 'auto', // 模型直接输出那句话（Aurabot 没有 QQ 发送工具）
       ownerUin: friend || ownerId(cfg),
@@ -484,6 +484,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
 
   /** 主人（或朋友）最近真的发过来的几句话，越靠后越新。追问的提示词要拿它当真实上下文。 */
   function recentInbound(cfg, friend = '', limit = 2) {
+    if (channel) return channel.recent().filter(row => row.role === 'user').slice(-limit)
     const ownerKey = chatIdOf(cfg, friend)
     try {
       const rows = []
@@ -500,7 +501,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     } catch { return [] }
   }
 
-  const { maybeNudge } = createNudge({ chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log })
+  const { maybeNudge } = createNudge({ channel, chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log })
   // ---------- 对外 ----------
   /**
    * 引擎自发发言的 §5.3 私有凭据：deliver 的 enginePolicy 路径会直接向这个策略源对象
@@ -516,7 +517,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   async function tickOne(cfg, config, friend = '') {
     const now = Date.now()
     const state = loadState(config, now, friend)
-    if (!channel && !friend && await maybeNudge(cfg, config, state, now)) return true
+    if (!friend && await maybeNudge(cfg, config, state, now)) return true
     if (channel ? channel.busy() : hub.systemSessionCooldown?.('purpose', { key: friend })) return false
     const env = {
       enabled: true, modeOk: true, dshReady: true, paused: false, ownerAllowed: true,
@@ -538,12 +539,12 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
   async function tick() {
     // 小闹钟优先：到点的闹钟先于目的回合同；闸门（总开关/目的引擎/小闹钟开关）在 tickReminders 内判
     if (channel && (!channel.available() || isMuted?.(roomKey(channel.target)))) return false
-    if (await tickReminders()) return true
+    if (!channel?.friend && await tickReminders()) return true
     const cfg = getConfig()
     const config = purposeConfig(cfg)
     if (!config.enabled || !ownerId(cfg)) return false
     const ownerConfig = applyPersonaOverrides(config, personaOf(cfg))
-    if (channel) return tickOne(cfg, ownerConfig)
+    if (channel) return channel.friend ? tickOne(cfg, config, channel.target.id) : tickOne(cfg, ownerConfig)
     if (!isMuted?.(chatIdOf(cfg)) && !memoryOf()?.dislikes?.(ownerId(cfg)) && await tickOne(cfg, ownerConfig)) return true
     for (const qq of cfg.speakUp?.allow || []) {
       if (String(qq) === String(ownerId(cfg)) || isMuted?.(chatIdOf(cfg, qq)) || memoryOf()?.dislikes?.(qq)) continue

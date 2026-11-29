@@ -154,14 +154,31 @@ function Manage(props) {
 }
 
 function ManageTools({ mods, st, go }) {
-  const buttons = mods.flatMap(mod => [
-      { id: mod.id, tools: mod.running ? mod.tools : [] },
-      ...(mod.instances || []).filter(item => item.running).map(item => ({ id: mod.id + '@' + item.id, tools: item.tools })),
-    ].flatMap(({ id, tools }) => (tools || []).map(name => h(Btn, { key: id + '/' + name, small: true,
-      onClick: () => go(id.includes('@') ? 'ext:' + id : pluginSettingsTab(id, mod.kind, st)) }, name + ' · ' + mod.name))))
-  return h(Card, { title: 'AI 工具' }, buttons.length
-    ? h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, buttons)
-    : h('p', { className: 'ab-muted' }, '当前没有插件向 AI 提供工具。'))
+  const [data, setData] = useState(null)
+  useEffect(() => {
+    let active = true
+    get('/modules/tool-catalog').then(result => { if (active) setData(result) })
+    return () => { active = false }
+  }, [mods])
+  return h(Card, { title: 'AI 工具' }, !data ? h('p', { role: 'status' }, '正在读取工具…')
+    : data.ok === false ? h('p', { role: 'alert' }, data.message)
+    : !data.tools?.length ? h('p', { className: 'ab-muted' }, '当前没有插件向 AI 提供工具。')
+    : data.tools.map(tool => h('details', { className: 'ab-tool-entry', key: tool.instance + '/' + tool.name },
+      h('summary', null, h('strong', null, tool.name), h('span', { className: 'ab-muted' }, tool.plugin)),
+      h('p', null, tool.description || '此工具将在匹配会话中提供详细定义。'),
+      h(ToolParameters, { title: '输入参数', schema: tool.input }), h(ToolParameters, { title: '输出参数', schema: tool.output }),
+      h(Btn, { small: true, onClick: () => go(tool.instance.includes('@') ? 'ext:' + tool.instance : pluginSettingsTab(tool.moduleId, mods.find(m => m.id === tool.moduleId)?.kind, st)) }, '打开插件设置'))))
+}
+
+function ToolParameters({ title, schema }) {
+  const fields = Object.entries(schema?.properties || {})
+  return h('section', { className: 'ab-tool-parameters' }, h('strong', null, title),
+    !schema ? h('p', null, '尚未声明') : fields.length ? h('dl', null, fields.map(([name, field]: [string, any]) =>
+      h('div', { key: name }, h('dt', null, h('code', null, name)), h('dd', null,
+        [field.type, schema.required?.includes(name) && '必填', field.description].filter(Boolean).join(' · ')))))
+      : h('p', null, schema.type === 'object' ? schema.additionalProperties === false ? '无参数' : '对象，字段随结果而定' : schema.type || '任意类型'),
+    schema && h('details', null, h('summary', null, '查看完整结构'), h('pre', null, JSON.stringify(schema, null, 2))))
+
 }
 
 function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePlugin, filter, setFilter, query, setQuery }) {
@@ -224,7 +241,7 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
     const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok','运行中'], off: ['','已停用'], blocked: ['warn','待处理'] }[kind]
     if (!wait && kind === 'ok' && mod.serviceState && mod.serviceState !== 'ready') {
       badge[0] = 'warn'
-      badge[1] = mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
+      badge[1] = mod.serviceState === 'testing' ? '正在检测服务' : mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
     }
     return [{ mod, account: null, enabled, script, kind, badge, wait, needsAttention: wait?.needsAttention ?? (badge[0] === 'warn') }]
   })

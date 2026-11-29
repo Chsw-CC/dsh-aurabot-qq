@@ -1,9 +1,9 @@
+import { canCollectSticker } from '../../../../src/chat/policy/rules/sticker.ts'
 import { chatSettingsScope } from '../context/settings.ts'
 import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { personaScope } from '../../../../src/persona/personas.ts'
 import { parseInbound } from './parse.ts'
-import { ignoredGroupMember } from '../../../../src/chat/inbound/filter/member-filter.ts'
 import { isOwner, checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../src/chat/policy/rules/access.ts'
 import { chatMessageOrigin } from '../../../../src/chat/receipts.ts'
 import { policyFor, decideGroupReply, topicRelevance } from '../../../../src/chat/policy/rules/group.ts'
@@ -68,7 +68,6 @@ export function createIncomingMessages({
     const accepted = new Set(limits.receiveImages ? incoming.slice(0, limits.maxImages) : [])
     msg.images = msg.images.filter(seg => accepted.has(seg))
     msg.stickers = msg.stickers.filter(seg => accepted.has(seg))
-    if (ignoredGroupMember(cfg, { ...msg, platform: session.platform, botId: session.bot.id })) return
     const now = Date.now()
     const wasCleared = () => currentMedia() !== account || isBeforeMemoryReset(msg.chatId, msg.userId, now)
 
@@ -102,24 +101,13 @@ export function createIncomingMessages({
 
     const allowed = checkAllowed(cfg, msg)
 
-    let stickerPick = 0
-    const collectMode = cfg.stickers.collectMode || 'owner'
-    if (allowed.allowed && msg.stickers.length && cfg.stickers.collect) {
-      const okSrc = msg.kind === 'group' ? cfg.stickers.fromGroups : cfg.stickers.fromPrivate
-      if (okSrc) {
-        if (collectMode === 'auto') {
-          for (const s of msg.stickers)
-            stickers
-              .collect(s, msg.chatId, () => currentMedia() === account && !wasCleared())
-              .then((r) => {
-                if (!r.ok) log.debug('没收这张表情：', r.reason)
-              })
-              .catch(() => {})
-        } else {
-          stickerPick = account.stickers.remember(msg.chatId, msg.stickers)
-
-          if (collectMode === 'owner' && !isOwner(cfg, msg.userId, msg)) stickerPick = 0
-        }
+    if (allowed.allowed && msg.stickers.length && canCollectSticker(cfg, msg)) {
+      const stillEligible = () => currentMedia() === account && !wasCleared() && canCollectSticker(getConfig(), msg)
+      account.stickers.remember(msg.chatId, msg.stickers)
+      for (const sticker of msg.stickers) {
+        void stickers.collect(sticker, msg.chatId, stillEligible).then(result => {
+          if (!result.ok) log.debug('没收这张表情：', result.reason)
+        }).catch(error => log.debug('收藏表情失败', error.message))
       }
     }
     if (!allowed.allowed) {
@@ -392,7 +380,7 @@ export function createIncomingMessages({
       msg.userId,
       wantsVoice(msg.text),
       mode,
-      { stickerPick, messageId: msg.messageId },
+      { messageId: msg.messageId },
     )
   }
 

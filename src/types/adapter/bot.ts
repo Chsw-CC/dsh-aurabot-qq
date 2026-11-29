@@ -126,9 +126,11 @@ export interface BotLike {
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>
 
   /** 平台原生调用：QQ 是 OneBot action，Telegram 是 Bot API 方法名。没有原生口的平台抛 UnsupportedApiError。 */
+  /** OneBot 适配器提供的原生协议请求。 */
+  _request?<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
   internal<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
 
-  createReaction(channelId: string, messageId: string, emoji: string): Promise<void>
+  createReaction(channelId: string, messageId: string, emoji: string, channelType?: 'private' | 'group'): Promise<void>
   deleteReaction(channelId: string, messageId: string, emoji: string): Promise<void>
 
   /** 显示「正在输入」。平台没有这个能力时什么也不做。 */

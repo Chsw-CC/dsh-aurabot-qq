@@ -1,3 +1,4 @@
+import { accountPurposeConfig, accountSettings, proactiveAccountKey } from '../../../src/chat/proactive-settings.ts'
 import { targetOfRoom } from '../../../src/core/bot/room.ts'
 import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
@@ -5,7 +6,7 @@ import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { personaScope } from '../../../src/persona/personas.ts'
 import { createPurpose } from './impl/module/index.ts'
-import { openOwnerChannel, ownerTargets } from './owners.ts'
+import { openOwnerChannel, ownerTargets, scheduledTargets } from './owners.ts'
 
 type Engine = ReturnType<typeof createPurpose>
 type Dependencies = Parameters<typeof createPurpose>[0]
@@ -22,14 +23,15 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       setEnginePolicySource: engine.setEnginePolicySource,
     }
   }
-  const engines = new Map<string, { engine: ReturnType<typeof bindEngine>; persona: string; self: string; engineBot: BotLike }>()
+  const engines = new Map<string, { engine: ReturnType<typeof bindEngine>; persona: string; self: string; engineBot: BotLike; friend: boolean }>()
   let policySource: unknown
   let active = true, working = false, cursor = 0
   ctx.effect(() => { active = false; engines.clear() })
 
   function entries() {
     if (!active) return []
-    const owners = ownerTargets(ctx)
+    const owners = scheduledTargets(ctx)
+    const masterKeys = new Set(ownerTargets(ctx).map(targetKey))
     const keys = new Set(owners.map(targetKey))
     for (const key of engines.keys()) if (!keys.has(key)) engines.delete(key)
     return owners.map(target => {
@@ -37,11 +39,11 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
       const key = targetKey(target)
       const persona = boundPersona(ctx.root.config, target)
       let entry = engines.get(key)
-      if (!entry || entry.self !== bot.selfId || entry.engineBot !== bot || entry.persona !== persona) {
+      if (!entry || entry.self !== bot.selfId || entry.engineBot !== bot || entry.friend !== !masterKeys.has(key) || entry.persona !== persona) {
         const channel = openOwnerChannel(ctx, target, bot, () => active && engines.get(key) === entry)
-        const engine = bindEngine(createPurpose({ ...deps, channel }), persona)
+        const engine = bindEngine(createPurpose({ ...deps, getConfig: () => accountPurposeConfig(deps.getConfig(), { ...target, selfId: bot.selfId }), channel }), persona)
         engine.setEnginePolicySource(policySource)
-        entry = { self: bot.selfId, engineBot: bot, engine, persona }
+        entry = { self: bot.selfId, friend: !masterKeys.has(key), engineBot: bot, engine, persona }
         engines.set(key, entry)
       }
       return { target, engine: entry.engine }
@@ -49,6 +51,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   }
 
   function select(target?: Target) {
+    if (target && 'selfId' in target && ctx.bots.get(target.botId, target.platform)?.selfId !== target.selfId) return
     const all = entries()
     if (target) return all.find(row => targetKey(row.target) === targetKey(target))?.engine
     return all.length === 1 ? all[0].engine : undefined
@@ -58,8 +61,10 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     if (!active || working || !ctx.root.config.enabled || ctx.root.config.debug) return
     working = true
     try {
+      const configured = ctx.root.config.speakUp?.accounts || {}
       const all = entries().filter(({ target }) =>
-        ctx.root.config.owners.some(owner => owner.platform === target.platform && owner.botId === target.botId && owner.userId === target.id) ||
+        Object.hasOwn(configured, proactiveAccountKey({ ...target, selfId: ctx.bots.get(target.botId, target.platform).selfId })) ||
+        ctx.root.config.owners.some(owner => owner.platform === target.platform && owner.botId === target.botId) ||
         (ctx.chat.connections().filter(row => row.platform === target.platform).length <= 1 && ctx.bots.list().filter(bot => bot.platform === target.platform).length === 1))
       for (let n = 0; n < all.length && active; n++) {
         const i = (cursor + n) % all.length
@@ -72,7 +77,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     if (!active || !ctx.root.config.enabled || ctx.root.config.debug) return { outcome: 'disabled' }
     if (working) return { outcome: 'skipped-busy' }
     const all = entries()
-    const row = target && all.find(entry => targetKey(entry.target) === targetKey(target) &&
+    const row = target && ownerTargets(ctx).some(owner => targetKey(owner) === targetKey(target)) && all.find(entry => targetKey(entry.target) === targetKey(target) &&
       (!('selfId' in target) || ctx.bots.get(target.botId, target.platform)?.selfId === target.selfId))
     if (!row) return { outcome: all.length ? 'select-owner' : 'no-owner' }
     working = true
@@ -94,7 +99,12 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
     status: (target?: Target) => select(target)?.status(),
     state: (target?: Target) => select(target)?.state(),
     preview: (target?: Target) => select(target)?.preview(),
-    targets: () => entries().map(row => row.target),
+    targets: () => ownerTargets(ctx),
+    settings(target: Target) {
+      const selfId = target && ctx.bots.get(target.botId, target.platform)?.selfId
+      if (!selfId || ('selfId' in target && target.selfId !== selfId)) return
+      return accountSettings(ctx.root.config, { ...target, selfId })
+    },
     closeReminder(id: string, target: Target) {
       return select(target)?.closeReminder(id) ?? { ok: false, message: '该主人私聊连接已失效' }
     },

@@ -25,6 +25,7 @@ export function registerModuleRoutes({
   const { route, query, readBody, send } = http
 
   // 模块（面板「扩展」页）
+  route('/modules/tool-catalog', () => ({ ok: true, tools: mods.toolCatalog() }))
   route('/modules', async () => ({
     ok: true,
     dir: mods.dir(),

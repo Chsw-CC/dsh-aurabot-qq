@@ -9,7 +9,6 @@ export function createTurnQueue({
   isDisposed,
   turnGuard,
   groups,
-  stickerHint,
   stats,
   groupPrompt,
   lastSpeaker,
@@ -29,7 +28,7 @@ export function createTurnQueue({
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
 
-  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { stickerPick?: number; messageId?: string } = {}) {
+  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string } = {}) {
     if (!groupChatAllowed(chat.chatId)) return
     const m = getConfig().merge
     const p = pending.get(chat.chatId) || {
@@ -52,7 +51,6 @@ export function createTurnQueue({
       if (c.type === 'text') p.texts.push(c.text)
       else if (c.type === 'image' && p.images.length < mediaLimits(getConfig().media).maxImages) p.images.push(c)
     }
-    if (extra.stickerPick) p.stickerPick = (p.stickerPick || 0) + extra.stickerPick
     if (senderId) p.senders.add(String(senderId))
     p.wantVoice = p.wantVoice || wantVoice
     pending.set(chat.chatId, p)
@@ -85,7 +83,6 @@ export function createTurnQueue({
       for (const sender of next.senders) p.senders.add(sender)
       p.count += next.count
       p.wantVoice ||= next.wantVoice
-      p.stickerPick = (p.stickerPick || 0) + (next.stickerPick || 0)
       if ((RANK[next.mode] || 3) > (RANK[p.mode] || 3)) p.mode = next.mode
     }
     p.waiting = false
@@ -103,12 +100,11 @@ export function createTurnQueue({
       return
     }
 
-    const hint = p.stickerPick ? '\n\n' + stickerHint(p.stickerPick) : ''
 
     if (isBusy(chatId) && p.chat.kind === 'private' && running.has(chatId)) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
-      const content: ContentBlock[] = [{ type: 'text', text: p.texts.join('\n') + hint }, ...p.images]
+      const content: ContentBlock[] = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
       const query = p.texts.map((t) => t.replace(/^【私聊】[^：]*：/, '')).join('\n')
       const [first, ...rest] = [...p.senders]
       try {
@@ -155,7 +151,7 @@ export function createTurnQueue({
       const gp = await groupPrompt(p.chat, p.mode, Math.max(0, mediaLimits(getConfig().media).maxImages - p.images.length), refOffset)
       if (isDisposed()) return
       if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
-      const freshContent = [{ type: 'text', text: gp.text + hint }, ...p.images, ...(gp.images || [])]
+      const freshContent = [{ type: 'text', text: gp.text }, ...p.images, ...(gp.images || [])]
 
       if (p.retryRefs) groupRefs.set(p.chat.chatId, { ...p.retryRefs, ...groupRefs.get(p.chat.chatId) })
       const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
@@ -169,7 +165,7 @@ export function createTurnQueue({
       ]
       p.directRequester = gp.directRequester
     } else {
-      content = [{ type: 'text', text: p.texts.join('\n') + hint }, ...p.images]
+      content = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
     }
     const turnToken = { signature: turnSignature(chatId) }
     busyTurns.set(chatId, turnToken)

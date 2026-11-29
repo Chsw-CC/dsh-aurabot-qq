@@ -1,3 +1,4 @@
+import { accountSettings } from '../../../src/chat/proactive-settings.ts'
 import { roomKey } from '../../../src/core/bot/room.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
@@ -25,6 +26,7 @@ function spokenText(elements: Element[]): string {
 }
 
 export interface OwnerChannel {
+  friend?: boolean
   target: Target
   namespace: string
   available(): boolean
@@ -40,7 +42,23 @@ export function ownerTargets(ctx: PluginContext): Target[] {
   return onlineOwnerTargets(ctx.root.config.owners ?? [], ctx.bots.list())
 }
 
+export function scheduledTargets(ctx: PluginContext): Target[] {
+  const owners = ownerTargets(ctx)
+  const rows = new Map(owners.map(target => [targetKey(target), target]))
+  for (const target of owners) {
+    const bot = ctx.bots.get(target.botId, target.platform)
+    if (!bot?.selfId) continue
+    const settings = accountSettings(ctx.root.config, { ...target, selfId: bot.selfId })
+    for (const id of settings.allow) {
+      const friend = { ...target, id }
+      rows.set(targetKey(friend), friend)
+    }
+  }
+  return [...rows.values()]
+}
+
 export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLike, active: () => boolean): OwnerChannel {
+  const friend = !ownerTargets(ctx).some(row => targetKey(row) === targetKey(target))
   const binding = boundPersona(ctx.root.config, target)
   const self = bot.selfId
   const key = targetKey(target)
@@ -49,8 +67,8 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
   const timeline = () => ctx.require<RoomTimeline>('room-timeline')
   const snapshot = () => timeline().read(target, self, persona().id)
   const available = () => active() && boundPersona(ctx.root.config, target) === binding && ctx.root.config.enabled && !ctx.root.config.debug &&
-    ctx.config.enabled !== false && !ctx.chat.muted(roomKey(target)) && ctx.get<RoomTimeline>('room-timeline')?.enabled() === true && ctx.bots.get(bot.id, bot.platform) === bot &&
-    bot.status === 'online' && bot.selfId === self && ownerTargets(ctx).some(row => targetKey(row) === key)
+    accountSettings(ctx.root.config, { ...target, selfId: self }).enabled && !ctx.chat.muted(roomKey(target)) && ctx.get<RoomTimeline>('room-timeline')?.enabled() === true && ctx.bots.get(bot.id, bot.platform) === bot &&
+    bot.status === 'online' && bot.selfId === self && scheduledTargets(ctx).some(row => targetKey(row) === key) && friend === !ownerTargets(ctx).some(row => targetKey(row) === key)
   function prepare(prompt: string) {
     if (!available()) return
     const source = timeline()
@@ -69,7 +87,7 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
       return before?.at === after?.at && before?.text === after?.text && before?.speaker === after?.speaker
     }
     const generate = (publish: boolean) => ctx.llm.generate({
-      system: [card.body, '你正在' + target.platform + '的主人私聊中准备主动发言。聊天记录供参考。', publish && MESSAGE_FORMAT].filter(Boolean).join('\n'),
+      system: [card.body, '你正在' + target.platform + (friend ? '的朋友私聊' : '的主人私聊') + '中准备主动发言。聊天记录供参考。', publish && MESSAGE_FORMAT].filter(Boolean).join('\n'),
       text: JSON.stringify({ history: state.messages, instruction: prompt }), maxTokens: 900,
     })
     return { valid, generate, card }
@@ -81,7 +99,7 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
     return ctx.get<RoomMemory>('room-memory')?.recall({ room, persona: persona().id, user: target.id }, query, 6) ?? []
   }
   return {
-    namespace, target, available, facts,
+    friend, namespace, target, available, facts,
     busy: () => !available() || snapshot().busy,
     recent: () => snapshot().messages,
     async generate(prompt) {

@@ -569,8 +569,9 @@ export function apply(ctx) {
   // 安静时段真相 = speakUp 醒着窗口（与 purpose/module.js 的 purposeConfig 派生保持一致）。
   function purposeOverview(target?: import('../../src/core/pipeline/target.ts').Target) {
     const pu = use('purpose')
-    const ext: Record<string, any> = (cfg.ext && cfg.ext.purpose) || {}
-    const sp: Record<string, any> = cfg.speakUp || {}
+    const account = target && pu?.settings?.(target)
+    const ext: Record<string, any> = account ?? ((cfg.ext && cfg.ext.purpose) || {})
+    const sp: Record<string, any> = account ?? cfg.speakUp ?? {}
     // 醒着窗口的读法与 purposeConfig 对齐（ext.purpose 覆写位优先、speakUp 兜底），
     // 键仍冻结在 speakUp.awake*，只是概览展示别再绕过覆写位。
     const awakeFrom = Number.isFinite(ext.awakeFrom) ? ext.awakeFrom : (Number.isFinite(sp.awakeFrom) ? sp.awakeFrom : 8)
@@ -579,7 +580,7 @@ export function apply(ctx) {
     const state = pu?.state?.(target)
     return {
       available: typeof pu?.status === 'function',
-      enabled: ext.enabled !== false,
+      enabled: target ? Boolean(account?.enabled) : Boolean(pu),
       targets: pu?.targets?.() ?? [],
       status: pu?.status?.(target) ?? null,
       count: state?.count ?? 0,

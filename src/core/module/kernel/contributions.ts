@@ -1,5 +1,6 @@
+import { roomKey } from '../../bot/room.ts'
 import { RegistrationConflict } from '../conflict.ts'
-import { defineTool } from '../../../tools/index.ts'
+import { defineTool, toolResultSchema } from '../../../tools/index.ts'
 import type { ModuleRecord } from '../loader.ts'
 import type { AurabotConfig } from '../../config/shape/defaults.ts'
 
@@ -11,6 +12,50 @@ export function createContributions(
 ) {
   // 工厂可按会话返回不同工具；记录实际提供过的名字，卸载实例时自动释放。
   const claims = new WeakMap<ModuleRecord, Map<unknown, Set<string>>>()
+  interface ToolInfo { name: string; description?: string; input?: Record<string, unknown>; output?: Record<string, unknown> }
+  const information = new WeakMap<object, Map<string, ToolInfo>>()
+
+  function rememberDefinition(builder, tool) {
+    if (!tool?.name) return
+    let entries = information.get(builder)
+    if (!entries) information.set(builder, entries = new Map())
+    entries.set(tool.name, {
+      name: tool.name, description: tool.description || '',
+      input: tool.parameters || { type: 'object', properties: tool.properties || {}, required: tool.required || [] },
+      output: tool.output?.schema || tool.outputSchema || (typeof tool.execute === 'function' ? toolResultSchema() : undefined),
+    })
+  }
+
+  function toolCatalog(bots: ReadonlyArray<{ platform: string; id: string; status: string }> = []) {
+    const config = getConfig()
+    const sessions = bots.filter(bot => bot.status === 'online').flatMap(bot => {
+      const userId = config.owners?.find(owner => owner.platform === bot.platform && (!owner.botId || owner.botId === bot.id))?.userId || '0'
+      return (['private', 'group'] as const).map(kind => {
+        const target = { platform: bot.platform, botId: bot.id, type: kind, id: kind === 'private' ? userId : '0' }
+        return { target, level: 'full', chat: { chatId: roomKey(target), kind, userId, groupId: kind === 'group' ? target.id : '' },
+          sessionId: '', actors: () => [userId], images: [] }
+      })
+    })
+    return [...live.values()].flatMap(rec => rec.tools.flatMap(builder => {
+      const names = new Set(registeredToolNames(rec, builder))
+      if (typeof builder === 'function') for (const session of sessions) {
+        const platforms = rec.def.platforms
+        if (Array.isArray(platforms) && !platforms.includes('*') && !platforms.includes(session.target.platform)) continue
+        let specs
+        try { specs = builder(session) } catch { continue }
+        for (const tool of [].concat(specs || [])) {
+          if (!tool?.name) continue
+          names.add(tool.name)
+          rememberDefinition(builder, tool)
+        }
+      }
+      return [...names].map(name => ({
+        moduleId: rec.moduleId, instance: rec.key, plugin: rec.def.name || rec.moduleId,
+        ...(information.get(builder)?.get(name) || { name }),
+      }))
+    }))
+  }
+
   function claim(rec: ModuleRecord, builder: unknown, name: string) {
     let entries = claims.get(rec)
     if (!entries) claims.set(rec, entries = new Map())
@@ -31,7 +76,6 @@ export function createContributions(
     for (const builder of rec.tools) {
       if (builder.declaredNames) {
         for (const name of builder.declaredNames) claim(rec, builder, name)
-        continue
       }
       for (const kind of ['private', 'group']) {
         const target = { platform: (Array.isArray(rec.def.platforms) && rec.def.platforms.find(p => p !== '*')) || 'sandbox', botId: 'sandbox-bot', type: kind, id: '0' }
@@ -45,6 +89,7 @@ export function createContributions(
           if (seen.has(tool.name)) throw new RegistrationConflict('AI 工具', tool.name, rec.key, rec.key)
           seen.add(tool.name)
           claim(rec, builder, tool.name)
+          rememberDefinition(builder, tool)
         }
       }
     }
@@ -94,6 +139,7 @@ export function createContributions(
                 properties: t.parameters?.properties ?? t.properties,
                 required: t.parameters?.required ?? t.required,
               })
+          rememberDefinition(b, tool)
           out.push({ rec, tool })
         }
       }
@@ -128,5 +174,5 @@ export function createContributions(
     [...live.values()].flatMap((r) =>
       r.dshTools.map((t) => ({ ...t, module: r.moduleId, instance: r.instance })),
     )
-  return { registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools }
+  return { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools }
 }

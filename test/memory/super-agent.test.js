@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSuperAgent } from '../../packages/modules/memory/super-agent.ts'
 
-test('group replies follow the confirmed bot account and persona into owner DM only', () => {
+test('group replies follow the confirmed bot account and persona under each sharing mode', () => {
   const platform = 'sandbox', botId = 'sandbox-bot', selfId = 'account-1', persona = 'fish'
   const cfg = {
     owners: [{ platform, botId, userId: 'admin' }],
@@ -23,6 +23,16 @@ test('group replies follow the confirmed bot account and persona into owner DM o
     agent.remember(sent, persona)
     assert.equal(hint().match(/下午三点/g).length, 1)
     for (const key of ['group:A', 'group:B', 'private:guest']) assert.equal(hint(key), '')
+    cfg.inboundAccess.groups.push({ platform, botId, id: 'B' })
+    assert.match(hint('group:B'), /下午三点/)
+    assert.equal(hint('private:guest'), '')
+    cfg.memory = { sharing: 'owner' }
+    assert.equal(hint('group:B'), '')
+    assert.match(hint(), /下午三点/)
+    cfg.memory.sharing = 'off'
+    assert.equal(hint(), '')
+    assert.equal(hint('group:B'), '')
+    cfg.memory.sharing = 'groups'
     assert.equal(hint(undefined, 'account-2'), '')
     assert.equal(hint(undefined, selfId, 'other'), '')
     cfg.group.ownerBrief.groups = ['B']

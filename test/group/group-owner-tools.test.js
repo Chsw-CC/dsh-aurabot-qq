@@ -18,6 +18,7 @@ const cfgWith = (group) => normalize({ owners: [{ platform: 'qq', userId: '10001
 test('groupOwnerTools：默认关，群聊才有效，私聊一律 off', () => {
   assert.equal(groupOwnerTools(normalize({}), GROUP), 'off')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'owner' }), GROUP), 'owner')
+  assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'members' }), GROUP), 'members')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'all' }), GROUP), 'off', 'all 模式已移除，写 all 一律按 off')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'owner' }), { kind: 'private', userId: '10001' }), 'off')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'owner' }), { kind: 'system', system: 'autotelic' }), 'off')

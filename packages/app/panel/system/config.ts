@@ -3,8 +3,7 @@ import { resetModuleBase } from './module-defaults.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
-import { validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
-import { validMemberFilter } from '../../../../src/chat/inbound/filter/member-filter.ts'
+import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
@@ -114,23 +113,15 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
           message: '请填写有效的群或频道 ID。',
         })
     }
+    if (body && Object.hasOwn(body, 'memberFilter')) return saveEnvelope({ ok: false, code: 'obsolete_member_filter', message: '请在会话限制的「平台黑名单」中修改不回应名单。' })
     if (body && Object.hasOwn(body, 'inboundAccess') && !validInboundAccess(body.inboundAccess))
       return saveEnvelope({ ok: false, code: 'invalid_inbound_access', message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。' })
-    if (body && Object.hasOwn(body, 'memberFilter') && !validMemberFilter(body.memberFilter))
-      return saveEnvelope({
-        ok: false,
-        code: 'invalid_member_filter',
-        message:
-          '不回应名单未保存：请填有效的 用户和会话 ID，每人只添加一次，并明确选择所有群或指定群；最多 100 人、每人 100 个群。',
-      })
     const expected = body?._groupSettingsBase
     if (body) delete body._groupSettingsBase
     if (
       expected &&
       ((Object.hasOwn(expected, 'chatRooms') && !isDeepStrictEqual(expected.chatRooms, getConfig().chatRooms)) ||
         (Object.hasOwn(expected, 'groups') && !isDeepStrictEqual(expected.groups, getConfig().allow.groups)) ||
-        (Object.hasOwn(expected, 'memberFilter') &&
-          !isDeepStrictEqual(expected.memberFilter, getConfig().memberFilter)) ||
         (Object.hasOwn(expected, 'group') && !isDeepStrictEqual(expected.group, getConfig().group)) ||
         (Object.hasOwn(expected, 'passiveGroups') &&
           !isDeepStrictEqual(expected.passiveGroups, getConfig().memory.passiveGroups)))
@@ -157,6 +148,7 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
     const submittedPaths = pointerPaths(body).filter(p => !p.startsWith('/chatRooms/'))
     if (Object.hasOwn(body, 'chatRooms') && !submittedPaths.includes('/chatRooms')) submittedPaths.push('/chatRooms')
     const next = mergeFromPanel(base, body, mods?.fields)
+    if (Object.hasOwn(body, 'owners')) next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, base.owners)
     try {
       mods.normalizeSettings?.(base.ext, next.ext, body?.ext)
     } catch (error) {

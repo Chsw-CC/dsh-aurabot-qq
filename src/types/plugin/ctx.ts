@@ -188,7 +188,7 @@ export interface ChatFacade {
   forgetChatLog(userId: string, query?: string, room?: string): number | undefined
   chatLogRevision(): number
   chatLogDays(): string[]
-  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; forgottenAt?: number }>
+  chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; mid?: string; selfId?: string; personaId?: string; forgottenAt?: number }>
   resetPersonChat(userId: string): any
   resetChat(room: string): unknown
   joinTopic(room: string): void

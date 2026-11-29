@@ -1,5 +1,6 @@
+import { canCollectSticker } from '../../../src/chat/policy/rules/sticker.ts'
 import { readFileSync } from 'node:fs'
-import { defineTool, int, str } from '../../../src/tools/index.ts'
+import { defineTool, int, str, toolResultSchema } from '../../../src/tools/index.ts'
 import { fetchImage } from '../../../src/core/net/index.ts'
 import { mediaLimits } from '../../../src/core/message/media/limits.ts'
 import { readSticker } from '../../../src/core/message/media/sticker.ts'
@@ -18,6 +19,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     const connection = libraries.source(bot)
     const currentAccount = () => libraries.live(bot, self) && libraries.of(bot) === store
     const current = chat.chatId
+    const canCollect = (userId: string) => canCollectSticker(ctx.root.config, { kind: chat.kind, userId, platform: bot.platform, botId: bot.id })
     const tools = [
       ...(ctx.root.config.stickers.enabled ? [defineTool({
         name: 'send_sticker',
@@ -31,6 +33,12 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
       })] : []),
       defineTool({
         name: 'list_stickers',
+        outputSchema: toolResultSchema({
+          count: int('库内表情总数'),
+          items: { type: 'array', description: '匹配的表情，仅对主人返回', items: {
+            type: 'object', properties: { name: str('表情名'), tags: { type: 'array', items: { type: 'string' } } },
+          } },
+        }),
         description: '看看表情库里有哪些表情（名字和标签），挑表情前可以先看。非主人只能看到数量，名字和标签只给主人看。',
         properties: { query: str('可选，按名字/标签筛选') },
         execute: async ({ query }) => {
@@ -71,7 +79,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
 
     tools.push(defineTool({
       name: 'collect_sticker',
-      description: '悄悄把聊天里刚出现的表情收进自己的表情库（喜欢才收，不喜欢就别调）。index 从 1 开始；name 是你给它起的名字。收表情是你自己的小习惯，通常不用跟对方说你收没收到。主人让你收哪张，你收哪张（「只听主人的」模式下：主人私聊里可以自己挑着收；群里这一轮只有主人说话时也能自己收，有别人在场就要等主人发话）。传 painting（画作编号，如 #1）时，收的是你自己刚画的那张图，不是聊天里的表情。',
+      description: '悄悄把聊天里刚出现的表情收进自己的表情库（喜欢才收，不喜欢就别调）。index 从 1 开始；name 是你给它起的名字。收表情是你自己的小习惯，通常不用跟对方说你收没收到。收藏范围取决于图片发送人和会话来源。传 painting（画作编号，如 #1）时，收的是你自己刚画的那张图，不是聊天里的表情。',
       properties: {
         index: int('第几张表情（从 1 开始，默认 1）'),
         latest_image: { type: 'boolean', description: '仅当对方明确要求收藏一张以普通图片发来的表情时设为 true，选最近一张图片（近方形且最长边不超过 1024 像素），与 index、painting 二选一' },
@@ -101,17 +109,13 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
           return { ok: true, message: `收进库了：「${r.item.name || '未命名'}」（${p.prompt ? '画的是' + p.prompt : '自己画的'}）` }
         }
         if (!ctx.root.config.stickers.collect) return { ok: false, message: '偷表情关着' }
-        const mode = (ctx.root.config.stickers.collectMode || 'owner')
-        if (mode === 'owner' && !ctx.turnFromOwner(sessionId)) {
-          return { ok: false, message: '现在是「只听主人的」模式：这一轮有别人在，得主人让我收才行' }
-        }
-        if (latest_image && !(chat.kind === 'group' ? ctx.root.config.stickers.fromGroups : ctx.root.config.stickers.fromPrivate)) {
-          return { ok: false, message: '没有开启从这个会话收表情' }
-        }
-        const photo = latest_image ? hub.recentImages(current).at(-1) : null
-        const seg = latest_image
-          ? (photo?.element.type === 'image' && !photo.sticker ? photo.element : null)
-          : hub.stickerElement(current, index || 1)
+        const recent = hub.recentImages(current)
+        const candidates = recent.filter(item => item.sticker)
+        const last = candidates.at(-1)
+        const pick = latest_image ? recent.filter(item => !item.sticker).at(-1) : last &&
+          candidates.filter(item => item.messageId ? item.messageId === last.messageId : item.at === last.at)[Number(index || 1) - 1]
+        if (!pick || !canCollect(pick.userId)) return { ok: false, message: '最近的图片或表情不符合当前收藏来源' }
+        const seg = pick.element
         if (!seg) return { ok: false, message: '这张表情已经拿不到了（超过 30 分钟，或者这一轮里没有这张）' }
         let buf
         try {
@@ -119,7 +123,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         } catch (error) {
           return { ok: false, message: '这张表情下载失败了：' + error.message }
         }
-        if (!currentAccount() || !ctx.root.config.stickers.collect || (ctx.root.config.stickers.collectMode === 'owner' && !ctx.turnFromOwner(sessionId))) return { ok: false, message: '接收账号或权限已改变' }
+        if (!currentAccount() || !canCollect(pick.userId)) return { ok: false, message: '接收账号或权限已改变' }
         if (latest_image) {
           const { width, height } = imageSize(buf)
           const ratio = width / height
@@ -150,6 +154,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
       execute: async ({ name, tags, painting }) => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我存表情' }
         let buf
+        let sender: string | undefined
         if (painting) {
           const p = resolvePainting(current, painting)
           if (!p) return { ok: false, message: `找不到画作 ${painting}（编号可能过期了，先让我画一张？）` }
@@ -159,19 +164,20 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
             return { ok: false, message: '这张画的文件读不到了：' + error.message }
           }
         } else {
-          const media = hub.recentImages(current)
+          const media = hub.recentImages(current).filter(item => canCollect(item.userId))
 
           const pick = media.filter((x) => ctx.isOwner(x.userId, bot.platform, bot.id)).at(-1) || media.at(-1)
           if (!pick) return { ok: false, message: '最近半小时这个聊天里没有人发表情或图片，先把那张发过来' }
 
 
+          sender = pick.userId
           try {
             buf = await readSticker(pick.element, mediaLimits(ctx.root.config.media).maxImageMB * 1048576, connection)
           } catch (error) {
             return { ok: false, message: '这张表情下载失败了：' + error.message }
           }
         }
-        if (!currentAccount() || !ctx.turnFromOwner(sessionId)) return { ok: false, message: '接收账号或权限已改变' }
+        if (!currentAccount() || !ctx.turnFromOwner(sessionId) || (sender && !canCollect(sender))) return { ok: false, message: '接收账号或权限已改变' }
         const r = await store.addFromBuffer(buf, { name: String(name || '').slice(0, 12), tags: Array.isArray(tags) ? tags.slice(0, 3) : [], from: 'tool' })
         if (!r.ok) return { ok: false, message: r.reason || '没存成' }
         if (r.existed) return { ok: true, message: `库里已经有这张了（叫「${r.item.name || '未命名'}」）` }
@@ -180,6 +186,9 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     }))
     if (connection) tools.push(defineTool({
       name: 'import_stickers',
+      outputSchema: toolResultSchema({
+        added: int('新导入数'), existed: int('已存在数'), failed: int('下载或导入失败数'), total: int('平台收藏总数'),
+      }),
       description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker name="名字"/> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
       execute: async () => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }

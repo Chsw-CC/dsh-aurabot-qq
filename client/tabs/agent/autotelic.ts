@@ -19,7 +19,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
   const [openDay, setOpenDay] = useState(null)
   const load = () => get('/autotelic/status').then((r) => { if (r.ok) setS(r); else setS(null) }).catch(() => setS(null))
   const loadJournal = () => get('/autotelic/journal').then((r) => { if (r.ok) setJr(r) }).catch(() => {})
-  useEffect(() => { load(); loadJournal(); const t = setInterval(load, 15000); return () => { clearInterval(t) } }, [])
+  useEffect(() => { load(); loadJournal(); const t = setInterval(load, 15000); return () => { clearInterval(t) } }, [(st.modules || []).some(m => m.id === 'autotelic' && m.running)])
   const doPreview = async () => { setBusy('preview'); try { const r = await get('/autotelic/preview'); setPv(r); setShowPv(true) } catch (e) { toast(e.message, 'err') } finally { setBusy('') } }
   const act = async (key, path) => {
     setBusy(key)
@@ -55,7 +55,8 @@ function Autotelic({ st, draft, setDraft, toast }) {
   const lastBeat = s && s.heartbeats && s.heartbeats.length ? s.heartbeats[s.heartbeats.length - 1] : null
   // 状态 pill：一眼看清「她在不在动 + 账本干不干净」
   const pill = (cls, text) => h('span', { className: 'ab-pill' }, h('i', { className: cx('ab-dot', cls) }), text)
-  const pills = !s ? [pill('', '加载中…')] : [
+  const enabled = (st.modules || []).some(m => m.id === 'autotelic' && m.running)
+  const pills = !s ? [pill('', enabled ? '等待读取运行状态' : '已停用')] : [
     pill(s.enabled ? (s.running ? '' : 'ok') : '', s.enabled ? (s.running ? '正在想' : '开着 · 待心跳') : '已关闭'),
     pill(chain ? (chain.ok ? 'ok' : 'err') : '', chain ? (chain.ok ? '账本完整 · 今日 ' + (s.audit.today || 0) + ' 条' : '⚠ 账本断了') : '账本…'),
     pill(s.audit && s.audit.wired ? 'ok' : '', s.audit && s.audit.wired ? '审计已接线' : '审计未接线'),
@@ -252,21 +253,20 @@ const EMOTION_ICONS = { curious: '🤔', excited: '🤩', lonely: '😔', enviou
 
 const GOAL_OWNER_LABELS = { self: '自己', owner: '主人', member: '群友', media: '媒体' }
 
-const PACING_PRESETS = [{ value: 'conservative', label: '保守' }, { value: 'default', label: '默认' }, { value: 'active', label: '活跃' }]
+const PACING_PRESETS = [
+  { label: '轻声问候', idleMinutes: 180, minIntervalMinutes: 180, maxIntervalMinutes: 360, maxPerDay: 1 },
+  { label: '日常陪伴', idleMinutes: 40, minIntervalMinutes: 60, maxIntervalMinutes: 180, maxPerDay: 3 },
+  { label: '常来聊天', idleMinutes: 10, minIntervalMinutes: 30, maxIntervalMinutes: 90, maxPerDay: 6 },
+]
 
 function PurposeStatus({ target, toast }) {
   const [d, setD] = useState(null)
-  const [awakeFrom, setAwakeFrom] = useState('')
-  const [awakeTo, setAwakeTo] = useState('')
-  const [maxN, setMaxN] = useState('')
   const [busy, setBusy] = useState('')
   const [preview, setPreview] = useState(null)
   const load = () => get('/panel/purpose/status' + (target ? '?target=' + encodeURIComponent(JSON.stringify(target)) : '')).then((r) => {
     if (!r.ok) return
     setD(r)
-    setAwakeFrom((v) => (v === '' && r.purpose.awakeFrom != null) ? String(r.purpose.awakeFrom) : v)
-    setAwakeTo((v) => (v === '' && r.purpose.awakeTo != null) ? String(r.purpose.awakeTo) : v)
-    setMaxN((n) => (n === '' && r.purpose.dailyMax != null) ? String(r.purpose.dailyMax) : n)
+
   })
   useEffect(() => { load(); const t = setInterval(load, 10000); return () => { clearInterval(t) } }, [])
   const p = d && d.purpose
@@ -277,15 +277,7 @@ function PurposeStatus({ target, toast }) {
   const chain = [
     ['素材', s.materialCount], ['观察', s.observationCount], ['目标假设', s.goalCount], ['候选', s.candidateCount], ['今日', (s.countToday ?? p.count) + '/' + (s.dailyMax ?? p.dailyMax ?? '?')],
   ]
-  const save = (patch) => async () => {
-    setBusy(patch.__k || 'save'); delete patch.__k
-    try { const r = await post('/panel/purpose/config', patch); if (!r.ok) toast(r.message || '没成功', 'err'); else { setD(r); toast('保存好了', 'ok') } }
-    catch (e) { toast(e.message) } finally { setBusy('') }
-  }
-  return h(Card, { title: '目的引擎', desc: '根据聊天记录、记忆和当前人格选择话题，也可以决定保持沉默。' },
-    !p.available ? h('div', { className: 'ab-note' }, '目的引擎模块没在跑。到「已安装」页页看看模块状态。') : null,
-    h(Row, { label: '启用目的引擎', hint: '关闭后暂停自动搭话和小闹钟' },
-      h(Switch, { on: p.enabled, disabled: !p.available, onChange: save({ enabled: !p.enabled, __k: 'enabled' }) })),
+  return h(Card, { title: '本次会话的活动', collapsible: true, defaultOpen: false, desc: '查看当前账号在这个私聊中准备的话题和最近的活动。' },
     p.enabled ? h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap', margin: '4px 0 10px' } },
       chain.map(([l, n]) => h('div', { key: l, className: 'ab-card', style: { flex: '1 1 90px', padding: '8px 10px' } },
         h('div', { className: 'ab-muted ab-small' }, l), h('b', null, n == null ? '—' : n)))) : null,
@@ -305,26 +297,9 @@ function PurposeStatus({ target, toast }) {
       h('div', { className: 'meta' }, (g.ownerLabel || GOAL_OWNER_LABELS[g.owner] || g.owner || '?') + ' · 置信 ' + Math.round((g.confidence || 0) * 100) + '% · 风险 ' + Math.round((g.risk || 0) * 100) + '%' + (g.status ? ' · ' + g.status : '')),
       h('div', { className: 'body' }, g.intent || g.object || '（没写意图）')))) : null,
     p.enabled && (s.nextFireText || s.lastOutcome) ? h(Row, { label: '下次 / 上轮', hint: '上轮结果：' + (s.lastOutcome || '—') + (s.lastPurpose ? '（' + s.lastPurpose + '）' : '') }, h('span', { className: 'ab-muted ab-small' }, s.nextFireText || '待排')) : null,
-    h(Row, { label: '投递载体', hint: 'pet = 走桌宠气泡（桌宠离线时可按下面开关回落到聊天）' },
-      h(Select, { value: p.carrier, options: [{ value: 'chat', label: '聊天私聊' }, { value: 'pet', label: '桌宠' }], onChange: (v) => save({ carrier: v, __k: 'carrier' })() })),
-    h(Row, { label: '桌宠离线时回落到聊天' }, h(Switch, { on: p.petFallbackToChat, onChange: save({ petFallbackToChat: !p.petFallbackToChat, __k: 'fb' }) })),
-    h(Row, { label: '节奏预设' },
-      h(Select, { value: p.pacing, options: PACING_PRESETS, onChange: (v) => save({ pacing: v, __k: 'pacing' })() })),
-    h(Row, { label: '安静时段', hint: '由「醒着时间」推算：' + p.quietStart + ' 到 ' + p.quietEnd + ' 不打扰。醒着时间在上方「主动搭话」卡里改' },
-      h('span', { className: 'ab-muted ab-small' }, '醒着 ' + p.awakeFrom + ' 点到 ' + p.awakeTo + ' 点（安静 ' + p.quietStart + '~' + p.quietEnd + '）')),
-    h(Row, { label: '每日上限' },
-      h('input', { className: 'ab-input sm', type: 'number', min: 0, value: maxN, onChange: (e) => setMaxN(e.target.value) }),
-      h('span', { className: 'ab-muted' }, '次/天'),
-      h(Btn, { small: true, disabled: busy === 'save', onClick: () => {
-        const patch: any = { __k: 'save' }
-        const af = Number(awakeFrom); const at = Number(awakeTo)
-        if (Number.isFinite(af) && Number.isFinite(at) && af >= 0 && at <= 24) { patch.awakeFrom = af; patch.awakeTo = at }
-        if (maxN !== '' && Number.isFinite(Number(maxN))) patch.maxPerDay = Number(maxN)
-        save(patch)()
-      } }, '应用')),
     h('div', { className: 'ab-flex', style: { marginTop: 10 } },
       h(Btn, { small: true, disabled: !target || !p.available || !p.enabled || !!busy, onClick: async () => { setBusy('preview'); setPreview(null); try { const r = await post('/panel/purpose/preview', { target }); setPreview(r); if (!r.ok) toast(r.message || '没成功', 'err') } catch (e) { toast(e.message) } finally { setBusy('') } } }, busy === 'preview' ? '预览中…' : '预览这一轮（零副作用）'),
-      h(Btn, { small: true, kind: 'primary', disabled: !target || !p.available || !p.enabled || !!busy, onClick: async () => { setBusy('run'); try { const r = await post('/panel/purpose/run', { target }); toast(r.message || '没有结果', r.ok ? 'ok' : 'err') } catch (e) { toast(e.message) } finally { setBusy('') } } }, busy === 'run' ? '在试…' : '立即试一次')),
+    ),
     preview && preview.ok && preview.result ? h('div', { className: 'ab-note', style: { marginTop: 8 } },
       (() => {
         const r = preview.result
@@ -356,8 +331,8 @@ function OutboundPolicy({ toast }) {
   }
   const toneColor = d.tone === 'ok' ? '#2e7d32' : d.tone === 'bad' ? '#c62828' : '#ef6c00'
   return h(Card, {
-    title: '主动发言出站策略',
-    desc: '决定刷抖音、逛小黑盒、热榜巡游这类模块「刷完之后能不能直接私聊你」。关掉纳管时它们照旧直接发；开成门闸后，要先问主动搭话/目的引擎的意见。',
+    title: '插件主动推送策略 · 所有账号', collapsible: true, defaultOpen: false,
+    desc: '控制插件自行向主人推送内容时是否需要审核。聊天中发送 B 站链接后的内容解析和上下文由对应插件配置。',
   },
     // 总体状态条：一句话说清现在到底管没管
     h('div', { className: 'ab-card', style: { padding: '10px 12px', marginBottom: 10, borderLeft: '3px solid ' + toneColor } },

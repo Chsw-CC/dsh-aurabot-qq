@@ -1,3 +1,4 @@
+import { acceptsInbound } from '../../../../src/chat/inbound/filter/global-access.ts'
 import { roomKey } from '../../../../src/core/bot/room.ts'
 
 export interface GroupEventDeps {
@@ -8,7 +9,6 @@ export interface GroupEventDeps {
   userName(userId: string, guildId?: string): Promise<string>
   hooks: any
   lastPoker: Map<string, string>
-  ignoredGroupMember: (cfg: any, chat: any) => boolean
   groupResponseMode: (cfg: any, groupId: string, where?: any) => string
   onMessage: (ev: any) => Promise<any>
   log: any
@@ -29,7 +29,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
   async function onGroupFile(ev) {
     if (deps.isDisposed() || !ev.file?.name || ev.type === 'private') return
     const chat = chatOf(ev)
-    if (deps.ignoredGroupMember(deps.getConfig(), chat)) return
+    if (!acceptsInbound(deps.getConfig().inboundAccess, account(), { type: chat.kind, channelId: String(ev.channelId), userId: chat.userId })) return
     let nickname = chat.userId
     try {
       nickname = await deps.userName(chat.userId, chat.groupId) || nickname
@@ -45,7 +45,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
     const self = account().selfId
     if (String(ev.targetId) !== self) return
     const chat = chatOf(ev)
-    if (deps.ignoredGroupMember(deps.getConfig(), chat)) return
+    if (!acceptsInbound(deps.getConfig().inboundAccess, account(), { type: chat.kind, channelId: String(ev.channelId), userId: chat.userId })) return
     if (deps.hooks?.poke) {
       try { if (await deps.hooks.poke({ ...ev, chatId: chat.chatId })) return } catch (error) {}
     }

@@ -85,36 +85,22 @@ test('面板代理 /panel/purpose/status：聚合 purpose + pet，token 已脱�
   assert.ok(!JSON.stringify(r).includes('a'.repeat(32)))
 })
 
-test('开关与调参透传：/panel/purpose/config 写 ext.purpose.*，醒着窗口写 speakUp.*', async () => {
-  const r = await call('/panel/purpose/config', { enabled: true, carrier: 'pet', petFallbackToChat: false, pacing: 'conservative', awakeFrom: 9, awakeTo: 22, maxPerDay: 2 })
-  assert.equal(r.ok, true)
-  assert.equal(r.purpose.enabled, true)
-  assert.equal(r.purpose.carrier, 'pet')
-  assert.equal(r.purpose.petFallbackToChat, false)
-  assert.equal(r.purpose.pacing, 'conservative')
-  assert.equal(r.purpose.awakeFrom, 9)
-  assert.equal(r.purpose.awakeTo, 22)
-  assert.equal(r.purpose.quietStart, '22:00', '安静时段随醒着窗口重推')
-  assert.equal(r.purpose.quietEnd, '09:00')
-  assert.equal(r.purpose.dailyMax, 2)
-  // 落盘位置：引擎开关/载体进 ext.purpose，醒着窗口/每日上限进 speakUp（保持单一真相）
+const account = { platform: 'qq', botId: 'adapter-qq-onebot-v11', selfId: BOT, type: 'private', id: OWNER }
+const save = patch => call('/panel/purpose/config', { target: account, ...patch })
+
+test('调参需要当前账号，保存的时间仅属于所选实例和登录账号', async () => {
+  assert.equal((await call('/panel/purpose/config', { idleMinutes: 11 })).ok, false)
+  assert.equal((await call('/panel/purpose/config', { target: { ...account, selfId: 'offline' }, idleMinutes: 11 })).ok, false)
+  const result = await save({ awakeFrom: 9, awakeTo: 22, maxPerDay: 2 })
+  assert.equal(result.ok, true)
+  assert.equal(result.purpose.quietStart, '22:00')
+  assert.equal(result.purpose.quietEnd, '09:00')
+  assert.equal(result.purpose.dailyMax, 2)
   const saved = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'))
-  assert.equal(saved.ext.purpose.enabled, true)
-  assert.equal(saved.ext.purpose.pacing, 'conservative')
-  assert.equal(saved.ext.purpose.carrier, 'pet')
-  assert.equal(saved.speakUp.awakeFrom, 9)
-  // 透传到 /state（面板另一处数据源一致）
-  const st = await call('/state')
-  assert.equal(st.purpose.enabled, true)
-  assert.equal(st.purpose.carrier, 'pet')
-  // 非法字段拒绝
-  const bad = await call('/panel/purpose/config', { carrier: 'wechat' })
-  assert.equal(bad.ok, false)
-  // 关回去，不污染别的用例
-  const back = await call('/panel/purpose/config', { enabled: false, carrier: 'chat', petFallbackToChat: true, pacing: 'default' })
-  assert.equal(back.ok, true)
-  assert.equal(back.purpose.enabled, false)
-  assert.equal(back.purpose.carrier, 'chat')
+  const key = JSON.stringify([account.platform, account.botId, account.selfId])
+  assert.equal(saved.speakUp.accounts[key].awakeFrom, 9)
+  assert.equal(saved.speakUp.awakeFrom, 8)
+  assert.equal((await save({ carrier: 'pet' })).ok, false)
 })
 
 test('预览零副作用：/panel/purpose/preview 收素材拼提示词，但不发 QQ', async () => {
@@ -131,22 +117,13 @@ test('预览零副作用：/panel/purpose/preview 收素材拼提示词，但不
   assert.equal(sentToOwner().length, before, '预览不得向 QQ 发送任何消息')
 })
 
-test('追问开关写 ext.purpose.nudge（P1 翻键），读侧双层兼容', async () => {
-  const r = await call('/panel/purpose/config', { nudge: false })
-  assert.equal(r.ok, true)
-  // 落盘位置：追问写入口已翻到 ext.purpose.nudge；speakUp.nudge 键保留不动（与 awake/allow 同口径）
+test('可以单独关闭一个账号的追问', async () => {
+  const result = await save({ nudge: false, enabled: false })
+  assert.equal(result.ok, true)
+  assert.equal(result.purpose.enabled, false)
   const saved = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'))
-  assert.equal(saved.ext.purpose.nudge, false, '追问写入口在 ext.purpose.nudge')
-  assert.equal(saved.speakUp.nudge, true, 'speakUp.nudge 键不被动')
-  // 读侧 fallback：ext 覆写位优先，老用户 speakUp.nudge 仍生效，缺省默认开
-  const { purposeConfig } = await import('../../packages/modules/purpose/impl/module/index.ts')
-  assert.equal(purposeConfig({ speakUp: { nudge: true }, ext: { purpose: { nudge: false } } }).nudge, false, '覆写位优先')
-  assert.equal(purposeConfig({ speakUp: { nudge: false } }).nudge, false, '老用户 speakUp.nudge=false 仍生效')
-  assert.equal(purposeConfig({ speakUp: { nudge: false }, ext: { purpose: { nudge: true } } }).nudge, true, '显式 ext 覆写可重新打开')
-  assert.equal(purposeConfig({}).nudge, true, '两边都没设默认开')
-  // 写回 true，不污染后面的用例
-  const back = await call('/panel/purpose/config', { nudge: true })
-  assert.equal(back.ok, true)
+  assert.equal(saved.speakUp.accounts[JSON.stringify([account.platform, account.botId, account.selfId])].nudge, false)
+  assert.equal(saved.speakUp.nudge, true)
 })
 
 test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并投递私聊', async () => {
@@ -159,14 +136,14 @@ test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并�
   assert.match(String(r0.message || ''), /开关/)
   // 打开时顺手把醒着窗口设成全日（0~24）：真跑一轮断言不能依赖测试运行的墙钟时间，
   // 否则深夜（默认 8~23 窗口外）跑这套用例会被安静时段拦下（凌晨实测踩过）。
-  const on = await call('/panel/purpose/config', { enabled: true, awakeFrom: 0, awakeTo: 24 })
+  const on = await save({ enabled: true, awakeFrom: 0, awakeTo: 24 })
   assert.equal(on.ok, true)
   const before = sentToOwner().length
   const r = await call('/panel/purpose/run', { target })
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(sentToOwner().length, before + 1, '真跑一轮：私聊里多发了一条')
   // 写回默认作息，不污染后面的用例
-  await call('/panel/purpose/config', { enabled: false, awakeFrom: 8, awakeTo: 23 })
+  await save({ enabled: false, awakeFrom: 8, awakeTo: 23 })
 })
 
 // ---------- 桌宠（pet 模块与面板代理） ----------

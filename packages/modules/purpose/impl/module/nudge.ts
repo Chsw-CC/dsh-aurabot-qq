@@ -17,14 +17,17 @@ type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId',
 import { MINUTE, MOOD_PREFIX, SILENCE, purposeConfig, cleanReply } from './config.ts'
 
 export function createNudge(deps: Record<string, any>) {
-  const { chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log } = deps
+  const { channel, chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log } = deps
   // 追问：她问了一句、主人 15～40 分钟没回时轻轻追一句；只在真决定发之后写标记，安静时段与每日上限同正常回合。
   async function maybeNudge(cfg, config, state, now = Date.now()) {
     const su = cfg.speakUp || {}
     if (!cfg.enabled || !su.enabled || !config.nudge) return false
-    const lb = hub.lastBotToOwner
+    const recentMessages = channel?.recent() || []
+    const lb = channel ? recentMessages.findLast(row => row.role === 'assistant') : hub.lastBotToOwner
+    if (!lb || channel?.busy()) return false
+    const userAt = channel ? recentMessages.findLast(row => row.role === 'user')?.at || 0 : hub.lastOwnerChatAt
     const quietMs = now - (lb.at || 0)
-    if (!lb.at || lb.at <= hub.lastOwnerChatAt) return false
+    if (!lb.at || lb.at <= userAt) return false
     const flag = readJson(nudgeFile(), {})
     if (flag.nudgedFor === lb.at) return false
     // 问号在哪儿都算提问；吗/呢/嘛/没 必须落在句尾（「这算什么嘛 反正我也不着急 你先忙」不是提问）。
@@ -33,7 +36,7 @@ export function createNudge(deps: Record<string, any>) {
     // 安静时段与每日上限：追问以前走的是 normalize 之前的老路径，两条闸门都没吃到。
     if (inQuietHours(now, config)) return false
     if (config.dailyMax > 0 && state.countToday >= config.dailyMax) return false
-    if (hub.systemSessionCooldown?.('purpose-nudge')) return false
+    if (!channel && hub.systemSessionCooldown?.('purpose-nudge')) return false
     // 抽空不发：这里必须直接返回，绝不能先写 nudgedFor——写了就等于永久消耗这条消息的追问机会。
     if (Math.random() >= 0.5) return true
     const owner = cfg.ownerName || '主人'
@@ -65,7 +68,7 @@ export function createNudge(deps: Record<string, any>) {
       // 把 nudgedFor 推进到它上面：一句追问不会再成为下一条追问的由头（否则「人呢？」几十分钟后
       // 又满足条件，一路连环催）。真正的新消息（主人的回复、她之后别的话）时间戳不同，照常能追。
       if (outcome === 'sent') {
-        const after = hub.lastBotToOwner.at
+        const after = channel ? channel.recent().findLast(row => row.role === 'assistant')?.at : hub.lastBotToOwner.at
         if (after && after !== lb.at) writeJson(nudgeFile(), { ...flag, nudgedFor: after })
       }
       return true // sent / silent / unknown 都算追过（unknown 保守不回滚，避免双发）
@@ -86,6 +89,12 @@ export function createNudge(deps: Record<string, any>) {
    *   · 'unknown'  超时等结果不确定：**不回滚**，宁可少追一次也不能冒双发的险
    */
   async function runNudgeTurn(cfg, prompt) {
+    if (channel) {
+      if (channel.busy()) return 'busy'
+      const text = cleanReply(await channel.generate(prompt), {}, getConfig())
+      if (!text) return 'silent'
+      return await channel.send(text) ? 'sent' : 'unknown'
+    }
     const chatId = chatIdOf(cfg)
     if (typeof hub.runTurnInChat !== 'function') {
       // 旧宿主没有这个入口：退回系统会话，但提示词里已经给了真实静默分钟数（见 maybeNudge 的说明）。

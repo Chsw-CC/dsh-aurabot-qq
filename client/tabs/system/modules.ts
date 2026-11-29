@@ -17,7 +17,7 @@ const MOD_STATE = (m) => {
   if (!m.enabled) return { cls: 'dim', text: '关着' }
   if (m.running && m.serviceState) return m.serviceState === 'ready'
     ? { cls: 'ok', text: '服务测试通过' }
-    : { cls: 'warn', text: m.serviceState === 'failed' ? '服务测试失败' : '服务待验证' }
+    : { cls: 'warn', text: m.serviceState === 'testing' ? '正在检测服务' : m.serviceState === 'failed' ? '服务测试失败' : '服务待验证' }
   if (m.running === 'user' && m.builtin) return { cls: 'mine', text: '用的是你的版本' }
   if (m.running === 'user') return { cls: 'mine', text: '在跑' }
   if (m.running === 'builtin' && m.fallback) return { cls: 'warn', text: '你的版本没加载成功，先用内置的' }
@@ -430,12 +430,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
     const values = { ...draftSettings, ...item.config }
     const patch = changes => setInstances(instances.map(row => row.id === instance ? { ...row, ...changes } : row))
     const runtime = m.instances?.find(row => row.id === instance)
-    const probe = async () => {
-      const result = await post('/modules/service-test', { id: runtime.key })
-      onModuleChange(result)
-      toast(result.message, result.ok ? 'ok' : 'err')
-    }
-    return h(Card, { title: '实例配置', className: 'ab-schema-form', right: m.serviceState && h(Btn, { small: true, disabled: !runtime?.running, onClick: probe }, runtime?.serviceState === 'ready' ? '重新测试服务' : '测试服务') }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
+    return h(Card, { title: '实例配置', className: 'ab-schema-form' }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
       h(ConflictNotice, { mod: runtime, go }),
       h(SchemaRows, { fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
         h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],

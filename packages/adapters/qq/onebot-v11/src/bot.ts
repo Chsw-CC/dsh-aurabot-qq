@@ -49,6 +49,7 @@ export class OneBotBot extends Bot {
   private readonly log?: { warn: (...args: any[]) => void }
   private state: BotStatus = 'registered'
   private lastError = ''
+  private implementation?: Promise<string>
 
   constructor(init: OneBotBotInit) {
     super()
@@ -88,6 +89,7 @@ export class OneBotBot extends Bot {
   }
 
   markOffline(reason?: string): void {
+    this.implementation = undefined
     this.state = 'offline'
     if (reason) this.lastError = reason
   }
@@ -228,9 +230,24 @@ export class OneBotBot extends Bot {
     throw new Error('OneBot v11 没有编辑消息的 action')
   }
 
-  async createReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
-    void channelId
-    await this.callApi('set_msg_emoji_like', { message_id: String(messageId), emoji_id: emoji, set: true })
+  _request<T = any>(action: string, params: Record<string, unknown> = {}, options?: { timeoutMs?: number }): Promise<T> {
+    return this.internal<T>(action, params, options)
+  }
+
+  async createReaction(channelId: string, messageId: string, emoji: string, channelType?: 'private' | 'group'): Promise<void> {
+    if (!/^\d+$/.test(emoji) || !Number.isSafeInteger(Number(emoji))) throw new Error('OneBot 表情回应需要数字编号')
+    const selfId = this.selfId
+    const connection = this.implementation ??= this._request('get_version_info', {}, { timeoutMs: 5000 })
+      .then(info => String(info?.app_name || info?.name || '').toLowerCase())
+      .catch(() => '')
+    const implementation = await connection
+    if (this.selfId !== selfId || this.implementation !== connection) throw new BotStateError(this, 'createReaction')
+    if (implementation.includes('lagrange')) {
+      if (channelType === 'private') throw new Error('该 OneBot 实现只支持群消息表情回应')
+      await this._request('set_group_reaction', { group_id: channelId, message_id: messageId, code: emoji, is_add: true })
+    } else {
+      await this._request('set_msg_emoji_like', { message_id: messageId, emoji_id: Number(emoji) })
+    }
   }
 
   override async sendTyping(channelId: string, type?: Message['channelType']): Promise<void> {

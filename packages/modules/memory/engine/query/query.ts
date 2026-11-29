@@ -10,7 +10,7 @@ import type { MemoryItem } from '../../../../../src/types/memory.ts'
 export { parseReflection, parseFacts, parseExtraction, normalizeRelation, relationText, relationPair, relationHas, COMPRESS, compressionClusters, parseAbstract, checkAbstractText } from './parse.ts'
 export { followUpHint, parseMemoryCommand, tokenize, matchesMemoryKeyword }
 /** 检索/可见性调用的参数：字段名固定，值由调用方传。 */
-export type MemoryVisibleOptions = Partial<Record<'gistChatId' | 'includeGroup' | 'groupChatId' | 'accountRoom' | 'ownerScope' | 'scopeChatId' | 'excludeAbout' | 'onlyAbout' | 'requireAbout' | 'now' | 'about' | 'minRelevance' | 'vectorHits' | 'period' | 'includeInvalid' | 'allowAboutOnly' | 'preferPersonal' | 'minScore' | 'rrf' | 'limit' | 'related' | 'assocLimit' | 'assocMap' | 'assocHops' | 'assocHopDecay' | 'assoc' | 'includeToday' | 'background', any>>
+export type MemoryVisibleOptions = Partial<Record<'sharedSource' | 'gistChatId' | 'includeGroup' | 'groupChatId' | 'accountRoom' | 'ownerScope' | 'scopeChatId' | 'excludeAbout' | 'onlyAbout' | 'requireAbout' | 'now' | 'about' | 'minRelevance' | 'vectorHits' | 'period' | 'includeInvalid' | 'allowAboutOnly' | 'preferPersonal' | 'minScore' | 'rrf' | 'limit' | 'related' | 'assocLimit' | 'assocMap' | 'assocHops' | 'assocHopDecay' | 'assoc' | 'includeToday' | 'background', any>>
 export type SearchOptions = MemoryVisibleOptions
 export type NormalizeRelationOptions = Partial<Record<'chatId' | 'names' | 'owner' | 'owners', any>>
 export type CompressionClustersOptions = Partial<Record<'now' | 'afterDays' | 'minItems', any>>
@@ -259,6 +259,7 @@ export function memoryVisible(item, o : MemoryVisibleOptions = {}) {
   if (o.accountRoom && item.chatId && !sameRoomAccount(o.accountRoom, item.chatId)) return false
   const has = (values, id) => (Array.isArray(values) ? values : values ? [values] : []).map(String).includes(String(id))
   if (item.kind === 'gist' && (!o.gistChatId || item.chatId !== o.gistChatId)) return false
+  if (o.sharedSource && item.chatId && item.chatId !== o.accountRoom && !o.sharedSource(item)) return false
   const group = item.scope === 'group'
   if (group && (!isSharedRoom(String(item.chatId || '')) || item.about)) return false
   if (group && !o.includeGroup && (!o.groupChatId || item.chatId !== o.groupChatId)) return false

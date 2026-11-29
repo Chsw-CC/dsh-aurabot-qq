@@ -8,7 +8,6 @@ import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { defaultEmotions } from '../../../persona/emotions.ts'
 import { DELEGATED_COMMANDS } from '../../../chat/policy/rules/delegation.ts'
 import { defaultInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
-import type { MemberFilterRule } from '../../../chat/inbound/filter/member-filter.ts'
 import type { PersonaBinding } from '../../../persona/bindings.ts'
 import { consoleNetworkDefaults } from '../listen.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../global.ts'
@@ -121,7 +120,6 @@ export const DEFAULTS = {
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
   group: { ...DEFAULT_GROUP_POLICY, privateCommandsEnabled: true, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
   inboundAccess: defaultInboundAccess,
-  memberFilter: { enabled: true, rules: [] as MemberFilterRule[] }, // 不回应的人：明确选择所有群或指定群；不影响私聊
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {
     enabled: true,
@@ -175,8 +173,8 @@ export const DEFAULTS = {
   },
   stickers: {
     enabled: true,
-    faces: true, // 回复里能夹 QQ 自带的小黄脸（<face:名字>）
-    autoChance: 0.35, // 自动配表情的概率；limitTagged 开启时也限制回复自带的表情
+    faces: false, // 回复里能夹 QQ 自带的小黄脸（<face:名字>）
+    autoChance: 0, // 自动配表情的概率；limitTagged 开启时也限制回复自带的表情
     limitTagged: false, // 升级保持原行为；开启后按 autoChance 限制回复中的表情，不再叠加心情倍率
     keywordExemption: false, // 实验性：正文命中配图关键词时保留已有表情，只在 limitTagged 开启时生效
     // 主动给对方的原消息贴 QQ 表情：这是新行为，默认关；开了之后按自己的概率算，
@@ -185,8 +183,7 @@ export const DEFAULTS = {
     reactChance: 0.15, // 主动贴表情的概率，独立默认值
     reactMaxPerHour: 10, // 每个会话每小时最多主动贴几次
     collect: true, // 偷表情
-    // 怎么偷：auto = 看到就收（默认，保持原行为）；ask = 她挑（先记着，喜欢才凭编号收）；owner = 只听主人的（只有主人语境下才提示/允许收）
-    collectMode: 'owner',
+    collectWho: 'owner',
     fromGroups: true,
     fromPrivate: true,
     maxPerHour: 20,
@@ -209,7 +206,8 @@ export const DEFAULTS = {
     maxPerDay: 20, // 每个人每天最多几次；留空就是 20
     allow: [] as string[], // 主动搭话白名单：除主人外还会主动找谁（QQ 号）——目的引擎 friends 线与 memory 相识判定同读此键
     nudge: true, // 她问了你一句、你一直没回时，偶尔轻轻追一句（purpose 侧读 ext.purpose.nudge ?? speakUp.nudge）
-    reminderEnabled: false, // 允许她在主人私聊里给自己设小闹钟
+    accounts: {} as Record<string, Record<string, unknown>>,
+    reminderEnabled: true, // 允许她在主人私聊里给自己设小闹钟
     reminderLimit: 5, // 最多同时保留几条未过期的提醒（硬上限 10）
     reminderRetry: true, // 触发失败后 15 分钟内每 5 分钟重试
     awakeFrom: 8, // 醒着窗口起点（全天自动任务共用的作息真相；终点 awakeTo 默认 23）
@@ -220,7 +218,7 @@ export const DEFAULTS = {
   // judge：每轮聊完用模型判一次心情（更准，每轮多一次很短的调用）。默认开——关键词判断分不清「对别人说的」和
   // 「对她说的」（群成员互相表白也会让她心情上涨），关掉会明显不准。base：心情基线（0~100 里算「平常」的值）。
   mood: { enabled: true, halfLifeHours: 3, judge: true, base: 60, emotions: defaultEmotions() },
-  // seedHistory：新会话第一次说话时先补最近几条历史（默认关）
+  // seedHistory：新会话第一次说话时先补最近几条历史（默认开）
   // everyStep：一轮里她分几段说就发几条（默认关 = 只发最后一段）。私聊多是闲聊，连着说的几句可能是不同话题，
   //   只发最后一段会让人以为她只回了一个话题；干活时前面多是工具调用前后的过程话，开着会显得啰嗦
   // rescueFromThinking：整轮一段正文都没写时，从思考里捞出她自己定稿的那段（默认关，捞不到就不发）
@@ -234,10 +232,12 @@ export const DEFAULTS = {
   //   enabled：正则剥离，默认开——纯字符串处理，零延迟零成本，必须默认生效；
   //   modelFallback：正则剥完仍像有标签残渣时，再问一次模型兜底改写（要花 token 与延迟，默认关）；
   //   modelMaxChars / modelTimeoutMs：兜底的文本长度上限与单次超时；超时或失败一律退回正则结果。
-  chat: { seedHistory: false, seedHistoryCount: 20, everyStep: false, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
+  chat: { seedHistory: true, seedHistoryCount: 20, everyStep: false, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
   // 原话档案独立于摘要记忆；默认关闭，由使用者明确开启并管理保留期限。
   conversationContext: { enabled: false },
   memory: {
+    sharing: 'groups' as 'off' | 'owner' | 'groups',
+    sharedGroups: [] as string[], sharedLines: 24,
     adaptStyle: true, // 允许从旧记忆注入说话方式/相处建议；关闭不删除记忆
     passiveGroups: [] as string[], // 非白名单群：仅记录文字供记忆整理，不开放聊天；留空不旁听
     enabled: true, recallCount: 6, recallMinRelevance: 0, recallMode: 'always', recallTriggers: ['上次', '上回', '之前', '以前', '那天', '那次', '还记得', '记不记得', '说过', '提过', '答应', '约好', '那时候'],
@@ -325,7 +325,7 @@ export const DEFAULTS = {
   // useBuiltin：自己写了同名模块，但想先用回内置的
   // 框架出厂不预设任何指令：内置命令表住在 commands 模块里，默认关着，要用自己在面板打开。
   // 聊天沙盒会开一个本地端口，同样默认关着。
-  modules: {} as ModuleSwitchTable,
+  modules: { autotelic: { enabled: false } } as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
   ext: {} as ModuleSettings, // 自己写的模块的设置：{ 模块id: {...} }
   // 联动：让别的程序、DSH 里别的会话和插件也能用她

@@ -7,7 +7,7 @@
   "main": "./index.js",
   "aurabot": {
     "api": 2,
-    "displayName": "目的引擎",
+    "displayName": "主动私聊",
     "platforms": [
       "*"
     ]

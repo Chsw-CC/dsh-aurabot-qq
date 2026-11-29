@@ -444,4 +444,17 @@ ${appearanceCss}
   .ab-bot-list .ab-flex{max-width:100%;flex-wrap:wrap}
   .ab-bot-list .ab-input{max-width:100%;box-sizing:border-box}
 }
+
+.ab-proactive-account{min-width:0;height:42px}
+.ab-proactive-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr));gap:8px;margin:12px 0}
+.ab-proactive-presets button,.ab-proactive-contacts label{color:var(--ab-ink);background:var(--ab-card);border:1px solid var(--ab-line);border-radius:10px;padding:9px 12px;text-align:start;cursor:pointer}
+.ab-proactive-presets button{display:grid;gap:3px;font:inherit}
+.ab-proactive-presets button[aria-pressed=true]{border-color:var(--ab-sea);background:var(--ab-accent-wash)}
+.ab-proactive-presets small{color:var(--ab-sub)}
+.ab-proactive-contacts{display:flex;gap:8px;flex-wrap:wrap}
+.ab-proactive-contacts label{display:inline-flex;align-items:center;gap:8px;overflow-wrap:anywhere}
+@media(min-width:880px){
+  .ab-root .ab-proactive-timing .ab-row{grid-template-columns:minmax(220px,.9fr) minmax(280px,1fr);gap:24px}
+  .ab-root .ab-proactive-timing .ab-row>.ab-ctl{justify-content:flex-start}
+}
 `

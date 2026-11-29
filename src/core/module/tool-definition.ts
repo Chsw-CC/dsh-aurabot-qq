@@ -5,6 +5,7 @@ import { defineTool as buildTool } from '../../tools/index.ts'
 export function defineTool<T>(spec: {
   name: string
   description: string
+  outputSchema?: Record<string, unknown>
   args: SchemaNode<T>
   run(args: T): unknown
 }) {
@@ -12,6 +13,7 @@ export function defineTool<T>(spec: {
   const parameters = spec.args.toJSONSchema()
   return buildTool({
     name: spec.name,
+    outputSchema: spec.outputSchema,
     description: spec.description,
     properties: parameters.properties,
     required: parameters.required,

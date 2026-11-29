@@ -567,6 +567,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-grp-row>.ab-row>.ab-label{flex:none}
 .ab-grp-row>.ab-row>.ab-ctl{width:100%}
 .ab-code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;background:var(--ab-card-2);border:1px solid var(--ab-line);border-radius:8px;padding:8px 10px;white-space:pre-wrap;word-break:break-all;margin:6px 0 0}
+.ab-tool-entry{border-top:1px solid var(--ab-line);padding:12px 0;min-width:0}
+.ab-tool-entry>summary{cursor:pointer;overflow-wrap:anywhere}
+.ab-tool-entry>summary span{margin-inline-start:12px;font-size:.86em}
+.ab-tool-parameters{padding:8px 0;min-width:0}
+.ab-tool-parameters p,.ab-tool-parameters dl{margin:5px 0}
+.ab-tool-parameters dl>div{display:flex;gap:10px;flex-wrap:wrap}
+.ab-tool-parameters dd{margin:0;overflow-wrap:anywhere}
+.ab-tool-parameters pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .ab-tool-guide{list-style:decimal;margin:0;padding-inline-start:1.8rem}
 .ab-tool-guide li{padding:12px 0 12px 5px}
 .ab-tool-guide li+li{border-top:1px solid var(--ab-line)}

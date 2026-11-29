@@ -24,7 +24,7 @@ export function pluginChange(mod, enabled, baseline, draft) {
   if (own) patch.ext = { [id]: draft.ext?.[id] || {} }
   if (reset) patch._resetModules = [id]
   for (const key of keys) patch[key] = draft[key]
-  const expected = Object.fromEntries(keys.filter(k => ['group', 'memberFilter', 'chatRooms'].includes(k)).map(k => [k, baseline[k]]))
+  const expected = Object.fromEntries(keys.filter(k => ['group', 'chatRooms'].includes(k)).map(k => [k, baseline[k]]))
   if (keys.includes('memory') && !same(draft.memory?.passiveGroups, baseline.memory?.passiveGroups))
     expected.passiveGroups = baseline.memory?.passiveGroups
   if (Object.keys(expected).length) patch._groupSettingsBase = expected

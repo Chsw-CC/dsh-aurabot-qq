@@ -1,3 +1,4 @@
+import { allowNewOwnerChats } from '../../../../src/chat/inbound/filter/global-access.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
@@ -133,6 +134,9 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     }
     setConfig({ ...cfg, modules, chatModels: { ...cfg.chatModels, bots, pendingBots }, ext: { ...cfg.ext, [id]: settings },
       ...(cfg.persona && { persona: { ...cfg.persona, bindings: (cfg.persona.bindings || []).filter(row => !removedScope(row)) } }),
+      ...(cfg.inboundAccess && { inboundAccess: { ...cfg.inboundAccess, allBots: cfg.inboundAccess.allBots?.filter(row => !removedScope(row)),
+        privateUsers: cfg.inboundAccess.privateUsers.filter(row => !removedScope(row)), groups: cfg.inboundAccess.groups.filter(row => !removedScope(row)),
+        blockedUsers: cfg.inboundAccess.blockedUsers.filter(row => !removedScope(row)), blockedGroups: cfg.inboundAccess.blockedGroups?.filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
     await mods.sync()
     return { ok: true }
@@ -146,7 +150,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const userId = ownerId.trim()
     const cfg = getConfig()
     if (!cfg.owners.some(row => row.platform === bot.platform && row.userId === userId && (!row.botId || row.botId === bot.id)))
-      setConfig({ ...cfg, owners: [...cfg.owners, { platform: bot.platform, botId: bot.id, userId }] })
+      setConfig({ ...cfg, inboundAccess: allowNewOwnerChats(cfg.inboundAccess, [{ platform: bot.platform, botId: bot.id, userId }]), owners: [...cfg.owners, { platform: bot.platform, botId: bot.id, userId }] })
     return { ok: true }
   })
   http.route('/panel/connect', async (req) => {
@@ -233,6 +237,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
       const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))
       next.owners = [...others, ...ownerIds.map(userId => ({ platform, botId: key, userId }))]
+      next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, others)
       const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === key && !b.type))
       next.persona = { ...next.persona, bindings: [...bindings, { platform, botId: key, persona: String(body.persona) }] }
     }

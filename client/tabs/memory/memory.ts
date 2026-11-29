@@ -15,9 +15,20 @@ function MemoryTab({ memoryView, setMemoryView, st, draft, setDraft, toast, go }
     className: cx(view === id && 'on'),
     onClick: () => setMemoryView(id),
   }, label)
+  const f = useField(draft, setDraft)
   const seg = h('div', { className: 'ab-seg', role: 'tablist', 'aria-label': '记忆子视图' },
     tab('person', '人物'), tab('entries', '记忆条目'))
   return h('div', null,
+    h(Card, { title: '跨会话记忆', desc: '同一个机器人账号和人格可以回忆最近 24 小时的授权群消息。每个聊天仍保留独立的会话记录。' },
+      h(Row, { label: '共享范围' }, f.choices('memory.sharing', [
+        { value: 'off', label: '不跨会话记忆' },
+        { value: 'owner', label: '仅主人私聊可知道群里的事情' },
+        { value: 'groups', label: '所有群记忆共享', desc: '授权群和主人私聊都可以回忆其他授权群的消息。' },
+      ])),
+      draft.memory.sharing !== 'off' && h(Row, { label: '每个群的摘要条数' },
+        f.range('memory.sharedLines', 1, 30, 1, value => value + ' 条')),
+      draft.memory.sharing !== 'off' && h(Row, { label: '参与共享的群或频道', hint: '每行一个 ID。留空时使用该机器人白名单里的所有群。' },
+        f.list('memory.sharedGroups', { placeholder: '群或频道 ID' }))),
     h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
     view === 'person'
       ? h(PersonaMemory, { toast })
@@ -301,7 +312,6 @@ function MemoryPage({ st, draft, setDraft, toast }) {
       }, f.num('memory.retentionBase', { min: 1, max: 365 }), h('span', { className: 'ab-muted' }, '天')),
       h(Row, { label: '把细节浓缩成长期印象', hint: '具体的事慢慢淡忘，留下更概括的关系和感受（比如「主人很疼她，总惦记她爱吃的东西」）。这些印象不会被自动整理改掉，也不会过期；手动加的和你自己总结的不会被压缩。每次整理最多多两次模型调用，默认开。' }, f.sw('memory.compress')),
       h(Row, { label: '多久以前的事开始浓缩', hint: '这些天以前的琐碎记忆才会被概括；最近的事先留着具体细节。默认 14 天' }, f.num('memory.compressAfterDays', { min: 1, max: 365 }), h('span', { className: 'ab-muted' }, '天')),
-      h(Row, { label: '私聊时想起别处的话', hint: '和你私聊时，带上她最近 24 小时在别的聊天里说过的话，每轮多占约 300 字。只进你的私聊，别处一律不带。默认关。' }, f.sw('memory.crossContext')),
     ),
     ]),
 

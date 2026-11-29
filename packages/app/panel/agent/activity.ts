@@ -1,7 +1,7 @@
+import { proactiveAccountKey, proactiveDefaults } from '../../../../src/chat/proactive-settings.ts'
 import { assertTarget, type Target } from '../../../../src/core/pipeline/target.ts'
 import { loadConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { normalizeWorkspace } from '../../../../src/chat/reply/notices/relay.ts'
-import { normalizeSelection } from '../../../../src/core/config/chat-model.ts'
 
 export function registerActivityRoutes({
   http,
@@ -18,7 +18,7 @@ export function registerActivityRoutes({
 }) {
   const { route, readBody } = http
 
-  // ---------- 面板代理：目的引擎 / 桌宠 ----------
+  // ---------- 面板代理：主动私聊 / 桌宠 ----------
   // 统一走 /panel/* 前缀，避免和模块自注册的 /purpose/*、/pet/* 路由撞名；模块缺新接口时降级返回 available:false。
   const selectedTarget = (target?: Target) => {
     if (target !== undefined) assertTarget(target)
@@ -38,13 +38,13 @@ export function registerActivityRoutes({
   route('/panel/purpose/preview', async req => {
     const pu = use('purpose')
     if (typeof pu?.preview !== 'function')
-      return { ok: false, available: false, message: '目的引擎模块没在跑，没法预览' }
+      return { ok: false, available: false, message: '主动私聊模块没在跑，没法预览' }
     const result = await pu.preview(selectedTarget((await readBody(req)).target))
     return result ? { ok: true, result: redactTokens(result) } : { ok: false, message: '请选择一个在线的主人私聊', targets: pu.targets() }
   })
   route('/panel/purpose/run', async req => {
     const pu = use('purpose')
-    if (typeof pu?.run !== 'function') return { ok: false, available: false, message: '目的引擎模块没在跑' }
+    if (typeof pu?.run !== 'function') return { ok: false, available: false, message: '主动私聊模块没在跑' }
     const { target } = await readBody(req)
     if (!target?.selfId) return { ok: false, message: '请选择在线机器人和主人' }
     const r = await pu.run('面板', selectedTarget(target))
@@ -58,7 +58,7 @@ export function registerActivityRoutes({
         'no-owner': '没有在线的主人私聊连接',
         'delivery-failed': '未确认消息送达',
         unavailable: '账号已离线或配置已变更',
-        disabled: '目的引擎开关是关的',
+        disabled: '主动私聊开关是关的',
       }[r.outcome]
     return {
       ok: !!r && !['disabled', 'select-owner', 'no-owner', 'unavailable', 'delivery-failed', 'failed'].includes(r.outcome),
@@ -111,32 +111,22 @@ export function registerActivityRoutes({
     setConfig({ ...getConfig(), notice })
     return { ok: true, notice }
   })
-  route('/panel/purpose/config', async (req) => {
-    const b = await readBody(req)
-    const patch: Record<string, any> = {}
-    const extPatch: Record<string, any> = {}
-    if (typeof b.enabled === 'boolean') extPatch.enabled = b.enabled
-    // 追问开关：写入口从 speakUp.nudge 翻到 ext.purpose.nudge（读侧 purposeConfig 双层兼容）。
-    if (typeof b.nudge === 'boolean') extPatch.nudge = b.nudge
-    if (b.carrier === 'chat' || b.carrier === 'pet') extPatch.carrier = b.carrier
-    if (typeof b.petFallbackToChat === 'boolean') extPatch.petFallbackToChat = b.petFallbackToChat
-    if (['conservative', 'default', 'active'].includes(b.pacing)) extPatch.pacing = b.pacing
-    // 素材打分模型：与「按聊天选模型」同款结构校验（provider+model 都有才算数；传空对象/坏值 = 清除）
-    if (b.scoringModel !== undefined) extPatch.scoringModel = normalizeSelection(b.scoringModel) || {}
-    if (Object.keys(extPatch).length) patch.ext = { purpose: extPatch }
-    const spPatch: Record<string, any> = {}
-    for (const k of ['awakeFrom', 'awakeTo', 'maxPerDay'])
-      if (Number.isFinite(b[k])) spPatch[k] = Math.max(0, Math.floor(b[k]))
-    if (Object.keys(spPatch).length) patch.speakUp = spPatch
-    if (!Object.keys(patch).length) return { ok: false, message: '没有可保存的字段' }
-    setConfig(mergeFromPanel(getConfig(), patch, mods?.fields))
-    log.info(
-      `面板已保存目的引擎设置｜${Object.keys(extPatch)
-        .map((k) => k + '=' + extPatch[k])
-        .concat(Object.keys(spPatch).map((k) => k + '=' + spPatch[k]))
-        .join(' ')}`,
-    )
-    return { ok: true, purpose: purposeOverview() }
+  route('/panel/purpose/config', async req => {
+    const { target, ...patch } = await readBody(req)
+    const service = use('purpose')
+    const current = target?.selfId && service?.settings?.(selectedTarget(target))
+    if (!current || !service.targets().some(t => t.platform === target.platform && t.botId === target.botId && t.id === target.id)) {
+      return { ok: false, message: '请选择当前在线的机器人和主人' }
+    }
+    const entries = Object.entries(patch)
+    if (!entries.length || entries.some(([key, value]) => !Object.hasOwn(proactiveDefaults, key) ||
+        (key === 'allow' ? !Array.isArray(value) || value.some(id => typeof id !== 'string') : typeof value !== typeof proactiveDefaults[key]))) {
+      return { ok: false, message: '主动私聊配置项无效' }
+    }
+    const key = proactiveAccountKey(target)
+    const cfg = getConfig()
+    setConfig(mergeFromPanel(cfg, { speakUp: { accounts: { [key]: { ...current, ...patch } } } }, mods?.fields))
+    return { ok: true, purpose: purposeOverview(target) }
   })
   route('/panel/pet/status', async () => ({ ok: true, pet: petStatus() }))
 }

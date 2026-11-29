@@ -127,8 +127,10 @@ export declare abstract class Bot {
   deleteMessage(channelId: string, messageId: string | readonly string[]): Promise<void>
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>
   /** 平台原生调用：QQ 是 OneBot action，Telegram 是 Bot API 方法名。不支持的平台抛错。 */
+  /** OneBot 适配器提供的原生协议请求。 */
+  _request?<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
   internal<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
-  createReaction(channelId: string, messageId: string, emoji: string): Promise<void>
+  createReaction(channelId: string, messageId: string, emoji: string, channelType?: 'private' | 'group'): Promise<void>
   deleteReaction(channelId: string, messageId: string, emoji: string): Promise<void>
   /** 显示「正在输入」；平台不支持时什么也不做。 */
   sendTyping(channelId: string, type?: Message['channelType']): Promise<void>
@@ -299,6 +301,7 @@ export interface ToolContext {
 }
 
 export interface ToolSpec {
+  outputSchema?: Record<string, unknown>
   name: string
   description: string
   /** JSON Schema 的 properties。 */
@@ -574,6 +577,7 @@ export interface ManagedBrowser {
 export type Context = Ctx
 
 export declare function defineTool<T>(spec: {
+  outputSchema?: Record<string, unknown>
   name: string
   description: string
   args: SchemaField<T>

@@ -13,7 +13,6 @@ import { createIncomingMessages } from './events/message.ts'
 import { createSessionBindings } from './session/bindings.ts'
 import { createTurnEvents } from './turn/events.ts'
 import { createSessionManager } from './session/manager.ts'
-import { ignoredGroupMember } from '../../../src/chat/inbound/filter/member-filter.ts'
 
 import { createDeliverySources } from './delivery/sources.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
@@ -33,7 +32,6 @@ import { createOutbound } from './delivery/outbound.ts'
 import { createDeliver } from './delivery/deliver.ts'
 import { createTurnState } from './turn/turn-state.ts'
 import { createStats } from './store/stats.ts'
-import { stickerHint } from './format/sticker.ts'
 import { createMediaScope, type AccountMedia } from './media/account.ts'
 import { createOutbox } from './delivery/outbox.ts'
 import { createGroupEvents } from './events/group.ts'
@@ -407,7 +405,6 @@ export function createHub({
     userName,
     hooks,
     lastPoker,
-    ignoredGroupMember,
     groupResponseMode,
     onMessage: (event) => onMessage(event),
     log,
@@ -418,7 +415,6 @@ export function createHub({
     isDisposed,
     turnGuard,
     groups,
-    stickerHint,
     stats,
     groupPrompt,
     lastSpeaker,

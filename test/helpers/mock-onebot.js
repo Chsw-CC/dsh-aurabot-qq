@@ -80,7 +80,8 @@ export async function startMockOneBot({ selfId = '20000002', token = 'mock-token
       case 'get_friend_msg_history':
       case 'get_group_msg_history': {
         if (state.failHistory) throw new Error('history failed')
-        return { messages: state.history || [] }
+        const rows = state.history || []
+        return { messages: action === 'get_group_msg_history' ? rows.filter(row => !row.group_id || String(row.group_id) === String(params.group_id)) : rows.filter(row => !row.group_id) }
       }
       case 'add_custom_face': {
         const id = 'emoji-' + (faces.size + 1)

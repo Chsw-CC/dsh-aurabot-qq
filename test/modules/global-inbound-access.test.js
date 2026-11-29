@@ -79,8 +79,9 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   assert.equal(initial.limitGroups, true)
   assert.equal(initial.limitPrivate, true)
   assert.equal(initial.blacklistEnabled, false)
-  assert.deepEqual(await commands('admin'), [])
-  await send('alpha', 'private', 'boss')
+  assert.ok((await commands('admin')).includes('probe-admin'))
+  assert.ok(initial.privateUsers.some(row => row.platform === 'alpha' && row.id === 'boss'))
+  await send('alpha', 'private', 'visitor')
   assert.deepEqual(await read(), [])
   assert.equal((await call('/save', { inboundAccess: { ...initial, limitGroups: false, limitPrivate: false } })).ok, true)
   const guest = await (await fetch(sandbox.url + '/_sandbox/users', {method:'POST'})).json()
@@ -88,7 +89,7 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   assert.ok(adminCommands.includes('probe-admin'), JSON.stringify(adminCommands))
   assert.ok((await commands(guest.id)).includes('probe'))
   assert.ok(!(await commands(guest.id)).includes('probe-admin'))
-  const policy = { ...defaultInboundAccess, blacklistEnabled: true, limitGroups: true, limitPrivate: true,
+  const policy = { ...defaultInboundAccess, allBots: [], blacklistEnabled: true, limitGroups: true, limitPrivate: true,
     privateUsers: [{ platform: 'alpha', id: 'friend' }], blockedUsers: [{ platform: 'alpha', id: 'boss' }] }
   assert.equal((await call('/save', { inboundAccess: policy })).ok, true)
   assert.deepEqual(await commands('admin'), [])
@@ -114,5 +115,16 @@ test('沙盒的两个开关独立，关掉名单后保留规则，黑名单可�
     gate.limitGroups = allow
     gate.blacklistEnabled = deny
     assert.equal(match(), result)
+  }
+})
+
+test('全账号白名单限定平台和机器人，覆盖群和私聊且服从黑名单', () => {
+  const gate = { ...defaultInboundAccess, allBots: [{ platform: 'alpha', botId: 'bot' }], blacklistEnabled: true, blockedUsers: [{ platform: '*', id: 'blocked' }] }
+  const pass = (platform, id, type, userId = 'user') => acceptsInbound(gate, { platform, id }, { type, channelId: 'room', userId })
+  for (const type of ['private', 'group', 'channel']) {
+    assert.equal(pass('alpha', 'bot', type), true)
+    assert.equal(pass('alpha', 'another', type), false)
+    assert.equal(pass('other', 'bot', type), false)
+    assert.equal(pass('alpha', 'bot', type, 'blocked'), false)
   }
 })

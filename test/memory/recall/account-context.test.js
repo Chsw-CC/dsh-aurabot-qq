@@ -23,7 +23,7 @@ test('同号用户与多机器人分别校验主人，见闻只来自同一机�
     { ...logs[0], chatId: 'group:other#matrix/home', text: '未授权群数据' })
   const builder = createContextBuilder({ accountSelfId: botId => botId, getConfig: () => cfg, cache: {}, log: { info() {} }, rememberedRow: () => true,
     dayKey: date => date ? 'yesterday' : 'today', hub: { chatLogOf: day => day === 'today' ? logs : [] } })
-  const read = target => [builder.crossHint(target), builder.groupBackdrop(target, '群里在聊什么')]
+  const read = target => [builder.groupBackdrop(target, '群里在聊什么')]
   const first = chat('matrix', 'home', 'alice')
   const second = chat('telegram', 'work', 'bob')
   for (const hint of read(first)) {
@@ -37,7 +37,7 @@ test('同号用户与多机器人分别校验主人，见闻只来自同一机�
   }
   assert.ok(followUpChatAllowed(second.chatId, cfg))
   for (const stranger of [chat('matrix', 'work', 'alice'), chat('telegram', 'work', 'alice')]) {
-    assert.deepEqual(read(stranger), ['', ''])
+    assert.deepEqual(read(stranger), [''])
     assert.equal(followUpChatAllowed(stranger.chatId, cfg), false)
   }
 })

@@ -26,8 +26,8 @@ export function createReact({ getConfig, log, botOf, faces, mood }: { getConfig:
       if (String(id).length > 3) { log.debug?.(`跳过「${name}」（${id}）：编号超过三位，贴出去会是空白`); return }
       const bot = botOf()
       if (!bot?.supports('reaction')) return
-      const channelId = msg.channelId ?? msg.groupId ?? msg.userId ?? roomId(msg.chatId)
-      await bot.createReaction(String(channelId), String(msg.messageId), String(id))
+      const channelId = msg.channelId || msg.groupId || msg.userId || roomId(msg.chatId)
+      await bot.createReaction(String(channelId), String(msg.messageId), String(id), msg.kind)
       recent.push(ts)
       reactStamps.set(msg.chatId, recent)
       log.info(`${msg.chatId}：给这条消息贴了个「${name}」（${id}）`)

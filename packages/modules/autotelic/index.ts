@@ -47,7 +47,7 @@ export function apply(ctx, config) {
     return dir === dataDir() ? ctx.dataDir(...parts) : join(dir, 'autotelic', ...parts)
   }
   const hub = ctx.chat
-  const settings = () => ctx.config
+  const settings = () => ({ ...ctx.config, enabled: true })
 
   // ---------- 感知层（无 IO 副作用，可安全在 setup 构造） ----------
   const tagsOf = () => { try { return resolveTags((...p) => ctx.dataDir(...p)) } catch { return undefined } }

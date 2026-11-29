@@ -35,7 +35,7 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
       h('label', null, target, h('input', { className: 'ab-input', value: id, maxLength: 256, required: true, onChange: e => setId(e.target.value) })),
       h('button', { type: 'submit', className: 'ab-btn', disabled: !add }, '添加')),
     rules.map((rule: InboundRule, i: number) => (platform === '*' || rule.platform === platform) && h('div', { key: JSON.stringify(rule), className: 'ab-list-row' },
-      h('div', { className: 'ab-list-main' }, h('b', null, rule.id), h('small', null, [rule.platform === '*' ? '所有平台' : rule.platform, rule.botId || '所有账号'].join(' · '))),
+      h('div', { className: 'ab-list-main' }, h('b', null, rule.id), h('small', null, [rule.platform === '*' ? '所有平台' : rule.platform, rule.botId || '所有账号', ...(rule.channels ? [rule.channels === '*' ? '仅群聊' : '仅群或频道 ' + rule.channels.join('、')] : [])].join(' · '))),
       h(Btn, { small: true, onClick: () => setRules(rules.filter((_, n) => n !== i)) }, '移除'))))
 }
 
@@ -47,6 +47,16 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   const limits = settings.platformLimits || []
   const platforms = [...new Set(['sandbox', ...declared, ...accounts.map(a => a.platform), ...limits.map(r => r.platform),
     ...lists.flatMap(list => (settings[list.key] || []).map(r => r.platform))])].filter(id => id && id !== '*')
+  const allBots = settings.allBots || []
+  const botScopes = new Map<string, { platform: string; botId: string; name: string }>()
+  for (const row of allBots) botScopes.set(JSON.stringify([row.platform, row.botId]), { ...row, name: row.botId })
+  for (const row of draft.owners || []) if (row.botId && !botScopes.has(JSON.stringify([row.platform, row.botId]))) {
+    botScopes.set(JSON.stringify([row.platform, row.botId]), { platform: row.platform, botId: row.botId, name: row.botId })
+  }
+  for (const row of st.connections || []) if (row.platform && row.id) {
+    botScopes.set(JSON.stringify([row.platform, row.id]), { platform: row.platform, botId: row.id, name: row.nickname || row.id })
+  }
+  const displayedBots = [...botScopes.values()].filter(row => platform === '*' || row.platform === platform)
   const local = limits.find(row => row.platform === platform)
   const change = (patch: Partial<InboundAccess>) => setDraft({ ...draft, inboundAccess: { ...settings, ...patch } })
   const enabled = (row: Partial<InboundAccess> = {}) => blacklist ? !!row.blacklistEnabled : !!(row.limitGroups || row.limitPrivate)
@@ -60,10 +70,17 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   }
   const title = blacklist ? '平台黑名单' : '平台白名单'
   return h('div', { className: 'ab-grid' },
-    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '启用后，仅响应名单中的群、频道和私聊。名单为空时，所选范围内的会话都将被拦截。',
+    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '启用后，仅响应名单中的群、频道和私聊。绑定主人的私聊会自动加入名单。',
       right: h(Switch, { title: '启用' + title, on: inherited || enabled(platform === '*' ? settings : local), disabled: inherited, onChange: setLimit }) },
       h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
         h('option', { value: '*' }, '所有平台'), platforms.map(p => h('option', { key: p, value: p }, p === 'sandbox' ? '沙盒' : p))))),
+    !blacklist && h(Card, { title: '允许机器人的所有会话', desc: '允许该机器人接收所有群、频道和私聊。启用的黑名单仍然优先。' },
+      displayedBots.length ? displayedBots.map(({ platform: p, botId, name }) => {
+        const matches = row => row.platform === p && row.botId === botId
+        return h('div', { key: JSON.stringify([p, botId]), className: 'ab-list-row' },
+          h('div', { className: 'ab-list-main' }, h('b', null, name), h('small', null, p + ' · ' + botId)),
+          h(Switch, { title: '允许 ' + name + ' 的所有会话', on: allBots.some(matches), onChange: on => change({ allBots: on ? [...allBots.filter(row => !matches(row)), { platform: p, botId }] : allBots.filter(row => !matches(row)) }) }))
+      }) : h('p', { className: 'ab-muted' }, '这个范围内还没有机器人。可在「平台 → 机器人」中添加。')),
     lists.filter(list => blacklist === list.key.startsWith('blocked')).map(({ key, title, target }) =>
       h(Card, { key, title }, h(RuleList, { key: platform, rules: settings[key] || [], setRules: next => change({ [key]: next }), accounts, platform, target }))))
 }

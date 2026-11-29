@@ -74,6 +74,7 @@ export function apply(ctx: Context) {
     name: 'weather_forecast',
     description: '查询城市未来几天的天气',
     args: Schema.object({ city: Schema.string().required(), days: Schema.number().default(3) }),
+    outputSchema: { type: 'string', description: '天气服务返回的预报正文' },
     async run({ city, days }) {
       const url = new URL('https://weather.example/v1')
       url.search = new URLSearchParams({ city, days: String(days) }).toString()
@@ -108,7 +109,7 @@ export function apply(ctx: Context) {
 | `ctx.setInterval / setTimeout / effect` | 定时器与清理函数，随卸载回收 |
 | `ctx.middleware(fn, options?)` | 入站中间件 |
 | `ctx.command(signature)` / `ctx.commands(session?)` | 注册 / 列出指令 |
-| `ctx.tools.define(defineTool({ name, description, args, run }))` | 声明固定工具，停用插件时自动撤销 |
+| `ctx.tools.define(defineTool({ name, description, args, outputSchema?, run }))` | 声明固定工具，管理页展示其说明、输入和输出 JSON Schema，停用插件时自动撤销 |
 | `ctx.tool(spec \| (where) => spec[])` | 给模型调用的工具 |
 | `ctx.prompt(fn)` / `ctx.rule(fn)` | 每轮追加上下文 / 系统提示规则 |
 | `ctx.think(bot, session.target, prompt, options?)` / `await ctx.thinkCooldown(bot, session.target, key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
@@ -156,6 +157,8 @@ Bot 承载平台 API，方法面对齐 Satori：
 - 资源：`getSelf`、`getUser`、`getFriendList`、`getGuild`、`getGuildList`、`getUserList`、`getChannel`、`getChannelList`
 - 表态：`createReaction`、`deleteReaction`
 - 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability)`
+
+OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 
 平台不支持的方法抛 `UnsupportedApiError`。平台专属能力走 `bot.internal(action, params)`，参数含义由适配器决定。只支持部分平台的插件在 `package.json` 写 `aurabot.platforms`，例如 `["telegram"]`。
 

@@ -269,7 +269,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     return true
   }
 
-  function add({ text, about = '', aboutName = '', tags = [], importance = 0.5, source = 'tool', chatId = '', saidAt = 0, speaker = '', status = '', scope = '', tier, validFrom, validUntil, kind, meta, followUp, guard = null, acquaintedOnly = false }: MemoryInput) {
+  function add({ text, selfId, personaId, about = '', aboutName = '', tags = [], importance = 0.5, source = 'tool', chatId = '', saidAt = 0, speaker = '', status = '', scope = '', tier, validFrom, validUntil, kind, meta, followUp, guard = null, acquaintedOnly = false }: MemoryInput) {
     // 调试模式：任何来源都不落盘，只在日志里留痕。
     if (getConfig().debug) {
       log.info(`[调试] 不写记忆：${String(text || '').slice(0, 120)}`)
@@ -290,7 +290,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     const from = start ?? spokenAt
     const end = parseValidityDate(validUntil, spokenAt)
     // 去重沿用 sameFact；不把互不重叠的时间段合成现在的事实。
-    const dup = s.items.find((m) => (m.source === 'owner-binding') === (source === 'owner-binding') && isCurrent(m) && (end ?? Infinity) > (validFromOf(m) || 0) && (validUntilOf(m) ?? Infinity) > from && (m.kind || '') === (kind || '') && (kind !== 'seen' || (m.meta?.platform === meta?.platform && m.meta?.id === meta?.id && m.meta?.url === meta?.url && m.meta?.title === meta?.title)) && String(m.about || '') === String(about || '') && (m.scope === 'group') === (scope === 'group') && String(m.chatId || '') === String(chatId || '') && (source !== 'said' || m.source === 'said') && (m.status || 'fact') === (status || 'fact') && sameFact(m.text, t))
+    const dup = s.items.find((m) => (m.source === 'owner-binding') === (source === 'owner-binding') && isCurrent(m) && (end ?? Infinity) > (validFromOf(m) || 0) && (validUntilOf(m) ?? Infinity) > from && (m.kind || '') === (kind || '') && (kind !== 'seen' || (m.meta?.platform === meta?.platform && m.meta?.id === meta?.id && m.meta?.url === meta?.url && m.meta?.title === meta?.title)) && String(m.about || '') === String(about || '') && (m.scope === 'group') === (scope === 'group') && (scope !== 'group' || (m.selfId === selfId && m.personaId === personaId)) && String(m.chatId || '') === String(chatId || '') && (source !== 'said' || m.source === 'said') && (m.status || 'fact') === (status || 'fact') && sameFact(m.text, t))
     if (dup) {
       if (guard && !guard(dup)) return { ok: false, message: '没有权限修改已有记忆' }
       const replace = t.length >= dup.text.length && (!(speaker && dup.speaker && speaker !== dup.speaker) || t === dup.text)
@@ -314,6 +314,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
       return { ok: true, message: '✓', updated: dup.id }
     }
     const item: MemoryItem = { id: randomUUID().slice(0, 8), text: t, about: String(about || ''), aboutName: String(aboutName || ''), tags: (tags || []).slice(0, 5), importance: Math.max(0, Math.min(1, Number(importance) || 0.5)), source, chatId, at: Date.now(), saidAt: spokenAt, hits: 0 }
+    if (scope === 'group' && selfId && personaId) Object.assign(item, { selfId, personaId })
     item.validFrom = from
     if (end !== undefined) item.validUntil = end
     if (kind === 'seen' && source === 'event') { item.kind = 'seen'; item.meta = meta }
@@ -471,7 +472,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     save(s)
     return { ok: true }
   }
-  const { recallLog, saveRecalls, touch, recall, recallAsync, vectorHits, buildAssoc } = createRecall({ vector, reranker, storage, load, save, currentForgetVersion, index, add, getConfig, log, directory })
+  const { recallLog, saveRecalls, touch, recall, recallAsync, vectorHits, buildAssoc } = createRecall({ accountSelfId, vector, reranker, storage, load, save, currentForgetVersion, index, add, getConfig, log, directory })
   const { personKey, insightsOf, setInsights, styleOf, setStyle, profileOf, setProfile, personTags, dislikes } = createPeople({ load, save, remembers, canProfile, rememberedKey, profileKey, list, getConfig })
 
   const { personaOverview, personaGraph, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist } = createPanelViews({ load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT })
@@ -506,7 +507,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   /** 给系统提示词上下文用：人物小档案 + 相处经验（常驻）+ 按这一轮对方说的话检索到的记忆。 */
-  const { contextFor, groupBackdrop, chatTail, tailHint, crossRows, crossHint, shouldAutoRecall, recallHint, fitHint, recallHintAsync } = createContextBuilder({
+  const { contextFor, groupBackdrop, chatTail, tailHint, shouldAutoRecall, recallHint, fitHint, recallHintAsync } = createContextBuilder({
     cache: hintCache,
     accountSelfId,
     load,

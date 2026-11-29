@@ -108,6 +108,15 @@ export function createTransport({
       try {
         if (!allowed(bot)) return
         const notice = platformNotice(event, payload, bot)
+        if (event === 'chat-notice' && payload && typeof payload === 'object' && 'action' in payload &&
+            (payload.action === 'poke' || payload.action === 'file')) {
+          const actor = payload as Record<string, unknown>
+          if (!acceptsInbound(getConfig().inboundAccess, bot, {
+            type: actor.type === 'private' ? 'private' : 'group', channelId: String(actor.channelId ?? ''), userId: String(actor.userId ?? ''),
+          })) return
+        } else if (event === 'poke' && notice && !acceptsInbound(getConfig().inboundAccess, bot, {
+          type: notice.type, channelId: notice.channelId || notice.guildId || '', userId: notice.userId || '',
+        })) return
         const detail = event === 'message-deleted' && notice?.channelId && notice.messageId
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
         if (event === 'message-deleted') quotes.recall(bot, detail as MessageDeletion)

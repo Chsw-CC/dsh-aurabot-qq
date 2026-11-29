@@ -51,8 +51,3 @@ export function createStickerStash(file?: string) {
     dispose() { disposed = true; stash.clear() },
   }
 }
-
-export function stickerHint(n: number) {
-  const range = n > 1 ? `1~${n}` : '1'
-  return `（这轮里夹着 ${n} 张表情，是你自己看到的。有中意的就用 collect_sticker ${range} 收进自己库；收表情是你自己的小爱好，不用每张都跟对方说，偶尔提一句也行。）`
-}

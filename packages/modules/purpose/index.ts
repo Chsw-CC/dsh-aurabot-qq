@@ -2,7 +2,7 @@ import { createPurposeScheduler } from './scheduler.ts'
 import { assertTarget } from '../../../src/core/pipeline/target.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
-export const name = '目的引擎'
+export const name = '主动私聊'
 
 export const version = '1.0.0'
 
@@ -25,19 +25,19 @@ export function apply(ctx, config) {
     use: (id) => ctx.get(id),
     personaText: () => ctx.chat.persona.current(),
   })
-  ctx.setInterval(60_000, () => purpose.tick(), '目的引擎')
+  ctx.setInterval(60_000, () => purpose.tick(), '主动私聊')
   const ownerEngine = ({ chat, target }) => {
     if (chat?.kind !== 'private' || target?.type !== 'private' || String(chat.userId) !== target.id ||
-        !ctx.isOwner(chat.userId, target.platform, target.botId) || ctx.config.enabled === false) return
+        !ctx.isOwner(chat.userId, target.platform, target.botId) || purpose.settings(target)?.enabled !== true) return
     return purpose.select(target)
   }
   ctx.tool(where => {
     const engine = ownerEngine(where)
-    if (!engine || ctx.root.config.speakUp?.reminderEnabled !== true) return []
+    if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return []
     const { platform, botId } = where.target
     const bot = ctx.bots.get(botId, platform)
     const self = bot?.selfId
-    const authorized = () => self && ctx.bots.get(botId, platform) === bot && bot.selfId === self && ownerEngine(where) === engine
+    const authorized = () => purpose.settings(where.target)?.reminderEnabled === true && self && ctx.bots.get(botId, platform) === bot && bot.selfId === self && ownerEngine(where) === engine
     return [
       defineTool({
         name: 'purpose_set_reminder',
@@ -73,7 +73,7 @@ export function apply(ctx, config) {
   })
   ctx.prompt(where => {
     const engine = ownerEngine(where)
-    if (!engine || ctx.root.config.speakUp?.reminderEnabled !== true) return ''
+    if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''
     const list = engine.reminders()
     if (!list.length) return ''
     return '【她的小闹钟】\n' + list.map((r) => `- ${r.id}｜${r.atText}｜${r.note}`).join('\n') + '\n要关闭某条用 purpose_close_reminder。'
@@ -85,7 +85,6 @@ export function apply(ctx, config) {
     return purpose.closeReminder(body.id, body.target)
   })
   ctx.server.post('/purpose/fire', async req => {
-    if (!ctx.config.enabled) return { ok: false, message: '目的引擎没开（主动搭话页可以打开）' }
     const body = await ctx.server.body(req)
     if (!body?.target?.selfId) return { ok: false, message: '请选择在线机器人和主人' }
     assertTarget(body.target)
@@ -97,7 +96,7 @@ export function apply(ctx, config) {
     if (r.outcome === 'sent') return { ok: true, message: '已经去找你了' }
     if (r.outcome === 'silent') return { ok: true, message: '她这轮想了想，决定不说（不硬发）' }
     if (r.outcome === 'muted') return { ok: false, message: '主人在私聊里让她闭嘴了' }
-    if (r.outcome === 'disabled') return { ok: false, message: '目的引擎开关是关的' }
+    if (r.outcome === 'disabled') return { ok: false, message: '主动私聊开关是关的' }
     return { ok: true, message: `这轮结束：${r.outcome}` }
   })
   const panelEngine = req => {

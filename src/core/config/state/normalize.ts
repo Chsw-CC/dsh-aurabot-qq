@@ -1,3 +1,4 @@
+import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns } from '../shape/outbound-patterns.ts'
 import { mediaLimits } from '../../message/media/limits.ts'
 import { ownersOf } from '../owners.ts'
@@ -12,7 +13,7 @@ import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
 import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/rules/delegation.ts'
 import { DEFAULT_TIER_DAYS } from '../../../persona/memory-tiers.ts'
 import { normalizeEmotions } from '../../../persona/emotions.ts'
-import { validInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
+import { allowNewOwnerChats, validInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
 import { DEFAULTS } from '../shape/defaults.ts'
 import { channelIdList, chatIdList } from '../../bot/id.ts'
 import { deepMerge, isObj } from './shared.ts'
@@ -186,7 +187,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   g.ownerBrief.lines = num(g.ownerBrief.lines, 24, 1, 30)
   g.ownerBrief.groups = channelIdList(g.ownerBrief.groups)
   // 群聊里的本机工具：默认关；只有明确写了 owner 才开（all 已移除，写 all 也按 off 处理）
-  g.ownerTools = g.ownerTools === 'owner' ? 'owner' : 'off'
+  g.ownerTools = ['members', 'owner'].includes(g.ownerTools) ? g.ownerTools : 'off'
   g.ownerToolsGroups = channelIdList(g.ownerToolsGroups)
   c.memory.adaptStyle = c.memory.adaptStyle !== false
   c.voice.autoChance = num(c.voice.autoChance, 0, 0, 1)
@@ -248,15 +249,16 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   asrApi.baseUrl = asrApi.baseUrl.replace(/\/+$/, '')
   asrApi.prefer = ['platform', 'cloud'].includes(asrApi.prefer) ? asrApi.prefer : 'platform'
   c.voice.http.fallback = ['edge', 'text'].includes(c.voice.http.fallback) ? c.voice.http.fallback : 'windows'
-  c.stickers.autoChance = num(c.stickers.autoChance, 0.35, 0, 1)
+  c.stickers.autoChance = num(c.stickers.autoChance, 0, 0, 1)
   c.stickers.limitTagged = bool(c.stickers.limitTagged, false)
   c.stickers.keywordExemption = bool(c.stickers.keywordExemption, false)
   // 主动贴表情：自己的概率（默认 0.15），不从 autoChance 取值；老配置里存成 null 的按默认算
   c.stickers.reactChance = num(c.stickers.reactChance ?? 0.15, 0.15, 0, 1)
   c.stickers.reactMaxPerHour = num(c.stickers.reactMaxPerHour, 10, 0, BIG)
   c.stickers.react = bool(c.stickers.react, false)
-  c.stickers.faces = c.stickers.faces !== false
-  c.stickers.collectMode = ['ask', 'auto', 'owner'].includes(c.stickers.collectMode) ? c.stickers.collectMode : 'owner'
+  c.stickers.faces = bool(c.stickers.faces, false)
+  c.stickers.collectWho = ['owner', 'all', 'privateWhitelist'].includes(c.stickers.collectWho) ? c.stickers.collectWho : 'owner'
+  delete (c.stickers as RawConfig).collectMode
   c.stickers.maxPerHour = num(c.stickers.maxPerHour, 20, 0, BIG)
   c.stickers.maxLibrary = num(c.stickers.maxLibrary, 300, 1, BIG)
   c.stickers.maxSide = num(c.stickers.maxSide, 520, 80, 4096)
@@ -271,6 +273,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const lookProvider = typeof lookModel.provider === 'string' ? lookModel.provider.trim() : ''
   const lookName = typeof lookModel.model === 'string' ? lookModel.model.trim() : ''
   c.personaLook = { visionModel: lookProvider && lookName ? { provider: lookProvider, model: lookName } : { provider: '', model: '' } }
+  c.speakUp.accounts = normalizeProactiveAccounts(c.speakUp.accounts)
   c.speakUp.idleMinutes = num(c.speakUp.idleMinutes, 40, 1, BIG)
   c.speakUp.nudge = bool(c.speakUp.nudge, true)
   c.speakUp.minIntervalMinutes = num(c.speakUp.minIntervalMinutes, 90, 1, BIG)
@@ -278,7 +281,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   // 留空就是 20，上限不封顶
   const perDayRaw = c.speakUp.maxPerDay as unknown
   c.speakUp.maxPerDay = perDayRaw === '' || perDayRaw == null ? 20 : num(perDayRaw, 20, 0, BIG)
-  c.speakUp.reminderEnabled = bool(c.speakUp.reminderEnabled, false)
+  c.speakUp.reminderEnabled = bool(c.speakUp.reminderEnabled, true)
   c.speakUp.reminderLimit = Math.min(10, Math.max(1, Math.round(num(c.speakUp.reminderLimit, 5, 1, 10))))
   c.speakUp.reminderRetry = bool(c.speakUp.reminderRetry, true)
   c.speakUp.allow = chatIdList(Array.isArray(c.speakUp.allow) ? c.speakUp.allow : [])
@@ -296,7 +299,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.memory.consolidateTimes = [...new Set((Array.isArray(c.memory.consolidateTimes) ? c.memory.consolidateTimes : String(c.memory.consolidateTimes || '').split(/[\s,，]+/)).map((t) => hhmm(t, '')).filter(Boolean).map((t) => t.padStart(5, '0')))].sort().slice(0, 4)
   if (!c.memory.consolidateTimes.length) c.memory.consolidateTimes = ['04:00', '16:00']
   if (!isObj(c.chat)) c.chat = structuredClone(DEFAULTS.chat)
-  c.chat.seedHistory = bool(c.chat.seedHistory, false)
+  c.chat.seedHistory = bool(c.chat.seedHistory, true)
   c.chat.seedHistoryCount = num(c.chat.seedHistoryCount, 20, 1, BIG)
   // 'auto' = 按本轮有无工具调用来决定（纯对话轮分条发、带工具的轮只发最后一段）
   c.chat.everyStep = c.chat.everyStep === 'auto' ? 'auto' : bool(c.chat.everyStep, false)
@@ -343,6 +346,10 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.memory.residentMaxChars = num(c.memory.residentMaxChars, 1200, 200, 4000)
   c.memory.preferPersonal = bool(c.memory.preferPersonal, true)
   for (const k of ['instantCommands', 'groupMemory', 'searchRrf']) c.memory[k] = bool(c.memory[k], true)
+  c.memory.sharing = rawMemory.sharing === 'off' || rawMemory.sharing === 'owner' || rawMemory.sharing === 'groups'
+    ? rawMemory.sharing : g.ownerBrief.enabled === false ? 'off' : 'groups'
+  c.memory.sharedGroups = channelIdList(rawMemory.sharedGroups ?? g.ownerBrief.groups)
+  c.memory.sharedLines = num(rawMemory.sharedLines ?? g.ownerBrief.lines, 24, 1, 30)
   c.memory.crossContext = bool(c.memory.crossContext, false)
   c.memory.extractIdleMinutes = num(c.memory.extractIdleMinutes, 30, 0, BIG)
   c.memory.extractMinLines = Math.round(num(c.memory.extractMinLines, 20, 1, BIG))
@@ -432,7 +439,16 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (isObj(raw?.inboundAccess) && !Object.hasOwn(raw.inboundAccess, 'blacklistEnabled') &&
       Array.isArray(raw.inboundAccess.blockedUsers) && raw.inboundAccess.blockedUsers.length) c.inboundAccess.blacklistEnabled = true
   if (!validInboundAccess(c.inboundAccess)) c.inboundAccess = { ...structuredClone(DEFAULTS.inboundAccess), limitGroups: true, limitPrivate: true }
-  c.memberFilter = normalizeMemberFilter(c.memberFilter)
+  if (!isObj(raw?.inboundAccess) || !Object.hasOwn(raw.inboundAccess, 'allBots')) c.inboundAccess = allowNewOwnerChats(c.inboundAccess, c.owners)
+  const oldMembers = normalizeMemberFilter(raw?.memberFilter)
+  if (oldMembers.enabled) {
+    for (const row of oldMembers.rules) {
+      if (row.scope === 'groups' && !row.groups.length) continue
+      c.inboundAccess.blacklistEnabled = true
+      c.inboundAccess.blockedUsers = [...c.inboundAccess.blockedUsers, { platform: '*', id: row.userId, channels: row.scope === 'all' ? '*' : row.groups }]
+    }
+  }
+  delete (c as Record<string, unknown>).memberFilter
   delete (c as RawConfig).titleFilter
   g.burstMax = num(g.burstMax, 8, 1, BIG)
   g.engagedMax = num(g.engagedMax, 6, 0, 10)

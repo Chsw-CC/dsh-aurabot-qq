@@ -87,9 +87,9 @@ async function makeDue(p, note = '问主人晚饭吃了没', file = remindersPat
   return r
 }
 
-test('小闹钟开关键冻结在 speakUp.reminderEnabled（默认关、上限 5、硬顶 10）', () => {
+test('小闹钟开关键冻结在 speakUp.reminderEnabled（默认开启、上限 5、硬顶 10）', () => {
   const c = normalize({}).speakUp
-  assert.equal(c.reminderEnabled, false)
+  assert.equal(c.reminderEnabled, true)
   assert.equal(c.reminderLimit, 5)
   assert.equal(c.reminderRetry, true)
   assert.equal(normalize({ speakUp: { reminderLimit: 99 } }).speakUp.reminderLimit, 10)

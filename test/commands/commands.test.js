@@ -72,7 +72,7 @@ test('quiet / chatty / normal 改这个群的插话频率', async () => {
 test('off / on / status / remember / reset / help', async () => {
   const { e, cfg, calls } = env()
   await runBuiltin('off', '', priv, e)
-  assert.equal(cfg().enabled, false)
+  assert.equal(cfg().enabled, true, '聊天命令不能操作机器人总开关')
   await runBuiltin('on', '', priv, e)
   assert.equal(cfg().enabled, true)
   assert.match(await runBuiltin('status', '', grp, e), /心情：开心[\s\S]*主动加入话题：开；窗口内接话：开/)
@@ -104,4 +104,14 @@ test('群命令覆盖新开关，normal 恢复继承，status 显示实际策略
   await runBuiltin('normal', '', grp, e)
   assert.equal(cfg().chatRooms[PROFILE], undefined)
   assert.match(await runBuiltin('status', '', grp, e), /主动加入话题：关；窗口内接话：开/)
+})
+
+test('inspect 分别返回平台、消息、频道、群组、用户及机器人标识', async () => {
+  const { e } = env()
+  const message = { ...grp, messageId: 'msg-4', channelId: 'sub-channel', guildId: 'guild', selfId: 'bot-account' }
+  const details = await runBuiltin('inspect', '', message, e)
+  assert.deepEqual(details.split('\n'), [
+    '平台名：alpha', '消息 ID：msg-4', '频道 ID：sub-channel', '群组 ID：guild', '用户 ID：u1', '自身 ID：bot-account',
+  ])
+  assert.match(await runBuiltin('inspect', '', { ...message, kind: 'private', guildId: undefined }, e), /群组 ID：无/)
 })

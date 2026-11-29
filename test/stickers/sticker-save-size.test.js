@@ -33,13 +33,13 @@ function pngOf(bytes, salt = 0) {
   return b
 }
 
-const segOf = (buf) => ({ type: 'image', data: { file: 'base64://' + buf.toString('base64'), sub_type: 1 } })
+const segOf = (buf) => ({ type: 'image', attrs: { src: 'data:image/png;base64,' + buf.toString('base64') } })
 
 /** 只搭表情模块要用的那点 api：工具、路由、配置、日志。 */
 function fixture({ recent = [], uploadBytes = 0 } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    stickers: { enabled: true, collect: true, collectMode: 'ask', caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
+    stickers: { enabled: true, collect: true, collectWho: 'owner', fromPrivate: true, fromGroups: true, caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
   }
   const routes = new Map()
   const builders = []
@@ -48,7 +48,7 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
     ...hostCtx({
       hub: {
         turnSendersAllOwner: () => true,
-        recentMedia: () => recent,
+        recentImages: () => recent.map(entry => ({ ...entry, element: entry.seg, sticker: true })),
         stickerOf: () => recent[0]?.seg || null,
         sendSticker: async () => true,
       },
@@ -63,14 +63,17 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
     logger: { info() {}, warn() {}, debug() {} },
     harness: {},
     tool: (builder) => builders.push(builder),
-    server: { get: (path, handler) => routes.set(path, handler) },
+    server: {
+      get: (path, handler) => routes.set(path, handler), post: (path, handler) => routes.set(path, handler),
+      body: async () => ({ data: Buffer.alloc(uploadBytes, 1).toString('base64') }),
+    },
     rule: () => {},
   }
   const store = stickersModule.apply(api)
   const tool = (name) => builders
     .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }; return b({ chat, target: stickerTarget(chat), level: 'full', sessionId: 'test' }) })
     .find((t) => t.name === name)
-  return { cfg, store, routes, tool }
+  return { cfg, store: store.of(api.bots.list()[0]), routes, tool }
 }
 
 test('#332 超过 5MB 的表情也能存进库（以前卡在 5MB 硬上限）', async () => {
@@ -95,7 +98,7 @@ test('#332 真的超限时，错误信息要说清多大、上限多少（不再
 
 test('#332 下载失败的原因会带回给模型（以前这里没 try，异常被压成三个字）', async () => {
   // 段里给一个取不到的地址：工具应该回「这张表情下载失败了：…」，而不是让异常冒出去变成空话
-  const f = fixture({ recent: [{ userId: OWNER, seg: { type: 'image', data: { file: 'not-a-real-path-' + Date.now() } } }] })
+  const f = fixture({ recent: [{ userId: OWNER, seg: { type: 'image', attrs: { src: 'not-a-real-path-' + Date.now() } } }] })
   const r = await f.tool('save_sticker').execute({})
   assert.equal(r.ok, false)
   assert.match(String(r.message), /下载失败|取不到/, '要说明是哪一步失败：' + JSON.stringify(r))

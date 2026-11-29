@@ -221,7 +221,7 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。启用平台白名单时，还需将群加入对应机器人的白名单。' },
       h(Btn, { kind: 'primary', onClick: () => go('group') }, '打开群聊设置'),
-      h('details', { open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft, setSection: () => go('group') })),
+      h('details', { open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft })),
       h('details', { open: true, style: { marginTop: 16 } },
         h('summary', { style: { cursor: 'pointer' } }, '直接编辑群白名单'),
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
@@ -360,68 +360,8 @@ function CommandList({ st, go }) {
       h('td', null, c.description), h('td', null, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, (st.modules || []).find(m => m.id === c.module)?.name || c.module)))))))
 }
 
-/** 主人私聊里问起群里的事：把最近群聊流水补进当轮上下文（默认关）。 */
 
-function OwnerBrief({ draft, setDraft }) {
-  const f = useField(draft, setDraft)
-  const ob = draft.group.ownerBrief || { enabled: false, lines: 12, groups: [] }
-  const groups = [...new Set<string>((draft.inboundAccess?.groups || []).map(rule => String(rule.id)))]
-  const [info, setInfo] = useState(null)
-  useEffect(() => { get('/permissions/groups').then((r) => { if (r.ok) setInfo(r) }).catch(() => {}) }, [])
-  const nameOf = (gid) => {
-    const g = ((info && info.groups) || []).find((x) => x.groupId === gid)
-    return g && g.name && g.name !== gid ? g.name : ''
-  }
-  const on = (gid) => (ob.groups || []).includes(gid)
-  const toggle = (gid) => setDraft(setPath(draft, 'group.ownerBrief.groups', on(gid) ? (ob.groups || []).filter((x) => x !== gid) : [...(ob.groups || []), gid]))
-  return h(Card, { title: '主人私聊：群聊摘要', right: f.sw('group.ownerBrief.enabled'),
-    desc: '主人在私聊里可以接着问。机器人会参考同一账号、同一人格最近 24 小时在平台白名单群里发出的相关消息。明确问起群聊时也会查看所选群的近期摘要。' },
-    h(Row, { label: '每个群给几条', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
-    h(Row, { label: '只取哪些群', hint: '没勾 = 所有白名单群；只列白名单里的群' },
-      groups.length
-        ? h('div', { className: 'ab-flex' }, groups.map((gid) => h('button', { key: gid, type: 'button', className: cx('ab-chip', on(gid) && 'on'), onClick: () => toggle(gid) },
-          (on(gid) ? '✓ ' : '') + (nameOf(gid) || '群'), h('span', { className: 'n' }, gid))))
-        : h('span', { className: 'ab-muted ab-small' }, '先在「会话限制 → 平台白名单」添加群或频道。')),
-    h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } }, 'ta只会当成自己最近在群里看到的，不会把群聊原文说成是主人发的。'))
-}
-
-function MemberFilter({ draft, setDraft }) {
-  const value = draft.memberFilter || { enabled: true, rules: [] }
-  const rules = value.rules
-  const [input, setInput] = useState('')
-  const [selected, setSelected] = useState('')
-  const qq = input.trim()
-  const current = rules.find(r => r.userId === selected) || rules[0]
-  const saveRules = next => setDraft(setPath(draft, 'memberFilter', { ...value, rules: next }))
-  const change = patch => saveRules(rules.map(r => r.userId === current.userId ? { ...r, ...patch } : r))
-  const owners = ownerIds(draft)
-  const valid = isChatId(qq) && !owners.has(qq)
-  return h(Card, { title: '不回应的人', right: h(Switch, { title: '启用不回应名单', on: value.enabled, onChange: enabled => setDraft(setPath(draft, 'memberFilter', { ...value, enabled })) }),
-    desc: '在所选群里不回应这些人，包括 @、引用、戳一戳和模块指令。私聊和主人不受影响。' },
-    !value.enabled ? h('p', { className: 'ab-note warn' }, '名单已暂停，下面的规则暂不生效。') : null,
-    h('div', { className: 'ab-flex', style: { marginBottom: 12 } },
-      h('input', { className: 'ab-input', 'aria-label': '添加不回应的用户 ID', placeholder: '输入一个用户 ID', value: input, onChange: e => setInput(e.target.value) }),
-      h(Btn, { small: true, disabled: !valid || (rules.length >= 100 && !rules.some(r => r.userId === qq)), onClick: () => {
-        if (!rules.some(r => r.userId === qq)) saveRules([...rules, { userId: qq, scope: 'groups', groups: [] }])
-        setSelected(qq); setInput('')
-      } }, rules.some(r => r.userId === qq) ? '查看' : '添加')),
-    qq && !valid ? h('p', { className: 'ab-note warn' }, owners.has(qq) ? '主人不会被屏蔽，无需添加。' : '用户 ID 只能含字母、数字和 _ . @ : -，最长 64 位。') : null,
-    h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', maxHeight: 160, overflowY: 'auto' } }, rules.map(r =>
-      h('button', { type: 'button', key: r.userId, className: cx('ab-chip', current?.userId === r.userId && 'on'), 'aria-pressed': current?.userId === r.userId, onClick: () => setSelected(r.userId) },
-        r.userId, h('span', { className: 'n' }, r.scope === 'all' ? '所有群' : r.groups.length ? r.groups.length + ' 个群' : '待选群')))),
-    !current ? h('p', { className: 'ab-muted' }, '名单为空，没有屏蔽任何人。') : h('div', { key: current.userId, style: { marginTop: 16 } },
-      h('div', { className: 'ab-flex' }, h('b', null, current.userId), h('div', { className: 'ab-spacer' }),
-        h(Btn, { small: true, kind: 'ghost', onClick: () => saveRules(rules.filter(r => r.userId !== current.userId)) }, '移出不回应名单')),
-      owners.has(current.userId) ? h('p', { className: 'ab-note' }, '这是当前主人，规则不会拦截此人。') : null,
-      h(Row, { label: '在哪些群不回应' }, h(Select, { ariaLabel: current.userId + ' 不回应范围', value: current.scope,
-        options: [{ value: 'groups', label: '仅指定群' }, { value: 'all', label: '所有群（含以后加入的群）' }], onChange: scope => change({ scope }) })),
-      current.scope === 'groups' ? h(Row, { label: '指定群号', hint: '一行一个，也可用逗号分隔。留空不生效，不会自动变成所有群。' },
-        h(ListArea, { value: current.groups, placeholder: '填写要生效的群 ID', onChange: groups => change({ groups }) })) : null,
-      current.scope === 'groups' && !current.groups.length ? h('p', { className: 'ab-note' }, '还没选群，这个人暂时不会被屏蔽。') : null,
-      h('p', { className: 'ab-muted ab-small' }, '点底部「保存设置」后对新消息生效；已开始的回复和旧记忆保留。')))
-}
-
-function GroupOverrides({ draft, setDraft, setSection }) {
+function GroupOverrides({ draft, setDraft }) {
   const overrides = draft.group.overrides || {}
   const groupIds = [...new Set([...draft.allow.groups, ...(draft.group.disabledGroups || []), ...(draft.group.moduleOnlyGroups || []), ...Object.keys(overrides), ...(draft.memory.passiveGroups || [])])]
   const [newGid, setNewGid] = useState('')
@@ -496,9 +436,7 @@ function GroupOverrides({ draft, setDraft, setSection }) {
               const q = o.quietHours || draft.group.quietHours
               return `不主动说话：${q[0] === q[1] ? '未设置' : q.map(v => String(v).padStart(2, '0') + ':00').join('–')}；主动插话每小时最多 ${o.maxPerHour ?? draft.group.maxPerHour} 次；最多连续接话 ${o.engagedMax ?? draft.group.engagedMax} 次。`
             })()),
-            h(Btn, { small: true, kind: 'ghost', title: '清除本群单独设置的接话规则；不改响应模式和旁听。', disabled: !Object.keys(o).length, onClick: () => { const n = { ...overrides }; delete n[gid]; setDraft(setPath(draft, 'group.overrides', n)) } }, '本群接话改用通用设置'))),
-            h('div', { style: { marginTop: 12 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setSection('manage') },
-              '管理不回应名单（本群 ' + (draft.memberFilter?.enabled ? (draft.memberFilter.rules || []).filter(r => !ownerIds(draft).has(r.userId) && (r.scope === 'all' || r.groups.includes(gid))).length : 0) + ' 人）')))
+            h(Btn, { small: true, kind: 'ghost', title: '清除本群单独设置的接话规则；不改响应模式和旁听。', disabled: !Object.keys(o).length, onClick: () => { const n = { ...overrides }; delete n[gid]; setDraft(setPath(draft, 'group.overrides', n)) } }, '本群接话改用通用设置'))))
         }),
     ),
   )
@@ -615,21 +553,15 @@ function ChatSettingsForm({ draft, setDraft }) {
       h(Row, { key: 'mx', label: '最多等多久', hint: '对方一直在发也最多等这么久' }, f.range('merge.maxSec', 2, 30, 1, (v) => v + ' 秒')),
       h(Row, { key: 'gw', label: '群里停顿多久算一段', hint: '群里大家你一句我一句，多等一会儿把一段话攒齐再回；ta回上一段的时候，新消息也会先攒着' }, f.range('merge.groupWaitSec', 1, 20, 1, (v) => v + ' 秒')),
       h(Row, { key: 'gm', label: '群里最多等多久' }, f.range('merge.groupMaxSec', 3, 60, 1, (v) => v + ' 秒')),
-      h(Row, { key: 'sh', label: '新会话先补看聊天记录', hint: '会话第一次开口时先读最近几条，接得上话。默认关' }, f.sw('chat.seedHistory')),
+      h(Row, { key: 'sh', label: '新会话先补看聊天记录', hint: '新会话第一次回复前，先读取这个聊天的近期记录。默认开启。' }, f.sw('chat.seedHistory')),
       h(Row, { key: 'rt', label: '话写在思考里也捞出来', hint: '她偶尔把要说的话全写在思考里，正文是空的，这一轮就什么都发不出去。打开后从思考里找她自己定稿的那段，找不到就不发。默认关' }, f.sw('chat.rescueFromThinking')),
       h(Row, { key: 'tt', label: '一轮最多等多久（分钟）', hint: '模型或工具卡住时，超过这么多分钟就强制放开，后面的消息正常开新一轮；不然会一直哑着。填 0 不兜底。默认 30' }, f.num('chat.turnTimeoutMinutes', { min: 0, max: 180 })),
     ]),
 
-    more('跨会话回忆', [
-      h(Row, { key: 'ob', label: '群聊摘要（主人私聊）', hint: '主人在私聊里可以接着问。机器人会参考同一账号、同一人格最近 24 小时在平台白名单群里发出的相关消息。明确问起群聊时也会查看所选群的近期摘要。' }, f.sw('group.ownerBrief.enabled')),
-      h(Row, { key: 'ol', label: '每个群给几条摘要', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
-      h(Row, { key: 'og', label: '摘要只取哪些群', hint: '留空时，从该机器人最近 24 小时已记录的群与频道中选取。' }, h(OwnerBriefGroups, { draft, setDraft })),
-      h(Row, { key: 'cr', label: '能不能看别的群', hint: '只读白名单里的群，一次最多 50 条，主人随时能看。开到「群里也行」后，ta在 A 群的回答全群都看得到；读到的内容也会留在这个会话里。' }, f.choices('group.crossRead', [{ value: 'off', label: '关', desc: '只看当前聊天' }, { value: 'private', label: '私聊可以', desc: '主人，以及私聊里问的人本身在那个群（默认）' }, { value: 'group', label: '群里也行', desc: '再加上群里问的人都在那个群' }])),
-    ]),
     more('群管理与本机工具', [
       h(Row, { key: 'pc', label: '私聊里的 /群设置 指令', hint: '私聊发 /群设置 查看用法。直接执行，不经过模型；批量修改先预览，再确认。只控制 /群设置，不影响自然语言管理、/权限 或群内的 /quiet。' }, f.sw('group.privateCommandsEnabled', { title: '群设置指令总开关' })),
-      h(Row, { key: 'ot', label: '群里的本机工具', hint: '默认关：群里ta只能聊天，没有任何电脑操作能力。「只有主人」＝主人在群里说话的那一轮ta才拿得到命令和文件工具。' },
-        f.choices('group.ownerTools', [{ value: 'off', label: '谁都不行' }, { value: 'owner', label: '只有主人' }])),
+      h(Row, { key: 'ot', label: '群里的本机工具', hint: '选择谁可以在本群聊天时使用工具。' },
+        f.choices('group.ownerTools', [{ value: 'off', label: '谁都不行' }, { value: 'owner', label: '只有主人' }, { value: 'members', label: '任何人', desc: '群成员可读取本群上传的文件。主人可使用本机命令和文件工具。' }])),
       // 条件显隐：ownerTools 非 off 才出现群列表（保持原有依赖语义）
       draft.group.ownerTools && draft.group.ownerTools !== 'off'
         ? h(Row, { key: 'og2', label: '工具只在这些群生效', hint: '一行一个群号；留空 = 白名单里所有群都生效' }, f.list('group.ownerToolsGroups', { placeholder: '100200300' }))
@@ -647,27 +579,7 @@ function ChatSettingsForm({ draft, setDraft }) {
       h(Row, { key: 'p', label: '图片按路径直发', hint: '网关和 NapCat 在同一台机器或共享挂载时，直接把路径交给网关，省掉读盘和 base64 膨胀；网关读不到会自动改用 base64。默认开。' }, f.sw('files.imageByPath')),
     ]),
 
-    h(Card, { title: '群成员规则', collapsible: true }, h(MemberFilter, { draft, setDraft })),
   )
 }
 
-/** 群聊摘要的群多选（原 OwnerBrief 内联逻辑抽出，供「更多设置」复用） */
-
-function OwnerBriefGroups({ draft, setDraft }) {
-  const ob = draft.group.ownerBrief || { enabled: false, lines: 12, groups: [] }
-  const groups = [...new Set<string>((draft.inboundAccess?.groups || []).map(rule => String(rule.id)))]
-  const [info, setInfo] = useState(null)
-  useEffect(() => { get('/permissions/groups').then((r) => { if (r.ok) setInfo(r) }).catch(() => {}) }, [])
-  const nameOf = (gid) => {
-    const g = ((info && info.groups) || []).find((x) => x.groupId === gid)
-    return g && g.name && g.name !== gid ? g.name : ''
-  }
-  const on = (gid) => (ob.groups || []).includes(gid)
-  const toggle = (gid) => setDraft(setPath(draft, 'group.ownerBrief.groups', on(gid) ? (ob.groups || []).filter((x) => x !== gid) : [...(ob.groups || []), gid]))
-  return h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, groups.length
-    ? groups.map((gid) => h('button', { key: gid, type: 'button', className: cx('ab-chip', on(gid) && 'on'), onClick: () => toggle(gid) },
-      (on(gid) ? '✓ ' : '') + (nameOf(gid) || '群'), h('span', { className: 'n' }, gid)))
-    : h('span', { className: 'ab-muted ab-small' }, '先在「会话限制 → 平台白名单」添加群或频道。'))
-}
-
-export { Access, usePermissionSave, PrivatePermissions, GroupPermissions, GlobalAccess, WhitelistLevel, CommandList, OwnerBrief, MemberFilter, GroupOverrides, Group, OwnerBriefGroups }
+export { Access, usePermissionSave, PrivatePermissions, GroupPermissions, GlobalAccess, WhitelistLevel, CommandList, GroupOverrides, Group }

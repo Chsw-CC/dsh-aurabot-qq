@@ -336,12 +336,11 @@ function AurabotPage() {
     const expected: any = {}
     const body: any = {}
     for (const k of Object.keys(rest)) {
-      if (k === 'memberFilter' || k === 'group' || k === 'memory') continue // 这几个有单独的基线比对，见下
+      if (k === 'group' || k === 'memory') continue // 这几个有单独的基线比对，见下
       if (changed(rest[k], baseline ? baseline[k] : undefined)) body[k] = rest[k]
     }
     // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销聊天命令。
     if (changed(rest.chatRooms, baseline.chatRooms)) expected.chatRooms = baseline.chatRooms
-    if (changed(rest.memberFilter, baseline.memberFilter)) { body.memberFilter = rest.memberFilter; expected.memberFilter = baseline.memberFilter }
     if (changed(allow?.groups, baseline.allow?.groups)) {
       body.allow = { groups: allow.groups }
       expected.groups = baseline.allow.groups
@@ -502,6 +501,19 @@ function AurabotPage() {
     if (result.navigation) setBoot(current => current && current.bootId === result.bootId && result.navigation.navigationRevision >= current.navigationRevision
       ? { ...current, ...result.navigation } : current)
   }
+  const probeService = async (id: string, account?) => {
+    const [moduleId, instanceId] = id.split('@')
+    const mark = state => setSt(current => ({ ...current, modules: current.modules.map(mod => mod.id !== moduleId ? mod : instanceId
+      ? { ...mod, instances: mod.instances.map(item => item.id === instanceId ? { ...item, serviceState: state } : item) }
+      : { ...mod, serviceState: state }) }))
+    mark('testing')
+    try {
+      const result = await post('/modules/service-test', { id, account })
+      if (result.modules) onModuleChange(result)
+      else mark(result.ok ? 'ready' : 'failed')
+      toast(result.message, result.ok ? 'ok' : 'err')
+    } catch (error) { mark('failed'); toast(error.message || '检测失败', 'err') }
+  }
   const reloadAccounts = async () => { bustPanelGet('/panel/config'); await reload(); await loadConfigDraft() }
   const closeGuide = async (completed: boolean) => {
     setGuide('closed')
@@ -544,7 +556,7 @@ function AurabotPage() {
       return result
     } finally { savingRef.current = false }
   }
-  const props = { st, boot, changePlugin, pluginSwitch, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
+  const props = { st, boot, probeService, changePlugin, pluginSwitch, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
   // 哪些模块的界面已经有内置页：标签页自己的 id，或者在 TAB_MODS 里给某个内置页供内容的模块
@@ -600,7 +612,7 @@ function AurabotPage() {
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
-  const TAB_KEYS = { access: ['inboundAccess'], character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['model', 'modelConfirmed', 'commandPrefixes', 'consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'memberFilter', 'chat', 'files', 'forward', 'media'], model: ['chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
+  const TAB_KEYS = { access: ['inboundAccess'], character: ['personaLook'], connect: ['ext', 'workspaceDir'], global: ['model', 'modelConfirmed', 'commandPrefixes', 'consoleNetwork', 'owners', 'wakeWords', 'ownerName', 'ownerLevel', 'notice', 'approvalTimeoutSec', 'approvalViaChat', 'longTasks', 'whitelistLevel', 'subagentBackground'], group: ['chatRooms', 'group', 'merge', 'chat', 'files', 'forward', 'media'], model: ['chatModels', 'chatEfforts'], voice: ['voice'], stickers: ['stickers'], imagegen: ['imageGen'], video: ['video', 'local'], speakup: ['speakUp', 'ext'], autotelic: [], pet: [], mood: ['mood', 'memory'], song: ['song'], local: ['local'], browser: ['browser'], security: ['security', 'update'] }
   const tabDirty = (id) => {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
@@ -648,7 +660,7 @@ function AurabotPage() {
           if (mod) {
             const on = pluginEnabled(mod) && (mod.serviceState || mod.running)
             const pending = mod.serviceState && mod.serviceState !== 'ready'
-            return h('i', { className: cx('ab-dot', on && (pending ? 'warn' : 'ok')), title: !on ? '已停用' : pending ? '服务尚未通过测试' : mod.serviceState ? '服务测试通过' : '运行中' })
+            return h('i', { className: cx('ab-dot', on && (pending ? 'warn' : 'ok')), title: !on ? '已停用' : mod.serviceState === 'testing' ? '正在检测服务' : pending ? '服务尚未通过测试' : mod.serviceState ? '服务测试通过' : '运行中' })
           }
           if (!t.flag && !t.flagFn) return null
           const flag = t.flagFn ? t.flagFn(cfg) : t.flag === 'group' ? cfg.allow.groups.length > 0 : getPath(cfg, t.flag) ?? t.flagDefault
@@ -667,11 +679,11 @@ function AurabotPage() {
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
       h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
-        !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, ...props })),
+        !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, instance: curTab.instance, ...props })),
         pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : '') },
           pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : (pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
-        !curTab.page && !disabledPage && pageMod?.serviceState && (curTab.instance ? pageMod.instances?.find(row => row.id === curTab.instance)?.serviceState : pageMod.serviceState) !== 'ready' &&
-          h('p', { className: 'ab-note', role: 'status' }, '插件已启用，但服务未就绪。'),
+        !curTab.page && !disabledPage && pageMod?.serviceState &&
+          h('p', { className: 'ab-note', role: 'status' }, contributions?.serviceState === 'testing' ? '插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '插件已启用，服务已经就绪。' : '插件已启用，但服务未就绪。'),
         !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
         !curTab.page && h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
         !curTab.page && h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools }),

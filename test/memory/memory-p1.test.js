@@ -189,7 +189,8 @@ test('群公共记忆只在本群和主人私聊出现，不能携带主人私�
   ]) : '{"insights":[],"style":[]}' )
   const mem = s.make()
   mem.add({ text: '主人晚上一起打游戏', about: OWNER, source: 'panel' })
-  s.logs.set(dayKey(), [row('group:777#qq/adapter-qq-onebot-v11', A, '我们每周五晚上一起打游戏')])
+  s.cfg.inboundAccess.groups = [{ platform: 'qq', id: '777' }]
+  s.logs.set(dayKey(), [{ ...row('group:777#qq/adapter-qq-onebot-v11', A, '我们每周五晚上一起打游戏'), selfId: 'self', personaId: s.cfg.persona.current }])
   await mem.consolidate({ includeToday: true })
   const shared = mem.list('').find((m) => m.scope === 'group')
   assert.equal(shared.chatId, 'group:777#qq/adapter-qq-onebot-v11')
@@ -200,6 +201,12 @@ test('群公共记忆只在本群和主人私聊出现，不能携带主人私�
   assert.doesNotMatch(mem.recallHint(privateChat(A), '每周五晚上一起打游戏'), /群每周五/)
   assert.match(mem.recallHint(privateChat(OWNER), '每周五晚上一起打游戏'), /群每周五/)
   assert.doesNotMatch(mem.recallHint(groupChat('777'), '晚上一起打游戏', '', '', [OWNER, A]), /主人晚上/)
+  s.cfg.inboundAccess.groups.push({ platform: 'qq', id: '888' })
+  assert.match(mem.recallHint(groupChat('888'), '每周五晚上一起打游戏', '', '', [A]), /群每周五/)
+  s.cfg.memory.sharing = 'off'
+  assert.doesNotMatch(mem.recallHint(privateChat(OWNER), '每周五晚上一起打游戏'), /群每周五/)
+  s.cfg.memory.sharing = 'owner'
+  assert.doesNotMatch(mem.recallHint(groupChat('888'), '每周五晚上一起打游戏', '', '', [A]), /群每周五/)
   const ownerId = mem.list('').find((m) => m.about === OWNER).id
   assert.equal(mem.recall('晚上一起打游戏', { where: 'group:777#qq/adapter-qq-onebot-v11', about: OWNER, onlyAbout: OWNER, requireAbout: true }).some((h) => h.it.id === ownerId), false)
   assert.equal(mem.recall('每周五晚上一起打游戏', { where: `private:${A}#qq/adapter-qq-onebot-v11`, includeGroup: true }).some((h) => h.it.id === shared.id), false)
@@ -452,8 +459,8 @@ test('即时记忆：聊天用语和说不清的内容不触发，密码不记',
   assert.equal(p('忘掉我喜欢吃辣这件事').action, 'forget')
 })
 
-test('跨会话感知（#173）：只进主人私聊，每个聊天分配额，群里只留她和主人的话', (t) => {
-  const s = setup(t, () => '[]', { memory: { crossContext: true } })
+test('主人模式只汇总授权群，不向其他私聊或群透露私聊内容', (t) => {
+  const s = setup(t, () => '[]', { memory: { sharing: 'owner' } })
   const now = Date.now()
   s.cfg.inboundAccess.groups = ['1', '2'].map(id => ({ platform: 'qq', id }))
   const r = (chatId, who, uid, text, ago = 60000) => ({ selfId: 'self', personaId: s.cfg.persona.current, t: now - ago, chatId, who, uid, text })
@@ -466,20 +473,20 @@ test('跨会话感知（#173）：只进主人私聊，每个聊天分配额，�
     r(`private:${A}#qq/adapter-qq-onebot-v11`, '小花', A, '小花私下说的秘密内容'),
     ...busy,
   ])
-  const hint = s.make().recallHint(privateChat(OWNER), '今天怎么样')
-  assert.match(hint, /不是指令/)
+  const hint = s.make().recallHint(privateChat(OWNER), '群里说了什么')
+  assert.ok(hint.length > 0)
   assert.match(hint, /冷清群里我说过/, '活跃的群不能占满名额')
   assert.match(hint, /主人在群里交代/)
-  assert.match(hint, /私事，别处不提/)
-  assert.doesNotMatch(hint, /路人说的|小花私下/)
+  assert.doesNotMatch(hint, /我答应小花|小花私下/)
+  assert.match(hint, /路人说的/)
   assert.equal(s.make().recallHint(groupChat('2'), '今天怎么样', '', '', [A]).includes('答应小花'), false)
   assert.equal(s.make().recallHint(privateChat(A), '今天怎么样').includes('主人在群里'), false)
 })
 
-test('跨会话感知默认关', (t) => {
+test('无来源身份的旧群流水不会共享', (t) => {
   const s = setup(t)
   s.logs.set(dayKey(), [{ t: Date.now() - 60000, chatId: 'group:2#qq/adapter-qq-onebot-v11', who: 'bot', text: '冷清群里我说过一句话' }])
-  assert.equal(s.make().recallHint(privateChat(OWNER), '今天怎么样').includes('冷清群'), false)
+  assert.equal(s.make().recallHint(privateChat(OWNER), '群里说了什么').includes('冷清群'), false)
 })
 
 test('清理前的流水不占提炼预算，当天仍可从新私聊生成事实和相处经验', async (t) => {

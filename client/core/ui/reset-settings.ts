@@ -13,7 +13,7 @@ export function ConflictNotice({ mod, go }) {
     keys.map(id => h(Btn, { key: id, small: true, onClick: () => go(pluginTab(id)) }, id + ' 配置')))
 }
 
-export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reload, go, changePlugin, pluginSwitch }) {
+export function PluginControls({ mod, instance, probeService, st, setDraft, toast, onModuleChange, reload, go, changePlugin, pluginSwitch }) {
   const [busy, setBusy] = useState(false)
   const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
   const [query, setQuery] = useState('')
@@ -21,12 +21,11 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
   const accounts = (st.connections || []).filter(row => row.selfId && row.status === 'online')
   const accountKey = row => JSON.stringify([row.platform, row.id, row.selfId])
   const chosen = accounts.find(row => accountKey(row) === account) || (accounts.length === 1 && accounts[0])
+  const service = instance ? mod.instances?.find(item => item.id === instance) : mod
   const probe = async () => {
     setBusy(true)
     try {
-      const result = await post('/modules/service-test', { id: mod.id, account: chosen ? { platform: chosen.platform, botId: chosen.id, selfId: chosen.selfId } : undefined })
-      onModuleChange(result)
-      toast(result.message, result.ok ? 'ok' : 'err')
+      await probeService(service.key || mod.id, chosen ? { platform: chosen.platform, botId: chosen.id, selfId: chosen.selfId } : undefined)
     } finally { setBusy(false) }
   }
   const chooseField = async () => {
@@ -101,9 +100,9 @@ export function PluginControls({ mod, st, setDraft, toast, onModuleChange, reloa
     h(ConflictNotice, { mod, go }),
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
-    mod.serviceState && mod.serviceState !== 'ready' && mod.running && !['browser', 'ffmpeg'].includes(mod.id) && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
-    mod.serviceState && h(Btn, { kind: 'primary', disabled: busy || !mod.running || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
-      busy ? '处理中…' : mod.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
+    service?.serviceState && service.serviceState === 'untested' && service.running && !['browser', 'ffmpeg'].includes(mod.id) && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
+    service?.serviceState && h(Btn, { kind: 'primary', disabled: busy || !service.running || service.serviceState === 'testing' || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
+      service.serviceState === 'testing' ? '正在检测…' : service.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
     h('label', null, !pluginEnabled(mod) && pluginSwitch(mod, true).hasDraft ? '保存配置并启用' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
     h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },

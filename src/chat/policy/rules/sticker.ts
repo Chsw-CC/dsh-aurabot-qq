@@ -1,3 +1,18 @@
+import { isOwner } from './access.ts'
+import { listMembership } from '../../inbound/filter/global-access.ts'
+
+export function canCollectSticker(cfg, sender: { kind: string; userId: string; platform: string; botId: string }) {
+  const settings = cfg.stickers
+  if (!settings?.enabled || !settings.collect || !sender.userId) return false
+  if (!(sender.kind === 'group' ? settings.fromGroups : sender.kind === 'private' && settings.fromPrivate)) return false
+  if (settings.collectWho === 'all') return true
+  if (settings.collectWho === 'privateWhitelist') {
+    return listMembership(cfg.inboundAccess, { platform: sender.platform, id: sender.botId },
+      { type: 'private', channelId: sender.userId, userId: sender.userId }, false) === 'whitelisted'
+  }
+  return isOwner(cfg, sender.userId, sender)
+}
+
 // 只看本段回复的文字/语音正文，不把表情名、图片地址和控制标签算成关键词。
 // 实验性宽松匹配：宁可多放行；例如“地图”也会命中“图”，不是语义识别。
 const KEYWORDS = [

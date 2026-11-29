@@ -127,8 +127,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
 
-  const probes = serviceHealth(live, getConfig)
-  const { registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
+  const probes = serviceHealth(live, getConfig, bumpNavigation)
+  const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
   const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
@@ -275,7 +275,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (typeof exports.testService === 'function') {
         queueMicrotask(() => {
           if (live.get(key) !== rec) return
-          void probes.test(key, undefined).then(() => { if (live.get(key) === rec) bumpNavigation() })
+          void probes.test(key, undefined)
         })
       }
     } catch (error) {
@@ -810,7 +810,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
       }
     },
-    builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
+    toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
     stopDisabled,
     stop: (id, options) => stopModule(id, options),

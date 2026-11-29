@@ -148,6 +148,7 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
     assert.equal(writes, 0)
   }
   const main = await create({ setupModel: { provider: 'local', model: 'sample' } })
+  assert.deepEqual(cfg.inboundAccess.privateUsers, ['a', 'b'].map(id => ({ platform: 'sample', botId: main.instance, id })))
   assert.equal(cfg.chatModels.pendingBots[main.instance].model, 'sample')
   assert.notEqual(cfg.model.model, 'sample')
   assert.equal(main.instance, 'transport')
@@ -166,6 +167,7 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   await routes.get('/panel/connect/remove')({ method: 'POST', body: { instance: main.instance } })
   assert.deepEqual(cfg.persona.bindings.map(row => row.botId), [second.instance])
   assert.deepEqual(cfg.owners.map(row => row.botId), [second.instance])
+  assert.deepEqual(cfg.inboundAccess.privateUsers, [{ platform: 'sample', botId: second.instance, id: 'a' }])
   assert.equal((await create({ adapterId: 'multi-protocol', platform: 'another' })).ok, true)
 })
 

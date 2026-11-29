@@ -25,6 +25,8 @@ export interface MemoryFollowUp {
 
 /** 一条记忆。 */
 export interface MemoryItem {
+  selfId?: string
+  personaId?: string
   id: string
   text: string
   about?: string
@@ -86,6 +88,8 @@ export interface MemoryState {
 
 /** 写入一条记忆时的入参。 */
 export interface MemoryInput {
+  selfId?: string
+  personaId?: string
   text?: string
   about?: string
   aboutName?: string

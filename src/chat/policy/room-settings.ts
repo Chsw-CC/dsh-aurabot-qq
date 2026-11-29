@@ -1,7 +1,7 @@
 import type { Target } from '../../types/core/target.ts'
 
 type Settings = Record<string, any>
-const sections = ['group', 'chat', 'merge', 'memberFilter', 'files', 'media'] as const
+const sections = ['group', 'chat', 'merge', 'files', 'media'] as const
 
 export function chatSettingsKey(target: Pick<Target, 'platform' | 'type' | 'id'>) {
   return JSON.stringify([target.platform, target.type, target.id])

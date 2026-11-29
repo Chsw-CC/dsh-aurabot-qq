@@ -27,6 +27,7 @@ interface RenderedValue { ok?: boolean; message?: string }
 
 /** defineTool 的入参。 */
 export interface DefineToolOptions {
+  outputSchema?: Record<string, unknown>
   name: string
   description: string
   properties?: Record<string, JsonSchemaProp>
@@ -35,6 +36,15 @@ export interface DefineToolOptions {
   render?: (args: ToolArgs, value: ToolResult) => ToolContentBlock[]
   /** 慢工具：卡住超过 1.5 秒先往 QQ 发这条提示。 */
   slow?: string
+}
+
+/** 默认执行器在失败时提供 ok 和 message，插件可声明额外的结果字段。 */
+export function toolResultSchema(fields: Record<string, JsonSchemaProp> = {}) {
+  return { type: 'object', additionalProperties: true, properties: {
+    ok: { type: 'boolean', description: '是否执行成功' },
+    message: { type: 'string', description: '结果说明或失败原因' },
+    ...fields,
+  } }
 }
 
 /** defineTool 的产物。 */
@@ -51,7 +61,7 @@ export interface ToolDefinition {
  * 和 @deepseek-ai/dsh-tools 的 defineTool 产物同形：parameters / output.schema 是 JSON Schema。
  * render 可选：默认只回一行文字；工具要把图片之类的内容块放进结果时自己传（见 imagegen 的 draw_image）。
  */
-export function defineTool ({ name, description, properties = {}, required = [], execute, render, slow }: DefineToolOptions): ToolDefinition {
+export function defineTool ({ name, description, properties = {}, required = [], execute, render, slow, outputSchema }: DefineToolOptions): ToolDefinition {
   const parameters = { type: 'object' as const, properties, required, additionalProperties: false as const }
   return {
     name,
@@ -61,7 +71,7 @@ export function defineTool ({ name, description, properties = {}, required = [],
     ...(slow ? { slow } : {}),
     parameters,
     output: {
-      schema: { type: 'object', additionalProperties: true, properties: {} },
+      schema: outputSchema ?? toolResultSchema(),
       render: render || ((_args, value) => {
         const v = (value ?? {}) as RenderedValue
         return [{ type: 'text', text: v.ok === false ? '✗ ' + (v.message || '没成功') : v.message || '✓' }]
