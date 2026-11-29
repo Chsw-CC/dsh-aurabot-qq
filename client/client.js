@@ -223,6 +223,8 @@ window.__ModuleLoader__.load({
     const PANEL_STARTUP_SLOW_MS = 1000
     const PANEL_STARTUP_BUDGET_MS = 5500
     const PANEL_STARTUP_RETRY_TIMEOUT = 2000
+    const PANEL_FIRST_RECOVERY_MS = 7000
+    const PANEL_RECOVERY_INTERVAL_MS = 15_000
     const validStartupStamp = (r) => r?.ok === true && typeof r.bootId === 'string' && Boolean(r.bootId)
       && Number.isInteger(r.configRevision) && r.configRevision >= 0
     let panelStartup = null
@@ -239,18 +241,19 @@ window.__ModuleLoader__.load({
 
     function createPanelStartup() {
       const started = panelNow()
-      const deadline = started + PANEL_STARTUP_BUDGET_MS
+      let deadline = started + PANEL_STARTUP_BUDGET_MS
       const readers = new Set()
       const requests = { bootstrap: null, config: null }
       const failures = { bootstrap: null, config: null }
       let boot = null, config = null, configWasPreflight = false, previewRequested = false
       let error = null, invalidated = 0, ready = false, terminal = false, disposed = false
       let retryUsed = false, scheduled = null, lastRequestAt = -Infinity
+      let recovering = false, recoveryAt = null
       let retryTimer, idleTimer, slowTimer, deadlineTimer
       const cycle = { attach, release, retry, dispose }
       const visible = () => readers.size > 0 && document.visibilityState !== 'hidden'
       const snapshot = () => ({
-        boot, config, error, ready, terminal, invalidated,
+        boot, config, error, ready, terminal, invalidated, recovering,
         inFlight: Boolean(requests.bootstrap || requests.config), slow: panelNow() >= started + PANEL_STARTUP_SLOW_MS,
       })
       const emit = () => { for (const reader of [...readers]) if (readers.has(reader)) reader.onUpdate(snapshot()) }
@@ -280,6 +283,8 @@ window.__ModuleLoader__.load({
         ready = !result
         error = result
         scheduled = null
+        recovering = false
+        recoveryAt = null
         if (result?.code === 'AUTH') { boot = config = null; invalidated++ }
         if (ready || result?.code === 'AUTH') {
           if (panelStartup === cycle) panelStartup = null
@@ -287,6 +292,22 @@ window.__ModuleLoader__.load({
         }
         cleanup(readers.size === 0 && panelStartup === cycle)
         emit()
+      }
+      function waitForRecovery(result) {
+        clearTimeout(deadlineTimer)
+        cancelRequests()
+        error = result
+        scheduled = null
+        config = null
+        failures.bootstrap = failures.config = null
+        retryUsed = true
+        const now = panelNow()
+        recoveryAt = recovering ? now + PANEL_RECOVERY_INTERVAL_MS : Math.max(started + PANEL_FIRST_RECOVERY_MS, now + 250)
+        recovering = true
+        advance()
+      }
+      function expireBudget() {
+        waitForRecovery(panelError('TIMEOUT', '首屏读取超时', { retryable: true }))
       }
       function startRequest(stage, { preflight = false, retryRequest = false } = {}) {
         if (!visible() || requests[stage] || disposed || terminal) return
@@ -300,7 +321,7 @@ window.__ModuleLoader__.load({
           if (disposed || terminal || requests[stage] !== controller) return
           requests[stage] = null
           if (result?.code === 'AUTH') { finish(result); return }
-          if (panelNow() >= deadline) { finish(error || panelError('TIMEOUT', '首屏读取超时')); return }
+          if (panelNow() >= deadline) { expireBudget(); return }
           const valid = validStartupStamp(result) && (stage === 'bootstrap'
             ? typeof result.setupDone === 'boolean'
             : typeof result.config?.setupDone === 'boolean')
@@ -321,7 +342,8 @@ window.__ModuleLoader__.load({
       }
       function failStage(stage) {
         const failure = failures[stage]
-        if (retryUsed || !failure.error.retryable) { finish(failure.error); return }
+        if (!failure.error.retryable) { finish(failure.error); return }
+        if (retryUsed) { waitForRecovery(failure.error); return }
         retryUsed = true
         error = failure.error
         // 已经成功的同实例 bootstrap 表明预检时的启动状态过去了。
@@ -334,7 +356,18 @@ window.__ModuleLoader__.load({
         if (disposed || terminal) return
         clearTimeout(retryTimer)
         const now = panelNow()
-        if (now >= deadline) { finish(error || panelError('TIMEOUT', '首屏读取超时')); return }
+        // 结束首屏等待后，只在面板可见时串行恢复。错过的间隔不补发。
+        if (recoveryAt !== null) {
+          if (!visible() || now < recoveryAt) {
+            if (visible()) retryTimer = setTimeout(advance, recoveryAt - now)
+            emit()
+            return
+          }
+          recoveryAt = null
+          deadline = now + PANEL_STARTUP_BUDGET_MS
+          deadlineTimer = setTimeout(advance, PANEL_STARTUP_BUDGET_MS)
+        }
+        if (now >= deadline) { expireBudget(); return }
         if (boot && config) {
           const sameBoot = boot.bootId === config.bootId
           const newConfig = config.configRevision >= boot.configRevision
@@ -398,6 +431,12 @@ window.__ModuleLoader__.load({
       function retry() {
         if (disposed || !visible() || ready || error?.code === 'AUTH') return
         if (requests.bootstrap || requests.config) return
+        if (recoveryAt !== null) {
+          if (panelNow() - lastRequestAt < 250) return
+          recoveryAt = panelNow()
+          advance()
+          return
+        }
         if (scheduled) {
           scheduled.at = panelNow()
           advance()
@@ -13654,9 +13693,9 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           }
           lease = acquirePanelStartup({ preflight: Boolean(candidate), onUpdate: (state) => {
             if (!current()) return
-            const { boot: nextBoot, config, error, slow, terminal, inFlight, ready: complete } = state
+            const { boot: nextBoot, config, error, slow, terminal, recovering, inFlight, ready: complete } = state
             setBootErr(error)
-            setStartupStatus({ slow, terminal, inFlight })
+            setStartupStatus({ slow, terminal, recovering, inFlight })
             if (nextBoot !== bootRef.current) {
               bootRef.current = nextBoot
               setBoot(nextBoot)
@@ -13987,6 +14026,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       if (!ready || !st || !draft) {
         const denied = bootErr?.code === 'AUTH'
         const terminal = denied || startupStatus?.terminal
+        const recovering = startupStatus?.recovering
         const slow = startupStatus?.slow
         const preview = !denied && tab === 'overview' && openingPreview === recentOverviewNow() ? openingPreview : null
         const showOverviewCards = !bootErr && tab === 'overview' && (preview || boot?.setupDone === true)
@@ -13998,9 +14038,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           STATE: '暂时读不到插件状态。',
           CONFIG: '暂时读不到插件配置。',
         }
-        const hint = bootErr ? (hintMap[bootErr.code] || bootErr.message || '暂时连不上插件') : ''
+        const hint = recovering ? '插件连接较慢。' : bootErr ? (hintMap[bootErr.code] || bootErr.message || '暂时连不上插件') : ''
         const canRetry = Boolean(!denied && (bootErr || slow) && retryRef.current)
         const retryButton = canRetry ? h(Btn, { small: true, kind: 'primary', disabled: startupStatus?.inFlight, onClick: () => retryRef.current?.() }, '重试') : null
+        const retryHint = denied ? '请联系宿主管理员确认权限。' : terminal ? '自动重试已结束。'
+          : recovering ? '面板会自动恢复，也可以手动重试。' : '正在尝试恢复连接。'
         const shellTabs = TABS
         const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
         return h('div', { className: 'ab-root' },
@@ -14017,11 +14059,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
                 h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '试运行'), h(Switch, { on: false, disabled: true, onChange: () => {} })),
                 h('div', { className: 'ab-switch-row' }, h('span', { className: 'ab-muted' }, '调试'), h(Switch, { on: false, disabled: true, onChange: () => {} })))),
             h(NavBar, { tabs: shellTabs, cur: shellCur, go, dirtyOf: () => false, subRef: tabsRef, mark: () => null }),
-            h('div', { className: cx('ab-boot-note', terminal && 'err'), role: terminal ? 'alert' : 'status' },
+            h('div', { className: cx('ab-boot-note', (terminal || recovering) && 'err'), role: terminal ? 'alert' : 'status' },
               bootErr
                 ? h(Fragment, null, h('b', null, hint), h('div', { className: 'ab-spacer' }),
                     retryButton,
-                    h('span', { className: 'ab-muted ab-small' }, denied ? '请联系宿主管理员确认权限。' : terminal ? '自动重试已结束。' : '正在尝试恢复连接。'))
+                    h('span', { className: 'ab-muted ab-small' }, retryHint))
                 : h(Fragment, null, h('span', null, preview ? '显示上次概览，正在同步…' : slow ? '读取较慢，正在连接插件…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }), retryButton,
                     h('span', { className: 'ab-muted ab-small' }, boot && boot.setupDone === false ? '首次使用：读完就进设置向导。' : ''))),
             preview ? h(Fragment, null,
