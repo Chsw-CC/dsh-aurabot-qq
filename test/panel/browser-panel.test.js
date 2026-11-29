@@ -9,7 +9,7 @@ const config = ['shape/defaults.ts', 'state/normalize.ts'].map((f) => readFileSy
 
 test('浏览器页接上了页签、导航、组件、路由和脏检查', () => {
   assert.ok(client.includes("{ id: 'browser', label: '浏览器' }"), '缺浏览器页签')
-  assert.ok(client.includes("tabs: ['browser', 'voice', 'stickers'"), '浏览器页要注册在服务插件中')
+  assert.ok(client.includes("tabs: ['browser', 'ext:ffmpeg'"), '浏览器页要注册在服务插件中')
   assert.ok(client.includes('local: LocalApi, browser: Browser,'), '组件表缺 browser → Browser')
   assert.ok(client.includes('function Browser({ draft, setDraft, st })'), '缺 Browser 组件')
   assert.ok(client.includes("browser: '浏览器 侧边"), '搜索索引缺浏览器关键词')
@@ -17,7 +17,7 @@ test('浏览器页接上了页签、导航、组件、路由和脏检查', () =>
 })
 
 test('全局开关落在 browser 段：默认关 + 归一化补默认值', () => {
-  assert.match(config, /browser:\s*\{\s*useDshSidebar:\s*false\s*\}/, 'DEFAULTS 缺 browser.useDshSidebar: false')
+  assert.match(config, /browser:\s*\{\s*useDshSidebar:\s*false\b/, 'DEFAULTS 缺 browser.useDshSidebar: false')
   assert.ok(config.includes("c.browser.useDshSidebar = bool(c.browser.useDshSidebar, false)"), '缺 browser.useDshSidebar 归一化')
   assert.ok(config.includes('if (!isObj(c.browser)) c.browser = structuredClone(DEFAULTS.browser)'), '老配置缺 browser 段兜底')
 })
@@ -29,7 +29,8 @@ test('浏览器页展示本机浏览器路径，侧边浏览器开关标注不�
   const page = client.slice(start, sec)
   assert.ok(page.includes("draft.browser.useDshSidebar"), '面板没读 browser.useDshSidebar')
   assert.ok(page.includes("'browser.useDshSidebar'"), '面板没写 browser.useDshSidebar')
+  assert.ok(page.includes('浏览器配置引导') && page.includes('下载 Chrome') && page.includes('重新检测'), '缺配置引导操作')
   assert.ok(page.includes('DSH 侧边浏览器'), '缺「DSH 侧边浏览器」说明文案')
   assert.ok(page.includes('不推荐'), '侧边浏览器要标注不推荐')
-  assert.ok(page.includes("get('/panel/browser')"), '要展示本机找到的浏览器路径')
+  assert.ok(page.includes("get('/panel/browser'"), '要展示本机找到的浏览器路径')
 })

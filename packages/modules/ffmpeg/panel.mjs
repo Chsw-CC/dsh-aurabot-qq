@@ -24,14 +24,22 @@ return function FfmpegPanel({ toast, running, go, reload }) {
   }
   const configure = h(ui.Btn, { onClick: () => go('local') }, '配置 FFmpeg 路径')
   const download = h('a', { className: 'ab-btn', href: 'https://ffmpeg.org/download.html', target: '_blank', rel: 'noreferrer' }, '官方下载')
-  return h(ui.Card, { title: '可执行文件' }, !running
-    ? h('div', { className: 'ab-grid' }, h('span', null, '可先指定路径或手动安装，启用后可自动下载和检测。'),
-        h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, configure, download)) : !state ? '正在检测…' : state.path
-    ? h('code', { style: { overflowWrap: 'anywhere' } }, state.path)
-    : h('div', { className: 'ab-grid' },
-        h('span', null, state.message || '未找到 FFmpeg。可以指定已有程序，或安装后重新检测。'),
-        h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, configure,
-          state.downloadable && h(ui.Btn, { kind: 'primary', disabled: busy, onClick: install }, busy ? '下载并校验中…' : '自动下载 FFmpeg'),
-          download,
-          h(ui.Btn, { kind: 'ghost', disabled: busy, onClick: () => rescan(n => n + 1) }, '重新检测'))))
+  const found = running && state?.path
+  const status = !running ? '插件已停用' : !state ? '正在检测…' : found ? '已找到 FFmpeg' : state.message || '未找到 FFmpeg'
+  const canInstall = running && state?.downloadable && !found
+  return h(ui.Card, { title: 'FFmpeg 配置引导' },
+    h('ol', { className: 'ab-tool-guide' },
+      h('li', null, h('strong', null, '检测本机程序'),
+        h('div', { role: 'status' }, status),
+        found && h('code', { className: 'ab-code' }, state.path)),
+      h('li', null, h('strong', null, '选择程序来源'),
+        h('p', null, found ? '已自动使用上面的程序。也可以指定其他版本。'
+          : canInstall ? '自动下载适合本机的版本并校验，或指定已有的可执行文件。'
+          : '可以指定已有程序，或从官网下载后安装。'),
+        h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
+          canInstall && h(ui.Btn, { kind: 'primary', disabled: busy, onClick: install }, busy ? '下载并校验中…' : '自动下载 FFmpeg'),
+          configure, download)),
+      h('li', null, h('strong', null, '确认配置'),
+        h('p', null, running ? '更改路径或安装后，重新检测，再用页首的测试服务按钮验证 FFmpeg。' : '打开插件总开关后即可检测并测试服务。'),
+        running && h(ui.Btn, { disabled: busy || !state, onClick: () => rescan(n => n + 1) }, '重新检测'))))
 }
