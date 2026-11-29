@@ -9,11 +9,12 @@ import { readMemoryState, writeMemoryState } from './helpers/memory-state.js'
 
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const row = (text, chatId='private:10000002') => ({ chatId, uid:chatId.slice(8), who:'群友', text, t:Date.now()-3600000 })
-function setup(t, rows, patch={}) {
+function setup(t, rows, patch={}, { identity = null } = {}) {
   const dir=mkdtempSync(join(tmpdir(),'aurabot-held-')), old=process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR=dir
   const logs=new Map([[dayKey(),rows]]), calls=[]
-  const cfg=normalize({ownerQQ:'10000001',botQQ:'20000001',model:{provider:'p',model:'m'},memory:{shortTerm:false,gistEnabled:false,compress:false,keepChatlogDays:0,keepChatlogSet:true,extractMinLines:1,extractIdleMinutes:1,extractDailyBatches:24,...patch}})
+  const { multiPlatformPrivateSession, ...memoryPatch } = patch
+  const cfg=normalize({ownerQQ:'10000001',botQQ:'20000001',...(multiPlatformPrivateSession!==undefined?{multiPlatformPrivateSession}:{}),model:{provider:'p',model:'m'},memory:{shortTerm:false,gistEnabled:false,compress:false,keepChatlogDays:0,keepChatlogSet:true,extractMinLines:1,extractIdleMinutes:1,extractDailyBatches:24,...memoryPatch}})
   cfg.memory.consolidateTimes=[]
   const hub={chatLogDays:()=>[...logs.keys()].sort(),chatLogOf:d=>logs.get(d)||[],deleteChatLog:d=>logs.delete(d),speakersOf:()=>[]}
   let mode='reject', onAsk
@@ -26,8 +27,8 @@ function setup(t, rows, patch={}) {
     yield {type:'text-delta',text:system.includes('整理长期记忆')?'[]':'{"insights":[],"style":[]}'}
     yield {type:'finish',reason:{kind:'completed'}}
   }}}
-  const make=()=>createMemoryStore({dsh,getConfig:()=>cfg,hub,log:{info(){},warn(){},debug(){}}})
-  t.after(()=>{if(old===undefined)delete process.env.AURABOT_DATA_DIR;else process.env.AURABOT_DATA_DIR=old;rmSync(dir,{recursive:true,force:true})})
+  const make=()=>createMemoryStore({dsh,getConfig:()=>cfg,hub,log:{info(){},warn(){},debug(){}},...(identity?{identity}:{})})
+  t.after(()=>{if(old===undefined)delete process.env.AURABOT_DATA_DIR;else process.env.AURABOT_DATA_DIR=old;rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:50})})
   return {make,cfg,logs,calls,setMode:x=>mode=x,onAsk:fn=>onAsk=fn,state:()=>readMemoryState(dir),write:s=>writeMemoryState(dir,s)}
 }
 
@@ -122,4 +123,72 @@ test('a failed old-log compression stops further compression attempts, but not e
   assert.equal((await m.backlog()).pending, 0)
   assert.equal(s.state().gistBatches.count, 1, 'one malformed gist must not be retried on every old day')
   assert.ok(days.every(d => s.logs.has(d)))
+})
+
+test('long single-chat conversation holds only rejected middle batch and retries cleanly', async t => {
+  const rows = [
+    ...Array.from({ length: 80 }, (_, i) => row(`healthy-pre-${i}`)),
+    ...Array.from({ length: 80 }, (_, i) => row(`blocked-mid-${i}`)),
+    ...Array.from({ length: 80 }, (_, i) => row(`healthy-post-${i}`)),
+  ]
+  const s = setup(t, rows)
+  const m = s.make()
+  await m.consolidate({ includeToday: true })
+  assert.equal(s.calls.length, 3)
+  assert.equal((await m.backlog()).held, 80)
+  assert.equal((await m.backlog()).pending, 80)
+
+  await m.consolidate({ includeToday: true })
+  assert.equal(s.calls.length, 3, 'scheduled sweep must not re-run held middle batch')
+
+  s.setMode('allow')
+  await m.consolidate({ includeToday: true, retryRejected: true })
+  assert.equal(s.calls.length, 4)
+  assert.match(s.calls[3], /blocked-mid-/)
+  assert.equal((await m.backlog()).held, 0)
+  assert.equal((await m.backlog()).pending, 0)
+})
+
+test('legacy extractionHeld and processed window migrate cleanly under shared multi-platform owner scope without replaying done rows', async t => {
+  const sharedIdentity = {
+    owner: () => 'owner-p1',
+    isOwner: (id) => id === 'owner-p1',
+    isValid: (id) => id === 'owner-p1',
+    lookup: (p, a) => ((p === 'qq' && a === '10000001') || (p === 'feishu' && a === 'ou_owner')) ? 'owner-p1' : null,
+    accountsOf: (id) => id === 'owner-p1'
+      ? [{ platform: 'qq', account: '10000001' }, { platform: 'feishu', account: 'ou_owner' }]
+      : [],
+    accountOn: (id, plat) => id === 'owner-p1' ? (plat === 'feishu' ? 'ou_owner' : '10000001') : '',
+  }
+  const now = Date.now() - 3600000
+  const rows = [
+    { chatId: 'private:10000001', uid: '10000001', who: '主人', text: 'legacy done', t: now },
+    { chatId: 'private:10000001', uid: '10000001', who: '主人', text: 'legacy blocked', t: now + 1000 },
+    { chatId: 'feishu:private:ou_owner', uid: 'ou_owner', who: '主人', text: 'feishu healthy', t: now + 2000 },
+  ]
+  const s = setup(t, rows, { multiPlatformPrivateSession: true }, { identity: sharedIdentity })
+  const today = dayKey()
+  s.write({
+    items: [],
+    processed: { [today]: { offset: 0, end: 3, chats: { 'private:10000001': 1 }, idle: [] } },
+    extractionHeld: [{ day: today, chatId: 'private:10000001', indices: [1], at: now }],
+  })
+  const m = s.make()
+  assert.equal((await m.backlog()).held, 1)
+  assert.equal((await m.backlog()).pending, 2)
+
+  await m.consolidate({ includeToday: true })
+  assert.equal(s.calls.length, 1)
+  assert.match(s.calls[0], /feishu healthy/)
+  assert.doesNotMatch(s.calls[0], /legacy done|legacy blocked/)
+  assert.equal((await m.backlog()).held, 1)
+  assert.equal((await m.backlog()).pending, 1)
+
+  s.setMode('allow')
+  await m.consolidate({ includeToday: true, retryRejected: true })
+  assert.equal(s.calls.length, 2)
+  assert.match(s.calls[1], /legacy blocked/)
+  assert.doesNotMatch(s.calls[1], /legacy done/)
+  assert.equal((await m.backlog()).held, 0)
+  assert.equal((await m.backlog()).pending, 0)
 })

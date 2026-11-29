@@ -4641,6 +4641,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (!items.length) return rich ? { ...silenceTurn(chatId), emptyRich: true } : silenceTurn(chatId, stickersFiltered ? '本轮表情被概率过滤，没有消息可发' : '回复清理后为空，没有消息可发')
 
     let richVerdict = null
+    let richSettled = false
+    const settleRich = (outcome) => {
+      if (!richVerdict || richSettled) return
+      richSettled = true
+      settleOutbound(richVerdict, outcome)
+    }
     if (rich && wantsOutbound(opts)) {
       richVerdict = passOutbound({
         chatId,
@@ -4656,7 +4662,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         return { missedAt: [], failed: 1, errors: ['出站被策略拦下。'], sent: '', sentCount: 0 }
       }
       if (richVerdict.tier === 'broker') {
-        settleOutbound(richVerdict, 'failed')
+        settleRich('failed')
         throw makeSendError('not-sent', 'broker-review-required', undefined, '出站策略要求代发')
       }
     }
@@ -4741,11 +4747,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
                 failures.push('本机图片路径不在允许发送的目录里。')
                 return
               }
+              const imgFailBefore = failures.length
               const result = await sendImage(chatId, it.value, replyId, userId, {
                 throwOnError: true,
                 ...(opts.isCurrent ? { isCurrent: opts.isCurrent } : {}),
               })
-              if (!result && outputScope.getStore().sent <= sentBefore) failures.push('图片发送失败。')
+              if (!result && outputScope.getStore().sent <= sentBefore && failures.length === imgFailBefore) failures.push('图片发送失败。')
             } else {
               if (localImageBlocked(chatId, it.value)) {
                 log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
@@ -4800,7 +4807,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     })
     const sentCount = outputScope.getStore().sent
     if (disposed || (opts.shared && !opts.shared.isCurrent()) || (opts.isCurrent && !opts.isCurrent()) || interrupted) {
-      settleOutbound(richVerdict, sentCount > 0 ? 'sent' : 'failed')
+      settleRich(sentCount > 0 ? 'sent' : 'failed')
       if (rich || opts.preserveReceipts) {
         if (sentCount > 0) {
           const remaining = Math.max(0, items.length - sentItems.length)
@@ -4819,10 +4826,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
     if (rich) {
       if (sentCount === 0 && lastItemError) {
-        settleOutbound(richVerdict, lastItemError?.certainty === 'unknown' ? 'uncertain' : 'failed')
+        settleRich(lastItemError?.certainty === 'unknown' ? 'uncertain' : 'failed')
         throw lastItemError
       }
-      settleOutbound(richVerdict, sentCount > 0 ? 'sent' : 'failed')
+      settleRich(sentCount > 0 ? 'sent' : 'failed')
     }
     if (!rich && outputScope.getStore().blocked && !sentCount) return silenceTurn(chatId)
     if (opts.simulate) return items
@@ -4831,7 +4838,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (!sentItems.length) {
       return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), sentCount, ...receipt, ...(degraded ? { degraded } : {}) }
     }
-    if (failures.length && failures.length >= items.filter((i) => i.kind !== 'poke').length) {
+    if (failures.length && !sentItems.some((i) => i.kind !== 'poke') && failures.length >= items.filter((i) => i.kind !== 'poke').length) {
       if (rich && sentCount > 0) {
         const saidSent = itemsToLine(sentItems, (q) => stickers.match(q))
         if (saidSent) logChat(chatId, 'bot', saidSent, '', { interaction: [...interacted], ...(opts.proactiveCause && { proactive: opts.proactiveCause }) })
