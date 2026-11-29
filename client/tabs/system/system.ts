@@ -1,7 +1,7 @@
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, Fragment } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
-import { fmtBytes, fmtDur, setPath, timeAgo } from '../../core/ui/format.ts'
+import { copy, fmtBytes, fmtDur, setPath, timeAgo } from '../../core/ui/format.ts'
 import { LogLine } from '../../core/log.ts'
 import { Btn, Card, Empty, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 import { ScriptTakeover } from '../../core/ui/script-takeover.ts'
@@ -19,8 +19,10 @@ function LocalApi({ draft, setDraft, toast }) {
     h(Card, { title: '本地接口', desc: '想用自己电脑上的模型或服务（GPT-SoVITS 语音、SD WebUI / ComfyUI 画图、自己训练的 so-vits-svc 音色、本地语音识别……）？在这里生成一个脚本模板，照注释改，或者点「复制给 DSH 的话」粘给 DSH，让它帮你改。脚本放在插件数据目录的 local 文件夹里，插件升级不会覆盖；改完保存就生效，不用重启。每一项要打开开关才会用，开启后优先调用本地脚本，执行结果和错误显示在对应项目下。' },
       h('div', { className: 'ab-flex' },
         h('code', { className: 'ab-small', style: { wordBreak: 'break-all', flex: 1 } }, st ? st.dir : '…'),
+        h(Btn, { small: true, disabled: !st?.dir, onClick: () => copy(st.dir, toast) }, '复制目录'),
         h(Btn, { small: true, onClick: () => post('/local/open').then((r) => toast(r.message)) }, '打开文件夹'))),
-    h(Card, { title: '媒体工具' }, h(Row, { label: 'FFmpeg 路径', hint: st ? ((st.ffmpeg && '已加载 · ' + st.ffmpeg) || '未找到 FFmpeg。请安装后加入 PATH，或填入可执行文件的完整路径。') : '留空时使用 PATH 中的 ffmpeg' }, f.text('local.ffmpegPath', { id: 'ab-ffmpeg-path' }))),
+    h(Card, { className: 'ab-path-settings', title: '媒体工具' }, h(Row, { label: 'FFmpeg 路径', hint: st ? ((st.ffmpeg && '已加载 · ' + st.ffmpeg) || '未找到 FFmpeg。请安装后加入 PATH，或填入可执行文件的完整路径。') : '留空时使用 PATH 中的 ffmpeg' }, h('div', { className: 'ab-flex' }, f.text('local.ffmpegPath', { id: 'ab-ffmpeg-path' }),
+        h(Btn, { small: true, disabled: !draft.local.ffmpegPath && !st?.ffmpeg, onClick: () => copy(draft.local.ffmpegPath || st.ffmpeg, toast) }, '复制路径')))),
     !st ? h(Empty, { icon: '⏳', text: '加载中…' }) : st.list.map((x) => h(Card, { key: x.slot, title: x.title + '（' + x.file + '）', right: f.sw('local.' + x.slot) },
       h('div', { className: 'ab-flex', style: { marginBottom: 8 } },
         h('span', { className: 'ab-small', style: { color: x.active ? 'var(--ab-ok)' : 'var(--ab-muted)' } },
@@ -63,7 +65,7 @@ function RemoteBackup({ toast, st, onRestored }) {
   const job = s && s.job
   const webdav = form.provider === 'webdav'
   const Input = (k, placeholder, type) => h('input', { className: 'ab-input', type: type || 'text', placeholder, value: form[k], onChange: set(k), style: { minWidth: 0 } })
-  const Field = (label, k, placeholder, type?) => h('div', { style: { flex: 1, minWidth: 0 } },
+  const Field = (label, k, placeholder, type?) => h('label', { className: 'ab-backup-field' },
     h('div', { className: 'ab-small ab-muted', style: { marginBottom: 2 } }, label),
     Input(k, placeholder, type))
   const saveBody = () => {
@@ -96,7 +98,7 @@ function RemoteBackup({ toast, st, onRestored }) {
       }
     } finally { setRestoring(false) }
   }
-  return h(Card, { title: '云备份（Gitee / WebDAV）', desc: '每天到点自动打包一份备份，推到你的私有仓库或 WebDAV，换电脑或坏盘时也能找回来。' },
+  return h(Card, { title: '云备份（Gitee / WebDAV）', className: 'ab-backup-form', desc: '每天到点自动打包一份备份，推到你的私有仓库或 WebDAV，换电脑或坏盘时也能找回来。' },
     h(Seg, {
       value: form.provider,
       onChange: (v) => setForm({ ...form, provider: v }),
@@ -251,8 +253,8 @@ function Browser({ draft, setDraft, st }) {
           h('label', { className: 'ab-guide-path' }, '浏览器路径',
             f.text('browser.executablePath', { size: 'wide', placeholder: '自动检测' }))),
         h('li', null, h('strong', null, '确认配置'),
-          h('p', null, plugin?.running ? '安装浏览器或保存路径后，重新检测，再用页首的测试服务按钮验证能否启动。' : '启用后可检测本机浏览器。'),
-          plugin?.running && h(Btn, { disabled: !found, onClick: () => rescan(n => n + 1) }, '重新检测')))),
+          h('p', null, plugin?.running ? '安装浏览器或保存路径后，重新查找可执行文件。页首的服务测试会实际验证浏览器能否启动。' : '启用后可检测本机浏览器。'),
+          plugin?.running && h(Btn, { disabled: !found, onClick: () => rescan(n => n + 1) }, '重新查找可执行文件')))),
     h(Card, { title: '运行设置' },
       h(Row, { label: '闲置页面回收（分钟）', hint: '插件打开的页面在此期间没有导航或操作时会自动关闭。' },
         f.num('browser.idleMinutes', { min: 1, max: 1440 })),
@@ -268,7 +270,7 @@ function Security({ draft, setDraft }) {
   const f = useField(draft, setDraft)
   const mode = (draft.security && draft.security.ssrfMode) || 'strict'
   const unstable = Boolean(draft.update && draft.update.unstable)
-  return h('div', { className: 'ab-grid' },
+  return h('div', { className: 'ab-grid ab-security' },
     h(Card, { title: '更新推送', desc: '插件有新版本时，面板会提示并给出更新命令。' },
       h(Row, { label: '订阅不稳定版本', hint: '打开后也会收到 beta 和 rc 测试版，能早点用上新功能，但可能有问题；默认关，只收正式版' }, h(Switch, { on: unstable, onChange: (v) => setDraft(setPath(draft, 'update.unstable', v)) }))),
     h(Card, { title: '危险命令确认', right: f.sw('security.dangerConfirm'), desc: '打开后，ta在私聊里要执行终端危险命令（删根目录、格式化、关机、下载后直接执行等）之前，会先私聊问你；你回复「确认」才执行，回复「取消」或 60 秒没回就拦下。默认开；只拦真正致命的命令，普通删除/构建/改文件不受影响。' }),

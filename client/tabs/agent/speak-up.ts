@@ -40,7 +40,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
   }
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '联系主人的机器人' },
-      h(Select, { ariaLabel: '联系主人的机器人', value: key, width: 'min(100%, 32rem)', onChange: setSelected,
+      h(Select, { ariaLabel: '联系主人的机器人', showIdentity: true, value: key, width: 'min(100%, 32rem)', onChange: setSelected,
         options: [{ value: '', label: '选择机器人与主人账号' }, ...choices] }),
       h('div', { className: 'ab-flex', style: { marginTop: 12, gap: 10, flexWrap: 'wrap' } },
         h('span', { className: 'ab-muted ab-small' }, current ? '今天已联系 ' + current.count + ' 次' : key ? '正在读取会话' : '请选择机器人和主人'),

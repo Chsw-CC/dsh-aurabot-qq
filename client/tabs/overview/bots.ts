@@ -5,7 +5,7 @@ import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
-import { AccountIdentity, isAccountEnabled, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import { AccountIdentity, adapterLabel, isAccountEnabled, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
 
 interface Field { key: string; type: string; label?: string; hint?: string; hidden?: boolean; required?: boolean; default?: unknown }
 interface Adapter { id: string; name: string; platforms: string[]; reusable: boolean; fields: Field[]; settings: Record<string, any> }
@@ -101,7 +101,7 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
       h(Select, { value: model, onChange: setModel, options: [{ value: '', label: '跟随全局模型' }, ...modelOptions] })),
     step === 1 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), platform, setPlatform)),
       !platformIds.length && h('p', { className: 'ab-muted' }, '请先在模块市场安装声明了平台的适配器。')),
-    step === 2 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, a.name, adapterId, changeAdapter))),
+    step === 2 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, adapterLabel(a), adapterId, changeAdapter))),
     step === 5 && h('label', { className: 'ab-guide-fields' }, platformLabel(platform) + ' 主人 ID（每行一个）',
       h('textarea', { className: 'ab-textarea', rows: 4, value: owners, onChange: e => setOwners(e.target.value) })),
     step === 3 && h('div', { className: 'ab-schema-form' }, fields.map(f => h(Row, { key: f.key, label: f.label || f.key,

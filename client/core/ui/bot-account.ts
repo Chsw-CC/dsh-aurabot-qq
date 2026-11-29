@@ -7,6 +7,17 @@ export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapt
   return row.enabled !== false && row.stage !== 'disabled' && row.adapterEnabled !== false
 }
 
+const protocolLabels: Record<string, string> = {
+  'adapter-qq-onebot-v11': 'onebot v11',
+  'adapter-qq-official': 'qq 官方开放平台',
+  'adapter-satori': 'satori 协议',
+  'adapter-telegram': 'telegram Bot API',
+}
+
+export function adapterLabel(adapter: { id: string; name: string }) {
+  return protocolLabels[adapter.id] || adapter.name
+}
+
 export function accountName(row, rows) {
   const name = row.nickname || row.selfId || row.instanceId || row.id || row.platform
   const duplicate = rows.some(other => other !== row && other.platform === row.platform &&

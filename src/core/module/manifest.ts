@@ -7,6 +7,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { SettingsField } from '../config/shape/schema.ts'
 
 export interface ModuleManifest {
+  configSections?: Array<{ title: string; fields: string[] }>
   settings: SettingsField[]
   /** 对外 ID：平铺模块就是包名，装了 scope 的是 `owner/name` */
   id: string
@@ -134,6 +135,8 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       api: Number(aurabot.api ?? 2) || 2,
       requires: strings(aurabot.requires),
       inject: strings(aurabot.inject),
+      configSections: Array.isArray(aurabot.configSections) ? aurabot.configSections.filter(section =>
+        typeof section?.title === 'string' && Array.isArray(section.fields) && section.fields.every(key => typeof key === 'string')) : undefined,
       settings: Array.isArray(aurabot.settings) ? aurabot.settings.filter((field) =>
         typeof field?.key === 'string' && /^[\w-]+$/.test(field.key) &&
         !['constructor', 'prototype', '__proto__'].includes(field.key) &&

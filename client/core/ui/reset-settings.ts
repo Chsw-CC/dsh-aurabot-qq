@@ -104,7 +104,7 @@ export function PluginControls({ mod, instance, probeService, st, setDraft, toas
     service?.serviceState && h(Btn, { kind: 'primary', disabled: busy || !service.running || service.serviceState === 'testing' || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
       service.serviceState === 'testing' ? '正在检测…' : service.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
-    h('label', null, !pluginEnabled(mod) && pluginSwitch(mod, true).hasDraft ? '保存配置并启用' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: '插件总开关', onChange: toggle })),
+    h('label', null, !pluginEnabled(mod) && pluginSwitch(mod, true).hasDraft ? '保存配置并启用' : instance ? '整个插件' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: instance ? '同时启停此插件的所有实例' : '插件总开关', onChange: toggle })),
     h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },
       onKeyDown: e => { if (e.key === 'Escape') { setFields(null); e.currentTarget.querySelector('[aria-expanded]')?.focus() } } },
       h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),
@@ -118,7 +118,7 @@ export function PluginControls({ mod, instance, probeService, st, setDraft, toas
     mod.hasUser && !(mod.builtin && mod.kind === 'adapter') && h('details', { className: 'ab-plugin-more',
       onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false },
       onKeyDown: e => { if (e.key === 'Escape') { e.currentTarget.open = false; e.currentTarget.querySelector('summary')?.focus() } } },
-      h('summary', { 'aria-label': '更多插件操作' }, '更多'),
+      h('summary', { 'aria-label': '更多插件操作', title: '更多插件操作' }, h('span', { className: 'ab-more-label' }, '更多'), h('span', { className: 'ab-more-icon', 'aria-hidden': true }, '•••')),
       h('div', { className: 'ab-reset-options' },
         h(Btn, { small: true, kind: 'danger', disabled: busy, onClick: uninstall }, mod.builtin ? '卸载副本' : '卸载'))))
 }

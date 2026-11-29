@@ -294,10 +294,10 @@ function Market({ st, toast, reload, go }) {
     // 市场地址是低频设置：默认折叠，点标题才展开，别占着市场上面一整块
     h(Card, { title: '模块市场地址', collapsible: true, defaultOpen: false, desc: '选官方源，或填自己的索引——自建索引、ghproxy 中转、内网部署都行。换好后市场会立即按新地址刷新。' },
       h(Row, { label: '索引源', hint: regHint },
-        h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap', width: '100%' } },
+        h('div', { className: 'ab-registry-source' },
           h('select', { className: 'ab-select', 'aria-label': '模块市场索引源', value: regPreset, onChange: (e) => pickSource(e.target.value) },
             regList.map((s) => h('option', { key: s.id, value: s.id }, s.label))),
-          regPreset === 'custom' && h('input', { className: 'ab-input', style: { flex: '1 1 320px', minWidth: 220 }, value: regUrl, placeholder: regDef || 'https://…/registry/index.json', onChange: (e) => { setRegMode('custom'); setRegUrl(e.target.value) } }))),
+          regPreset === 'custom' && h('input', { className: 'ab-input', 'aria-label': '自定义市场地址', value: regUrl, placeholder: regDef || 'https://…/registry/index.json', onChange: (e) => { setRegMode('custom'); setRegUrl(e.target.value) } }))),
       regPreset !== 'local' && h(Row, { label: '并行使用下载代理', hint: '公开 GitHub 地址同时尝试直连和所选代理，采用首个通过校验的结果。' }, h(Switch, { on: proxyEnabled, onChange: setProxyEnabled, title: '使用代理访问和下载插件' })),
       regPreset !== 'local' && proxyEnabled && h(Row, { label: '代理线路' }, h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, proxySources.map(({ id, label }) =>
         h('label', { key: id, className: 'ab-market-proxy' }, h('input', { type: 'checkbox', checked: proxies.includes(id),
@@ -430,7 +430,7 @@ function SchemaRows({ fields, render, sections = [] }) {
     groups, [...remaining.values()].map(row))
 }
 
-function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go }) {
+function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go, setVoiceView }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
@@ -464,6 +464,7 @@ function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, inst
       m.running && (boot?.pages || []).filter(page => page.moduleId === m.id).map(page =>
         h(Btn, { key: page.path, small: true, onClick: () => go('page:' + page.path) }, '打开 ' + page.name)),
       h(SchemaRows, { sections: m.configSections, fields: visible, render: field }),
+      m.id === 'asr' && h(Btn, { small: true, onClick: () => { setVoiceView('listen'); go('voice') } }, '配置语音识别接口'),
       m.id === 'adapter-satori' && h(SatoriAccount, { settings: draftSettings, instance: m.id, change: setSettings }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.usage && h(PluginUsage, { usage: m.usage }),

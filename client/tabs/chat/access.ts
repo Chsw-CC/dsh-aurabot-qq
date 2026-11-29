@@ -149,7 +149,8 @@ function PrivatePermissions({ st, toast, reload }) {
       h(Switch, { on: has(key), title: label, disabled: busy, onChange: (value) => apply(id, 'private', { [key]: value }) }))
   }
   return h('div', { className: 'ab-permission-grid' },
-    h(Card, { title: '私聊用户', className: 'ab-permission-card', desc: '按昵称选好友，或输入用户 ID 添加。', right: h('div', { className: 'ab-flex', style: { gap: 6, flexWrap: 'wrap' } },
+    h(Card, { title: '私聊用户', className: 'ab-permission-card', desc: '按昵称选好友，或输入用户 ID 添加。' },
+      h('div', { className: 'ab-people-query' },
       h(Select, { ariaLabel: '好友所属机器人', options: accounts, value: selectedAccount, placeholder: accounts.length ? '选择机器人' : '暂无在线机器人', onChange: value => {
         friendRequest.current++
         setLoadingFriends(false)
@@ -157,11 +158,11 @@ function PrivatePermissions({ st, toast, reload }) {
         setFriendAccount(value)
       } }),
       h(Btn, { small: true, kind: 'ghost', disabled: !selectedAccount || loadingFriends, onClick: loadFriends }, loadingFriends ? '读取中…' : friends.length ? '刷新好友' : '读取好友'),
-      h(Btn, { small: true, kind: 'primary', onClick: () => setBatchOpen(!batchOpen) }, batchOpen ? '收起' : '批量添加')) },
-      h('input', { className: 'ab-input wide', value: query, 'aria-label': '搜索已授权用户或好友昵称', placeholder: '搜索已授权用户或好友昵称', onChange: (e) => setQuery(e.target.value) }),
-      h('div', { className: 'ab-flex', style: { marginTop: 6, flexWrap: 'wrap' } },
+      h('input', { className: 'ab-input wide', value: query, 'aria-label': '搜索已授权用户或好友昵称', placeholder: '搜索已授权用户或好友昵称', onChange: (e) => setQuery(e.target.value) })),
+      h('div', { className: 'ab-people-add' },
         h('input', { className: 'ab-input', style: { flex: 1, minWidth: 140 }, value: quickId0, 'aria-label': '直接输入用户 ID 添加私聊', placeholder: '输入用户 ID', onChange: (e) => setQuickId(e.target.value) }),
         h(Btn, { kind: 'primary', disabled: busy || !canQuickAdd, onClick: () => addPrivate(quickId) }, '添加私聊'),
+        h(Btn, { small: true, kind: 'primary', onClick: () => setBatchOpen(!batchOpen) }, batchOpen ? '收起' : '批量添加'),
       ),
       batchOpen ? h('div', { className: 'ab-permission-bulk' },
         h('div', { className: 'ab-flex', style: { marginBottom: 6 } },
@@ -221,10 +222,9 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   const id = input.trim()
   const groups = st.config.allow.groups
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。启用平台白名单时，还需将群加入对应机器人的白名单。' },
-      h(Btn, { kind: 'primary', onClick: () => go('group') }, '打开群聊设置'),
-      h('details', { open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft })),
-      h('details', { open: true, style: { marginTop: 16 } },
+    h(Card, { title: '群消息设置', right: h(Btn, { small: true, onClick: () => go('group') }, '打开群聊设置'), desc: '选一个群，设置是否聊天、仅用模块，以及旁听。启用平台白名单时，还需将群加入对应机器人的白名单。' },
+      h('details', { className: 'ab-group-permission-block', open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft })),
+      h('details', { className: 'ab-group-permission-block', open: true },
         h('summary', { style: { cursor: 'pointer' } }, '直接编辑群白名单'),
         h('p', { className: 'ab-muted ab-small' }, '这里仅改名单，操作立即生效。新群默认允许 AI 聊天；已有的「仅模块」限制保留。'),
         h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
@@ -357,7 +357,7 @@ function CommandList({ st, go }) {
   return h(Card, { title: '聊天命令', desc: '主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
     failed || !list?.length ? h('p', { className: 'ab-muted', role: 'status' },
       failed ? '读取聊天命令失败，请重新打开此标签。' : list ? '当前没有已注册的聊天命令。' : '正在加载命令…') :
-    h('table', { className: 'ab-table' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
+    h('table', { className: 'ab-table ab-command-list' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
       h('td', { style: { whiteSpace: 'nowrap' } }, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),
       h('td', null, c.description), h('td', null, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, (st.modules || []).find(m => m.id === c.module)?.name || c.module)))))))
 }
@@ -546,7 +546,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     more('话题与群活跃度', [
       h(Row, { key: 'i', label: 'ta感兴趣的话题', hint: '群里在聊这些（或ta记得相关的事）时更容易插话；一行一个' }, f.list('group.interests', { placeholder: '白米饭\n游戏\n追剧' })),
       h(Row, { key: 'r', label: '话题相关度门槛', hint: '和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机' }, f.range('group.minRelevance', 0, 1, 0.05, (v) => (v === 0 ? '不看话题' : Math.round(v * 100) + '%'))),
-      h(Row, { key: 'a', label: '群冷清时不插话', hint: '最近几分钟内消息少于这个数就不插' }, f.num('group.minRecentMessages', { min: 0 }), h('span', { className: 'ab-muted' }, '条 / '), f.num('group.activeWindowSec', { min: 30 }), h('span', { className: 'ab-muted' }, '秒')),
+      h(Row, { key: 'a', label: '群冷清时不插话', hint: '最近几分钟内消息少于这个数就不插' }, h('span', { className: 'ab-quantity' }, f.num('group.minRecentMessages', { min: 0 }), '条'), h('span', { 'aria-hidden': true }, '/'), h('span', { className: 'ab-quantity' }, f.num('group.activeWindowSec', { min: 30 }), '秒')),
     ]),
 
     // 折叠 C：合并与发送明细（7 项）

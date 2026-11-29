@@ -64,7 +64,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     else delete cur[cid]
     setDraft(setPath(draft, 'chatEfforts', cur))
   }
-  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '单独会话的设置优先，其次是私聊或群聊默认值，再使用此机器人的模型，最后使用全局模型。单个聊天的「思考强度」按「聊天 + 当前模型」各存一份（和 /effort 命令是同一份配置）。只有你能在这里改，聊天里的人换不了。换了之后从那个聊天的下一条消息起生效。' },
+  return h(Card, { title: '按聊天选模型 / 思考强度', desc: '模型依次取自单个会话、私聊或群聊默认值、机器人账号、全局设置。思考强度按会话和模型保存，与 /effort 共用配置。只有控制台管理员能修改这些覆盖设置，从下一条消息生效。' },
     ...connections.filter(bot => isAccountEnabled(bot) && botAccountKey(bot)).map(bot => {
       const id = botAccountKey(bot)
       return h(Row, { key: id, label: accountName(bot, connections), hint: bot.platform + ' · ' + bot.selfId },
@@ -73,7 +73,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     }),
     h(Row, { label: '私聊默认模型' }, h(Select, { value: val(cm.privateDefault), width: 280, options: optsFor(val(cm.privateDefault)), onChange: (v) => setCm({ privateDefault: toSel(v) }) })),
     h(Row, { label: '群聊默认模型' }, h(Select, { value: val(cm.groupDefault), width: 280, options: optsFor(val(cm.groupDefault)), onChange: (v) => setCm({ groupDefault: toSel(v) }) })),
-    h('div', { style: { marginTop: 8 } }, h(Btn, { small: true, kind: 'ghost', onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）')),
+    h('div', { style: { marginTop: 8 } }, h('button', { type: 'button', className: 'ab-btn', 'aria-expanded': open, onClick: () => setOpen(!open) }, (open ? '收起' : '展开') + '单个用户 / 群的例外（' + rows.length + '）')),
     open ? h('div', { style: { marginTop: 8 } },
       rows.length === 0 ? h('div', { className: 'ab-muted', style: { marginBottom: 10 } }, '还没有单独设置的用户或群。') :
         rows.map((r) => h(Row, { key: r.kind + r.id, label: (r.kind === 'private' ? '私聊 ' : '群 ') + r.id },

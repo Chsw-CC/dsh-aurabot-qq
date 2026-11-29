@@ -12,7 +12,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
-import { isAccountEnabled } from '../core/ui/bot-account.ts'
+import { adapterLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
@@ -582,7 +582,7 @@ function AurabotPage() {
   const accounts = new Set((st.connections || []).map(row => row.instanceId))
   const extTabs = mods.filter(m => !internalFeatures.has(m.id) && pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
-    label: m.name,
+    label: m.kind === 'adapter' ? adapterLabel(m) : m.name,
     ext: m.id,
     navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
@@ -590,7 +590,7 @@ function AurabotPage() {
   }))
   const instanceTabs = mods.flatMap(m => (draft.ext?.[m.id]?.instances || []).map(item => ({
     id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
-    label: m.name + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
   })))
   const tabs = TABS.filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
@@ -692,8 +692,9 @@ function AurabotPage() {
         !curTab.page && !disabledPage && pageMod?.serviceState &&
           h('p', { className: 'ab-note', role: 'status' }, contributions?.serviceState === 'testing' ? '插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '插件已启用，服务已经就绪。' : '插件已启用，但服务未就绪。'),
         !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
-        !curTab.page && h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
-        !curTab.page && h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools }),
+        !curTab.page && h('div', { className: 'ab-capabilities' },
+          h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
+          h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools })),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
           h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。

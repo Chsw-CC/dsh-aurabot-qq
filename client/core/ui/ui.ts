@@ -67,7 +67,7 @@ function Btn({ kind, small, onClick, disabled, children, title }) {
 
 let nextSelectId = 0
 
-function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
+function Select({ value, options, onChange, placeholder, width, ariaLabel, showIdentity = false }) {
   const [open, setOpen] = useState(false)
   const [act, setAct] = useState(-1)
   const ref = useRef(null)
@@ -132,7 +132,9 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
   })
   return h('div', { className: cx('ab-sel', open && 'open'), ref, style: width ? { width, maxWidth: '100%' } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
     h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', 'data-empty': value == null || value === '' ? true : undefined, onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
-      h('span', { className: 'v' }, cur ? cur.label : h('span', { className: 'ab-muted' }, placeholder || '请选择')),
+      showIdentity && cur?.desc
+        ? h('span', { className: 'ab-selected-identity' }, h('b', null, cur.optionLabel || cur.label), h('small', null, cur.desc))
+        : h('span', { className: 'v' }, cur ? cur.label : h('span', { className: 'ab-muted' }, placeholder || '请选择')),
       h('svg', { className: 'chev', width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }, h('path', { d: 'M3 4.5 6 7.5 9 4.5' }))),
     open ? h('div', { id: listId.current, ref: pop, popover: 'manual', className: 'ab-sel-pop', role: 'listbox', 'aria-label': ariaLabel }, items) : null)
 }

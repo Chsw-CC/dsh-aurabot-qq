@@ -95,7 +95,7 @@ function VolcanoVoice({ draft, setDraft }) {
   return [
     h(Row, { key: 'k', label: 'API Key', hint: '火山控制台左侧「API Key」里那一串；只存在这台电脑上，存过就不再显示' },
       f.text('voice.volcano.apiKey', { type: 'password', size: 'wide', placeholder: cv.apiKeySet ? '已保存（不改就留空）' : '粘进来就行，别的都不用填' }),
-      h('a', { key: 'open', className: 'ab-btn sm', href: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default', target: '_blank', rel: 'noreferrer', style: { marginLeft: 8 } }, '打开控制台拿 Key')),
+      h('a', { key: 'open', className: 'ab-btn sm', href: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default', target: '_blank', rel: 'noreferrer' }, '获取 API Key')),
     h(Row, { key: 'v', label: '音色', hint: cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '清单里没有的 id，直接填在配置里也能用' },
       list === null
         ? h('span', { className: 'ab-muted' }, '正在读音色清单…')
@@ -241,7 +241,7 @@ function VoiceServices({ selected, onSelect, extensions = [], st, draft, setDraf
     h('div', { className: 'ab-flex' }, h('b', null, '配置服务'), h(Select, { ariaLabel: '配置服务', options, value: active.value, onChange: onSelect, width: 220 })),
     active.value.startsWith('ext:')
       ? h(ExtPage, { key: active.value, mod: active.value.slice(4), st, draft, setDraft, toast, reload, embedded: true })
-      : h(Card, { key: active.value, title: active.label }, h(VoiceServiceFields, { id: active.value, st, draft, setDraft, toast, reload })),
+      : h(Card, { key: active.value, className: 'ab-voice-service', title: active.label }, h(VoiceServiceFields, { id: active.value, st, draft, setDraft, toast, reload })),
     poolId ? h(VoiceKeyPool, { key: 'pool:' + poolId, id: poolId, draft, setDraft }) : null)
 }
 
@@ -282,7 +282,8 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
       h('input', { className: 'ab-input wide', type: 'password', autoComplete: 'new-password', 'aria-label': 'Fish API Key', value: draft.voice.fishApiKey || '', placeholder: draft.voice.fishApiKey === null ? '保存后移除' : draft.voice.fishApiKeySet ? '已保存，留空不改' : '粘贴 Fish API Key', onChange: e => setDraft(setPath(draft, 'voice.fishApiKey', e.target.value)) }),
       h('a', { href: 'https://fish.audio/app/developers/get-started/', target: '_blank', rel: 'noreferrer', className: 'ab-btn sm' }, '获取密钥 ↗'),
       draft.voice.fishApiKeySet ? h(Btn, { small: true, onClick: () => setDraft(setPath(draft, 'voice.fishApiKey', draft.voice.fishApiKey === null ? '' : null)) }, draft.voice.fishApiKey === null ? '撤销移除' : '移除已存密钥') : null),
-    h(Row, { label: '音色 ID', hint: '留空使用默认声音。' }, f.text('voice.fishReferenceId', { size: 'wide', placeholder: '音色 ID（32 位）' })), h(FishBalance))
+    h(FishBalance),
+    h(Row, { label: '音色 ID', hint: '留空使用默认声音。' }, f.text('voice.fishReferenceId', { size: 'wide', placeholder: '音色 ID（32 位）' })))
   if (id === 'volcano') return h(VolcanoVoice, { key: 'volcano', draft, setDraft })
   if (id === 'breeze') return [
     (() => {
@@ -425,7 +426,7 @@ function Voice({ st, draft, setDraft, toast, reload, configure }) {
  * 关键约束：听语音（Asr）只在 view==='listen' 时挂载——不挂载即不发请求、不跑轮询。
  */
 
-function VoiceTab({ voiceView, setVoiceView, st, draft, setDraft, toast, reload, extensions = [] }) {
+function VoiceTab({ voiceView, setVoiceView, st, draft, setDraft, toast, reload, go, extensions = [] }) {
   const [service, setService] = useState('fish-free')
   const configure = id => { setService(id); setVoiceView('services') }
   const seg = h('div', { className: 'ab-seg', role: 'tablist', 'aria-label': '语音子视图' },
@@ -435,14 +436,14 @@ function VoiceTab({ voiceView, setVoiceView, st, draft, setDraft, toast, reload,
   return h('div', null,
     h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
     voiceView === 'listen'
-      ? h(Asr, { draft, setDraft, toast })
+      ? h(Asr, { draft, setDraft, toast, go })
       : voiceView === 'services' ? h(VoiceServices, { selected: service, onSelect: setService, extensions, st, draft, setDraft, toast, reload })
       : h(Voice, { st, draft, setDraft, toast, reload, configure }))
 }
 
 /** 语音识别：作为「语音」页的「听语音」子视图渲染（不再单独占页签）。 */
 
-function Asr({ draft, setDraft, toast }) {
+function Asr({ draft, setDraft, toast, go }) {
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '听语音（语音转文字）', right: f.sw('voice.asr'), desc: '别人发来的语音会先转成文字再交给ta：本地接口 → 平台自带转文字 → 云端识别（可选）→ DSH 自带识别。任何一层失败都会继续试下一层。' },
@@ -471,7 +472,8 @@ function Asr({ draft, setDraft, toast }) {
             toast(r.ok ? '念的是「' + r.said + '」，听成了「' + r.heard + '」' : r.message)
           } }, '测试云端识别')),
       ] : null,
-      h(AsrStatus, { toast })),
+      h(AsrStatus, { toast }),
+      h(Btn, { small: true, onClick: () => go('ext:asr') }, '打开语音识别插件')),
   )
 }
 

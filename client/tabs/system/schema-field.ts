@@ -76,7 +76,6 @@ function FieldInput({ field, value, onChange, saved }: Props) {
         h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '添加一项'))
     }
     input = h('div', { className: 'ab-schema-list' },
-      field.role === 'regex' && h(RegexTools, { patterns: rows, append: rule => onChange([...rows, rule]) }),
       rows.map((row, index) => h('div', { key: index, className: 'ab-schema-item' },
         h(SchemaField, {
           field: { ...item, default: Array.isArray(field.default) && index < field.default.length ? field.default[index] : item.default,
@@ -87,7 +86,8 @@ function FieldInput({ field, value, onChange, saved }: Props) {
         h('button', { type: 'button', className: 'ab-schema-remove', title: '移除此项',
           'aria-label': '移除' + label + '第 ' + (index + 1) + ' 项',
           onClick: () => onChange(rows.filter((_, i) => i !== index)) }, '×'))),
-      h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '＋ 添加一项'))
+      h(Btn, { small: true, onClick: () => onChange([...rows, initial(item)]) }, '＋ 添加一项'),
+      field.role === 'regex' && h(RegexTools, { patterns: rows, append: rule => onChange([...rows, rule]) }))
   } else if (field.fields) {
     const data = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
     input = h(
@@ -127,9 +127,9 @@ function FieldInput({ field, value, onChange, saved }: Props) {
     const secret = field.type === 'password'
     const tag = field.type === 'textarea' ? 'textarea' : 'input'
     input = h(tag, {
-      className: tag === 'textarea' ? 'ab-textarea' : 'ab-input',
+      className: tag === 'textarea' ? 'ab-textarea wide' : 'ab-input',
       rows: tag === 'textarea' ? field.rows?.[0] : undefined,
-      style: tag === 'textarea' && field.rows ? { fieldSizing: 'content', lineHeight: '1.5em', minHeight: field.rows[0]*1.5+'em', maxHeight: field.rows[1]*1.5+'em', overflowY: 'auto', resize: 'none', boxSizing: 'content-box' } : undefined,
+      style: tag === 'textarea' && field.rows ? { fieldSizing: 'content', lineHeight: '1.5em', paddingBlock: '6px', minHeight: 'calc(' + field.rows[0]*1.5 + 'em + 14px)', maxHeight: 'calc(' + field.rows[1]*1.5 + 'em + 14px)', overflowY: 'auto', resize: 'none', boxSizing: 'border-box' } : undefined,
       'aria-label': label,
       type: number ? 'number' : secret ? 'password' : 'text',
       value: value ?? '',
