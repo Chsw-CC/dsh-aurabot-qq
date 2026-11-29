@@ -12,23 +12,28 @@ const lists: { key: ListKey; title: string; target: string }[] = [
 ]
 
 function RuleList({ rules, setRules, accounts, platform, target }) {
-  const [botId, setBotId] = useState('')
+  const [accountKey, setAccountKey] = useState('')
+  const available: Account[] = accounts.filter(a => platform === '*' || a.platform === platform)
+  const keyFor = (a: Account) => JSON.stringify([a.platform, a.id])
+  const selected = available.find(a => keyFor(a) === accountKey)
+  const rulePlatform = selected?.platform ?? platform
+  const botId = selected?.id ?? ''
   const [id, setId] = useState('')
   const value = id.trim()
-  const duplicate = rules.some(rule => rule.platform === platform && (rule.botId || '') === botId && rule.id === value)
-  const add = value && value.length <= 256 && !/[\p{Cc}]/u.test(value) && !duplicate
+  const duplicate = rules.some(rule => rule.platform === rulePlatform && (rule.botId || '') === botId && rule.id === value)
+  const add = value && value.length <= 256 && !/[\p{Cc}]/u.test(value) && !duplicate && (!accountKey || !!selected)
   return h('div', { className: 'ab-grid' },
-    h('form', { className: 'ab-binding-form', onSubmit: event => {
+    h('form', { className: 'ab-binding-form ab-inbound-form', onSubmit: event => {
       event.preventDefault()
       if (!add) return
-      setRules([...rules, { platform, ...(botId && { botId }), id: value }])
+      setRules([...rules, { platform: rulePlatform, ...(botId && { botId }), id: value }])
       setId('')
     } },
-      h('label', null, '机器人', h('select', { className: 'ab-input', value: botId, disabled: platform === '*', onChange: e => setBotId(e.target.value) },
-        h('option', { value: '' }, '所有账号'), accounts.filter(a => a.platform === platform).map(a => h('option', { key: a.id, value: a.id }, a.nickname ? a.nickname + ' · ' + a.id : a.id)))),
+      h('label', null, '机器人', h('select', { className: 'ab-input', 'aria-label': '机器人', value: accountKey, onChange: e => setAccountKey(e.target.value) },
+        h('option', { value: '' }, '所有账号'), available.map(a => h('option', { key: keyFor(a), value: keyFor(a) }, [a.nickname, a.platform, a.id].filter(Boolean).join(' · '))))),
       h('label', null, target, h('input', { className: 'ab-input', value: id, maxLength: 256, required: true, onChange: e => setId(e.target.value) })),
       h('button', { type: 'submit', className: 'ab-btn', disabled: !add }, '添加')),
-    rules.map((rule: InboundRule, i: number) => rule.platform === platform && h('div', { key: JSON.stringify(rule), className: 'ab-list-row' },
+    rules.map((rule: InboundRule, i: number) => (platform === '*' || rule.platform === platform) && h('div', { key: JSON.stringify(rule), className: 'ab-list-row' },
       h('div', { className: 'ab-list-main' }, h('b', null, rule.id), h('small', null, [rule.platform === '*' ? '所有平台' : rule.platform, rule.botId || '所有账号'].join(' · '))),
       h(Btn, { small: true, onClick: () => setRules(rules.filter((_, n) => n !== i)) }, '移除'))))
 }
@@ -54,9 +59,9 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   }
   const title = blacklist ? '平台黑名单' : '平台白名单'
   return h('div', { className: 'ab-grid' },
-    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : '名单适用于群聊与私聊，包含沙盒。黑名单优先。',
+    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '启用后，仅响应名单中的群、频道和私聊。名单为空时，所选范围内的会话都将被拦截。',
       right: h(Switch, { title: '启用' + title, on: inherited || enabled(platform === '*' ? settings : local), disabled: inherited, onChange: setLimit }) },
-      h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', value: platform, onChange: e => setPlatform(e.target.value) },
+      h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
         h('option', { value: '*' }, '所有平台'), platforms.map(p => h('option', { key: p, value: p }, p === 'sandbox' ? '沙盒' : p))))),
     lists.filter(list => blacklist === list.key.startsWith('blocked')).map(({ key, title, target }) =>
       h(Card, { key, title }, h(RuleList, { key: platform, rules: settings[key] || [], setRules: next => change({ [key]: next }), accounts, platform, target }))))

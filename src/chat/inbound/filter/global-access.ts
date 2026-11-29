@@ -16,7 +16,7 @@ export interface InboundAccess {
 }
 
 export const defaultInboundAccess: InboundAccess = {
-  limitGroups: false, limitPrivate: false, blacklistEnabled: false, blockedGroups: [], groups: [], privateUsers: [], blockedUsers: [],
+  limitGroups: true, limitPrivate: true, blacklistEnabled: false, blockedGroups: [], groups: [], privateUsers: [], blockedUsers: [],
 }
 
 type Actor = { platform: string; id: string }

@@ -33,11 +33,11 @@ function OwnersField({ st, draft, setDraft }) {
 }
 
 function Access(props) {
-  const [tab, setTab] = useState('directory')
+  const [tab, setTab] = useState('whitelist')
   return h('div', { className: 'ab-grid' },
     h('div', { className: 'ab-restrictions-nav' }, h(Seg, { value: tab, onChange: setTab, options: [
-      { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
       { value: 'whitelist', label: '平台白名单' }, { value: 'blacklist', label: '平台黑名单' },
+      { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
     ] })),
     tab === 'directory' ? h(IdentityDirectoryPage) : tab === 'whitelist' || tab === 'blacklist' ? h(InboundAccessPage, { ...props, key: tab, blacklist: tab === 'blacklist' }) : tab === 'people' ? h(PrivatePermissions, props)
       : h(GroupPermissions, props),
@@ -219,7 +219,7 @@ function GroupPermissions({ st, draft, setDraft, toast, reload, go }) {
   const id = input.trim()
   const groups = st.config.allow.groups
   return h('div', { className: 'ab-grid' },
-    h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。无需另外添加白名单。' },
+    h(Card, { title: '群消息设置', desc: '选一个群，设置是否聊天、仅用模块，以及旁听。启用平台白名单时，还需将群加入对应机器人的白名单。' },
       h(Btn, { kind: 'primary', onClick: () => go('group') }, '打开群聊设置'),
       h('details', { open: true }, h('summary', null, '群响应模式与旁听'), h(GroupOverrides, { draft, setDraft, setSection: () => go('group') })),
       h('details', { open: true, style: { marginTop: 16 } },

@@ -21,7 +21,7 @@ test('白名单区分平台、机器人和会话类型，黑名单优先', () =>
 })
 
 test('单独启用平台白名单只限制该平台，全局白名单启用时覆盖各平台', () => {
-  const gate = { ...defaultInboundAccess, platformLimits: [{ platform: 'alpha', limitPrivate: true, limitGroups: false }],
+  const gate = { ...defaultInboundAccess, limitGroups: false, limitPrivate: false, platformLimits: [{ platform: 'alpha', limitPrivate: true, limitGroups: false }],
     privateUsers: [{ platform: 'alpha', id: 'guest' }] }
   const allowed = (platform, userId) => acceptsInbound(gate, { platform, id: 'b' }, { type: 'private', channelId: 'dm', userId })
   assert.equal(allowed('alpha', 'guest'), true)
@@ -75,6 +75,14 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
     const res = await fetch(sandbox.url + '/_sandbox/commands?kind=group&userId=' + userId)
     return (await res.json()).map(command => command.name)
   }
+  const initial = (await call('/panel/config')).config.inboundAccess
+  assert.equal(initial.limitGroups, true)
+  assert.equal(initial.limitPrivate, true)
+  assert.equal(initial.blacklistEnabled, false)
+  assert.deepEqual(await commands('admin'), [])
+  await send('alpha', 'private', 'boss')
+  assert.deepEqual(await read(), [])
+  assert.equal((await call('/save', { inboundAccess: { ...initial, limitGroups: false, limitPrivate: false } })).ok, true)
   const guest = await (await fetch(sandbox.url + '/_sandbox/users', {method:'POST'})).json()
   const adminCommands = await commands('admin')
   assert.ok(adminCommands.includes('probe-admin'), JSON.stringify(adminCommands))

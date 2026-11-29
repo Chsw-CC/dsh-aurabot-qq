@@ -134,6 +134,8 @@ export const consoleTheme = `
 .ab-binding-form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 .ab-binding-form label{display:grid;gap:4px;font-size:12px;color:var(--ab-sub);min-width:0}
 .ab-binding-form .ab-input{width:145px;max-width:100%}
+.ab-inbound-form label{width:min(100%,20rem)}
+.ab-inbound-form .ab-input{width:100%}
 .ab-content details>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:1em;min-height:38px;padding:5px 12px;cursor:pointer;border-radius:10px;background:var(--ab-accent-wash);font-weight:550;color:var(--ab-ink)}
 .ab-content details>summary::-webkit-details-marker{display:none}
 .ab-content details>summary:after{content:'';width:8px;height:8px;margin-right:4px;border:solid var(--ab-sea);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .18s ease}
