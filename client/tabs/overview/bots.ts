@@ -5,11 +5,11 @@ import { get, post } from '../../core/api/api.ts'
 import { Btn, Card, Row, Select, cx, h } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
-import { AccountIdentity, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import { AccountIdentity, isAccountEnabled, STATUS_DOT, STATUS_TEXT } from '../../core/ui/bot-account.ts'
 
 interface Field { key: string; type: string; label?: string; hint?: string; hidden?: boolean; required?: boolean; default?: unknown }
 interface Adapter { id: string; name: string; platforms: string[]; reusable: boolean; fields: Field[]; settings: Record<string, any> }
-interface Connection { instance: string; platform: string; id: string; selfId: string; status: string; reason?: string }
+interface Connection { instance: string; platform: string; id: string; selfId: string; status: string; reason?: string; adapterEnabled?: boolean }
 
 const defaults = (fields: Field[]) => Object.fromEntries(fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default]))
 
@@ -147,7 +147,7 @@ export function AccountCards({ rows, go, right, toast, reload }) {
   return h('section', { className: 'ab-accounts', 'aria-label': '机器人账号' },
     h('header', null, h('h2', null, '机器人账号'), right),
     rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
-      const status = row.stage === 'disabled' ? 'disabled' : row.status
+      const status = row.status
       return h('div', { className: 'ab-account-card', key: JSON.stringify([row.instanceId, row.platform, row.id]) },
         h('button', { type: 'button', className: 'ab-account', onClick: () => go('bots') },
         h(AccountIdentity, { row, rows }),
@@ -212,6 +212,6 @@ export function Bots({ toast, st, go, reloadAccounts }) {
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '机器人账号', desc: h('span', null, '按平台添加机器人，每个账号可独立设置主人与人格。 ', h('a', { href: docsUrl, target: '_blank', rel: 'noreferrer' }, '查看接入文档 ↗')), right: h(Btn, { kind: 'primary', disabled: !data, onClick: () => setAdding(true) }, '添加机器人') },
-      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { go, rows: data.connections.filter(row => row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
+      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { go, rows: data.connections.filter(row => isAccountEnabled(row) && row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
     adding && data ? h(AddBotDialog, { data, st, go, toast, reload: async () => { await reloadAccounts(); await load() }, close: () => setAdding(false) }) : null)
 }

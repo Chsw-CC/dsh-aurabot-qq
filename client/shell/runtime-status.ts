@@ -7,8 +7,7 @@ import { AccountIdentity, STATUS_DOT, STATUS_TEXT } from '../core/ui/bot-account
 interface Machine { cpu: number | null; memory: number; total: number; uptime: number }
 const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1) + ' GB'
 
-export function RuntimeStatus({ rows: connections }) {
-  const rows = connections.filter(row => row.stage !== 'disabled' && row.enabled !== false && row.instanceId?.split('@')[0] !== 'sandbox')
+export function RuntimeStatus({ rows }) {
   const panel = useRef(null)
   const pop = useRef(null)
   const [open, setOpen] = useState(false)
@@ -44,7 +43,7 @@ export function RuntimeStatus({ rows: connections }) {
     position()
     return () => { observer.disconnect(); window.removeEventListener('resize', position); bubble.hidePopover() }
   }, [open])
-  const online = rows.filter(row => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox' && row.stage === 'connected').length
+  const online = rows.filter(row => row.stage === 'connected').length
   return h('aside', { className: 'ab-runtime', ref: panel,
     onPointerEnter: e => { if (e.pointerType === 'mouse') setOpen(true) },
     onPointerLeave: e => { if (e.pointerType === 'mouse') setOpen(false) },
@@ -55,7 +54,7 @@ export function RuntimeStatus({ rows: connections }) {
     open && h('section', { className: 'ab-runtime-pop', ref: pop, popover: 'manual', 'aria-label': '运行状态' },
       h('strong', null, '机器人'),
       rows.length ? rows.map(row => {
-        const status = row.stage === 'disabled' ? 'disabled' : row.status
+        const status = row.status
         return h('div', { className: 'ab-runtime-bot', key: JSON.stringify([row.platform, row.instanceId, row.id]) },
           h(AccountIdentity, { row, rows }),
           h('span', { className: 'ab-account-status', title: row.reason || undefined },

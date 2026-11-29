@@ -12,6 +12,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
+import { isAccountEnabled } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
@@ -476,7 +477,8 @@ function AurabotPage() {
     )
   }
   const cfg = st.config
-  const rows = (st.connections || []).filter(row => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox')
+  const enabledAccounts = (st.connections || []).filter(isAccountEnabled)
+  const rows = enabledAccounts.filter(row => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox')
   const online = rows.filter(row => row.stage === 'connected')
   const conn = online.length > 0
   const status = !cfg.enabled ? { cls: '', text: '休息中（总开关关着）' } : !conn ? { cls: 'err', text: '没有机器人在线' } : cfg.debug ? { cls: 'warn', text: '在线 · 调试' } : { cls: 'ok', text: '在线' }
@@ -600,7 +602,7 @@ function AurabotPage() {
     (guide === 'open' || (guide === 'auto' && !cfg.setupGuideDismissed)) && h(WelcomeGuide, { st, go, toast, reloadAccounts, close: closeGuide }),
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
-        runtimeStatus: h(RuntimeStatus, { rows: st.connections || [] }),
+        runtimeStatus: h(RuntimeStatus, { rows }),
         remove: async m => {
           if (dirty) return toast('请先保存或撤销当前更改', 'err')
           const instance = m.instance ? m.id + '@' + m.instance : m.id
@@ -644,7 +646,7 @@ function AurabotPage() {
         curTab.id !== 'global' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
           h('label', { className: 'ab-switch-row' }, h('span', null, '机器人总开关'), h(Switch, { title: '机器人总开关', on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
-      curTab.id === 'overview' && h(AccountCards, { rows: st.connections || [], go, toast, reload, right: h('div', { className: 'ab-account-controls' },
+      curTab.id === 'overview' && h(AccountCards, { rows: enabledAccounts, go, toast, reload, right: h('div', { className: 'ab-account-controls' },
         lastSyncAt ? h('small', { className: 'ab-muted' }, timeAgo(lastSyncAt) + '更新') : null,
         h('label', null, '机器人总开关', h(Switch, { on: cfg.enabled, title: '机器人总开关', onChange: v => quickToggle('enabled', v) })),
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),

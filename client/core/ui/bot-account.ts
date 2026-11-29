@@ -3,6 +3,10 @@ import { h } from './ui.ts'
 export const STATUS_TEXT: Record<string, string> = { online: '在线', offline: '离线', connecting: '连接中', registered: '已注册', error: '连接出错', waiting: '等待连接', disabled: '已停用' }
 export const STATUS_DOT: Record<string, string> = { online: 'ok', connecting: 'warn', waiting: 'warn', error: 'err' }
 
+export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapterEnabled?: boolean }) {
+  return row.enabled !== false && row.stage !== 'disabled' && row.adapterEnabled !== false
+}
+
 export function accountName(row, rows) {
   const name = row.nickname || row.selfId || row.instanceId || row.id || row.platform
   const duplicate = rows.some(other => other !== row && other.platform === row.platform &&

@@ -1,4 +1,5 @@
 import { type InboundAccess, type InboundRule, defaultInboundAccess } from '../../../src/chat/inbound/filter/global-access.ts'
+import { isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { useState } from '../../core/ui/react.ts'
 import { Btn, Card, Switch, h } from '../../core/ui/ui.ts'
 
@@ -40,7 +41,7 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
 
 export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   const settings: InboundAccess = draft.inboundAccess || defaultInboundAccess
-  const accounts: Account[] = (st.connections || []).filter(row => row.platform && row.id)
+  const accounts: Account[] = (st.connections || []).filter(row => isAccountEnabled(row) && row.platform && row.id)
   const [platform, setPlatform] = useState('*')
   const declared = (st.modules || []).filter(m => m.kind === 'adapter').flatMap(m => m.platforms || [])
   const limits = settings.platformLimits || []
