@@ -1,11 +1,12 @@
 import { removeSeededOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
-import { roomKey } from '../../../src/core/bot/room.ts'
+import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
 // 内置模块：记忆。她自己记下值得记的事、聊天时想起相关的、每天把聊天流水整理进长期记忆，还有每个人的小档案、相处经验、说话方式。
 // 导出 createMemoryStore 的返回值：add / addEvent / recall / list / contextFor / topicScore / consolidate ……
 // 别的模块（空间日记、B 站、翻唱）会往这里记她的经历；记忆模块关着时它们自己跳过。
 
+import { createSuperAgent } from './super-agent.ts'
 import { roomMemory } from './rooms.ts'
 import { createMemoryStore, memoryLine, looksLikeRuleMemory, parseValidityDate, parseMemoryCommand, NATIVE_MEMORY_VIEW } from './engine/index.ts'
 export { looksLikeRuleMemory } from './engine/index.ts'
@@ -54,6 +55,14 @@ export function apply(ctx, config) {
   const rooms = roomMemory(() => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
   ctx.provide('room-memory', rooms)
   ctx.effect(() => rooms.close())
+  const supervisor = createSuperAgent(() => ctx.dataDir('group-replies.sqlite'), () => ctx.root.config)
+  ctx.effect(() => supervisor.close())
+  ctx.on('send', event => {
+    // Only a turn with an assigned persona can contribute to its shared recollections.
+    if (personaScope.getStore()) supervisor.remember(event, personaNow(ctx.root.config))
+  })
+  ctx.on('message-updated', supervisor.invalidate)
+  ctx.on('message-deleted', supervisor.invalidate)
   const registerNativePreview = ctx.nativePreview
   const { chat: hub, server: http } = ctx
   const stores = new Map() // 目录 → 记忆库
@@ -70,7 +79,7 @@ export function apply(ctx, config) {
     if (!active) throw new Error('记忆模块已关闭')
     const directory = personaDataDir(ctx.root.config, pid)
     if (!stores.has(directory)) {
-      stores.set(directory, createMemoryStore({ dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) }))
+      stores.set(directory, createMemoryStore({ dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '', selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) }))
       removeSeededOwnerFacts(stores.get(directory))
     }
     const key = pid + '|' + directory
@@ -95,6 +104,7 @@ export function apply(ctx, config) {
   }
   /** 删人格数据前关掉它的记忆库文件。 */
   function closePersona(pid) {
+    supervisor.forgetPersona(pid)
     const directory = personaDataDir(ctx.root.config, pid)
     if (directory === dataDir()) return
     stores.get(directory)?.close()
@@ -147,9 +157,17 @@ export function apply(ctx, config) {
       const memory = memoryOf(info.sessionId)
       const hits = memory.shouldAutoRecall(info.queryText || '') ? await memory.vectorHits(info.queryText || '', { respectForget: true }) : []
       const hint = await memory.recallHintAsync(info.chat, info.queryText || '', info.prevText || '', info.sessionId, info.speakers || [], hits)
-      if (!hint) return content
-      return [{ type: 'text', text: hint }, ...content]
+      return hint ? [{ type: 'text', text: hint }, ...content] : content
     } catch (error) { return content }
+  })
+  ctx.on('prompt', (content, info) => {
+    if (!Array.isArray(content) || info?.chat?.kind !== 'private') return content
+    const room = roomOf(info.chat.chatId)
+    const account = room && ctx.bots?.get(room.botId, room.platform)
+    if (!account?.selfId) return content
+    const persona = (hub.available && hub.personaOf(info.sessionId)) || personaNow(ctx.root.config)
+    const hint = supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
+    return hint ? [{ type: 'text', text: hint }, ...content] : content
   })
   ctx.setInterval(60_000, () => memory.tick(), '整理记忆')
 

@@ -185,6 +185,7 @@ export function createHub({
   const stats = createStats({ file: dataDir(...scopeDir, 'stats.json'), log })
   const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } = createTimeline({
     scope,
+    logIdentity: () => ({ selfId: botOf()?.selfId, personaId: pnow() }),
     getConfig,
     log,
     store,

@@ -1,5 +1,7 @@
 import { isOwnerRoom, ownersForRoom } from '../../../../src/core/config/owners.ts'
-import { roomId, sameRoomKind, sameRoomAccount, isPrivateRoom, isGroupRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { authorizedGroup } from '../super-agent.ts'
+import { personaNow } from '../../../../src/persona/personas.ts'
+import { roomOf, roomId, sameRoomKind, sameRoomAccount, isPrivateRoom, isGroupRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 // 上下文注入：每轮回复前按这一轮对方说的话检索记忆，拼成一小段提示词交给她；也拼群背景与流水尾巴。
 
 import { clipText } from '../../../../src/core/support/util/text.ts'
@@ -37,6 +39,15 @@ export function createContextBuilder(deps: ContextDeps) {
     personNames,
     visibleRelations,
   } = deps
+
+  // Older journals lack a login/persona identity and cannot prove cross-room ownership.
+  function sharedSource(row) {
+    const room = roomOf(row.chatId)
+    const cfg = getConfig()
+    return room && row.selfId && row.personaId && row.personaId === personaNow(cfg) &&
+      row.selfId === deps.accountSelfId?.(room.botId, room.platform) &&
+      authorizedGroup(cfg, room.platform, room.botId, room.id)
+  }
 
   function contextFor(chat, sessionId) {
     const cfg = getConfig().memory
@@ -117,7 +128,7 @@ export function createContextBuilder(deps: ContextDeps) {
         for (const l of hub?.chatLogOf?.(dk) || []) {
           if (!l || l.kind === 'seen' || l.forgottenAt || !rememberedRow(l) || parseMemoryCommand(l.text) || !isSharedRoom(l.chatId) || !sameRoomAccount(chat.chatId, l.chatId) || !String(l.text || '').trim()) continue
           const t = Number(l.t) || 0
-          if (t && t < cutoff) continue
+          if (!sharedSource(l) || (t && t < cutoff)) continue
           rows.push(l)
         }
       }
@@ -125,9 +136,6 @@ export function createContextBuilder(deps: ContextDeps) {
     } catch (error) {
       return ''
     }
-    // 群白名单：配了就只取这些群（不配 = 所有群）
-    const allow = new Set((ob.groups || []).map(String))
-    if (allow.size) rows = rows.filter((l) => allow.has(roomId(l.chatId)))
     if (!rows.length) return ''
     // 按群分组，每个群各取最后 limit 条（最多 30），整体再兜一个上限
     const limit = Math.max(1, Math.min(30, Number(ob.lines) || 12))
@@ -224,7 +232,7 @@ export function createContextBuilder(deps: ContextDeps) {
       const id = String(l.chatId || '')
       if (!sameRoomAccount(id, chat.chatId)) continue
       const group = isSharedRoom(id)
-      if (l.kind === 'seen' || l.forgottenAt || !rememberedRow(l) || id === chat.chatId || (!group && !isPrivateRoom(id))) continue
+      if ((group && !sharedSource(l)) || l.kind === 'seen' || l.forgottenAt || !rememberedRow(l) || id === chat.chatId || (!group && !isPrivateRoom(id))) continue
       if (l.who !== 'bot' && !(group && String(l.uid) === owner)) continue
       const text = String(l.text || '').replace(/\s+/g, ' ').trim()
       if ([...text.replace(/[\s\p{P}\p{S}]/gu, '')].length < 4 || text.startsWith('【系统') || parseMemoryCommand(text)) continue

@@ -26,7 +26,7 @@ import { createCommands } from './commands.ts'
 import { createPeople } from './people.ts'
 import { createGraphApi } from './graph-api.ts'
 import { createImport } from './import.ts'
-export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, selfIds = () => [] }) {
+export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [] }) {
   const isSelf = (id) => Boolean(id) && selfIds().includes(String(id))
   /** 流水尾巴与跨会话提示的短期缓存，写操作时整份作废。 */
   const hintCache: { tail: any; cross: any } = { tail: null, cross: null }
@@ -508,6 +508,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   /** 给系统提示词上下文用：人物小档案 + 相处经验（常驻）+ 按这一轮对方说的话检索到的记忆。 */
   const { contextFor, groupBackdrop, chatTail, tailHint, crossRows, crossHint, shouldAutoRecall, recallHint, fitHint, recallHintAsync } = createContextBuilder({
     cache: hintCache,
+    accountSelfId,
     load,
     log,
     getConfig,

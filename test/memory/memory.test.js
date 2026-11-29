@@ -61,7 +61,7 @@ before(async () => {
   ;({ createMemoryStore } = await import('../../packages/modules/memory/engine/index.ts'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
   cfg = normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', allow: { private: ['30000003'] }, memory: { keepChatlogDays: 0, keepChatlogSet: true } })
-  mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } })
+  mem = createMemoryStore({ dsh, getConfig: () => cfg, accountSelfId: () => 'self', hub, log: { info() {}, warn() {}, debug() {} } })
 })
 
 test('默认一天整理两次', () => {
@@ -270,7 +270,7 @@ test('相关记忆提示有长度上限（#79：上下文增长优化）', () =>
   hubState.speakers = []
 })
 
-const groupLog = (gid, who, text, t) => ({ chatId: `group:${gid}#qq/adapter-qq-onebot-v11`, who, text, t })
+const groupLog = (gid, who, text, t) => ({ selfId: 'self', personaId: cfg.persona.current, chatId: `group:${gid}#qq/adapter-qq-onebot-v11`, who, text, t })
 
 test('主人私聊群聊摘要：默认关，不会把群聊流水补进私聊', () => {
   logs.clear()
@@ -291,11 +291,12 @@ test('主人私聊群聊摘要：开启后只在主人问群相关时补最近�
   ])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
   cfg.group.ownerBrief.enabled = true
+  cfg.inboundAccess.groups = [{ platform: 'qq', id: '777' }]
   cfg.group.ownerBrief.lines = 12
   cfg.group.ownerBrief.groups = []
   const chat = { kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }
   const hint = mem.recallHint(chat, '群里今晚在聊什么')
-  assert.match(hint, /群「测试群」（777）/)
+  assert.match(hint, /群 777/)
   assert.match(hint, /小明：今晚开黑打本/)
   assert.match(hint, /不是主人发给你的消息/)
   assert.doesNotMatch(mem.recallHint(chat, '今天晚饭吃什么'), /群「测试群」/, '没提群就不补')
@@ -314,6 +315,7 @@ test('主人私聊群聊摘要：群白名单与每个群条数限制生效', ()
   ])
   cfg.owners = [{ platform: 'qq', userId: '10000001' }]
   cfg.group.ownerBrief.enabled = true
+  cfg.inboundAccess.groups = ['777', '888'].map(id => ({ platform: 'qq', id }))
   cfg.group.ownerBrief.lines = 2
   cfg.group.ownerBrief.groups = ['777']
   const hint = mem.recallHint({ kind: 'private', userId: '10000001', chatId: 'private:10000001#qq/adapter-qq-onebot-v11' }, '群里在聊什么')

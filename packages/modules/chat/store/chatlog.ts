@@ -30,6 +30,7 @@ export interface NoteProactiveOptions {
 }
 
 export interface ChatLogDeps {
+  logIdentity?: () => { selfId?: string; personaId?: string }
   getConfig: () => any
   log: any
   hooks?: any
@@ -69,7 +70,7 @@ export function createChatLog(deps: ChatLogDeps) {
       mkdirSync(dir, { recursive: true })
       const forgotten = isPrivateRoom(chatId) && getConfig().memory?.enabled && getConfig().memory?.instantCommands !== false && parseMemoryCommand(text)?.action === 'forget'
       const pics = chatImageRefs(images)
-      const row = { t: timestamp, chatId, who, ...(uid ? { uid: String(uid) } : {}), text: redact(String(text).slice(0, 500)), ...(mid ? { mid: String(mid) } : {}), ...(pics.length ? { images: pics } : {}), ...(via ? { via } : {}), ...(proactive ? { proactive } : {}), ...(interaction?.length ? { interaction: [...new Set(interaction.map(String))] } : {}), ...(forgotten ? { forgottenAt: Date.now() } : {}) }
+      const row = { t: timestamp, chatId, who, ...deps.logIdentity?.(), ...(uid ? { uid: String(uid) } : {}), text: redact(String(text).slice(0, 500)), ...(mid ? { mid: String(mid) } : {}), ...(pics.length ? { images: pics } : {}), ...(via ? { via } : {}), ...(proactive ? { proactive } : {}), ...(interaction?.length ? { interaction: [...new Set(interaction.map(String))] } : {}), ...(forgotten ? { forgottenAt: Date.now() } : {}) }
       openLog(dir).append(day, row)
       revision++
       try { hooks?.journal?.({ ...row, ...(originId ? { originId } : {}) }) } catch (error) { log.warn('流水通知失败：', error.message) }

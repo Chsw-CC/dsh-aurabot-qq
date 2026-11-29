@@ -365,7 +365,7 @@ function CommandList({ st, go }) {
 function OwnerBrief({ draft, setDraft }) {
   const f = useField(draft, setDraft)
   const ob = draft.group.ownerBrief || { enabled: false, lines: 12, groups: [] }
-  const groups = (draft.allow.groups || []).map(String)
+  const groups = [...new Set<string>((draft.inboundAccess?.groups || []).map(rule => String(rule.id)))]
   const [info, setInfo] = useState(null)
   useEffect(() => { get('/permissions/groups').then((r) => { if (r.ok) setInfo(r) }).catch(() => {}) }, [])
   const nameOf = (gid) => {
@@ -375,13 +375,13 @@ function OwnerBrief({ draft, setDraft }) {
   const on = (gid) => (ob.groups || []).includes(gid)
   const toggle = (gid) => setDraft(setPath(draft, 'group.ownerBrief.groups', on(gid) ? (ob.groups || []).filter((x) => x !== gid) : [...(ob.groups || []), gid]))
   return h(Card, { title: '主人私聊：群聊摘要', right: f.sw('group.ownerBrief.enabled'),
-    desc: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在「主人私聊 + 这句话提到群相关」时触发，不常驻、不写进记忆。先在「聊天 → 群聊」选择「仅模块」或「允许 AI 聊天」。' },
+    desc: '主人在私聊里可以接着问。机器人会参考同一账号、同一人格最近 24 小时在平台白名单群里发出的相关消息。明确问起群聊时也会查看所选群的近期摘要。' },
     h(Row, { label: '每个群给几条', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
     h(Row, { label: '只取哪些群', hint: '没勾 = 所有白名单群；只列白名单里的群' },
       groups.length
         ? h('div', { className: 'ab-flex' }, groups.map((gid) => h('button', { key: gid, type: 'button', className: cx('ab-chip', on(gid) && 'on'), onClick: () => toggle(gid) },
           (on(gid) ? '✓ ' : '') + (nameOf(gid) || '群'), h('span', { className: 'n' }, gid))))
-        : h('span', { className: 'ab-muted ab-small' }, '先到「聊天 → 群聊」添加群，选择「仅模块」或「允许 AI 聊天」。')),
+        : h('span', { className: 'ab-muted ab-small' }, '先在「会话限制 → 平台白名单」添加群或频道。')),
     h('div', { className: 'ab-muted ab-small', style: { marginTop: 6 } }, 'ta只会当成自己最近在群里看到的，不会把群聊原文说成是主人发的。'))
 }
 
@@ -621,7 +621,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     ]),
 
     more('跨会话回忆', [
-      h(Row, { key: 'ob', label: '群聊摘要（主人私聊）', hint: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在主人私聊且提到群相关时触发，不常驻、不写进记忆。' }, f.sw('group.ownerBrief.enabled')),
+      h(Row, { key: 'ob', label: '群聊摘要（主人私聊）', hint: '主人在私聊里可以接着问。机器人会参考同一账号、同一人格最近 24 小时在平台白名单群里发出的相关消息。明确问起群聊时也会查看所选群的近期摘要。' }, f.sw('group.ownerBrief.enabled')),
       h(Row, { key: 'ol', label: '每个群给几条摘要', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
       h(Row, { key: 'og', label: '摘要只取哪些群', hint: '留空时，从该机器人最近 24 小时已记录的群与频道中选取。' }, h(OwnerBriefGroups, { draft, setDraft })),
       h(Row, { key: 'cr', label: '能不能看别的群', hint: '只读白名单里的群，一次最多 50 条，主人随时能看。开到「群里也行」后，ta在 A 群的回答全群都看得到；读到的内容也会留在这个会话里。' }, f.choices('group.crossRead', [{ value: 'off', label: '关', desc: '只看当前聊天' }, { value: 'private', label: '私聊可以', desc: '主人，以及私聊里问的人本身在那个群（默认）' }, { value: 'group', label: '群里也行', desc: '再加上群里问的人都在那个群' }])),
@@ -655,7 +655,7 @@ function ChatSettingsForm({ draft, setDraft }) {
 
 function OwnerBriefGroups({ draft, setDraft }) {
   const ob = draft.group.ownerBrief || { enabled: false, lines: 12, groups: [] }
-  const groups = (draft.allow.groups || []).map(String)
+  const groups = [...new Set<string>((draft.inboundAccess?.groups || []).map(rule => String(rule.id)))]
   const [info, setInfo] = useState(null)
   useEffect(() => { get('/permissions/groups').then((r) => { if (r.ok) setInfo(r) }).catch(() => {}) }, [])
   const nameOf = (gid) => {
@@ -667,7 +667,7 @@ function OwnerBriefGroups({ draft, setDraft }) {
   return h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, groups.length
     ? groups.map((gid) => h('button', { key: gid, type: 'button', className: cx('ab-chip', on(gid) && 'on'), onClick: () => toggle(gid) },
       (on(gid) ? '✓ ' : '') + (nameOf(gid) || '群'), h('span', { className: 'n' }, gid)))
-    : h('span', { className: 'ab-muted ab-small' }, '先到「聊天 → 单个群」添加群，选择「仅模块」或「允许 AI 聊天」。'))
+    : h('span', { className: 'ab-muted ab-small' }, '先在「会话限制 → 平台白名单」添加群或频道。'))
 }
 
 export { Access, usePermissionSave, PrivatePermissions, GroupPermissions, GlobalAccess, WhitelistLevel, CommandList, OwnerBrief, MemberFilter, GroupOverrides, Group, OwnerBriefGroups }

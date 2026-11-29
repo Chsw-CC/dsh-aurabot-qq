@@ -35,7 +35,7 @@ function setup(t, answer = () => '[]', patch = {}) {
     yield { type: 'text-delta', text: out || '[]' }
     yield { type: 'finish', reason: { kind: 'completed' } }
   } } }
-  const make = () => createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
+  const make = () => createMemoryStore({ dsh, accountSelfId: () => 'self', getConfig: () => cfg, hub, log })
   const state = () => readMemoryState(dir)
   const putState = (s) => writeMemoryState(dir, s)
   t.after(() => {
@@ -455,7 +455,8 @@ test('即时记忆：聊天用语和说不清的内容不触发，密码不记',
 test('跨会话感知（#173）：只进主人私聊，每个聊天分配额，群里只留她和主人的话', (t) => {
   const s = setup(t, () => '[]', { memory: { crossContext: true } })
   const now = Date.now()
-  const r = (chatId, who, uid, text, ago = 60000) => ({ t: now - ago, chatId, who, uid, text })
+  s.cfg.inboundAccess.groups = ['1', '2'].map(id => ({ platform: 'qq', id }))
+  const r = (chatId, who, uid, text, ago = 60000) => ({ selfId: 'self', personaId: s.cfg.persona.current, t: now - ago, chatId, who, uid, text })
   const busy = Array.from({ length: 30 }, (_, i) => r('group:1#qq/adapter-qq-onebot-v11', 'bot', '', `活跃群里第${i}句话说的内容`))
   s.logs.set(dayKey(), [
     r('group:2#qq/adapter-qq-onebot-v11', 'bot', '', '冷清群里我说过一句话', 3600000),

@@ -11,7 +11,7 @@ import { createMessageLogScope } from '../../../../src/core/store/messages.ts'
 
 let forgetRevision = 0
 
-export function createTimeline({ scope, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
+export function createTimeline({ scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
   const logs = createMessageLogScope()
@@ -76,6 +76,7 @@ export function createTimeline({ scope, getConfig, log, store, hooks, saidElsewh
 
   const chatLog = createChatLog({
     openLog: logs.open,
+    logIdentity,
     getConfig,
     log,
     hooks,
