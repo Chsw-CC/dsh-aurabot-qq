@@ -565,7 +565,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     h(Card, { title: '一条消息怎么变成回复', desc: '连发合并、合并转发、发送节奏与超时。' },
       h('div', { className: 'ab-grp-row' },
         h(Row, { label: '连发合并', hint: '人常常一口气发好几句。打开后ta会等对方说完再一起回，而不是一句一回。' }, f.sw('merge.enabled')),
-        h(Row, { label: '每段都发', hint: '一轮里她分几段说，就发几条。自动 = 纯对话轮分条，这一轮调过工具（干活）就并成一条发' },
+        h(Row, { label: '每段都发', hint: '控制模型多个生成步骤的投递时机。最终回复中，每个 <message> 单独发送，内部用 <br/> 换行。' },
           f.select('chat.everyStep', [
             { value: false, label: '只发最后一段' },
             { value: 'auto', label: '自动（推荐）' },

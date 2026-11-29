@@ -33,7 +33,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     return { id: 'sent' }
   }
   for (const bot of bots) bot.sendPrivateMessage = sendPrivateMessage
-  let tools, during, answer = '排练顺利吗？\n【目的】私人备忘'
+  let tools, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
@@ -62,10 +62,10 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.deepEqual(purpose.targets(), targets)
   assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
-  assert.deepEqual(sent, [{target: bob, text: '排练顺利吗？'}])
+  assert.deepEqual(sent, [{target: bob, text: '排练顺利吗？'}, {target: bob, text: '明天见\n晚安'}])
   assert.match(prompts[0].text, /第一次上台/)
   assert.doesNotMatch(prompts[0].text, /保密的另一场音乐会/)
-  assert.equal(timeline.read(bob, bots[0].selfId, card.id).messages.at(-1).text, sent[0].text)
+  assert.deepEqual(timeline.read(bob, bots[0].selfId, card.id).messages.slice(-2).map(row => row.text), sent.map(row => row.text))
 
   const alsoWork = { ...bob, botId: 'work-2' }
   bots.push({ platform: bob.platform, id: alsoWork.botId, selfId: 'second-login', status: 'online', sendPrivateMessage })
@@ -73,7 +73,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(purpose.targets(), [bob, alice, alsoWork])
   assert.equal((await purpose.fire()).outcome, 'select-owner')
   assert.equal((await purpose.fire('手动', alsoWork)).outcome, 'sent')
-  assert.deepEqual(sent.pop().target, alsoWork)
+  assert.deepEqual(sent.splice(2).map(row => row.target), [alsoWork, alsoWork])
 
   const where = { target: bob, chat: { kind: 'private', userId: bob.id } }
   const list = tools(where).find(t => t.name === 'purpose_list_reminders')
@@ -129,5 +129,5 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   during = () => { cfg.owners = cfg.owners.filter(owner => owner.platform !== 'telegram') }
   say(bob, '换号后的单独会话。')
   assert.equal(await generateDraft(), false)
-  assert.equal(sent.length, 1)
+  assert.equal(sent.length, 2)
 })

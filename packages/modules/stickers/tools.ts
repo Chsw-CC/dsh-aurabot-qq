@@ -21,7 +21,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     const tools = [
       ...(ctx.root.config.stickers.enabled ? [defineTool({
         name: 'send_sticker',
-        description: '在当前聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker:名字> 就行，这个工具用于回复之外单独补发。',
+        description: '在当前聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker name="名字"/> 就行，这个工具用于回复之外单独补发。',
         properties: { name: str('表情名字或情绪关键词') },
         required: ['name'],
         execute: async ({ name }) => {
@@ -180,7 +180,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     }))
     if (connection) tools.push(defineTool({
       name: 'import_stickers',
-      description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker:名字> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
+      description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker name="名字"/> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
       execute: async () => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
         return store.importFavorites()

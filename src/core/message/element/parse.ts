@@ -1,10 +1,10 @@
 import type { Element } from '../../../types/core/element.ts'
 
-const supported = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'poke', 'quote', 'reply', 'forward', 'message', 'author', 'br',
+const supported = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'sticker', 'poke', 'quote', 'reply', 'forward', 'message', 'author', 'br',
   'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
 const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
 
-function decode(value: string): string {
+export function decodeEntities(value: string): string {
   return value.replace(/&(amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi, (original, name: string) => {
     if (!name.startsWith('#')) return entities[name] ?? original
     const code = name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1))
@@ -12,7 +12,7 @@ function decode(value: string): string {
   })
 }
 
-type Frame = { start: number; type: string; attrs: Record<string, unknown>; children: Element[] }
+type Frame = { start: number; contentStart: number; type: string; attrs: Record<string, unknown>; children: Element[] }
 
 function finish({ type, attrs, children }: Frame): Element {
   if (['img', 'audio', 'video', 'file'].includes(type) && attrs.src !== undefined) {
@@ -40,7 +40,16 @@ export function discardedElementRanges(source: string) {
   return ranges
 }
 
-function parseElements(source: string, discard?: Discard): Element[] {
+export interface MessageRange { start: number; contentStart: number; contentEnd: number; end: number }
+
+/** Source boundaries for top-level message envelopes. Forwarded messages remain ordinary content. */
+export function messageRanges(source: string): MessageRange[] {
+  const ranges: MessageRange[] = []
+  parseElements(source, undefined, range => ranges.push(range))
+  return ranges
+}
+
+function parseElements(source: string, discard?: Discard, message?: (range: MessageRange) => void): Element[] {
   const input = String(source ?? '')
   const root: Element[] = []
   const stack: Frame[] = []
@@ -65,7 +74,7 @@ function parseElements(source: string, discard?: Discard): Element[] {
 
   for (const match of input.matchAll(opening)) {
     if (match.index < cursor) continue
-    if (!ignored) append({ type: 'text', attrs: { content: decode(input.slice(cursor, match.index)) } })
+    if (!ignored) append({ type: 'text', attrs: { content: decodeEntities(input.slice(cursor, match.index)) } })
     if (match[0] === '<!--') {
       const close = input.indexOf('-->', match.index + 4)
       if (close < 0) { discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length); return root }
@@ -96,6 +105,9 @@ function parseElements(source: string, discard?: Discard): Element[] {
         const frame = stack[index]
         if (stack[index + 1]) discard?.(stack[index + 1].start, match.index)
         stack.length = index
+        if (message && !stack.length && type === 'message' && !Object.keys(frame.attrs).length) {
+          message({ start: frame.start, contentStart: frame.contentStart, contentEnd: match.index, end: cursor })
+        }
         append(finish(frame))
       } else discard?.(match.index, cursor)
       continue
@@ -107,7 +119,7 @@ function parseElements(source: string, discard?: Discard): Element[] {
     attribute.lastIndex = 0
     for (let field; (field = attribute.exec(sourceAttrs));) {
       attrs[field[1]] = field[2] === undefined && field[3] === undefined && field[4] === undefined
-        ? true : decode(field[2] ?? field[3] ?? field[4])
+        ? true : decodeEntities(field[2] ?? field[3] ?? field[4])
       offset = attribute.lastIndex
     }
     if (!supported.has(type) || offset !== sourceAttrs.length) {
@@ -115,12 +127,15 @@ function parseElements(source: string, discard?: Discard): Element[] {
       else discard?.(match.index, cursor)
       continue
     }
-    const frame = { start: match.index, type, attrs: { ...attrs }, children: [] }
+    const frame = { start: match.index, contentStart: cursor, type, attrs: { ...attrs }, children: [] }
+    if (empty && message && !stack.length && type === 'message' && !Object.keys(attrs).length) {
+      message({ start: frame.start, contentStart: cursor, contentEnd: cursor, end: cursor })
+    }
     if (empty || type === 'br') append(finish(frame))
     else stack.push(frame)
   }
 
   if (stack.length || ignored) discard?.(stack[0]?.start ?? ignored.start, input.length)
-  if (!ignored) append({ type: 'text', attrs: { content: decode(input.slice(cursor)) } })
+  if (!ignored) append({ type: 'text', attrs: { content: decodeEntities(input.slice(cursor)) } })
   return root
 }

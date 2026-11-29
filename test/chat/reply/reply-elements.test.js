@@ -37,3 +37,26 @@ test('只有 <file> 的回复不算沉默', () => {
 test('itemsToLine 把文件条目写成可读文本', () => {
   assert.equal(itemsToLine([{ kind: 'file', value: '/tmp/a.zip', name: 'a.zip' }]), '[文件] a.zip')
 })
+
+test('Satori message 元素各发一条，显式换行属于本条，空元素只作边界', () => {
+  const raw = '前文<message/><message>第一行<br/>第二行 &amp; 朋友</message>\n<message></message><message>另一条</message>'
+  assert.deepEqual(kinds(parseReply(raw)), [['text', '前文'], ['text', '第一行\n第二行 & 朋友'], ['text', '另一条']])
+})
+
+test('保留显式消息里的普通竖线、转义后的标签和代码示例', () => {
+  assert.deepEqual(kinds(parseReply('<message><text>我</text><b>知道</b>了</message>')), [['text', '我知道了']])
+  assert.deepEqual(kinds(parseReply('<message>A ||| B 和 &lt;message&gt;</message>')), [['text', 'A ||| B 和 <message>']])
+  assert.deepEqual(kinds(parseReply('`<message>例子</message>`|||真的')), [['text', '<message>例子</message>'], ['text', '真的']])
+})
+
+test('Satori 的引用、提及和图片进入已有的发送链路', () => {
+  const r = parseReply('<message><quote id="abc-12"/><at id="alice"/> 你好</message><message><img src="https://example.org/x.png"/></message>')
+  assert.deepEqual(r.items, [{kind:'text', value:'<at:alice> 你好', replyTo:'id:abc-12'}, {kind:'image', value:'https://example.org/x.png'}])
+  assert.deepEqual(kinds(parseReply('<message><sticker name="开心"/></message>')), [['sticker', '开心']])
+})
+
+test('显式的多条消息保持边界；指定语音时不朗读消息外壳', () => {
+  const six = Array.from({length:6}, (_, i) => '<message>第' + i + '条</message>').join('')
+  assert.equal(parseReply(six).items.length, 6)
+  assert.deepEqual(kinds(parseReply('<message>晚安</message>', {voice:true})), [['voice', '晚安']])
+})

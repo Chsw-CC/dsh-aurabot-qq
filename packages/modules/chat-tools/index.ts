@@ -192,7 +192,7 @@ export function apply(ctx, config) {
     if (level === 'full' || chat.kind === 'group') tools.push(defineTool({
       name: 'send_message',
       description: '主动给同一账号下的另一个私聊或群发一条消息（不是回复当前聊天时用）。主人让你去别的聊天说几句时用。target 写 private:用户ID 或 group:群ID；只能发给白名单里的人和群。',
-      properties: { target: str('private:用户ID 或 group:群ID'), text: str('要发的话；voice=true 时只填要念的正文，不写标签或 |||。普通消息仍支持 |||、<voice>…</voice>、<sticker:名字>'), voice: bool('目标聊天要语音时填 true；省略或 false 保留原有标签和语音设置。只控制这次发送，不改变当前聊天回复；以回执确认实际发送类型') },
+      properties: { target: str('private:用户ID 或 group:群ID'), text: str('要发的话；voice=true 时只填要念的正文，不写标签。普通消息每条用 <message>…</message> 包裹，支持<voice>…</voice>、<sticker name="名字"/>'), voice: bool('目标聊天要语音时填 true；省略或 false 保留原有标签和语音设置。只控制这次发送，不改变当前聊天回复；以回执确认实际发送类型') },
       required: ['target', 'text'],
       execute: async ({ target: to, text, voice }) => {
         if (chat.kind === 'group' && !ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人开口时才能往别的聊天发，这一轮不是。' }
@@ -202,7 +202,7 @@ export function apply(ctx, config) {
         if (chatId === chat.chatId) return { ok: false, message: '这就是当前聊天，直接回话就行，别用这个工具' }
         if (voice !== undefined && typeof voice !== 'boolean') return { ok: false, message: 'voice 要填 true 或 false；还没有发送。' }
         const body = String(text || '')
-        if (voice === true && (/<\/?(?:voice|sticker|reply|at|poke|face)\b/i.test(body) || body.includes('|||'))) return { ok: false, message: 'voice=true 时 text 只填要念的正文，不写标签或 |||；请修改后再试，还没有发送。' }
+        if (voice === true && (/<\/?(?:message|voice|sticker|reply|at|poke|face)\b/i.test(body) || body.includes('|||'))) return { ok: false, message: 'voice=true 时 text 只填要念的正文，不写标签或分隔符；请修改后再试，还没有发送。' }
         if (hasInvalidVoiceMarkup(body)) return { ok: false, message: '语音标签没有正确配对，还没有发送。请改用 voice=true 并在 text 中只填正文，或修正为 <voice>正文</voice> 后再试。' }
         let r
         try { r = await hub.deliver(chatId, body, voice === true ? { voice: true } : {}) }
@@ -219,7 +219,7 @@ export function apply(ctx, config) {
         if (!sentTypes.length) return { ok: false, message: '没有确认发出的消息；可能被拦下、处于调试模式或总开关关闭，不能说已发送。' }
         const expectedVoice = voice === true || /<voice>/.test(body)
         const fallback = expectedVoice && !sentTypes.includes('voice') ? '本次没有发出语音；若已发文字，不要称为语音成功。' : ''
-        const mentions = r.missedAt?.length ? `但 ${r.missedAt.map((n) => '@' + n).join('、')} 没对上群里的人，只是文字、对方收不到提醒；真 @ 需要 <at:用户ID>。` : ''
+        const mentions = r.missedAt?.length ? `但 ${r.missedAt.map((n) => '@' + n).join('、')} 没对上群里的人，只是文字、对方收不到提醒；真 @ 需要 <at id="用户ID"/>。` : ''
         return { ok: true, sentTypes, queuedTypes, message: sent + fallback + mentions }
       },
     }))

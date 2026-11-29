@@ -3,12 +3,26 @@ import { boundPersona } from '../../../src/persona/bindings.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { createHash } from 'node:crypto'
 import { acknowledged } from '../../../src/core/bot/send-events.ts'
+import { MESSAGE_FORMAT, splitReplyMessages } from '../../../src/chat/reply/format/messages.ts'
+import { fromSatori } from '../../../src/core/message/satori/satori.ts'
+import type { Element } from '../../../src/core/message/element/element.ts'
 import { h } from '../../../src/core/message/element/element.ts'
 import { targetKey, type Target } from '../../../src/core/pipeline/target.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { ConversationLine } from '../../../src/core/store/conversations.ts'
 import type { RoomTimeline, RoomMemory, PersonaService } from '../../../src/types/plugin/services.ts'
+
+function spokenText(elements: Element[]): string {
+  return elements.map(el => {
+    if (el.type === 'text') return String(el.attrs.content)
+    if (el.type === 'br') return '\n'
+    if (['p', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'code', 'sup', 'sub', 'a'].includes(el.type)) {
+      return spokenText(el.children ?? []) + (el.type === 'p' ? '\n' : '')
+    }
+    return ''
+  }).join('')
+}
 
 export interface OwnerChannel {
   target: Target
@@ -43,13 +57,19 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
     const card = persona()
     const state = snapshot()
     if (state.busy) return
-    const valid = () => {
+    const latestUser = (rows: ConversationLine[]) => rows.findLast(row => row.role === 'user')
+    const valid = (continuing = false) => {
       if (!available() || source !== timeline() || persona().id !== card.id) return false
       const now = snapshot()
-      return !now.busy && now.revision === state.revision
+      if (now.busy) return false
+      if (now.revision === state.revision) return true
+      if (!continuing) return false
+      // This batch's own delivery receipts advance the timeline. A new user turn still invalidates it.
+      const before = latestUser(state.messages), after = latestUser(now.messages)
+      return before?.at === after?.at && before?.text === after?.text && before?.speaker === after?.speaker
     }
-    const generate = () => ctx.llm.generate({
-      system: [card.body, '你正在' + target.platform + '的主人私聊中准备主动发言。聊天记录供参考。'].filter(Boolean).join('\n'),
+    const generate = (publish: boolean) => ctx.llm.generate({
+      system: [card.body, '你正在' + target.platform + '的主人私聊中准备主动发言。聊天记录供参考。', publish && MESSAGE_FORMAT].filter(Boolean).join('\n'),
       text: JSON.stringify({ history: state.messages, instruction: prompt }), maxTokens: 900,
     })
     return { valid, generate, card }
@@ -66,12 +86,12 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
     recent: () => snapshot().messages,
     async generate(prompt) {
       draft = prepare(prompt)
-      return draft ? draft.generate() : ''
+      return draft ? draft.generate(true) : ''
     },
     async review(prompt) {
       const turn = prepare(prompt)
       if (!turn) return ''
-      const answer = await turn.generate()
+      const answer = await turn.generate(false)
       return turn.valid() ? answer : ''
     },
     async send(text) {
@@ -81,11 +101,26 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
       const { card } = expected
       const account = ctx.bots.get(target.botId, target.platform)
       if (!account || account.selfId !== self) return false
-      const receipt = await account.sendPrivateMessage(target.id, h.text(text), { proactive: true, proactiveCause: 'purpose' })
-      if (!acknowledged(receipt)) return false
-      if (active() && ctx.get<RoomTimeline>('room-timeline')?.enabled()) timeline().record(target, self, card.id,
-        { role: 'assistant', speaker: card.name, text, at: Date.now() })
-      return true
+      let sent = false
+      const source = timeline()
+      for (const { body, framed } of splitReplyMessages(text)) {
+        // 主动私聊只发送文字与换行，草稿里的资源引用不会触发上传。
+        const content = framed ? spokenText(fromSatori(body)).trim() : body
+        if (!content) continue
+        if (!expected.valid(sent)) return false
+        const before = source.read(target, self, card.id)
+        const receipt = await account.sendPrivateMessage(target.id, h.text(content), { proactive: true, proactiveCause: 'purpose' })
+        if (!acknowledged(receipt)) return false
+        sent = true
+        if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
+          const after = source.read(target, self, card.id)
+          const last = after.messages.at(-1)
+          if (before.revision === after.revision || last?.role !== 'assistant' || last.text !== content) {
+            source.record(target, self, card.id, { role: 'assistant', speaker: card.name, text: content, at: Date.now() })
+          }
+        }
+      }
+      return sent
     },
   }
 }

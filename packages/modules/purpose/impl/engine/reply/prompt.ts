@@ -1,5 +1,6 @@
 // 提示词与回执：怎么让她说、说完怎么读回执、待办与摘要。
 
+import { MESSAGE_FORMAT } from '../../../../../../src/chat/reply/format/messages.ts'
 import { DEFAULT_EMOTIONS, emotionLabels, emotionProfiles, profileOf, resolveEmotion } from '../../../../../../src/persona/emotions.ts'
 import { PURPOSE_STATE_VERSION, FOLLOW_UP_WEIGHT, DEFAULT_PURPOSE_CONFIG, MINUTE, HOUR, DAY, isPlainObject, clampInt, clip, redactNumbers } from '../state/types.ts'
 import type { NormalizePurposeConfigOptions, EnsurePurposeScheduleOptions, BestReplyHourShiftOptions, BestReplyWeekdayShiftOptions, PlanNextFireOptions, EvaluatePurposeTickOptions, MarkPurposeDeliveredOptions, MarkPurposeSkipOptions, ApplyPurposeOutcomeOptions, PrunePurposeStateOptions, CollectMaterialsOptions, DeriveDrivesOptions, AppraiseMaterialOptions, SatisfyDrivesOptions, NormalizeMoodsOptions, DeriveMoodsOptions, AnalyzeEventOptions, MakeGoalOptions, HypothesesForEventOptions, MergeGoalOptions, PersonaGoalSpecOptions, FormGoalHypothesesOptions, ActionForNeedOptions, IntentForNeedOptions, MinePurposeSeedsOptions, AddOptions, SelectPurposeOptions, BuildPurposePromptOptions, ParseFeelingsOptions, AddPendingPurposeOptions, SummarizePurposeStateOptions } from '../state/types.ts'
@@ -200,7 +201,7 @@ export function buildPurposePrompt({
   lines.push('   - 关心：问一件具体的事，别查户口；');
   lines.push('   - 不要每句都提问；不要复述素材原文；不要透露其他人的账号或群号；群友的私事只说事不说人。');
   lines.push('3) 像突然想起来一样自然。不要写「定时 / 机制 / 任务 / 我刚醒 / 系统提示」，也不要说「我刚看到你的消息」（根本没有消息）。');
-  lines.push('4) 直接输出要发的话，系统会投递到指定私聊。');
+  lines.push('4) ' + MESSAGE_FORMAT + ' 主动私聊只发文字。');
   lines.push('5) 发完在回合最后另起一段写「内部备忘」——这段只供内部使用，千万别写进 message：');
   lines.push('【目的】一句话说清你这次想做什么');
   lines.push('【需求】玩 / 学 / 装 / 陪 / 关心 / 分享 / 自我 / 创作 / 体验');

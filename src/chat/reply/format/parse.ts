@@ -1,5 +1,7 @@
 // 解析一轮回复：拆气泡、认语音/表情/戳一戳/引用，并给出「她说过的话」的一行文本。
 
+import { splitReplyMessages } from './messages.ts'
+import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
 import { SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
 
 /** 模型偶尔把协议标签写成中文参数语法（<参数 name="sticker">名字<参数>）；转成可解析标签。 */
@@ -24,7 +26,8 @@ export function parseReply(text, options) {
   if (isSilence(raw)) return { silent: true, items: [] }
   // 工具显式指定语音：仍经过同一份清洗，但正文不再当作媒体/气泡指令解析。
   if (options?.voice === true) {
-    const value = stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
+    const speech = /<message\b/i.test(raw) ? splitReplyMessages(raw).map(({ body, framed }) => framed ? decodeEntities(body) : body).join('\n') : raw
+    const value = stripSilenceMarks(stripMarkdown(tidyPunctuation(speech)))
     return { silent: !value, items: value ? [{ kind: 'voice', value }] : [] }
   }
   const items = []
@@ -35,23 +38,41 @@ export function parseReply(text, options) {
       replyTo = ''
     }
   }
-  // 连续多写的竖线仍是同一个分隔符，避免 |||| 拆完残留一条 | 消息。
-  for (const bubble of raw.split(/\|{3,}/)) {
-    const part = bubble.trim()
-    if (!part) continue
+  const bubbles = splitReplyMessages(raw)
+  for (const { body, framed } of bubbles) {
+    // Keep adapter-specific lookups (member IDs, sticker library, platform faces) in the existing delivery path.
+    const protectedCode = codeRanges(body)
+    // Text-only delivery flattens inline styling without introducing another message.
+    const inline = framed ? body.replace(/<\/?(?:text|b|strong|i|em|u|ins|s|del|sup|sub|p)\s*>/gi, (tag, offset) =>
+      insideCode(protectedCode, offset, offset + tag.length) ? tag : /^<\/p/i.test(tag) ? '\n' : '') : body
+    const inlineCode = inline === body ? protectedCode : codeRanges(inline)
+    const part = inline.replace(/<(at|face|sticker)\s+(id|name)\s*=\s*(["'])([^"'<>]+)\3\s*\/>/gi,
+      (tag, type, attribute, _quote, arg, offset) => {
+        if (insideCode(inlineCode, offset, offset + tag.length) || attribute !== (type === 'at' ? 'id' : 'name')) return tag
+        return '<' + type + ':' + arg + '>'
+      })
+    const partCode = part === inline ? inlineCode : codeRanges(part)
     // 依次切出 poke / reply / voice / sticker / markdown 图片，其余是文字
-    const re = /<poke(?:\s+id\s*=\s*["']\d+["'])?\s*\/?>|<\/poke\s*>|<reply:\s*(\d+)\s*>|<voice>([\s\S]*?)<\/voice>|<sticker:([^>]+?)>(?:\s*<\/sticker>)?|!\[[^\]]*\]\(\s*([^)\s]+)\s*\)|\[表情[:：]\s*([^\]\n]+?)\s*\]|<text>([\s\S]*?)<\/text>|<file(?:\s+name\s*=\s*["']([^"']*)["'])?>([\s\S]*?)<\/file>|<quote\s+id\s*=\s*["'](-?\d+)["']\s*\/>/g
+    const re = /<poke(?:\s+id\s*=\s*["']\d+["'])?\s*\/?>|<\/poke\s*>|<reply:\s*(\d+)\s*>|<voice>([\s\S]*?)<\/voice>|<sticker:([^>]+?)>(?:\s*<\/sticker>)?|!\[[^\]]*\]\(\s*([^)\s]+)\s*\)|\[表情[:：]\s*([^\]\n]+?)\s*\]|<text>([\s\S]*?)<\/text>|<file(?:\s+name\s*=\s*["']([^"']*)["'])?>([\s\S]*?)<\/file>|<quote\s+id\s*=\s*["']([^"'<>]+)["']\s*\/>|<(img|file)\s+(?:[^'"<>]|"[^"]*"|'[^']*')*\/>/g
     let last = 0
     let m
     while ((m = re.exec(part)) !== null) {
+      if (insideCode(partCode, m.index, re.lastIndex)) continue
       let from = items.length
-      pushText(items, part.slice(last, m.index))
+      pushText(items, part.slice(last, m.index), framed)
       attach(from)
       from = items.length
       if (m[0].startsWith('<poke')) {
         if (!items.some((i) => i.kind === 'poke')) items.push({ kind: 'poke', value: /["'](\d+)["']/.exec(m[0])?.[1] ?? '' })
+      } else if (m[10] !== undefined) {
+        const el = parse(m[0])[0]
+        const url = String(el?.attrs.url ?? '')
+        if (url) {
+          if (m[10] === 'img') items.push({ kind: 'image', value: url })
+          else items.push({ kind: 'file', value: url, name: String(el.attrs.title ?? el.attrs.name ?? '') })
+        }
       } else if (m[9] !== undefined) {
-        replyTo = 'id:' + m[9]
+        replyTo = 'id:' + decodeEntities(m[9])
       } else if (m[1] !== undefined) {
         replyTo = m[1]
       } else if (m[2] !== undefined) {
@@ -68,7 +89,7 @@ export function parseReply(text, options) {
         if (v) items.push({ kind: 'sticker', value: v })
       } else if (m[6] !== undefined) {
         // <text> 只是「这段是文字」的显式写法，里面照常拆行。
-        pushText(items, m[6])
+        pushText(items, m[6], framed)
       } else if (m[8] !== undefined) {
         const file = m[8].trim()
         if (file) items.push({ kind: 'file', value: file, name: (m[7] || '').trim() })
@@ -77,7 +98,7 @@ export function parseReply(text, options) {
       last = re.lastIndex
     }
     const from = items.length
-    pushText(items, part.slice(last))
+    pushText(items, part.slice(last), framed)
     attach(from)
   }
   // 一轮最多引用一次，多的去掉（大多数时候正常发就好）
@@ -88,7 +109,7 @@ export function parseReply(text, options) {
     quoted = true
   }
   if (items.length === 0) return { silent: true, items: [] }
-  return { silent: false, items: capBubbles(items) }
+  return { silent: false, items: bubbles.some(bubble => bubble.framed) ? items : capBubbles(items) }
 }
 
 const MAX_BUBBLES = 5
@@ -155,13 +176,13 @@ export function itemsToLine(items, resolveSticker: (value?: unknown) => any = ()
     .join(' ')
 }
 
-function pushText(items, s) {
+function pushText(items, s, framed: boolean) {
   // 写坏的引用标签、落单的 <text> 直接去掉；混在正文里的沉默标记也全部剥掉，整行只剩标记时按沉默跳过。
   const raw = String(s || '').replace(/<\/?reply[^>]*>/g, '').replace(/<\/?text\s*>/gi, '')
   const t = stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
   if (!t || isSilence(t)) return
   // 代码块在 stripMarkdown 之后围栏就没了，必须在原文里先判断，整段保留不拆行。
-  const lines = /```|~~~/.test(raw) ? [t] : splitLines(t)
+  const lines = framed ? [decodeEntities(t)] : /```|~~~/.test(raw) ? [t] : splitLines(t)
   for (const line of lines) if (!isSilence(line)) items.push({ kind: 'text', value: line })
 }
 
