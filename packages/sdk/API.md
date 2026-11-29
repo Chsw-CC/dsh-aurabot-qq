@@ -59,13 +59,29 @@ ctx.command('weather <city:text>')
   .authority(1)
   .action(async ({ session }, city) => session.send(await lookup(city)))
 
-ctx.tool((where) => ({
-  name: 'weather',
-  description: '查询城市天气',
-  properties: { city: { type: 'string' } },
-  required: ['city'],
-  execute: ({ city }) => lookup(city),
-}))
+```
+
+固定的 AI 工具可以在插件入口用 Schema 声明参数，缺省值和必填校验都在执行前生效。
+
+```ts
+import { defineTool, Schema, type Context } from '@aurabot/plugin-api'
+
+export const name = 'weather'
+export const inject = ['tools']
+
+export function apply(ctx: Context) {
+  ctx.tools.define(defineTool({
+    name: 'weather_forecast',
+    description: '查询城市未来几天的天气',
+    args: Schema.object({ city: Schema.string().required(), days: Schema.number().default(3) }),
+    async run({ city, days }) {
+      const url = new URL('https://weather.example/v1')
+      url.search = new URLSearchParams({ city, days: String(days) }).toString()
+      const response = await fetch(url, { signal: ctx.signal })
+      return response.text()
+    },
+  }))
+}
 ```
 
 指令前缀来自全局配置 `prefix`（默认 `[null, '/']`，不带前缀和带 `/` 都认）。`ctx.commands(session?)` 列出已注册指令；传入会话时只列它有权用的。`session.authority` 是当前等级，5 级用户可以用 `session.authorize(userId, level)` 在当前 Bot 内授权。
@@ -92,6 +108,7 @@ ctx.tool((where) => ({
 | `ctx.setInterval / setTimeout / effect` | 定时器与清理函数，随卸载回收 |
 | `ctx.middleware(fn, options?)` | 入站中间件 |
 | `ctx.command(signature)` / `ctx.commands(session?)` | 注册 / 列出指令 |
+| `ctx.tools.define(defineTool({ name, description, args, run }))` | 声明固定工具，停用插件时自动撤销 |
 | `ctx.tool(spec \| (where) => spec[])` | 给模型调用的工具 |
 | `ctx.prompt(fn)` / `ctx.rule(fn)` | 每轮追加上下文 / 系统提示规则 |
 | `ctx.think(bot, session.target, prompt, options?)` / `await ctx.thinkCooldown(bot, session.target, key?)` | 以人格跑一轮后台会话，返回正文；退避期给出 `retryAt` |
@@ -256,7 +273,7 @@ export async function apply(ctx, config) {
 - 保存即热重载（监听整个插件文件夹）。
 - 日志在 `<数据目录>/data/logs/`。
 
-交互式指令可调用 `await session.prompt(30000, { signal })` 等待同一机器人、会话、发送者的下一条文字。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
+交互式指令可调用 `await session.prompt(30000)` 等待同一机器人、会话、发送者的下一条文字。传入 `{ question: "请发送动图", elements: true }` 可先登记等待，再发送提示并取得原始消息元素，交给 `h.select(reply, "image")` 选图。`ctx.ffmpeg.run` 启动的进程也会在调用方或 FFmpeg 插件停用时取消。指令和中间件的等待会随插件实例停用或重载而结束。需要中断插件发起的下载或子进程时，将框架提供的 `ctx.signal` 传给对应 API。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
 
 ### 浏览器服务
 

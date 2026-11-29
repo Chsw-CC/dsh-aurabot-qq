@@ -1,3 +1,4 @@
+import { withCommandLifetime } from '../../pipeline/prompt.ts'
 import { listMembership } from '../../../chat/inbound/filter/global-access.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
 import { acknowledged, knownChannel, withSendTarget } from '../../bot/send-events.ts'
@@ -41,6 +42,7 @@ export type {
 
 /** 内核内部的注册器；插件作者看不到这个对象，只看到它投出来的 ctx。 */
 interface KernelApi {
+  signal?: AbortSignal
   legacySend?: boolean
   assertActive?: () => void
   id: string
@@ -90,6 +92,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   const value = (key: string, v: unknown) => Object.defineProperty(ctx, key, { enumerable: true, configurable: true, writable: true, value: v })
   const getter = (key: string, get: () => unknown) => Object.defineProperty(ctx, key, { enumerable: true, configurable: true, get })
 
+  value('signal', api.signal)
   value('id', api.id)
   value('instanceId', api.instanceId ?? api.id)
   value('version', api.version)
@@ -168,12 +171,29 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   getter('sing', () => services?.get('sing') ?? null)
   getter('database', () => services?.get('database') ?? null)
   getter('puppeteer', () => services?.get('puppeteer') ?? null)
-  getter('ffmpeg', () => services?.get('ffmpeg') ?? null)
+  const ffmpegClients = new WeakMap<NonNullable<PluginContext['ffmpeg']>, NonNullable<PluginContext['ffmpeg']>>()
+  getter('ffmpeg', () => {
+    const service = services?.get<NonNullable<PluginContext['ffmpeg']>>('ffmpeg')
+    if (!service || !api.signal) return service ?? null
+    let client = ffmpegClients.get(service)
+    if (!client) {
+      const lifetime = api.signal
+      client = {
+        path: () => service.path(),
+        run: (args, options = {}) => service.run(args, {
+          ...options, signal: options.signal ? AbortSignal.any([options.signal, lifetime]) : lifetime,
+        }),
+      }
+      ffmpegClients.set(service, client)
+    }
+    return client
+  })
   value('defineTool', (spec: any) => api.defineTool(spec))
   value('prompt', (fn: any) => api.context(fn))
   value('rule', (fn: any) => api.rule(fn))
 
   value('proactive', api.proactive)
+  value('background', { think: api.think, cooldown: api.thinkCooldown })
   value('ask', (options: any) => api.ask(options))
   value('think', (prompt: string, options?: ThinkOptions) => api.think(prompt, options).then((out: unknown) => String(out ?? '')))
   value('thinkCooldown', (key?: string) => api.thinkCooldown(key))
@@ -230,7 +250,8 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   const pipeline = extras.pipeline
   value('middleware', (fn: Middleware, options?: MiddlewareOptions) => {
     if (!pipeline) return () => {}
-    const off = pipeline.use(fn, options)
+    const off = pipeline.use((session, next) => withCommandLifetime(api.signal, () =>
+      fn(session, () => withCommandLifetime(undefined, next))), options)
     api.onDispose(off)
     return off
   })
@@ -238,7 +259,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     if (!pipeline) return () => {}
     if (api.settings().registerCommands === false) return () => {}
     const parsed = parseSignature(signature)
-    const off = pipeline.command(parsed.name, handler as any, { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId })
+    const off = pipeline.command(parsed.name, (...args) => withCommandLifetime(api.signal, () => handler(...args)) as any, { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId })
     api.onDispose(off)
     return off
   }
@@ -282,6 +303,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
 
   value('commands', (session?: unknown) => pipeline?.list?.(session as any) ?? [])
 
+  getter('tools', () => services?.get<typeof import('../tool-definition.ts').toolService>('tools')?.forPlugin(api.tool))
   value('tool', (builder: unknown, names?: readonly string[]) => api.tool(builder, names))
 
   const registerRoute = (

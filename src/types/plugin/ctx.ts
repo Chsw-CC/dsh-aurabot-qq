@@ -328,6 +328,9 @@ export interface FfmpegService {
 }
 
 export interface PluginContext extends ScopeFactory {
+  readonly background: { think(prompt: string, options?: ThinkOptions): Promise<string>; cooldown(key?: string): { retryAt: number; message?: string } | null }
+  readonly signal: AbortSignal
+  tools: { define(tool: { name: string; execute: Function }): () => void }
   readonly puppeteer: {
     executablePath(): string
     launch(options?: import('puppeteer-core').LaunchOptions): Promise<import('puppeteer-core').Browser>

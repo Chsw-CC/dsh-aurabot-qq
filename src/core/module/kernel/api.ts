@@ -165,6 +165,7 @@ export function createApi(deps: ApiDeps) {
       return home = root
     }
     const api = {
+      signal: rec.lifetime.signal,
       assertActive: writable('插件接口', () => {}),
       id,
       instanceId: rec.key,

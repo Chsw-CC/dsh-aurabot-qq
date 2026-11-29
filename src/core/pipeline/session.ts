@@ -10,7 +10,7 @@ import type { Target, TargetType } from '../../types/core/target.ts'
 import { acknowledged, sentIds, observeChannel, withSendSession } from '../bot/send-events.ts'
 import { targetOfBot } from '../bot/index.ts'
 import type { InboundMessage } from '../../types/adapter/adapter.ts'
-import { waitForMessage } from './prompt.ts'
+import { assertCommandActive, waitForMessage } from './prompt.ts'
 import { h, isElement, normalize, toText } from '../message/element/element.ts'
 
 export type { SessionInit, SessionLike } from '../../types/core/session.ts'
@@ -125,6 +125,7 @@ export class Session implements SessionLike {
 
   /** 发回当前会话（群发群、私聊发私聊）。可以多次调用，每次都是一条独立消息。 */
   async send(content: unknown, options?: SendOptions): Promise<string[]> {
+    assertCommandActive()
     this.sentCount += 1
     const reply = replyContent(content, this.userId)
     const result = await withSendSession(this, () => this.type === 'private'
@@ -136,6 +137,7 @@ export class Session implements SessionLike {
 
   /** 主动私聊指定用户，和当前会话在哪儿无关。 */
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown> {
+    assertCommandActive()
     this.sentCount += 1
     const result = await this.bot.sendPrivateMessage(userId, content, options)
     if (acknowledged(result)) this.rememberSent(content)
@@ -144,6 +146,7 @@ export class Session implements SessionLike {
 
   /** 主动发到指定频道。 */
   async sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown> {
+    assertCommandActive()
     this.sentCount += 1
     const result = await this.bot.sendMessage(channelId, content, options)
     if (acknowledged(result)) this.rememberSent(content)
@@ -167,9 +170,18 @@ export class Session implements SessionLike {
     return waitForMessage(this.pipeline, this, timeoutMs, options)
   }
 
-  async prompt(timeoutMs = 30000, options: { signal?: AbortSignal } = {}) {
-    const reply = await this.promptMessage(timeoutMs, options)
-    return reply?.content ?? null
+  prompt(timeoutMs: number, options: { elements: true; signal?: AbortSignal; question?: string }): Promise<SessionLike['elements'] | null>
+  prompt(timeoutMs?: number, options?: { signal?: AbortSignal; question?: string }): Promise<string | null>
+  async prompt(timeoutMs = 30000, options: { elements?: boolean; signal?: AbortSignal; question?: string } = {}) {
+    const cancelSend = options.question === undefined ? undefined : new AbortController()
+    const signal = cancelSend && options.signal ? AbortSignal.any([options.signal, cancelSend.signal]) : cancelSend?.signal ?? options.signal
+    const pending = this.promptMessage(timeoutMs, { signal })
+    if (options.question !== undefined) {
+      try { await this.send(options.question) }
+      catch (error) { cancelSend.abort(); throw error }
+    }
+    const reply = await pending
+    return options.elements ? reply?.elements ?? null : reply?.content ?? null
   }
 
   async execute(text: string): Promise<PipelineResult> {

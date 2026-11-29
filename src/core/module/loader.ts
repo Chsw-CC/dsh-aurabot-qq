@@ -60,6 +60,7 @@ export interface ModuleRecord {
   /** 用户模块的文件夹。 */
   dir?: string
   /** 停止过程中：启动流程看到就别再往下走。 */
+  lifetime: AbortController
   stopped?: boolean
   /** 正在清理：清理过程中重复触发要跳过。 */
   cleaning?: boolean

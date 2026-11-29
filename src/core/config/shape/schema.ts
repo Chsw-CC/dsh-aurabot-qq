@@ -233,6 +233,24 @@ export class SchemaNode<T = unknown> {
     }
   }
 
+  toJSONSchema(): Record<string, any> {
+    const schema: Record<string, any> = {}
+    if (this.kind === 'union') schema.enum = this.memberValues()
+    else schema.type = this.intOnly ? 'integer' : this.kind
+    if (this.kind === 'object') {
+      const fields = Object.entries(this.shape || {})
+      schema.properties = Object.fromEntries(fields.map(([name, node]) => [name, node.toJSONSchema()]))
+      schema.required = fields.filter(([, node]) => node.isRequired && !node.hasDefault).map(([name]) => name)
+      schema.additionalProperties = false
+    }
+    if (this.item) schema.items = this.item.toJSONSchema()
+    if (this.desc) schema.description = this.desc
+    if (this.hasDefault) schema.default = this.fallback
+    if (this.lower !== undefined) schema.minimum = this.lower
+    if (this.upper !== undefined) schema.maximum = this.upper
+    return schema
+  }
+
   /** 面板表单：object 展开成字段数组 */
   toSettings(prefix = ''): SettingsField[] {
     if (this.kind !== 'object' || !this.shape) return []

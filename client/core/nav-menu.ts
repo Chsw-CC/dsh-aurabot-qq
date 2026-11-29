@@ -1,3 +1,4 @@
+import { pluginPageUrl } from './ui/page-url.ts'
 import React, { useEffect, useRef, useState } from './ui/react.ts'
 import { h } from './ui/ui.ts'
 
@@ -74,7 +75,7 @@ export function useNavMenu({ select, rename, add, remove, toast }) {
       renameButton,
       action('在新标签页中打开', () => {
         const consoleTab = !menu.tab.page || menu.tab.page.path === '/sandbox'
-        const url = new URL(consoleTab ? location.href : menu.tab.page.url, location.href)
+        const url = new URL(consoleTab ? location.href : pluginPageUrl(menu.tab.page.url), location.href)
         if (consoleTab) url.searchParams.set('aurabotTab', menu.tab.id)
         if (['http:', 'https:'].includes(url.protocol)) window.open(url.href, '_blank', 'noopener,noreferrer')
       }),

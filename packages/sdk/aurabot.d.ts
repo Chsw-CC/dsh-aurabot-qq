@@ -196,7 +196,8 @@ export interface Session {
    * 以当前会话身份再发一遍：过指令 / 中间件 / 模型三段，该发出去的真发。
    * 等价于「用户又发了这句话」，不是本地空跑。递归深度限 1。
    */
-  prompt(timeoutMs?: number, options?: { signal?: AbortSignal }): Promise<string | null>
+  prompt(timeoutMs: number, options: { elements: true; signal?: AbortSignal; question?: string }): Promise<Session['elements'] | null>
+  prompt(timeoutMs?: number, options?: { signal?: AbortSignal; question?: string }): Promise<string | null>
   promptMessage(timeoutMs?: number, options?: { signal?: AbortSignal; accept?: (session: Session) => boolean }): Promise<Session | null>
   execute(text: string): Promise<PipelineResult>
 }
@@ -323,6 +324,8 @@ export interface PageOptions {
   order?: number
   /** 页面分类元数据。控制台在独立页面栏展示已注册的路由。 */
   group?: 'home' | 'self' | 'express' | 'platform' | 'system' | 'market'
+  /** 全局监听设置变更时，由框架重载提供此页面的插件实例。 */
+  followConsoleNetwork?: boolean
   /** 绝对地址（http://…）时直接内嵌它，否则按插件路由前缀拼。 */
   url?: string
 }
@@ -568,7 +571,18 @@ export interface ManagedBrowser {
   close(): Promise<void>
 }
 
+export type Context = Ctx
+
+export declare function defineTool<T>(spec: {
+  name: string
+  description: string
+  args: SchemaField<T>
+  run(args: T): unknown
+}): ToolSpec
+
 export interface Ctx {
+  tools: { define(tool: ToolSpec): () => void }
+  readonly signal: AbortSignal
   readonly instanceId: string
   readonly id: string
   readonly version: string
@@ -663,6 +677,10 @@ export interface Ctx {
 
   ask(options: any): Promise<any>
   /** 以她的人格跑一轮后台会话（不发到聊天），返回正文。 */
+  readonly background: {
+    think(prompt: string, options?: { title?: string; key?: string; timeoutMs?: number; noTools?: boolean; level?: string }): Promise<string>
+    cooldown(key?: string): { retryAt: number; message?: string } | null
+  }
   think(bot: Bot, channel: string | Pick<Target, 'type' | 'id'>, prompt: string, options?: { title?: string; key?: string; timeoutMs?: number; noTools?: boolean; level?: string }): Promise<string>
   /** 后台会话在退避期时返回重试时间，否则 null。 */
   thinkCooldown(bot: Bot, channel: string | Pick<Target, 'type' | 'id'>, key?: string): Promise<{ retryAt: number; message?: string } | null>
@@ -708,6 +726,7 @@ export interface PluginModule<C = any> {
   kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置（适配器默认 true）。 */
   reusable?: boolean
+  inject?: readonly string[]
   reloadOnConfig?: boolean
   config?: unknown
   Config?: unknown
@@ -742,7 +761,7 @@ export interface SchemaFactory {
     percent(): SchemaField<number>
     union<T>(values: readonly T[]): SchemaField<T>
     array<T>(item: SchemaField<T>): SchemaField<T[]>
-    object(shape: Record<string, SchemaField<unknown>>): SchemaField<Record<string, unknown>>
+    object<S extends Record<string, SchemaField<any>>>(shape: S): SchemaField<{ [K in keyof S]: S[K] extends SchemaField<infer T> ? T : never }>
 }
 
 declare global {

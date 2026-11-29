@@ -44,6 +44,7 @@ import { createModuleCatalog } from './catalog.ts'
 import { loadDefinition } from './definition.ts'
 import { createAdapterCatalog } from './adapters.ts'
 import { trackDependencies } from './dependencies.ts'
+import { toolService } from '../tool-definition.ts'
 import { ServiceError, ServiceRegistry } from '../../service/registry.ts'
 
 export function createModules({ ctx, core, getConfig, setConfig, logger, version, builtins, personaMemoryRuntime, deliverModule = undefined, chatLog = undefined, initialServices = {} }) {
@@ -60,6 +61,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const routes = new ModuleRoutes()
   const pages = new Map() // 完整路径 → { id, path, name, icon, order }
   const services = new ServiceRegistry()
+  services.provide('tools', toolService, '@core')
   for (const [name, service] of Object.entries(initialServices)) services.provide(name, service, '@core')
   const events = createModuleEvents(note)
   const {emit, emitAsync, claim, filter, filterSync} = events
@@ -144,6 +146,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const item = {
       id: rec.key,
       moduleId: rec.moduleId,
+      followConsoleNetwork: page.followConsoleNetwork === true,
       path,
       name: String(page.name || path),
       icon: String(page.icon || ''),
@@ -215,6 +218,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       source,
       dir: source === 'builtin' ? def.packageDir || join(BUILTIN_DIR, id) : undefined,
       exports: null,
+      lifetime: new AbortController(),
       offs: [],
       tools: [],
       contexts: [],
@@ -309,6 +313,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     generation++ // 停止或替换也使会话工具缓存失效
     bumpNavigation() // 模块停了/被替换：导航摘要可能变
     rec.stopped = true
+    rec.lifetime.abort()
     routes.removeOwner(key)
     rec.cleaning = true
     try {

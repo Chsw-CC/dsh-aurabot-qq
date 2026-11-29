@@ -14,7 +14,7 @@ import { createModules } from '../../src/core/module/index.ts'
 
 const silent = { info() {}, debug() {}, warn() {}, error() {} }
 
-function fixture(t, ext = {}, builtins = []) {
+function fixture(t, ext = {}, builtins = [], core = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-instances-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -22,7 +22,7 @@ function fixture(t, ext = {}, builtins = []) {
   const warnings = []
   const modules = createModules({
     ctx: {},
-    core: {},
+    core,
     getConfig: () => cfg,
     setConfig: (next) => { cfg = next },
     logger: { child: () => ({ ...silent, warn: (...args) => warnings.push(args.join(' ')) }) },
@@ -402,4 +402,64 @@ test('适配器切换登录账号后独立选择模型', () => {
   const config = { chatModels: { bots: { '["qq","satori","100"]': { provider: 'p', model: 'a' } } } }
   assert.equal(resolveChatModel(config, chat)?.model, 'a')
   assert.equal(resolveChatModel(config, { ...chat, selfId: '101' }), null)
+})
+
+test('重载撤销旧实例的等待并重新注册声明式工具', async t => {
+  const { Pipeline } = await import('../../src/core/pipeline/index.ts')
+  const { Session } = await import('../../src/core/pipeline/session.ts')
+  const pipeline = new Pipeline()
+  const f = fixture(t, {}, [], { pipeline })
+  f.write('weather', `
+    import { defineTool, Schema } from '@aurabot/plugin-api'
+    export const inject = ['tools']
+    export function apply(ctx) {
+      ctx.tools.define(defineTool({
+        name: 'weather_forecast', description: '天气',
+        args: Schema.object({ city: Schema.string().required(), days: Schema.number().default(3) }),
+        run: ({ city, days }) => city + days,
+      }))
+      ctx.command('picture').action(async ({ session }) => {
+        const reply = await session.prompt(60000, { question: '请发图', elements: true })
+        if (reply) await session.send(reply[0].type)
+      })
+    }`)
+  await f.modules.boot()
+  const [tool] = f.modules.buildTools({})
+  assert.deepEqual(tool.parameters.required, ['city'])
+  assert.equal(await tool.execute({ city: '上海' }), '上海3')
+  assert.equal((await tool.execute({})).ok, false)
+
+  const sent = []
+  const bot = { id: 'bot', selfId: 'test', platform: 'sandbox', sendPrivateMessage: async (_, value) => { sent.push(value); return 'ok' } }
+  const message = (content, elements) => new Session({ bot, userId: 'a', channelId: 'a', type: 'private', content, elements, pipeline })
+  await pipeline.dispatch(message('/picture'))
+  assert.deepEqual(sent, ['请发图'])
+  await f.modules.reload('weather')
+  assert.equal(f.modules.buildTools({}).length, 1)
+  await pipeline.dispatch(message('', [{ type: 'image', attrs: { url: 'first' } }]))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent, ['请发图'])
+  await pipeline.dispatch(message('/picture'))
+  await pipeline.dispatch(message('', [{ type: 'image', attrs: { url: 'second' } }]))
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(sent, ['请发图', '请发图', 'image'])
+})
+
+test('停用调用方会取消它的 FFmpeg 任务，保留其他实例的任务', async t => {
+  const jobs = []
+  const service = { path: () => 'ffmpeg', run: (_, { signal }) => {
+    jobs.push(signal)
+    return new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+  } }
+  const provider = { id: 'media-probe', name: 'media-probe', apply(ctx) { ctx.provide('ffmpeg', service) } }
+  const f = fixture(t, {}, [provider])
+  for (const id of ['first-job', 'second-job'])
+    f.write(id, "export const inject = ['ffmpeg']; export function apply(ctx) { void ctx.ffmpeg.run(['-version']) }")
+  await f.modules.boot()
+  assert.equal(jobs.length, 2)
+  await f.modules.reload('first-job')
+  assert.equal(jobs.length, 3)
+  assert.equal(jobs.filter(signal => signal.aborted).length, 1)
+  f.modules.dispose()
+  assert.ok(jobs.every(signal => signal.aborted))
 })
