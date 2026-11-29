@@ -3421,7 +3421,7 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
         // 只在整天处理完且流水未变化时清理；压缩失败或预算不足就留到下次。
         const keepDays = Number(getConfig().memory.keepChatlogDays)
         const expire = keepDays >= 0 && day < dayKey(new Date(Date.now() - keepDays * 86400_000))
-        if (day < today && done === all.length && digest(hub.chatLogOf(day)) === digest(all) && (keepDays === 0 || expire)) {
+        if (!compressionPending && day < today && done === all.length && digest(hub.chatLogOf(day)) === digest(all) && (keepDays === 0 || expire)) {
           const ready = getConfig().memory.gistEnabled === false || await compressChatlog(day, all)
           if (!ready || digest(hub.chatLogOf(day)) !== digest(all) || !deleteLogAndProgress(day)) {
             compressionPending = true

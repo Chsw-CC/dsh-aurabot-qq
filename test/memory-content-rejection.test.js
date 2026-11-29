@@ -110,3 +110,16 @@ test('exhausted gist quota on an older day does not block remaining extraction q
   assert.equal((await m.backlog()).pending, 0)
   assert.equal(s.logs.has(old), true, 'uncompressed old log remains available')
 })
+
+test('a failed old-log compression stops further compression attempts, but not extraction', async t => {
+  const s = setup(t, [row('healthy')], { gistEnabled: true, gistDailyBatches: 6 })
+  const days = [2, 1].map(n => dayKey(new Date(Date.now() - n * 86400000)))
+  for (const d of days) s.logs.set(d, [row('already done')])
+  s.write({ items: [], processed: Object.fromEntries(days.map(d => [d, { offset: 1, end: 1, chats: {} }])) })
+  const m = s.make()
+  await m.consolidate({ includeToday: true })
+  assert.equal(s.calls.length, 1)
+  assert.equal((await m.backlog()).pending, 0)
+  assert.equal(s.state().gistBatches.count, 1, 'one malformed gist must not be retried on every old day')
+  assert.ok(days.every(d => s.logs.has(d)))
+})
