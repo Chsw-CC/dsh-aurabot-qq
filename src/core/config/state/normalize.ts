@@ -1,5 +1,5 @@
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
-import { defaultPatterns } from '../shape/outbound-patterns.ts'
+import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
 import { mediaLimits } from '../../message/media/limits.ts'
 import { ownersOf } from '../owners.ts'
 import { normalizePools } from './key-pool.ts'
@@ -598,6 +598,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     c.owners = ownersOf(c)
   }
   const outbound = c.ext['outbound-filter']
+  if (isObj(outbound) && usesPreviousDefaultPatterns(outbound.patterns)) delete outbound.patterns
   if (isObj(outbound) && Array.isArray(outbound.keywords)) {
     const literals = outbound.keywords.filter((word): word is string => typeof word === 'string' && Boolean(word.trim()))
       .map(word => word.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
