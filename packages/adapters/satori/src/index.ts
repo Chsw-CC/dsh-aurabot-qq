@@ -31,6 +31,7 @@ export interface SatoriAdapterConfig {
   endpoint: string
   token?: string
   selfId?: string
+  loginPlatform?: string
   /**
    * 真实平台名，进 `Target.platform`（discord / telegram / qq……）。
    * 不写就用 `satori`——插件里 `ctx.platform('discord')` 要能对上，所以建议写上。
@@ -280,6 +281,7 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
 
       let selected: SatoriLogin | undefined
       let singleLogin = false
+      let bound = false
       let bot: SatoriBot | null = null
       const client = new SatoriClient({
         endpoint: cfg.endpoint,
@@ -293,33 +295,42 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
         },
         onReady: logins => {
           singleLogin = logins.length === 1
-          const generic = !selected && ['satori', 'koishi', 'sandbox'].includes(cfg.platform || '')
-          const platform = selected?.platform || cfg.platform
+          const generic = !selected && !cfg.loginPlatform && ['satori', 'koishi', 'sandbox'].includes(cfg.platform || '')
+          const platform = selected?.platform || cfg.loginPlatform || cfg.platform
           const selfId = selected?.user?.id || cfg.selfId
-          const matches = logins.filter(login => login.user?.id && (generic || !platform || login.platform === platform || (!selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
-          if (matches.length !== 1 || (matches[0].status != null && matches[0].status !== 1)) {
-            bot.markOffline(matches.length === 1 ? '服务端报告该账号未在线' : matches.length ? '多个登录账号匹配，请填写机器人账号 ID' : '服务端没有匹配的登录账号，请检查平台和账号 ID')
+          const matches = logins.filter(login => login.user?.id && (generic || !platform || login.platform === platform || (!cfg.loginPlatform && !selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))
+          bound = matches.length === 1
+          if (!bound) {
+            bot.markOffline(matches.length ? '存在多个匹配账号，请读取账号并选择要接入的机器人' : '服务端没有匹配的账号，请重新读取账号并选择机器人')
             runtime.statusChanged?.(bot.lastError)
             return
           }
           selected = matches[0]
           client.bindLogin(selected)
           bot.setLogin(selected)
-          bot.markOnline()
-          runtime.statusChanged?.()
+          if (selected.status != null && selected.status !== 1) bot.markOffline('已连接服务端，等待账号上线或收到该账号的消息')
+          else bot.markOnline()
+          runtime.statusChanged?.(bot.lastError || undefined)
         },
         onEvent: (event) => {
           const eventPlatform = event.login?.platform ?? event.platform
           const eventAccount = event.login?.user?.id ?? event.self_id
           if (eventPlatform != null && eventPlatform !== selected?.platform || eventAccount != null && String(eventAccount) !== selected?.user?.id ||
               !singleLogin && (eventPlatform == null || eventAccount == null)) return
-          if (event.type === 'login-updated' || event.type === 'login-removed') {
+          if (!selected) return
+          if (event.type === 'login-added' || event.type === 'login-updated' || event.type === 'login-removed') {
+            bound = event.type !== 'login-removed'
             if (event.type === 'login-updated' && event.login?.status == null) return
             if (event.type === 'login-removed' || event.login?.status !== 1) bot.markOffline('服务端报告该账号离线')
             else bot.markOnline()
             runtime.statusChanged?.(bot.lastError || undefined)
           }
-          if (bot?.status !== 'online') return
+          if (!bound) return
+          if (bot.status !== 'online' && event.type === 'message-created' && eventPlatform === selected.platform && String(eventAccount) === selected.user.id) {
+            bot.markOnline()
+            runtime.statusChanged?.()
+          }
+          if (bot.status !== 'online') return
           if (event.type === 'internal') {
             const inner = event._data as Record<string, unknown> | undefined
             if (inner?.sub_type === 'poke' || /(?:^|[./-])poke$/.test(String(event._type || ''))) {
@@ -335,6 +346,7 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
           runtime.emitEvent?.(event.type, event)
         },
         onDown(reason) {
+          bound = false
           bot?.markOffline(reason)
           runtime.statusChanged?.(reason)
         },
@@ -346,7 +358,7 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
       runtime.signal?.addEventListener('abort', cancel, { once: true })
       try {
         await client.connect()
-        if (bot.status !== 'online') throw new Error(bot.lastError || 'Satori 没有可用的登录账号')
+        if (!bound) throw new Error(bot.lastError || 'Satori 没有可用的登录账号')
       } catch (error) {
         cancel()
         throw error

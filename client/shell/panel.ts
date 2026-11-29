@@ -485,7 +485,7 @@ function AurabotPage() {
     if (result.navigation) setBoot(current => current && current.bootId === result.bootId && result.navigation.navigationRevision >= current.navigationRevision
       ? { ...current, ...result.navigation } : current)
   }
-  const reloadAccounts = async () => { await reload(); await loadConfigDraft() }
+  const reloadAccounts = async () => { bustPanelGet('/panel/config'); await reload(); await loadConfigDraft() }
   const closeGuide = async (completed: boolean) => {
     setGuide('closed')
     if (completed || cfg.setupGuideDismissed) return

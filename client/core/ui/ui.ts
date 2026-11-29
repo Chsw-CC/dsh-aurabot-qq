@@ -71,6 +71,7 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
   const [open, setOpen] = useState(false)
   const [act, setAct] = useState(-1)
   const ref = useRef(null)
+  const pop = useRef(null)
   const listId = useRef(null)
   if (!listId.current) listId.current = 'ab-sel-list-' + (++nextSelectId)
   const cur = options.find((o) => o.value === value)
@@ -80,10 +81,31 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
+  React.useLayoutEffect(() => {
+    if (!open || !pop.current) return
+    const menu = pop.current
+    menu.showPopover()
+    const position = () => {
+      const anchor = ref.current.getBoundingClientRect()
+      const below = innerHeight - anchor.bottom - 10
+      const above = anchor.top - 10
+      const up = below < Math.min(menu.scrollHeight, 260) && above > below
+      Object.assign(menu.style, { width: Math.min(anchor.width, innerWidth - 16) + 'px',
+        maxHeight: Math.max(32, Math.min(300, up ? above : below)) + 'px',
+        left: Math.max(8, Math.min(anchor.left, innerWidth - anchor.width - 8)) + 'px' })
+      menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px'
+    }
+    position()
+    const reposition = (e) => { if (!menu.contains(e.target)) position() }
+    window.addEventListener('scroll', reposition, true)
+    window.addEventListener('resize', position)
+    return () => { window.removeEventListener('scroll', reposition, true); window.removeEventListener('resize', position); menu.hidePopover() }
+  }, [open, options.length])
+  useEffect(() => { if (open) pop.current?.querySelector('.act')?.scrollIntoView({ block: 'nearest' }) }, [act, open])
   const pick = (o) => { onChange(o.value); setOpen(false) }
   const openAt = () => { setOpen(true); setAct(Math.max(0, options.indexOf(cur))) }
   const onKey = (e) => {
-    if (e.key === 'Escape') { setOpen(false); return }
+    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); return }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) return openAt()
@@ -108,7 +130,7 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel }) {
     h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', 'data-empty': value == null || value === '' ? true : undefined, onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
       h('span', { className: 'v' }, cur ? cur.label : h('span', { className: 'ab-muted' }, placeholder || '请选择')),
       h('svg', { className: 'chev', width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8 }, h('path', { d: 'M3 4.5 6 7.5 9 4.5' }))),
-    open ? h('div', { id: listId.current, className: 'ab-sel-pop', role: 'listbox', 'aria-label': ariaLabel }, items) : null)
+    open ? h('div', { id: listId.current, ref: pop, popover: 'manual', className: 'ab-sel-pop', role: 'listbox', 'aria-label': ariaLabel }, items) : null)
 }
 
 /** 卡片式单选：选项少、需要解释时用。 */

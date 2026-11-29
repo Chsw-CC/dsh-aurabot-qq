@@ -566,16 +566,20 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(c.ext)) c.ext = {}
   const satori = c.ext['adapter-satori']
   if (isObj(satori)) {
-    const migrate = (settings, botId) => {
-      if (!isObj(settings) || !['sandbox', 'koishi'].includes(String(settings.platform))) return
-      const old = settings.platform
-      settings.platform = 'satori'
+    const migrate = (settings, botId, inherited = '') => {
+      if (!isObj(settings)) return
+      if (['sandbox', 'koishi'].includes(String(settings.platform))) settings.platform = 'satori'
+      const platform = String(settings.platform || inherited)
+      if (!['satori', 'qq'].includes(platform)) return
       for (const row of [...c.owners, ...(c.persona.bindings || [])]) {
-        if (row.platform === old && row.botId === botId) row.platform = 'satori'
+        if (row.botId === botId && ['sandbox', 'koishi', 'qq', 'satori'].includes(row.platform)) row.platform = platform
       }
     }
     migrate(satori, 'adapter-satori')
-    for (const instance of Array.isArray(satori.instances) ? satori.instances : []) migrate(instance?.config, 'adapter-satori@' + instance?.id)
+    for (const instance of Array.isArray(satori.instances) ? satori.instances : []) {
+      migrate(instance?.config, 'adapter-satori@' + instance?.id, String(satori.platform || ''))
+    }
+    c.owners = ownersOf(c)
   }
   const outbound = c.ext['outbound-filter']
   if (isObj(outbound) && Array.isArray(outbound.keywords)) {

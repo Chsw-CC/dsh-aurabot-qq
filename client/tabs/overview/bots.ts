@@ -1,3 +1,4 @@
+import { SatoriAccount } from './satori-account.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -62,7 +63,7 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
   const adapter: Adapter | undefined = available.find(a => a.id === adapterId)
   const ownerIds = [...new Set<string>(owners.split(/\r?\n/).map(id => id.trim()).filter(Boolean))]
   const fields = adapter?.fields.filter(f => f.key !== 'platform' && fieldVisible(f, settings)) || []
-  const valid = [true, platformIds.includes(platform), Boolean(adapter), fields.every(f => !f.required || String(settings[f.key] ?? '').trim()),
+  const valid = [true, platformIds.includes(platform), Boolean(adapter), (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) && fields.every(f => !f.required || String(settings[f.key] ?? '').trim()),
     cards.some(card => card.id === persona), ownerIds.length > 0 && ownerIds.every(id => id.length <= 256 && !/[\p{Cc}]/u.test(id))]
   const changeAdapter = (id: string) => {
     if (id !== adapterId) {
@@ -105,7 +106,8 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
       h('textarea', { className: 'ab-textarea', rows: 4, value: owners, onChange: e => setOwners(e.target.value) })),
     step === 3 && h('div', { className: 'ab-schema-form' }, fields.map(f => h(Row, { key: f.key, label: f.label || f.key,
       hint: f.hint !== f.label ? f.hint : undefined }, h(SchemaField, { field: f, value: settings[f.key], saved: false,
-        onChange: v => setSettings(prev => ({ ...prev, [f.key]: v })) })))),
+        onChange: v => setSettings(prev => ({ ...prev, ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }), [f.key]: v })) }))),
+      adapterId === 'adapter-satori' && h(SatoriAccount, { settings, platform, change: patch => setSettings(prev => ({ ...prev, ...patch })) })),
     step === 4 && h('div', { className: 'ab-guide-fields' }, cards.map(card => option(card.id, card.name, persona, setPersona)),
       h('small', { className: 'ab-muted' }, platformLabel(platform) + ' · ' + adapter?.name)),
     error && h('p', { role: 'alert', className: 'ab-note err' }, error),
@@ -157,7 +159,7 @@ export function AccountCards({ rows, go, right, toast, reload }) {
 function BotList({ rows, owners, toast, reload, go }) {
   const reconnect = async (instance?: string) => { const r = await post('/bots/reconnect', instance ? { instance } : {}); toast(r.message, r.ok ? 'ok' : 'err'); reload() }
   if (!rows.length) return h('div', { className: 'ab-muted ab-small' }, '还没有机器人。')
-  return h('div', { className: 'ab-list' },
+  return h('div', { className: 'ab-list ab-bot-list' },
     rows.map((row) => h('div', { key: row.instance + ':' + row.platform + ':' + row.id, className: 'ab-list-row' },
       h('i', { className: cx('ab-dot', STATUS_DOT[row.status]) }),
       h('div', { className: 'ab-list-main' },

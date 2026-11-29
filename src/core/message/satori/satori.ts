@@ -38,7 +38,7 @@ function escapeAttr(value: unknown): string {
 
 function render(element: Element): string {
   const type = TO_SATORI[element.type] || element.type
-  if (element.type === 'text') return `<text>${escapeText(String(element.attrs.content ?? ''))}</text>`
+  if (element.type === 'text') return escapeText(String(element.attrs.content ?? ''))
   const attributes = element.type === 'forward' ? { ...element.attrs, forward: true } : element.attrs
   const attrs = Object.entries(attributes)
     .filter(([, value]) => value !== undefined && value !== null)

@@ -7,7 +7,8 @@ import { AccountIdentity, STATUS_DOT, STATUS_TEXT } from '../core/ui/bot-account
 interface Machine { cpu: number | null; memory: number; total: number; uptime: number }
 const gib = (bytes: number) => (bytes / 2 ** 30).toFixed(1) + ' GB'
 
-export function RuntimeStatus({ rows }) {
+export function RuntimeStatus({ rows: connections }) {
+  const rows = connections.filter(row => row.stage !== 'disabled' && row.enabled !== false && row.instanceId?.split('@')[0] !== 'sandbox')
   const panel = useRef(null)
   const pop = useRef(null)
   const [open, setOpen] = useState(false)

@@ -94,6 +94,7 @@ interface Endpoints {
 /** 把用户填的地址拆成 HTTP 根与 WS 事件地址，末尾的 `/v1` 可有可无。 */
 export function satoriEndpoints(endpoint: string): Endpoints {
   const url = new URL(String(endpoint || '').trim())
+  if (!['ws:', 'wss:', 'http:', 'https:'].includes(url.protocol) || url.username || url.password) throw Error('请输入 HTTP 或 WebSocket 服务地址')
   const secure = url.protocol === 'wss:' || url.protocol === 'https:'
   const path = url.pathname.replace(/\/+$/, '').replace(/\/v1$/, '')
   return {
@@ -174,13 +175,13 @@ export class SatoriClient {
       body: JSON.stringify(params ?? {}),
     })
     const text = await response.text()
+    if (!response.ok) throw new Error(`Satori ${route} 失败：HTTP ${response.status} ${text.slice(0, 200)}`)
     let body: Record<string, any> = {}
     try {
       body = text ? JSON.parse(text) : {}
     } catch {
       throw new Error(`Satori ${route} 返回的不是 JSON：${text.slice(0, 200)}`)
     }
-    if (!response.ok) throw new Error(`Satori ${route} 失败：HTTP ${response.status} ${text.slice(0, 200)}`)
     if (body?.error) throw new Error(`Satori ${route} 报错：${body.error.code ?? ''} ${body.error.message ?? ''}`.trim())
     return (body?.data ?? body) as T
   }
@@ -307,4 +308,18 @@ export class SatoriClient {
     this.pingTimer = null
     this.reconnectTimer = null
   }
+}
+
+/** 只读取一次 READY，释放临时连接，保留服务端的平台与账号组合。 */
+export async function discoverSatoriLogins(endpoint: string, token?: string) {
+  const quiet = () => {}
+  const client = new SatoriClient({ endpoint, token, log: { info: quiet, warn: quiet, error: quiet, debug: quiet } })
+  // lifecycle-safe: 选账号请求结束后清除计时器并关闭 socket。
+  const timeout = setTimeout(() => client.close(), 6000)
+  try {
+    return (await client.connect()).filter(login => login.platform && login.user?.id).map(login => ({
+      platform: login.platform, selfId: String(login.user.id),
+      name: login.user.nick || login.user.name || '', online: login.status == null || login.status === 1,
+    }))
+  } finally { clearTimeout(timeout); client.close() }
 }

@@ -64,7 +64,7 @@ function decodeFrames(buffer) {
 }
 
 /** 一个最小可用的 Satori 服务端：只实现这个测试用到的路由与信令。 */
-async function startSatoriServer(loginPlatform = 'discord') {
+async function startSatoriServer(loginPlatform = 'discord', status = 1) {
   const state = {
     socket: null,
     token: '',
@@ -140,7 +140,7 @@ async function startSatoriServer(loginPlatform = 'discord') {
           state.identifySn = packet.body?.sn
           socket.write(frame(JSON.stringify({
             op: 4,
-            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: loginPlatform }] },
+            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: loginPlatform, status }] },
           })))
         } else if (packet.op === 1) {
           socket.write(frame(JSON.stringify({ op: 2 })))
@@ -232,7 +232,7 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   assert.equal(post.headers['satori-platform'], 'discord')
   assert.equal(post.headers['satori-user-id'], '42')
   assert.equal(post.body.channel_id, 'chan-1')
-  assert.match(post.body.content, /<text>收到啦<\/text>/)
+  assert.equal(post.body.content, '收到啦')
 
   await assert.rejects(() => handle.bot.sendPrivateMessage('nobody', '在吗'), /直聊频道/)
 
@@ -275,4 +275,27 @@ test('QQ 经 Satori 接入时使用 OneBot 的登录标识，HTTP 仍使用服�
   assert.equal(handle.bot.status, 'online')
   await handle.bot.sendMessage('group', 'hello')
   assert.equal(server.state.posts.at(-1).headers['satori-platform'], 'onebot')
+})
+
+
+test('沙盒登录报告离线时等待所选账号的第一条消息，并回送转义后的正文', async t => {
+  const loginPlatform = 'sandbox:test'
+  const server = await startSatoriServer(loginPlatform, 0)
+  let handle
+  t.after(async () => { await handle?.dispose(); await server.close() })
+  const received = []
+  handle = await startAdapter(new BotRegistry(), satoriAdapter(), {
+    endpoint: server.endpoint, platform: 'satori', loginPlatform, selfId: '42',
+  }, { platform: 'satori', log() {}, emitMessage: message => received.push(message) })
+  assert.equal(handle.bot.status, 'offline')
+  const event = { type: 'message-created', user: { id: 'Alice' }, channel: { id: '@Alice', type: 1 }, message: { id: 'm', content: 'ping' } }
+  server.pushEvent({ ...event, login: { platform: 'onebot', user: { id: '42' } } })
+  server.pushEvent({ ...event, login: { platform: loginPlatform, user: { id: '42' } } })
+  await waitFor(() => received.length)
+  assert.equal(received.length, 1)
+  assert.equal(handle.bot.status, 'online')
+  await handle.bot.sendPrivateMessage('Alice', 'pong <&>')
+  const post = server.state.posts.at(-1)
+  assert.equal(post.headers['satori-platform'], loginPlatform)
+  assert.deepEqual(post.body, { channel_id: '@Alice', content: 'pong &lt;&amp;&gt;' })
 })

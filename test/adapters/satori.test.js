@@ -19,7 +19,7 @@ test('toSatori：文本 / 图片 / @ 都映射成 Satori 标签', () => {
   ])
   assert.equal(
     xml,
-    '<message><text>你好</text><at id="123"/><img src="https://example.com/a.png"/></message>',
+    '<message>你好<at id="123"/><img src="https://example.com/a.png"/></message>',
   )
 })
 

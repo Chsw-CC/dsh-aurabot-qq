@@ -3,6 +3,7 @@ import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
+import { SatoriAccount } from '../overview/satori-account.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect } from '../../core/ui/react.ts'
 import { API, get, post } from '../../core/api/api.ts'
@@ -438,7 +439,9 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
       h(ConflictNotice, { mod: runtime, go }),
       h(SchemaRows, { fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
         h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
-          onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }))
+          onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }),
+      m.id === 'adapter-satori' && h(SatoriAccount, { settings: { ...values, token: item.config?.token }, instance: m.id + '@' + instance,
+        change: changes => patch({ config: { ...item.config, ...changes } }) }))
   }
   const field = (s) => h(SchemaField, {
     field: s, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
@@ -449,6 +452,7 @@ function ExtPage({ st, draft, setDraft, toast, reload, mod, embedded, instance, 
     (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
       h(SchemaRows, { fields: visible, render: field }),
+      m.id === 'adapter-satori' && h(SatoriAccount, { settings: draftSettings, instance: m.id, change: setSettings }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.usage && h(PluginUsage, { usage: m.usage }),
     m.panel ? h(ExtPanel, { key: m.id + m.startedAt, m, settings, draftSettings, setSettings, toast, reload, go }) : null)

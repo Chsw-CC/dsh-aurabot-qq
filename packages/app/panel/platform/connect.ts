@@ -1,3 +1,4 @@
+import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
@@ -38,6 +39,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       catalogRevision = revision
     }
     const configured = new Set<string>()
+    const disabled = new Set<string>()
     for (const adapter of catalog) {
       const base = record(cfg.ext[adapter.id])
       const instances = Array.isArray(base.instances) ? base.instances.map(record) : []
@@ -46,6 +48,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       for (const item of instances) {
         const instance = item.id ? instanceKey(adapter.id, String(item.id)) : adapter.id
         configured.add(instance)
+        if (enabled === false || item.enabled === false) disabled.add(instance)
         const settings = record(item.config)
         const platform = String(settings.platform || base.platform || adapter.platforms.find(p => p !== '*') || '')
         const existing = rows.find(row => row.instance === instance)
@@ -56,7 +59,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
         rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
       }
     }
-    return rows.map(row => ({ ...row, configured: configured.has(row.instance) || row.status === 'online' }))
+    return rows.map(row => ({ ...row, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }))
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
   http.route('/panel/adapters', () => {
@@ -73,6 +76,21 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
       })),
       connections: connections(),
     }
+  })
+  http.route('/panel/satori/logins', async req => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    const { endpoint, token, instance } = record(await http.readBody(req))
+    if (typeof endpoint !== 'string' || !endpoint.trim()) return fail('请先填写 Satori 服务地址')
+    let credential = typeof token === 'string' ? token : ''
+    try {
+      if (!credential && instance && token !== null) {
+        const [id, suffix] = String(instance).split('@')
+        if (id !== 'adapter-satori') return fail('实例无效')
+        const saved = instanceSettings(getConfig().ext[id], [{ key: 'token', type: 'password' }], suffix)
+        if (typeof saved.token === 'string' && typeof saved.endpoint === 'string' && satoriEndpoints(saved.endpoint).ws === satoriEndpoints(endpoint).ws) credential = saved.token
+      }
+      return { ok: true, logins: await discoverSatoriLogins(endpoint, credential) }
+    } catch { return fail('无法读取登录账号，请检查服务地址、访问令牌和服务端连接。') }
   })
   http.route('/panel/adapter-form', async (req) => {
     const { adapterId } = record(await http.readBody(req))
