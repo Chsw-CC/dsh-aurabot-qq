@@ -28,6 +28,7 @@ test('v2：从 package.json.aurabot 读清单', () => {
       aurabot: {
         owner: 'shangxue',
         displayName: '天气',
+        configSections: [{ title: '预报', fields: ['city'] }, { title: '无效字段', fields: [null] }],
         category: 'tool',
         capabilities: ['network'],
         api: 2,
@@ -41,6 +42,7 @@ test('v2：从 package.json.aurabot 读清单', () => {
   assert.equal(manifest.id, 'shangxue/weather')
   assert.equal(manifest.owner, 'shangxue')
   assert.equal(manifest.name, '天气')
+  assert.deepEqual(manifest.configSections, [{ title: '预报', fields: ['city'] }])
   assert.equal(manifest.version, '1.2.3')
   assert.equal(manifest.api, 2)
   assert.deepEqual(manifest.capabilities, ['network'])
