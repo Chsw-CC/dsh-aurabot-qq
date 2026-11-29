@@ -139,6 +139,29 @@ window.__ModuleLoader__.load({
     const panelNow = () => typeof performance === 'object' && performance && typeof performance.now === 'function'
       ? performance.now() : Date.now()
     const panelError = (code, message, extra) => ({ ok: false, code, message, ...extra })
+    const panelTimingRoutes = new Set(['/panel/bootstrap', '/panel/config', '/panel/overview'])
+    const panelTimingErrors = new Set(['AUTH', 'BOOTSTRAPPING', 'CANCELED', 'CONNECT', 'TIMEOUT'])
+    let panelTimingPrefix
+    let panelTimingSequence = 0
+    function beginPanelTiming(path) {
+      const route = path.split('?', 1)[0]
+      if (!panelTimingRoutes.has(route)) return null
+      try {
+        if (localStorage.getItem('aurabot.panel-timing') !== '1') return null
+      } catch { return null }
+      panelTimingPrefix ??= Math.random().toString(36).slice(2, 14).padEnd(12, '0')
+      const id = panelTimingPrefix + (++panelTimingSequence).toString(36)
+      const started = panelNow()
+      const record = (event, fields) => {
+        try {
+          console.info('[aurabot:panel-timing]', {
+            traceId: id, path: route, event, at: Date.now(), elapsedMs: Math.round((panelNow() - started) * 10) / 10,
+            ...fields,
+          })
+        } catch {}
+      }
+      return { id, path: path + (path.includes('?') ? '&' : '?') + 'trace=' + id, record }
+    }
     const panelGet = (p, opts) => new Promise((resolve) => {
       const timeout = (opts && opts.timeout) || PANEL_READ_TIMEOUT
       const deadline = panelNow() + timeout
@@ -147,12 +170,18 @@ window.__ModuleLoader__.load({
       let settled = false
       let readingBody = false
       let timer
+      let trace
       const done = (result) => {
         if (settled) return
         settled = true
         clearTimeout(timer)
         ctl.signal.removeEventListener('abort', canceled)
         registry?.delete(ctl)
+        if (trace) {
+          const code = panelTimingErrors.has(result?.code) ? result.code : undefined
+          const event = code === 'CANCELED' ? 'cancel' : code === 'TIMEOUT' ? 'timeout' : result?.ok === false ? 'failed' : 'complete'
+          trace.record(event, { stage: readingBody ? 'body' : 'response', ...(code ? { code } : {}) })
+        }
         resolve(result)
       }
       const canceled = () => done(panelError('CANCELED', '已取消读取'))
@@ -171,12 +200,15 @@ window.__ModuleLoader__.load({
       if (ctl.signal.aborted) { canceled(); return }
       if (registry) registry.add(ctl)
       ctl.signal.addEventListener('abort', canceled, { once: true })
+      trace = beginPanelTiming(p)
       timer = setTimeout(expire, timeout)
       // 在当前任务里发起 fetch，避免极短的打开已经结束后才派发请求。
       void (async () => {
         try {
-          const r = await fetch(API + p, { cache: 'no-store', signal: ctl.signal })
+          trace?.record('dispatch', { timeoutMs: timeout })
+          const r = await fetch(API + (trace?.path ?? p), { cache: 'no-store', signal: ctl.signal })
           if (settled) return
+          trace?.record('headers', { status: r.status, matched: r.headers?.get?.('X-Aurabot-Trace-Id') === trace.id })
           if (r.status === 401 || r.status === 403) {
             done(panelError('AUTH', '权限受限：当前身份没有打开面板的权限'))
             return
@@ -227,13 +259,15 @@ window.__ModuleLoader__.load({
     const PANEL_RECOVERY_INTERVAL_MS = 15_000
     const validStartupStamp = (r) => r?.ok === true && typeof r.bootId === 'string' && Boolean(r.bootId)
       && Number.isInteger(r.configRevision) && r.configRevision >= 0
+    const validStartupConfig = (config) => config && typeof config === 'object' && !Array.isArray(config)
+      && typeof config.setupDone === 'boolean'
     let panelStartup = null
 
     function discardPanelStartup() { panelStartup?.dispose() }
 
     // 保留整个正在进行的初始化周期，重挂载接手请求、退避与原截止时间。
-    function acquirePanelStartup({ preflight, onUpdate }) {
-      const reader = { preflight, onUpdate, cycle: null }
+    function acquirePanelStartup({ onUpdate }) {
+      const reader = { onUpdate, cycle: null }
       const cycle = panelStartup || (panelStartup = createPanelStartup())
       cycle.attach(reader)
       return { release: () => reader.cycle?.release(reader), retry: () => reader.cycle?.retry() }
@@ -243,9 +277,8 @@ window.__ModuleLoader__.load({
       const started = panelNow()
       let deadline = started + PANEL_STARTUP_BUDGET_MS
       const readers = new Set()
-      const requests = { bootstrap: null, config: null }
-      const failures = { bootstrap: null, config: null }
-      let boot = null, config = null, configWasPreflight = false, previewRequested = false
+      let request = null, failure = null
+      let boot = null, config = null
       let error = null, invalidated = 0, ready = false, terminal = false, disposed = false
       let retryUsed = false, scheduled = null, lastRequestAt = -Infinity
       let recovering = false, recoveryAt = null
@@ -254,14 +287,12 @@ window.__ModuleLoader__.load({
       const visible = () => readers.size > 0 && document.visibilityState !== 'hidden'
       const snapshot = () => ({
         boot, config, error, ready, terminal, invalidated, recovering,
-        inFlight: Boolean(requests.bootstrap || requests.config), slow: panelNow() >= started + PANEL_STARTUP_SLOW_MS,
+        inFlight: Boolean(request), slow: panelNow() >= started + PANEL_STARTUP_SLOW_MS,
       })
       const emit = () => { for (const reader of [...readers]) if (readers.has(reader)) reader.onUpdate(snapshot()) }
-      const cancelRequests = () => {
-        for (const stage of Object.keys(requests)) {
-          requests[stage]?.abort()
-          requests[stage] = null
-        }
+      const cancelRequest = () => {
+        request?.abort()
+        request = null
       }
       const cleanup = (keepHandoff = false) => {
         clearTimeout(retryTimer)
@@ -269,7 +300,7 @@ window.__ModuleLoader__.load({
         clearTimeout(slowTimer)
         clearTimeout(deadlineTimer)
         document.removeEventListener('visibilitychange', onVisibility)
-        cancelRequests()
+        cancelRequest()
       }
       function dispose() {
         disposed = true
@@ -295,11 +326,11 @@ window.__ModuleLoader__.load({
       }
       function waitForRecovery(result) {
         clearTimeout(deadlineTimer)
-        cancelRequests()
+        cancelRequest()
         error = result
         scheduled = null
         config = null
-        failures.bootstrap = failures.config = null
+        failure = null
         retryUsed = true
         const now = panelNow()
         recoveryAt = recovering ? now + PANEL_RECOVERY_INTERVAL_MS : Math.max(started + PANEL_FIRST_RECOVERY_MS, now + 250)
@@ -309,47 +340,55 @@ window.__ModuleLoader__.load({
       function expireBudget() {
         waitForRecovery(panelError('TIMEOUT', '首屏读取超时', { retryable: true }))
       }
-      function startRequest(stage, { preflight = false, retryRequest = false } = {}) {
-        if (!visible() || requests[stage] || disposed || terminal) return
+      function acceptResponse(stage, result) {
+        if (!validStartupStamp(result)) return false
+        if (stage === 'config') {
+          if (!validStartupConfig(result.config)) return false
+          if (readers.size > 0) config = result
+          return true
+        }
+        if (typeof result.setupDone !== 'boolean') return false
+        if (!Object.hasOwn(result, 'config')) {
+          // 旧宿主仍返回原摘要，后续顺序补读配置。
+          boot = result
+          return true
+        }
+        const { config: snapshot, ...summary } = result
+        if (!validStartupConfig(snapshot) || snapshot.setupDone !== summary.setupDone) return false
+        if (readers.size === 0) { dispose(); return true }
+        boot = summary
+        config = { ok: true, bootId: summary.bootId, configRevision: summary.configRevision, config: snapshot }
+        return true
+      }
+      function startRequest(stage, retryRequest = false) {
+        if (!visible() || request || disposed || terminal) return
         const now = panelNow()
         if (now >= deadline) return
         const timeout = Math.min(retryRequest ? PANEL_STARTUP_RETRY_TIMEOUT : PANEL_READ_TIMEOUT, deadline - now)
         const controller = new AbortController()
-        requests[stage] = controller
+        request = controller
         lastRequestAt = now
-        panelGet('/panel/' + stage, { controller, timeout }).then((result) => {
-          if (disposed || terminal || requests[stage] !== controller) return
-          requests[stage] = null
+        const path = stage === 'bootstrap' ? '/panel/bootstrap?config=1' : '/panel/config'
+        panelGet(path, { controller, timeout }).then((result) => {
+          if (disposed || terminal || request !== controller) return
+          request = null
           if (result?.code === 'AUTH') { finish(result); return }
           if (panelNow() >= deadline) { expireBudget(); return }
-          const valid = validStartupStamp(result) && (stage === 'bootstrap'
-            ? typeof result.setupDone === 'boolean'
-            : typeof result.config?.setupDone === 'boolean')
-          if (valid) {
-            if (stage === 'bootstrap') boot = result
-            else if (readers.size > 0) {
-              config = result
-              configWasPreflight = preflight
-            }
-          } else {
-            failures[stage] = {
-              at: panelNow(), preflight,
-              error: result?.ok === false ? result : panelError('CONNECT', '首屏接口返回了无效的数据版本'),
+          if (!acceptResponse(stage, result)) {
+            failure = {
+              stage, at: panelNow(),
+              error: result?.ok === false ? result : panelError('CONNECT', '首屏接口返回了无效的数据'),
             }
           }
           advance()
         })
       }
-      function failStage(stage) {
-        const failure = failures[stage]
+      function failStage() {
         if (!failure.error.retryable) { finish(failure.error); return }
         if (retryUsed) { waitForRecovery(failure.error); return }
         retryUsed = true
         error = failure.error
-        // 已经成功的同实例 bootstrap 表明预检时的启动状态过去了。
-        const bootCompleted = stage === 'config' && failure.preflight && error.code === 'BOOTSTRAPPING'
-          && (!error.bootId || error.bootId === boot?.bootId)
-        scheduled = { stage, at: failure.at + (bootCompleted ? 0 : error.code === 'BOOTSTRAPPING' ? 500 : 250) }
+        scheduled = { stage: failure.stage, at: failure.at + (error.code === 'BOOTSTRAPPING' ? 500 : 250) }
         advance()
       }
       function advance() {
@@ -373,16 +412,13 @@ window.__ModuleLoader__.load({
           const newConfig = config.configRevision >= boot.configRevision
           const sameSetup = Boolean(config.config.setupDone) === boot.setupDone
           if (sameBoot && newConfig && sameSetup) { finish(null); return }
-          const fromPreflight = configWasPreflight
           config = null
           invalidated++
-          // 预检与 bootstrap 并行，旧预检只用于预览，最终仍从配置端点读一次。
-          if (!fromPreflight) {
-            const failure = panelError('REVALIDATE', '插件实例或配置版本已变化，正在重新核验', { retryable: true })
-            if (!sameBoot || !sameSetup) {
-              boot = null
-              failures.bootstrap = { error: failure, at: now }
-            } else failures.config = { error: failure, at: now }
+          if (!sameBoot || !sameSetup) boot = null
+          failure = {
+            stage: boot ? 'config' : 'bootstrap',
+            error: panelError('REVALIDATE', '插件实例或配置版本已变化，正在重新核验', { retryable: true }),
+            at: now,
           }
         }
         if (!visible()) { emit(); return }
@@ -391,23 +427,11 @@ window.__ModuleLoader__.load({
           else {
             const { stage } = scheduled
             scheduled = null
-            failures[stage] = null
-            startRequest(stage, { retryRequest: true })
+            failure = null
+            startRequest(stage, true)
           }
-        } else if (!boot) {
-          if (failures.bootstrap) { failStage('bootstrap'); return }
-          startRequest('bootstrap')
-          if (!retryUsed && !previewRequested && [...readers].some((reader) => reader.preflight)) {
-            previewRequested = true
-            startRequest('config', { preflight: true })
-          }
-        } else if (!requests.config) {
-          const failure = failures.config
-          if (failure && !(failure.preflight && failure.error.retryable && retryUsed)) { failStage('config'); return }
-          // 若 bootstrap 的一次重试已恢复，先前并行的预检失败不能挡住正式配置读取。
-          failures.config = null
-          startRequest('config', { retryRequest: Boolean(failure) })
-        }
+        } else if (failure) { failStage(); return }
+        else startRequest(boot ? 'config' : 'bootstrap')
         emit()
       }
       function onVisibility() { advance() }
@@ -422,15 +446,14 @@ window.__ModuleLoader__.load({
         readers.delete(reader)
         reader.cycle = null
         if (readers.size > 0) return
-        // 已完成的配置授权不跨无订阅者的空档。仍在途的预检可被下一挂载接手。
+        // 已完成的配置授权不跨无订阅者的空档。下一挂载可以接手仍在途的请求。
         config = null
         clearTimeout(retryTimer)
         if (panelStartup === cycle) idleTimer = setTimeout(dispose, PANEL_STARTUP_HANDOFF_MS)
         else dispose()
       }
       function retry() {
-        if (disposed || !visible() || ready || error?.code === 'AUTH') return
-        if (requests.bootstrap || requests.config) return
+        if (disposed || !visible() || ready || error?.code === 'AUTH' || request) return
         if (recoveryAt !== null) {
           if (panelNow() - lastRequestAt < 250) return
           recoveryAt = panelNow()
@@ -1719,13 +1742,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
     function Overview({ st, toast, go, overviewError, retryOverview }) {
       const cfg = st.config
       const preview = st.overviewPreview && st.overviewPreview === recentOverviewNow() ? st.overviewPreview : null
+      const overviewSettled = !st.partial || st.overviewReady || Boolean(overviewError)
       const { qqDirectEnabled, qqConnected, mainConnected } = platformConnectionSummary(st)
       const currentPersona = (st.personas || []).find(p => p.id === cfg.persona?.current)
       const moodValue = st.mood?.value
       const sessionCount = st.sessionCount ?? (st.sessions ? Object.keys(st.sessions).filter(k => !k.startsWith('system:')).length : null)
       const quick = (p, body) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
       return h('div', { className: 'ab-grid' },
-        h(UpdateNotes, { st, toast }),
+        overviewSettled ? h(UpdateNotes, { st, toast }) : null,
         st.persona?.claimPending && st.personas?.length ? h(ClaimBanner, { st, toast }) : null,
         st.partial && (!st.overviewReady || overviewError) ? h('div', { className: 'ab-note', role: overviewError ? 'alert' : 'status' },
           overviewError && (st.overviewReady || preview) ? '概览刷新失败，仍显示上次数据。' + overviewError
@@ -1744,7 +1768,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         cfg.enabled && !qqDirectEnabled && !mainConnected ? h('div', { className: 'ab-note err' }, '还没有已连接的通讯平台，当前无法收发消息。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
         overviewStatCards(st.stats || preview?.stats),
-        h(UsageSummary, { sessions: st.sessions || st.sessionTitles }),
+        overviewSettled ? h(UsageSummary, { sessions: st.sessions || st.sessionTitles }) : null,
         h('div', { className: 'ab-grid ab-g2' },
           h(Card, { title: 'ta现在', desc: '心情会随聊天起伏，过一阵子慢慢回到平常。' },
             h('div', { className: 'ab-flex', style: { marginBottom: 8 } }, h('b', null, st.mood?.label || '—'),
@@ -13496,13 +13520,21 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const configReadEpoch = useRef(0)
       const retryRef = useRef(null)
       const [overviewError, setOverviewError] = useState('')
-      const [openingPreview, setOpeningPreview] = useState(null)
       const [startupStatus, setStartupStatus] = useState(null)
       const writablePanel = useRef(false)
       const attachStartupRef = useRef(null)
       const detachStartupRef = useRef(null)
       const startupTab = useRef(tab)
       startupTab.current = tab
+      const activePreview = st?.overviewPreview
+      useEffect(() => {
+        if (!activePreview) return undefined
+        const timer = setTimeout(() => {
+          discardOverviewPreview(activePreview)
+          setSt(prev => prev?.overviewPreview === activePreview ? { ...prev, overviewPreview: null } : prev)
+        }, Math.max(0, activePreview.at + OVERVIEW_PREVIEW_MS - Date.now()))
+        return () => clearTimeout(timer)
+      }, [activePreview])
       const overviewReconciled = useRef(false)
       const invalidatePanel = useCallback(() => {
         writablePanel.current = false
@@ -13513,7 +13545,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         setBoot(null)
         setStartupStatus(null)
         discardOverviewPreview()
-        setOpeningPreview(null)
         bootRef.current = null
         configRevRef.current = null
         overviewReconciled.current = false
@@ -13635,14 +13666,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       useEffect(() => {
         let stopped = false
         let lease = null
-        let previewTimer = null
         let retryHydration = false
-        const clearPreviewTimer = () => {
-          clearTimeout(previewTimer)
-          previewTimer = null
-        }
         const detach = () => {
-          clearPreviewTimer()
           lease?.release()
           lease = null
         }
@@ -13653,11 +13678,9 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           const current = () => !stopped && epoch === readEpoch.current
           const candidate = startupTab.current === 'overview' ? recentOverviewNow() : null
           let invalidated = 0
-          let checkedConfig = null
           let hydrating = false
           retryHydration = false
           setBootErr(null)
-          setOpeningPreview(null)
           setStartupStatus(null)
           const rejectHydration = (error) => {
             if (!current()) return
@@ -13683,15 +13706,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               mood: { label: '状态正在读取' },
               modules: r.modules || [],
             })
-            clearPreviewTimer()
             setOverviewError('')
-            setOpeningPreview(null)
             setBootErr(null)
             setStartupStatus(null)
             writablePanel.current = true
             setReady(true)
           }
-          lease = acquirePanelStartup({ preflight: Boolean(candidate), onUpdate: (state) => {
+          lease = acquirePanelStartup({ onUpdate: (state) => {
             if (!current()) return
             const { boot: nextBoot, config, error, slow, terminal, recovering, inFlight, ready: complete } = state
             setBootErr(error)
@@ -13703,30 +13724,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             if (error?.code === 'AUTH' || state.invalidated !== invalidated) {
               invalidated = state.invalidated
               writablePanel.current = false
-              clearPreviewTimer()
               discardOverviewPreview()
-              setOpeningPreview(null)
             }
             if (candidate && nextBoot && (nextBoot.bootId !== candidate.bootId
                 || nextBoot.configRevision > candidate.revision || nextBoot.setupDone === false)) {
               discardOverviewPreview(candidate)
-              clearPreviewTimer()
-              setOpeningPreview(null)
-            }
-            if (candidate && config && config !== checkedConfig) {
-              checkedConfig = config
-              clearPreviewTimer()
-              if (previewMatches(candidate, config) && config.config?.setupDone === true) {
-                setOpeningPreview(candidate)
-                previewTimer = setTimeout(() => {
-                  if (!current()) return
-                  discardOverviewPreview(candidate)
-                  setOpeningPreview(null)
-                }, Math.max(0, candidate.at + OVERVIEW_PREVIEW_MS - Date.now()))
-              } else {
-                discardOverviewPreview(candidate)
-                setOpeningPreview(null)
-              }
             }
             if (complete && !hydrating) {
               hydrating = true
@@ -14021,15 +14023,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (embeddedPanel) void loadState()
       }, [ready, st?.partial, st?.overviewReady, st?.overviewRevision, currentRevision, boot?.overviewSummary, wantsWizard, tab, embeddedPanel, loadState, loadOverview])
 
-      // 外壳先渲染；概览统计卡等已校验的预览，或 bootstrap 确认已完成向导后再展示。
+      // 外壳先渲染；旧版接口已确认完成向导时，可以提前占好统计卡位置。
       // 向导与上次页面（aurabot.navlast）都只在收到有效 setupDone 并完成水合后才挂载/恢复。
       if (!ready || !st || !draft) {
         const denied = bootErr?.code === 'AUTH'
         const terminal = denied || startupStatus?.terminal
         const recovering = startupStatus?.recovering
         const slow = startupStatus?.slow
-        const preview = !denied && tab === 'overview' && openingPreview === recentOverviewNow() ? openingPreview : null
-        const showOverviewCards = !bootErr && tab === 'overview' && (preview || boot?.setupDone === true)
+        const showOverviewCards = !bootErr && tab === 'overview' && boot?.setupDone === true
         const hintMap = {
           TIMEOUT: '读取超时，暂未收到插件响应。',
           BOOTSTRAPPING: '插件正在启动，面板暂未就绪。',
@@ -14064,12 +14065,9 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
                 ? h(Fragment, null, h('b', null, hint), h('div', { className: 'ab-spacer' }),
                     retryButton,
                     h('span', { className: 'ab-muted ab-small' }, retryHint))
-                : h(Fragment, null, h('span', null, preview ? '显示上次概览，正在同步…' : slow ? '读取较慢，正在连接插件…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }), retryButton,
+                : h(Fragment, null, h('span', null, slow ? '读取较慢，正在连接插件…' : '大肥鱼正在游过来…'), h('i', { className: 'ab-spin' }), retryButton,
                     h('span', { className: 'ab-muted ab-small' }, boot && boot.setupDone === false ? '首次使用：读完就进设置向导。' : ''))),
-            preview ? h(Fragment, null,
-              h('p', { className: 'ab-muted ab-small' }, '上次概览（只读） · ' + new Date(preview.at).toLocaleTimeString()),
-              overviewStatCards(preview.stats))
-              : showOverviewCards ? overviewStatCards()
+            showOverviewCards ? overviewStatCards()
               : h('div', { className: 'ab-card', style: { marginTop: 14, padding: '18px 20px', display: 'grid', gap: 10 } },
                   h('div', { className: 'ab-skel', style: { height: 18, width: '38%' } }),
                   h('div', { className: 'ab-skel', style: { height: 96 } }),

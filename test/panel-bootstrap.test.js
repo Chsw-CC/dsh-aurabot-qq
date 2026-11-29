@@ -9,6 +9,7 @@
 // 启动方式对齐 test/panel-access-gate.test.js：AURABOT_DATA_DIR 隔离 + createFakeDsh。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -67,7 +68,7 @@ after(async () => {
 })
 
 // ---- 小工具：自带 header 捕获的原始调用（fake.call 的 res 不记 header，测 no-store 用它） ----
-async function callRaw(path, { method, headers = {}, body, response = {} } = {}) {
+async function callRaw(path, { method, headers = {}, body, response = {}, events = new EventEmitter(), socket } = {}) {
   const full = '/aurabot/api' + path.split('?')[0]
   const r = fake.routes.get(full)
   assert.ok(r, `路由没注册：${path}`)
@@ -78,6 +79,7 @@ async function callRaw(path, { method, headers = {}, body, response = {} } = {})
     url: '/aurabot/api' + path,
     headers: { host: '127.0.0.1:5123', ...headers },
     method: method || (body != null ? 'POST' : 'GET'),
+    ...(socket ? { socket: { remoteAddress: socket } } : {}),
     async *[Symbol.asyncIterator]() { if (body) yield JSON.stringify(body) },
   }
   const res = {
@@ -87,7 +89,9 @@ async function callRaw(path, { method, headers = {}, body, response = {} } = {})
     set statusCode(v) { status = v },
     get statusCode() { return status },
     setHeader(k, v) { resHeaders[k.toLowerCase()] = v },
-    end(s) { out = s },
+    once(event, fn) { events.once(event, fn) },
+    removeListener(event, fn) { events.removeListener(event, fn) },
+    end(s) { out = s; events.emit('finish'); events.emit('close') },
   }
   await r.handler(req, res)
   let json = null
@@ -150,12 +154,83 @@ test('/panel/config 走 publicConfig 脱敏：密钥不回原文，只回 *Set �
   assert.equal(config.snowluma.webuiPasswordSet, true, '要回 webuiPasswordSet=true 告诉面板已设置')
   assert.equal(config.snowluma.httpToken, '')
   assert.equal(config.snowluma.httpTokenSet, true)
+  assert.equal(config.platforms.qq.webuiPassword, '', '派生到平台实例的控制台密码也要脱敏')
+  assert.equal(config.platforms.qq.webuiPasswordSet, true)
   assert.equal(config.imageGen.apiKey, '')
   assert.equal(config.imageGen.apiKeySet, true)
   assert.equal(Object.hasOwn(config, 'ownerAuthorization'), false, '主人授权内部记录不能回面板')
   // 脱敏结果与直接调 publicConfig 一致（面板草稿的唯一来源就是它）
   const { publicConfig } = await import('../src/core/config.js')
   assert.deepEqual(config, publicConfig(api.getConfig()))
+})
+
+test('bootstrap 仅在显式请求时合并同一实例和版本的脱敏配置', async () => {
+  assert.equal(Object.hasOwn((await callRaw('/panel/bootstrap')).json, 'config'), false)
+  assert.equal(Object.hasOwn((await callRaw('/panel/bootstrap?config=0')).json, 'config'), false)
+  const { status, headers, json, raw } = await callRaw('/panel/bootstrap?config=1')
+  const config = await jsonOf('/panel/config')
+  assert.equal(status, 200)
+  assert.equal(headers['cache-control'], 'no-store')
+  assert.match(headers['server-timing'], /^aurabot-bootstrap;dur=\d+\.\d{2}$/)
+  assert.equal(json.bootId, config.bootId)
+  assert.equal(json.configRevision, config.configRevision)
+  assert.equal(json.setupDone, config.config.setupDone)
+  assert.deepEqual(json.config, config.config)
+  assert.equal(Object.hasOwn(json.config, 'ownerAuthorization'), false)
+  assert.equal(/pw-secret-12345|tok-secret-6789|img-key-98765/.test(raw()), false, '合并响应不能返回密钥原文')
+})
+
+test('首屏计时由合法关联 ID 开启，仅保留指定路由的计时元数据', async () => {
+  const routes = [
+    ['/panel/bootstrap?config=1&', 'startuptrace001'],
+    ['/panel/config?', 'startuptrace002'],
+    ['/panel/overview?', 'startuptrace003'],
+  ]
+  for (const [route, traceId] of routes) {
+    const r = await callRaw(route + 'trace=' + traceId + '&opaque=ignored-value', {
+      headers: { authorization: 'Bearer ignored-secret' },
+    })
+    assert.equal(r.status, 200)
+    assert.equal(r.headers['x-aurabot-trace-id'], traceId)
+    assert.equal(r.headers['cache-control'], 'no-store')
+  }
+  const pulse = await callRaw('/panel/pulse?trace=startuptrace004')
+  assert.equal(pulse.headers['x-aurabot-trace-id'], undefined)
+  const invalid = await callRaw('/panel/bootstrap?trace=bad%0Astartuptrace')
+  assert.equal(invalid.headers['x-aurabot-trace-id'], undefined)
+  const bare = await callRaw('/panel/bootstrap?config=1')
+  assert.equal(bare.headers['x-aurabot-trace-id'], undefined)
+
+  const metrics = await callRaw('/panel/timing')
+  assert.equal(metrics.headers['cache-control'], 'no-store')
+  assert.doesNotMatch(metrics.raw(), /ignored-value|ignored-secret|pw-secret-12345|bad|startuptrace004/)
+  for (const [route, traceId] of routes) {
+    const entries = metrics.json.entries.filter((entry) => entry.traceId === traceId)
+    assert.deepEqual(entries.map((entry) => entry.event), ['enter', 'finish'])
+    assert.ok(entries.every((entry) => entry.path === route.split('?')[0]))
+    const [enter, finish] = entries
+    assert.deepEqual(Object.keys(enter).sort(), ['at', 'elapsedMs', 'event', 'path', 'traceId'])
+    assert.deepEqual(Object.keys(finish).sort(), ['at', 'elapsedMs', 'event', 'path', 'status', 'traceId'])
+    assert.ok(Number.isInteger(enter.at) && Number.isInteger(finish.at))
+    assert.equal(enter.elapsedMs, 0)
+    assert.ok(finish.elapsedMs >= 0)
+    assert.equal(finish.status, 200)
+  }
+})
+
+test('合并首屏配置和计时查询均经过现有面板访问闸', async () => {
+  const traceId = 'blockedtrace001'
+  for (const caller of [{ headers: { host: 'unexpected.example' } }, { socket: '203.0.113.7' }]) {
+    const bootstrap = await callRaw('/panel/bootstrap?config=1&trace=' + traceId, caller)
+    assert.equal(bootstrap.status, 403)
+    assert.equal(Object.hasOwn(bootstrap.json, 'config'), false)
+    assert.equal(bootstrap.headers['x-aurabot-trace-id'], undefined)
+    const metrics = await callRaw('/panel/timing', caller)
+    assert.equal(metrics.status, 403)
+    assert.equal(Object.hasOwn(metrics.json, 'entries'), false)
+  }
+  const { entries } = await jsonOf('/panel/timing')
+  assert.equal(entries.some((entry) => entry.traceId === traceId), false)
 })
 
 test('首屏 GET 都带 no-store（面板状态绝不能被缓存）', async () => {
@@ -176,19 +251,25 @@ test('只有 bootstrap 回传宿主侧 Server-Timing，供桌面端分离排队�
   }
 })
 
-test('响应已关闭时不会再编码 bootstrap', async (t) => {
+test('响应已关闭时不会再构建或编码 bootstrap', async (t) => {
+  let summarized = 0
   let serialized = 0
-  t.mock.method(api.modules, 'summarizeModules', () => ({
-    navigationRevision: 1,
-    modules: { toJSON() { serialized++; return [] } },
-  }))
-  const closed = await callRaw('/panel/bootstrap', { response: { writableEnded: true } })
+  t.mock.method(api.modules, 'summarizeModules', () => {
+    summarized++
+    return {
+      navigationRevision: 1,
+      modules: { toJSON() { serialized++; return [] } },
+    }
+  })
+  const closed = await callRaw('/panel/bootstrap?config=1', { response: { writableEnded: true } })
   assert.equal(closed.raw(), '')
   assert.deepEqual(closed.headers, {})
+  assert.equal(summarized, 0)
   assert.equal(serialized, 0)
 
-  const open = await callRaw('/panel/bootstrap')
+  const open = await callRaw('/panel/bootstrap?config=1')
   assert.deepEqual(open.json.modules, [])
+  assert.equal(summarized, 1)
   assert.equal(serialized, 1)
 })
 
@@ -320,6 +401,8 @@ test('断开的概览响应不再处理卡片，共用会话摘要的活跃请�
   const reading = Promise.withResolvers()
   const shared = Promise.withResolvers()
   const response = { destroyed: false }
+  const events = new EventEmitter()
+  const traceId = 'closetrace001'
   let readers = 0
   t.mock.method(api.hub, 'panelSessionSummary', () => {
     if (++readers === 2) reading.resolve()
@@ -327,14 +410,22 @@ test('断开的概览响应不再处理卡片，共用会话摘要的活跃请�
   })
   const stats = t.mock.method(api.hub, 'stats')
   try {
-    const closed = callRaw('/panel/overview', { response })
+    const closed = callRaw('/panel/overview?trace=' + traceId, { response, events })
     const open = callRaw('/panel/overview')
     await reading.promise
+    const getStages = async () => (await jsonOf('/panel/timing')).entries.filter((entry) => entry.traceId === traceId)
+    assert.deepEqual((await getStages()).map((entry) => entry.event), ['enter'])
     response.destroyed = true
+    events.emit('close')
     shared.resolve({ sessionCount: 5, sessionTitles: {} })
     assert.equal((await closed).raw(), '')
     assert.equal((await open).json.sessionCount, 5)
     assert.equal(stats.mock.callCount(), 1)
+    const stages = await getStages()
+    assert.deepEqual(stages.map((entry) => entry.event), ['enter', 'close'])
+    assert.ok(stages[1].elapsedMs >= 0)
+    assert.equal(Object.hasOwn(stages[1], 'status'), false)
+    assert.equal(events.listenerCount('finish'), 0)
   } finally { shared.resolve({ sessionCount: 0, sessionTitles: {} }) }
 })
 
@@ -557,15 +648,20 @@ test('summarizeModules 纯内存：不调 scanUser 重扫、不做文件系统�
 })
 
 test('精简保存返回已提交配置与版本，跳过完整状态聚合', async () => {
+  const { config } = await jsonOf('/panel/bootstrap?config=1')
   const reply = await callRaw('/save', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-aurabot-save-view': 'compact' },
-    body: { ownerName: '精简保存' },
+    body: { ownerName: '精简保存', platforms: { qq: config.platforms.qq } },
   })
   assert.equal(reply.status, 200)
   assert.equal(reply.json.ok, true)
   assert.equal(reply.json.config.ownerName, '精简保存')
   assert.equal(reply.json.config.snowluma.webuiPassword, '')
+  assert.equal(reply.json.config.platforms.qq.webuiPassword, '')
+  const saved = api.getConfig()
+  assert.equal(saved.platforms.qq.webuiPassword, 'pw-secret-12345', '空白脱敏字段不能覆盖已保存密码')
+  assert.equal(Object.hasOwn(saved.platforms.qq, 'webuiPasswordSet'), false, '脱敏标记不能写回配置')
   assert.ok(reply.json.committedPaths.includes('/ownerName'))
   assert.equal(Object.hasOwn(reply.json, 'sessions'), false)
   assert.equal(Object.hasOwn(reply.json, 'snowluma'), false)

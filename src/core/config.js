@@ -1317,6 +1317,8 @@ export const PLATFORM_SECRET_KEYS = Object.freeze([
   'appToken', 'signingSecret', 'encodingAesKey', 'corpSecret', 'aesKey',
   'apiKey', 'accessToken', 'refreshToken', 'password', 'privateKey', 'webhookSecret',
 ])
+// SnowLuma 平台实例的控制台密码需要走面板脱敏和保留旧值的逻辑。
+const PANEL_PLATFORM_SECRET_KEYS = [...PLATFORM_SECRET_KEYS, 'webuiPassword', 'snowlumaPassword']
 // 扩展模块设置里的密码类字段（模块加载时登记）：['ext', 模块id, 字段]
 const extraSecrets = new Map()
 export function registerSecretField(path) { extraSecrets.set(path.join('\u0000'), path) }
@@ -1538,7 +1540,7 @@ export function publicConfig(cfg) {
   for (const e of c.imageGen.fallbacks || []) { e.apiKeySet = Boolean(e.apiKey); e.apiKey = '' }
   for (const platObj of Object.values(c.platforms || {})) {
     if (!isObj(platObj)) continue
-    for (const k of PLATFORM_SECRET_KEYS) {
+    for (const k of PANEL_PLATFORM_SECRET_KEYS) {
       if (!Object.hasOwn(platObj, k)) continue
       platObj[`${k}Set`] = Boolean(platObj[k])
       platObj[k] = ''
@@ -1581,7 +1583,7 @@ export function mergeFromPanel(current, incoming) {
     if (!isObj(platObj)) continue
     const incPlat = isObj(incoming?.platforms?.[inst]) ? incoming.platforms[inst] : null
     const curPlat = isObj(current?.platforms?.[inst]) ? current.platforms[inst] : null
-    for (const k of PLATFORM_SECRET_KEYS) {
+    for (const k of PANEL_PLATFORM_SECRET_KEYS) {
       if (incPlat && Object.hasOwn(incPlat, k)) {
         const v = incPlat[k]
         if (v === null) platObj[k] = ''

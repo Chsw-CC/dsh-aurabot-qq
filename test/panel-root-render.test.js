@@ -67,6 +67,7 @@ function loadPanel() {
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
+  const consoleEntries = []
   const intervals = []
   const timeouts = new Map()
   let nextTimeout = 0
@@ -76,6 +77,7 @@ function loadPanel() {
   const keydownListeners = new Set()
   const React = makeReact()
   const env = {
+    console: { info: (...args) => consoleEntries.push(args) },
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => store.set(k, String(v)),
@@ -132,7 +134,7 @@ function loadPanel() {
     return { raw, tree: expand(raw) }
   }
   return {
-    panelTest, React, state: React.state, render, expand, calls, store, intervals, env,
+    panelTest, React, state: React.state, render, expand, calls, store, intervals, env, consoleEntries,
     elapsed: () => elapsed,
     elapseWithoutTimers(ms) { elapsed += ms },
     refreshVisible() { for (const fn of visibilityListeners) fn() },
@@ -208,6 +210,9 @@ const minimalBoot = {
   connections: [{ platform: 'qq', instanceId: 'onebot', enabled: true, stage: 'unconfigured', verified: false, reason: 'gateway_unconfigured', login: null, warmupSeconds: 0 }],
   modules: minimalSt.modules,
 }
+const combinedBoot = { ...minimalBoot, config: minimalSt.config }
+const startupPath = '/aurabot/api/panel/bootstrap?config=1'
+const isStartupRequest = url => url === startupPath || url.startsWith(startupPath + '&')
 
 test('AurabotPage 首帧（!ready 骨架）：不抛异常、返回元素树、渲染加载占位', () => {
   const p = loadPanel()
@@ -290,7 +295,10 @@ async function panelWithPendingDetails(setupDone = true, overviewSummary = true,
   const requests = []
   p.env.fetch = async url => {
     requests.push(url)
-    if (url.endsWith('/panel/bootstrap')) return { ok: true, json: async () => ({ ...minimalBoot, setupDone, overviewSummary, snowluma }) }
+    if (isStartupRequest(url)) {
+      const snapshot = { ...minimalBoot, setupDone, overviewSummary, snowluma }
+      return reply(overviewSummary ? { ...snapshot, config: { ...minimalSt.config, setupDone } } : snapshot)
+    }
     if (url.endsWith('/panel/config')) return { ok: true, json: async () => ({
       ok: true, bootId: minimalBoot.bootId, configRevision: 1, config: { ...minimalSt.config, setupDone },
     }) }
@@ -303,6 +311,7 @@ async function panelWithPendingDetails(setupDone = true, overviewSummary = true,
   assert.equal(p.state[11], true)
   assert.equal(p.state[0].partial, true)
   assert.equal(p.state[2].persona.current, 'dafeiyu')
+  assert.deepEqual(requests, overviewSummary ? [startupPath] : [startupPath, '/aurabot/api/panel/config'])
   return {
     p, requests,
     finishDetails: () => details.resolve({ ok: true, json: async () => ({ ...minimalSt, config: { ...minimalSt.config, setupDone } }) }),
@@ -314,13 +323,20 @@ async function panelWithPendingDetails(setupDone = true, overviewSummary = true,
   }
 }
 
-test('默认概览先显示快捷操作和独立卡片，再填充摘要；打开详情才读取 /state', async t => {
+test('默认概览只请求一次首屏快照，摘要结算后才读取用量和更新', async t => {
   const { p, requests, finishDetails, finishSummary } = await panelWithPendingDetails()
   t.after(() => { finishDetails(); finishSummary() })
+  const secondary = ['/usage', '/update/check', '/changelog']
+  const readSecondary = () => requests.filter(url => secondary.includes(url.split('?')[0].replace('/aurabot/api', '')))
   const readOverview = () => {
     const view = findNode(p.render().raw, p.panelTest.Overview)
     assert.ok(view, '默认概览不会被详情等待占位替换')
-    return text(p.expand(view))
+    // 页签边界不展开类组件，用单独的 hook 槽挂载概览及其子组件。
+    const overview = loadPanel()
+    overview.env.fetch = p.env.fetch
+    overview.store.set('aurabot.seenVersion', 'old-version')
+    t.after(() => overview.React.unmount())
+    return text(overview.render('Overview', view.props).tree)
   }
   const first = readOverview()
   assert.match(first, /快捷操作/)
@@ -331,6 +347,7 @@ test('默认概览先显示快捷操作和独立卡片，再填充摘要；打�
   await new Promise(setImmediate)
   assert.ok(requests.some(url => url.includes('/logs?limit=8')), '概览中的日志请求不等待摘要')
   assert.ok(!requests.some(url => url.endsWith('/state')))
+  assert.deepEqual(readSecondary(), [], '首屏概览请求悬挂时，不发用量和更新请求')
 
   finishSummary()
   await new Promise(setImmediate)
@@ -340,6 +357,7 @@ test('默认概览先显示快捷操作和独立卡片，再填充摘要；打�
   assert.match(hydrated, /放松72 \/ 100/)
   assert.match(hydrated, /7 张/)
   assert.ok(!requests.some(url => url.endsWith('/state')))
+  assert.deepEqual(readSecondary().map(url => url.split('?')[0]).sort(), secondary.map(path => '/aurabot/api' + path).sort())
 
   p.state[3] = 'access'
   assert.match(text(p.render().tree), /详情状态/)
@@ -354,9 +372,9 @@ function pendingStartup(p = loadPanel()) {
   const boot = []
   const config = []
   p.env.fetch = async (url, opts = {}) => {
-    const path = url.replace('/aurabot/api', '')
+    const path = url.split('?')[0].replace('/aurabot/api', '')
     requests.push({ path, method: opts.method || 'GET' })
-    const reads = path === '/panel/bootstrap' ? boot : path === '/panel/config' ? config : null
+    const reads = isStartupRequest(url) ? boot : path === '/panel/config' ? config : null
     if (!reads) return reply({})
     const response = Promise.withResolvers()
     reads.push({ ...response, at: p.elapsed(), signal: opts.signal })
@@ -376,6 +394,63 @@ function findButton(node, label) {
     return findButton(node.children, label)
   }
 }
+
+test('诊断开关启用后按请求记录发起、响应头和正文完成的耗时', async () => {
+  const p = loadPanel()
+  p.store.set('aurabot.panel-timing', '1')
+  const response = Promise.withResolvers()
+  const body = Promise.withResolvers()
+  const urls = []
+  p.env.fetch = async url => {
+    urls.push(url)
+    if (isStartupRequest(url)) return response.promise
+    return reply({})
+  }
+  p.render()
+  const bootstrap = new URL(urls[0], 'http://localhost')
+  const id = bootstrap.searchParams.get('trace')
+  assert.match(id, /^[a-z0-9]{12,32}$/)
+  assert.equal(bootstrap.searchParams.get('config'), '1')
+  const timing = () => p.consoleEntries.map(([label, record]) => [label, record.path, record.event, record.elapsedMs])
+  const timingEvent = (event, elapsedMs) => ['[aurabot:panel-timing]', '/panel/bootstrap', event, elapsedMs]
+  assert.deepEqual(timing(), [timingEvent('dispatch', 0)])
+
+  await p.advance(125)
+  response.resolve({
+    ok: true, status: 200,
+    headers: { get: name => name === 'X-Aurabot-Trace-Id' ? id : null },
+    json: () => body.promise,
+  })
+  await flush()
+  assert.deepEqual(timing(), [timingEvent('dispatch', 0), timingEvent('headers', 125)])
+  assert.equal(p.consoleEntries[1][1].status, 200)
+  assert.equal(p.consoleEntries[1][1].matched, true)
+  assert.equal(p.state[11], false)
+
+  await p.advance(35)
+  body.resolve(combinedBoot)
+  await flush()
+  assert.deepEqual(timing(), [timingEvent('dispatch', 0), timingEvent('headers', 125), timingEvent('complete', 160)])
+  assert.ok(p.consoleEntries.every(([, record]) => record.traceId === id))
+  assert.equal(p.state[11], true)
+  p.React.unmount()
+})
+
+test('诊断区分响应头前超时和重试的正文超时', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.store.set('aurabot.panel-timing', '1')
+  p.render()
+  await p.advance(3250)
+  boot[1].resolve({ ok: true, status: 200, json: () => new Promise(() => {}) })
+  await flush()
+  await p.advance(2250)
+  const timeouts = p.consoleEntries.map(([, entry]) => entry).filter(entry => entry.event === 'timeout')
+  assert.equal(timeouts.length, 2)
+  assert.deepEqual(timeouts.map(({ stage, elapsedMs }) => [stage, elapsedMs]), [['response', 3000], ['body', 2000]])
+  assert.notEqual(timeouts[0].traceId, timeouts[1].traceId)
+  assert.equal(config.length, 0)
+  p.React.unmount()
+})
 
 test('12 次快速打开共用原始超时，忽略取消的传输也能短重试恢复', async () => {
   const { p, boot, config, requests } = pendingStartup()
@@ -405,11 +480,9 @@ test('12 次快速打开共用原始超时，忽略取消的传输也能短重�
   await flush()
   assert.equal(config.length, 0, '取消后仍返回的旧请求不能继续请求配置')
   assert.equal(p.state[11], false)
-  boot[1].resolve(reply(minimalBoot))
+  boot[1].resolve(reply(combinedBoot))
   await flush()
-  assert.equal(config.length, 1)
-  config[0].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
-  await flush()
+  assert.equal(config.length, 0, '短重试拿到合并响应时不应再读配置')
   assert.equal(p.state[11], true)
   const view = findNode(p.render().raw, p.panelTest.Overview)
   assert.ok(view)
@@ -433,11 +506,9 @@ test('前台两次读取超时后，可见面板在 7 秒自动恢复而无需�
   assert.equal(boot.length, 2)
   await p.advance(1)
   assert.deepEqual(boot.map(({ at }) => at), [0, 3250, 7000])
-  boot[2].resolve(reply(minimalBoot))
+  boot[2].resolve(reply(combinedBoot))
   await flush()
-  assert.deepEqual(config.map(({ at }) => at), [7000])
-  config[0].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
-  await flush()
+  assert.equal(config.length, 0)
   assert.equal(p.state[11], true)
   const view = findNode(p.render().raw, p.panelTest.Overview)
   assert.ok(view)
@@ -656,7 +727,7 @@ test('连续十次快速重挂载沿用同一条 bootstrap，不重设超时或�
   const signals = []
   let configReads = 0
   p.env.fetch = async (url, { signal }) => {
-    if (url.endsWith('/panel/bootstrap')) { signals.push(signal); return response.promise }
+    if (isStartupRequest(url)) { signals.push(signal); return response.promise }
     if (url.endsWith('/panel/config')) {
       configReads++
       return reply({ ...minimalBoot, config: minimalSt.config })
@@ -689,7 +760,7 @@ test('最后一个面板离开后取消旧 bootstrap，迟到响应不会解锁�
   const requests = []
   let configReads = 0
   p.env.fetch = async (url, { signal }) => {
-    if (url.endsWith('/panel/bootstrap')) {
+    if (isStartupRequest(url)) {
       const fixture = Promise.withResolvers()
       requests.push({ signal, ...fixture })
       return fixture.promise
@@ -713,6 +784,25 @@ test('最后一个面板离开后取消旧 bootstrap，迟到响应不会解锁�
   assert.equal(configReads, 1)
 })
 
+test('无面板挂载时到达的合并响应不能授权下一次打开', async () => {
+  const { p, boot, config } = pendingStartup()
+  p.render()
+  await p.advance(200)
+  p.React.unmount()
+  boot[0].resolve(reply(combinedBoot))
+  await flush()
+  p.render()
+
+  assert.equal(boot.length, 2, '接手窗口内重开也要取得新的合并响应')
+  assert.equal(config.length, 0)
+  assert.equal(p.state[11], false)
+  boot[1].resolve(reply(combinedBoot))
+  await flush()
+  assert.equal(p.state[11], true)
+  assert.equal(config.length, 0)
+  p.React.unmount()
+})
+
 async function reopenWithOverviewPreview() {
   const { p, finishSummary } = await panelWithPendingDetails()
   p.render()
@@ -722,223 +812,161 @@ async function reopenWithOverviewPreview() {
   p.React.unmount()
   const bootstrap = Promise.withResolvers()
   const config = Promise.withResolvers()
+  const overview = Promise.withResolvers()
   const calls = []
-  const priorConfig = { ...minimalBoot, config: minimalSt.config }
-  p.env.fetch = async (url, opts) => {
-    const path = url.replace('/aurabot/api', '')
-    calls.push({ path, method: opts.method || 'GET', signal: opts.signal })
-    if (path === '/panel/bootstrap') return bootstrap.promise
+  p.env.fetch = async (url, options = {}) => {
+    const path = url.split('?')[0].replace('/aurabot/api', '')
+    calls.push({ path, signal: options.signal })
+    if (isStartupRequest(url)) return bootstrap.promise
     if (path === '/panel/config') return config.promise
-    if (path.startsWith('/panel/overview')) return reply({ ...minimalBoot, stats: { received: 31 } })
+    if (path === '/panel/overview') return overview.promise
     return reply({})
   }
-  return { p, bootstrap, config, calls, priorConfig }
+  return { p, bootstrap, config, overview, calls }
 }
 
-test('快速重开先验证新配置，bootstrap 未完成时只恢复概览数字且开关禁用', async () => {
-  const { p, bootstrap, config, calls, priorConfig } = await reopenWithOverviewPreview()
+test('快速重开只在合并首屏核验成功后显示上次概览数字', async () => {
+  const { p, bootstrap, overview, calls } = await reopenWithOverviewPreview()
   const opening = p.render().tree
   assert.match(text(opening), /正在读取面板/)
-  assert.doesNotMatch(text(opening), /今天收到/)
-  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap', '/panel/config'])
+  assert.doesNotMatch(text(opening), /19今天收到/)
+  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap'])
 
-  config.resolve(reply(priorConfig))
+  bootstrap.resolve(reply(combinedBoot))
   await flush()
-  const verified = p.render().tree
-  assert.match(text(verified), /显示上次概览，正在同步.*19今天收到/)
-  assert.doesNotMatch(text(verified), /不进入预览的会话名|快捷操作/)
-  const switchButtons = []
-  const collect = node => {
-    if (Array.isArray(node)) { node.forEach(collect); return }
-    if (!node || typeof node !== 'object') return
-    if (node.props?.role === 'switch') switchButtons.push(node)
-    collect(node.children)
+  assert.equal(p.state[11], true)
+  const readOverview = () => {
+    const view = findNode(p.render().raw, p.panelTest.Overview)
+    assert.ok(view)
+    return text(p.panelTest.Overview(view.props))
   }
-  collect(verified)
-  assert.equal(switchButtons.length, 3)
-  for (const button of switchButtons) { assert.equal(button.props.disabled, true); button.props.onClick() }
-  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap', '/panel/config'])
+  const preview = readOverview()
+  assert.match(preview, /显示上次概览，正在同步.*19今天收到/)
+  assert.doesNotMatch(preview, /不进入预览的会话名/)
+  assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 0)
 
-  bootstrap.resolve(reply(minimalBoot))
+  overview.resolve(reply({ ...minimalBoot, stats: { received: 31 } }))
   await flush()
-  p.render()
-  await flush()
-  const view = findNode(p.render().raw, p.panelTest.Overview)
-  assert.ok(view)
-  assert.match(text(p.panelTest.Overview(view.props)), /31今天收到/)
-  assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 1)
+  assert.match(readOverview(), /31今天收到/)
+  p.React.unmount()
 })
 
-test('bootstrap 和配置预检一起超时时，短重试成功后仍有一次权威配置读取', async () => {
+test('有上次概览缓存时合并首屏超时，只重试合并请求', async () => {
   const { p } = await reopenWithOverviewPreview()
   const { boot, config } = pendingStartup(p)
   p.render()
   assert.equal(boot.length, 1)
-  assert.equal(config.length, 1)
+  assert.equal(config.length, 0)
   await p.advance(3250)
   assert.equal(boot.length, 2)
-  assert.equal(config.length, 1, '可选预检超时后不能与 bootstrap 一起重试')
-  assert.equal(config[0].signal.aborted, true)
+  assert.equal(boot[0].signal.aborted, true)
+  assert.equal(config.length, 0)
   assert.doesNotMatch(text(p.render().tree), /19今天收到/)
 
-  boot[1].resolve(reply(minimalBoot))
-  await flush()
-  assert.equal(config.length, 2)
-  assert.equal(config[1].at, 3250)
-  await p.advance(1999)
-  config[1].resolve(reply({ ...minimalBoot, config: minimalSt.config }))
+  boot[1].resolve(reply(combinedBoot))
   await flush()
   assert.equal(p.state[11], true)
-  await p.advance(251)
-  assert.equal(p.state[11], true)
-  assert.equal(boot.length, 2)
-  assert.equal(config.length, 2)
+  assert.equal(config.length, 0)
   p.React.unmount()
 })
 
-test('已读到的配置预检授权不会从卸载面板转给后来的挂载', async () => {
-  const { p, priorConfig } = await reopenWithOverviewPreview()
-  const { boot, config } = pendingStartup(p)
+test('核验后显示的旧概览数字在摘要未返回时照常过期', async () => {
+  const { p, bootstrap } = await reopenWithOverviewPreview()
   p.render()
-  config[0].resolve(reply(priorConfig))
+  bootstrap.resolve(reply(combinedBoot))
   await flush()
-  assert.match(text(p.render().tree), /19今天收到/)
-  p.React.unmount()
-  await p.advance(100)
   p.render()
-  await flush()
-  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
-  assert.equal(boot.length, 1)
-  assert.equal(config.length, 1, '在途 bootstrap 接手时不要连发预检')
-
-  boot[0].resolve(reply(minimalBoot))
-  await flush()
-  assert.equal(p.state[11], false)
-  assert.equal(config.length, 2)
-  config[1].resolve(reply(priorConfig))
-  await flush()
-  assert.equal(p.state[11], true)
+  assert.equal(p.state[0].overviewPreview.stats.received, 19)
+  await p.advance(15_000)
+  assert.equal(p.state[0].overviewPreview, null)
   p.React.unmount()
 })
 
-test('已核验的只读概览跨越短重试和终止态，过期后自动清除', async () => {
-  const { p, config, priorConfig, calls } = await reopenWithOverviewPreview()
+const emptyForbidden = {
+  ok: false,
+  status: 403,
+  json: async () => { throw new SyntaxError('empty') },
+}
+
+test('合并首屏权限失败不展示旧概览，也不降级读取旧配置', async () => {
+  const { p, bootstrap, calls } = await reopenWithOverviewPreview()
   p.render()
-  config.resolve(reply(priorConfig))
+  bootstrap.resolve(emptyForbidden)
   await flush()
-  assert.match(text(p.render().tree), /19今天收到/)
-
-  await p.advance(3000)
-  assert.match(text(p.render().tree), /19今天收到/)
-  assert.doesNotMatch(text(p.render().tree), /快捷操作|不进入预览的会话名/)
-  await p.advance(2500)
-  const terminal = p.render().tree
-  assert.match(text(terminal), /19今天收到/)
-  assert.ok(findButton(terminal, '重试'))
-  assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 1)
-
-  await p.advance(9500)
-  assert.ok(!p.state.some(value => value?.stats?.received === 19), '终止态没有其它更新，也必须定时撤掉过期数字')
-  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
-  p.React.unmount()
-})
-
-test('超时重试收到权限拒绝后，立即撤掉已显示的只读预览', async () => {
-  const { p, bootstrap, config, priorConfig, calls } = await reopenWithOverviewPreview()
-  const originalFetch = p.env.fetch
-  p.env.fetch = (url, opts) => url.endsWith('/panel/bootstrap') && calls.some(r => r.path === '/panel/bootstrap')
-    ? Promise.resolve({ ok: false, status: 403, json: async () => ({}) })
-    : originalFetch(url, opts)
-  p.render()
-  config.resolve(reply(priorConfig))
-  await flush()
-  await p.advance(3000)
-  assert.match(text(p.render().tree), /19今天收到/)
-
-  await p.advance(250)
   const denied = p.render().tree
   assert.match(text(denied), /权限受限/)
   assert.doesNotMatch(text(denied), /19今天收到|快捷操作/)
   assert.equal(findButton(denied, '重试'), undefined)
-  bootstrap.resolve(reply(minimalBoot))
-  await flush()
-  assert.equal(p.state[11], false)
-  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+  await p.advance(7000)
+  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap'])
   p.React.unmount()
 })
 
-test('配置权限失败立即取消 bootstrap 和预览，重开不会接手旧请求', async () => {
-  const { p, bootstrap, config, calls, priorConfig } = await reopenWithOverviewPreview()
+test('旧宿主依次校验 bootstrap 和配置，配置权限失败后重开重新核验', async () => {
+  const { p, bootstrap, config, calls } = await reopenWithOverviewPreview()
   p.render()
-  config.resolve({ ok: false, status: 403, json: async () => { throw new SyntaxError('empty') } })
+  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap'])
+  bootstrap.resolve(reply(minimalBoot))
+  await flush()
+  assert.equal(p.state[11], false)
+  assert.deepEqual(calls.map(({ path }) => path), ['/panel/bootstrap', '/panel/config'])
+  config.resolve(emptyForbidden)
   await flush()
   assert.match(text(p.render().tree), /权限受限/)
   assert.doesNotMatch(text(p.render().tree), /19今天收到|快捷操作/)
-  assert.equal(calls[0].signal.aborted, true, '空的 HTTP 403 也需要立即取消正在等待的初始化')
-  assert.equal(p.tickTimeout(800), 0)
-  assert.equal(p.tickTimeout(4000), 0)
+  await p.advance(7000)
   assert.equal(calls.length, 2)
 
   p.React.unmount()
-  const nextBootstrap = Promise.withResolvers()
-  let nextSignal
-  p.env.fetch = async (url, { signal }) => {
-    if (url.endsWith('/panel/bootstrap')) {
-      nextSignal = signal
-      return nextBootstrap.promise
-    }
-    return reply(priorConfig)
-  }
+  const next = pendingStartup(p)
   p.render()
-  assert.ok(nextSignal, '重开应立即发起新的 bootstrap')
-  assert.notEqual(nextSignal, calls[0].signal)
-  bootstrap.resolve(reply(minimalBoot))
-  await flush()
-  assert.equal(p.state[11], false, '旧响应迟到不能解锁新面板')
-  assert.equal(nextSignal.aborted, false)
-  nextBootstrap.resolve(reply(minimalBoot))
+  assert.equal(next.boot.length, 1)
+  assert.equal(next.config.length, 0)
+  assert.notEqual(next.boot[0].signal, calls[0].signal)
+  next.boot[0].resolve(reply(combinedBoot))
   await flush()
   assert.equal(p.state[11], true)
+  assert.equal(next.config.length, 0)
+  p.React.unmount()
 })
 
-test('较新的 bootstrap 会丢弃旧预览和并行配置，再从新版本校验', async () => {
-  const { p, bootstrap, config, priorConfig, calls } = await reopenWithOverviewPreview()
-  const originalFetch = p.env.fetch
-  const nextConfig = Promise.withResolvers()
-  p.env.fetch = (url, opts) => url.endsWith('/panel/config') && calls.some(r => r.path === '/panel/config')
-    ? nextConfig.promise
-    : originalFetch(url, opts)
+test('合并首屏的较新配置版本不采用旧概览', async () => {
+  const { p, bootstrap, calls } = await reopenWithOverviewPreview()
   p.render()
-  config.resolve(reply(priorConfig))
-  await flush()
-  assert.match(text(p.render().tree), /19今天收到/)
-
-  const next = { ...minimalBoot, configRevision: 2 }
-  bootstrap.resolve(reply(next))
-  await flush()
-  assert.equal(p.state[11], false)
-  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
-  nextConfig.resolve(reply({ ...next, config: { ...minimalSt.config, ownerName: '新配置' } }))
+  bootstrap.resolve(reply({
+    ...combinedBoot,
+    configRevision: 2,
+    config: { ...minimalSt.config, ownerName: '新配置' },
+  }))
   await flush()
   assert.equal(p.state[11], true)
   assert.equal(p.state[2].ownerName, '新配置')
+  assert.doesNotMatch(text(p.render().tree), /19今天收到/)
+  assert.equal(calls.filter(({ path }) => path === '/panel/config').length, 0)
+  p.React.unmount()
 })
 
-test('并行配置遇到宿主启动中，bootstrap 就绪后立即重读配置', async () => {
-  const { p, bootstrap, config, priorConfig } = await reopenWithOverviewPreview()
-  const originalFetch = p.env.fetch
-  let configReads = 0
-  p.env.fetch = async (url, opts) => url.endsWith('/panel/config') && ++configReads > 1
-    ? reply(priorConfig)
-    : originalFetch(url, opts)
-  p.render()
-  config.resolve({ ok: false, status: 503, json: async () => ({ ok: false, code: 'BOOTSTRAPPING' }) })
-  await flush()
-  bootstrap.resolve(reply(minimalBoot))
-  await flush()
-  assert.equal(configReads, 2)
-  assert.equal(p.state[11], true)
-  assert.equal(p.tickTimeout(4000), 0)
+test('合并首屏的配置字段无效时保持未就绪，且不回退旧配置端点', async t => {
+  for (const [label, config] of [
+    ['空值', null],
+    ['数组', []],
+    ['缺少安装状态', {}],
+    ['安装状态不一致', { ...minimalSt.config, setupDone: false }],
+  ]) {
+    await t.test(label, async () => {
+      const startup = pendingStartup()
+      const { p, boot } = startup
+      p.render()
+      boot[0].resolve(reply({ ...minimalBoot, config }))
+      await flush()
+      assert.equal(p.state[11], false)
+      assert.ok(findButton(p.render().tree, '重试'))
+      await p.advance(7000)
+      assert.equal(boot.length, 1)
+      assert.equal(startup.config.length, 0)
+      p.React.unmount()
+    })
+  }
 })
 
 test('概览发现更新的配置版本时只用配置端点对齐，保留本地草稿', async t => {
@@ -963,7 +991,7 @@ test('概览发现更新的配置版本时只用配置端点对齐，保留本�
   assert.equal(p.state[0].config.ownerName, '外部配置')
   assert.equal(p.state[2].ownerName, '本地草稿')
   assert.equal(p.state[0].overviewReady, undefined)
-  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 2)
+  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 1)
 
   p.render()
   await new Promise(setImmediate)
@@ -996,7 +1024,7 @@ test('连续的概览版本错位只自动核对一次并显示重试', async t 
   await new Promise(setImmediate)
   const view = findNode(p.render().raw, p.panelTest.Overview)
   assert.match(text(p.expand(view)), /配置与概览的数据版本未对齐.*重试/)
-  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 2)
+  assert.equal(requests.filter(url => url.endsWith('/panel/config')).length, 1)
   assert.equal(requests.filter(url => url.includes('/panel/overview?')).length, 2)
 })
 
@@ -1047,7 +1075,7 @@ test('概览发现宿主已重启时重新初始化并忽略旧摘要', async t 
   const bootId = '00000000-0000-4000-8000-000000000001'
   const fetch = p.env.fetch
   p.env.fetch = async (url, opts) => {
-    if (url.endsWith('/panel/bootstrap')) {
+    if (isStartupRequest(url)) {
       requests.push(url)
       return reply({ ...minimalBoot, bootId })
     }
@@ -1063,7 +1091,7 @@ test('概览发现宿主已重启时重新初始化并忽略旧摘要', async t 
   assert.equal(p.state[9].bootId, bootId)
   assert.equal(p.state[11], true)
   assert.equal(p.state[0].overviewReady, undefined)
-  assert.equal(requests.filter(url => url.endsWith('/panel/bootstrap')).length, 2)
+  assert.equal(requests.filter(url => isStartupRequest(url)).length, 2)
 })
 
 test('概览触发宿主重启恢复后，已返回的旧 pulse 不会顶掉新宿主的配置版本', async () => {
@@ -1076,7 +1104,7 @@ test('概览触发宿主重启恢复后，已返回的旧 pulse 不会顶掉新�
   p.env.fetch = async (url) => {
     if (url.endsWith('/panel/pulse')) return { ok: true, json: () => previousPulse.promise }
     if (url.includes('/panel/overview?')) return { ok: true, json: () => overview.promise }
-    if (url.endsWith('/panel/bootstrap')) return oldHost ? reply(minimalBoot) : nextBootstrap.promise
+    if (isStartupRequest(url)) return oldHost ? reply(minimalBoot) : nextBootstrap.promise
     if (url.endsWith('/panel/config')) return reply(oldHost ? { ...minimalBoot, config: minimalSt.config }
       : { ...nextBoot, config: { ...minimalSt.config, ownerName: '新宿主配置' } })
     return reply({})
@@ -1107,7 +1135,7 @@ test('宿主切换时保留脏草稿，旧保存按钮和 Ctrl 或 Cmd 加 S 都
   const writes = []
   p.env.fetch = async (url, opts = {}) => {
     if (opts.method === 'POST') writes.push(url)
-    if (url.endsWith('/panel/bootstrap')) return nextBootstrap.promise
+    if (isStartupRequest(url)) return nextBootstrap.promise
     return originalFetch(url, opts)
   }
   p.state[2] = { ...p.state[2], ownerName: '未保存的名字' }
@@ -1202,33 +1230,30 @@ test('轻量页签显示已知 SnowLuma 缓存状态，缓存失效时隐藏', a
   assert.ok(!requests.some(url => url.endsWith('/state')))
 })
 
-test('首次安装从中性骨架进入向导，等待配置时也不会闪现概览统计卡', async t => {
+test('首次安装从中性骨架经合并首屏进入向导，期间不显示概览统计卡', async t => {
   const p = loadPanel()
-  const config = Promise.withResolvers()
+  const bootstrap = Promise.withResolvers()
   const details = Promise.withResolvers()
   const requests = []
   const current = { ...minimalSt.config, setupDone: false }
   t.after(() => details.resolve(reply({ ...minimalSt, config: current })))
   p.env.fetch = async (url) => {
     requests.push(url)
-    if (url.endsWith('/panel/bootstrap')) return reply({ ...minimalBoot, setupDone: false })
-    if (url.endsWith('/panel/config')) return config.promise
+    if (isStartupRequest(url)) return bootstrap.promise
     if (url.endsWith('/state')) return details.promise
     return reply({})
   }
   const opening = text(p.render().tree)
   assert.match(opening, /正在读取面板/)
   assert.doesNotMatch(opening, /今天收到|今天发出/)
-  await flush()
-  const waitingConfig = text(p.render().tree)
-  assert.match(waitingConfig, /首次使用/)
-  assert.doesNotMatch(waitingConfig, /今天收到|今天发出/)
+  assert.deepEqual(requests, [startupPath])
 
-  config.resolve(reply({ ...minimalBoot, config: current }))
+  bootstrap.resolve(reply({ ...minimalBoot, setupDone: false, config: current }))
   await flush()
   const tree = text(p.render().tree)
   assert.match(tree, /设置向导.*正在读取向导所需状态/)
   assert.doesNotMatch(tree, /关闭向导|今天收到|今天发出/)
+  assert.ok(!requests.some(url => url.endsWith('/panel/config')))
   assert.equal(requests.filter(url => url.endsWith('/state')).length, 1)
 })
 

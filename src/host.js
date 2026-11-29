@@ -3174,6 +3174,38 @@ export function apply(ctx, opts = {}) {
   const query = (req) => {
     try { return Object.fromEntries(new URL(req.url, 'http://x').searchParams) } catch (error) { return {} }
   }
+  const panelTimingEntries = []
+  let panelTimingWindow = 0
+  let panelTimingStarts = 0
+  // Only record opted-in requests that passed the existing access gates. Keep diagnostics off disk.
+  const recordPanelTiming = (path, res, { traceId, at, startedAt }) => {
+    if (startedAt - panelTimingWindow >= 1000) {
+      panelTimingWindow = startedAt
+      panelTimingStarts = 0
+    }
+    if (panelTimingStarts >= 64) return
+    panelTimingStarts++
+    const add = (entry) => {
+      panelTimingEntries.push({ traceId, path, ...entry })
+      if (panelTimingEntries.length > 240) panelTimingEntries.shift()
+    }
+    add({ event: 'enter', at, elapsedMs: 0 })
+    const complete = (event) => ({
+      event, at: Date.now(), elapsedMs: Math.round((performance.now() - startedAt) * 100) / 100,
+    })
+    if (!responseWritable(res)) { add(complete('close')); return }
+    if (!res.headersSent) res.setHeader?.('X-Aurabot-Trace-Id', traceId)
+    const finish = () => {
+      res.removeListener?.('close', close)
+      add({ ...complete('finish'), status: res.statusCode })
+    }
+    const close = () => {
+      res.removeListener?.('finish', finish)
+      add(complete('close'))
+    }
+    res.once?.('finish', finish)
+    res.once?.('close', close)
+  }
   // 核心自己的接口登记成精确路径；模块的接口都走一个前缀路由，请求进来再查表
   // （模块随时开关、重新加载；关着的模块的接口回「模块没开」，面板不会白屏）
   const answer = async (req, res, fn, serverTiming) => {
@@ -3332,12 +3364,20 @@ export function apply(ctx, opts = {}) {
   const route = (path, handler, opts = {}) => ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: PREFIX + path,
-    handler: (req, res) => answer(req, res, () => {
-      if (panelBlocked(req, res)) return undefined
-      if (!opts.skipHostCheck && adminHostBlocked(req, res)) return undefined // DNS rebinding 防护（含 GET）
-      if (csrfBlocked(req, res)) return undefined
-      return handler(req, res)
-    }, opts.serverTiming),
+    handler: (req, res) => {
+      let trace
+      if (opts.panelTiming && req.method === 'GET' && req.url?.includes('trace=')) {
+        const traceId = query(req).trace
+        if (/^[a-z0-9]{12,32}$/.test(traceId || '')) trace = { traceId, at: Date.now(), startedAt: performance.now() }
+      }
+      return answer(req, res, () => {
+        if (panelBlocked(req, res)) return undefined
+        if (!opts.skipHostCheck && adminHostBlocked(req, res)) return undefined // DNS rebinding 防护（含 GET）
+        if (csrfBlocked(req, res)) return undefined
+        if (trace) recordPanelTiming(path, res, trace)
+        return handler(req, res)
+      }, opts.serverTiming)
+    },
   }), `aurabot: 路由 ${path}`)
   ctx.effect(() => ctx.webServer.register({
     kind: 'prefix',
@@ -3553,6 +3593,7 @@ export function apply(ctx, opts = {}) {
   }
   route('/panel/bootstrap', async (req, res) => {
     if (bootstrapping(res)) return
+    if (!responseWritable(res)) return
     const nav = navSummary()
     return {
       ok: true,
@@ -3567,8 +3608,9 @@ export function apply(ctx, opts = {}) {
       navigationRevision: nav.navigationRevision,
       modules: nav.modules,
       overviewSummary: true,
+      ...(query(req).config === '1' ? { config: publicConfig(cfg) } : {}),
     }
-  }, { serverTiming: 'aurabot-bootstrap' })
+  }, { serverTiming: 'aurabot-bootstrap', panelTiming: true })
   route('/panel/pulse', async (req, res) => {
     if (bootstrapping(res)) return
     return {
@@ -3584,9 +3626,11 @@ export function apply(ctx, opts = {}) {
   })
   route('/panel/config', async (req, res) => {
     if (bootstrapping(res)) return
-    // 面板草稿唯一的初始化/刷新来源：现有 publicConfig 的脱敏结果（密码/token 不回传原文）。
+    if (!responseWritable(res)) return
+    // 与 bootstrap 合并读取使用同一脱敏口径（密码/token 不回传原文）。
     return { ok: true, bootId, configRevision: configRevision(), config: publicConfig(cfg) }
-  })
+  }, { panelTiming: true })
+  route('/panel/timing', async () => ({ ok: true, entries: panelTimingEntries.slice() }))
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
 
@@ -4461,7 +4505,7 @@ export function apply(ctx, opts = {}) {
       }
     }
     return { ok: false, message: '配置正在变更，请重新读取概览' }
-  })
+  }, { panelTiming: true })
 
   let pendingOverview = null
   route('/state', async () => {
