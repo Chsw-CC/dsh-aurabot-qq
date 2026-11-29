@@ -1777,6 +1777,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (!isDefiniteFailure(error)) {
           log.warn(`${chatId}：按路径发图失败，发送结果不确定，不再重发：`, error.message)
           // 调用方要发别的形态（比如 qq_send_file 想改用 sendFile）时，得知道「可能已经发出去了」，不能接着发第二份
+          failStore.getStore()?.push(`图片发送结果未确认：${error.message}`)
           if (opts.strict) throw new Error(`图片可能已经发出去了，但网关没确认：${error.message}`)
           return null
         }
@@ -1788,6 +1789,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       return sendSegments(chatId, [...head, { type: 'image', data: { file: 'base64://' + buf.toString('base64') } }], `[图片] ${s.slice(-40)}`, opts)
     } catch (error) {
       log.warn('图片发不出去：', error.message)
+      failStore.getStore()?.push(error.message)
       return null
     }
   }
@@ -2125,7 +2127,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId, userId)
         else if (it.kind === 'poke') { if (!opts.simulate) await pokeBack(chatId) }
         else if (it.kind === 'image') {
-          if (localImageBlocked(chatId, it.value)) log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
+          if (localImageBlocked(chatId, it.value)) {
+            log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
+            failures.push('本机图片不在允许的目录里')
+          }
           else await sendImage(chatId, it.value, replyId, userId)
         }
         if (outputScope.getStore().sent > sentBefore) {
@@ -2141,7 +2146,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (opts.simulate) return items
     // 一条都没发出去：不记流水，她没说出口的话不能算说过
     const receipt = { sentTypes: [...outputScope.getStore().sentTypes], queuedTypes: [...outputScope.getStore().queuedTypes] }
-    if (failures.length && failures.length >= items.filter((i) => i.kind !== 'poke').length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
+    if (!sentItems.length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
     if (inGroup) {
       const gid = chatId.slice(6)
       const said = (groupSaid.get(gid) || []).filter((t) => Date.now() - t < 3600_000)

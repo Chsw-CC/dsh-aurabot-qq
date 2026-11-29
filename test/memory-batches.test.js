@@ -80,7 +80,7 @@ test('某批失败时保留历史流水和成功批次，下次从失败批次�
   assert.equal(s.logs.has(yesterday), false)
   const successful = [completed, ...s.calls.slice(2)]
   assert.deepEqual(ids(successful), lines.map((_, i) => i))
-  assert.deepEqual(s.calls[2], failed, '只重试失败的批次')
+  assert.ok(s.calls.slice(2).some(batch => JSON.stringify(batch) === JSON.stringify(failed)), '失败批次仍完整重试；成功批次不重跑')
 })
 
 test('一个聊天超出三段时按 80 行顺序提炼，最后一条也不遗漏', async (t) => {

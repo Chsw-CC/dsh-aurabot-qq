@@ -2645,7 +2645,7 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
       return { ok: true, added: n, insights: ins }
     } catch (error) {
       log.warn('提炼记忆失败：', error.message)
-      return { ok: false, formatError: error instanceof ExtractionFormatError, message: error.message, added: 0, insights: 0 }
+      return { ok: false, formatError: error instanceof ExtractionFormatError, contentRejected: /\bSensitiveContentDetected\b|\bcontent_filter\b/i.test(String(error.code || '') + ' ' + String(error.message || '')), message: error.message, added: 0, insights: 0 }
     }
   }
 
@@ -2813,7 +2813,6 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
 
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const EXTRACT_LINES = 80 // 每次给模型最多多少行
-  const EXTRACT_WINDOW = 240 // 每段流水按聊天分组；完成后才推进整段的行号
   const EXTRACT_LIMIT = 12 // 每次整理最多提炼多少批，剩下的留到下次
   const BAD_BATCH_LIMIT = 3 // 同一批连续几次提炼不出来就跳过，别让它卡住后面的记忆
 
@@ -2844,6 +2843,61 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
   function compareExtractRank(a, b) {
     for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]
     return a[3].localeCompare(b[3])
+  }
+
+  // Deferred rows remain pending. Both scheduled and idle extraction consult the
+  // same ranges; they are not treated as successful checkpoints.
+  function heldRows(day, rows, state = load()) {
+    const held = new Set()
+    for (const entry of state.extractionHeld || []) if (entry.day === day) {
+      for (const i of entry.indices) if (rows[i]?.chatId === entry.chatId && !rows[i].forgottenAt) held.add(i)
+    }
+    return held
+  }
+
+  function holdBatch(day, chatId, part) {
+    const state = load(), indices = part.map(x => x.index)
+    state.extractionHeld = [...(state.extractionHeld || []), { day, chatId, indices, at: Date.now() }]
+    save(state)
+    log.warn(`${chatId} 的 ${indices.length} 行被内容网关拒绝，保留待处理；其他批次继续。可手动整理重试。`)
+  }
+
+  function releaseHeld(state, day, indices) {
+    const done = new Set(indices)
+    state.extractionHeld = (state.extractionHeld || []).map(entry => entry.day === day
+      ? { ...entry, indices: entry.indices.filter(i => !done.has(i)) } : entry).filter(entry => entry.indices.length)
+  }
+
+  function extractionDone(rows, progress) {
+    const done = new Uint8Array(rows.length), seen = new Map()
+    for (let i = 0; i < rows.length; i++) {
+      if (i < (progress.offset || 0)) { done[i] = 1; continue }
+      if (i < (progress.end || 0)) {
+        const id = rows[i].chatId, n = seen.get(id) || 0
+        seen.set(id, n + 1)
+        if (n < (progress.chats?.[id] || 0)) done[i] = 1
+      }
+      if (isIdleDone(progress, i)) done[i] = 1
+    }
+    return done
+  }
+
+  // 定时和空闲整理共用同一份待处理行：按聊天、日期归集，不被其他群的流水切碎。
+  // 保留旧 offset/end/chats 与稀疏进度的含义，升级不重跑已经完成的行。
+  function pendingDay(day, rows, state, retryRejected = false) {
+    const keep = extractionMask(rows, getConfig())
+    const saved = state.processed?.[day]
+    const initial = saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
+    const completed = extractionDone(rows, initial), held = heldRows(day, rows, state)
+    const byChat = new Map()
+    for (let i = 0; i < rows.length; i++) {
+      const line = rows[i]
+      if (!line.chatId || String(line.chatId).startsWith('system:') || !keep[i] || line.forgottenAt || completed[i]) continue
+      if (held.has(i) && !retryRejected) continue
+      if (!byChat.has(line.chatId)) byChat.set(line.chatId, [])
+      byChat.get(line.chatId).push({ line, index: i })
+    }
+    return { keep, initial, completed, held, byChat }
   }
 
   const isIdleDone = (progress, i) => (progress?.idle || []).some(([start, end]) => i >= start && i < end)
@@ -2884,10 +2938,12 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
 
   const digest = (value) => createHash('sha256').update(JSON.stringify(value) ?? 'null').digest('hex')
   function deleteLogAndProgress(day) {
+    if (heldRows(day, hub.chatLogOf(day)).size) return false
     hub.deleteChatLog(day)
     if ((hub.chatLogDays?.() || []).includes(day)) return false
     const state = load()
     if (state.processed) delete state.processed[day]
+    state.extractionHeld = (state.extractionHeld || []).filter(entry => entry.day !== day)
     if (state.gistDone) delete state.gistDone[day]
     if (state.gistParts) delete state.gistParts[day]
     save(state)
@@ -3239,17 +3295,16 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
   async function backlog() {
     const state = load(), cfg = getConfig().memory, today = dayKey()
     const sessions = hub.sessions?.() || {}, chats = new Map()
-    let total = 0, pending = 0, outOfScope = 0, oldest = '', batches = 0
+    let total = 0, pending = 0, held = 0, outOfScope = 0, oldest = '', batches = 0
     for (const day of hub.chatLogDays().filter(d => d <= today).sort()) {
       await new Promise(resolve => setImmediate(resolve))
       const rows = hub.chatLogOf(day), progress = state.processed?.[day]
-      const keep = extractionMask(rows, getConfig())
+      const keep = extractionMask(rows, getConfig()), heldIndices = heldRows(day, rows, state)
       // 旧版纯数字进度和整理器一样从头算。chats 的序号包括后来忘掉的行。
       const offset = progress?.offset || 0, end = progress?.end || 0
-      const seen = new Map(), windowCounts = new Map(), idle = progress?.idle || []
-      let range = 0, windowEnd = end > offset ? end : offset + EXTRACT_WINDOW
+      const seen = new Map(), dayCounts = new Map(), idle = progress?.idle || []
+      let range = 0
       for (let i = 0; i < rows.length; i++) {
-        if (i >= windowEnd) { windowCounts.clear(); windowEnd += EXTRACT_WINDOW }
         const row = rows[i], id = row.chatId
         if (!id || id.startsWith('system:')) continue
         let done = i < offset
@@ -3264,10 +3319,11 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
         while (range < idle.length && idle[range][1] <= i) range++
         if (done || (range < idle.length && idle[range][0] <= i)) continue
         pending++
+        if (heldIndices.has(i)) held++
         if (!oldest) oldest = day
-        const n = windowCounts.get(id) || 0
+        const n = dayCounts.get(id) || 0
         if (n % EXTRACT_LINES === 0) batches++
-        windowCounts.set(id, n + 1)
+        dayCounts.set(id, n + 1)
         let chat = chats.get(id)
         if (!chat) {
           const name = (id.startsWith('group:') && hub.groupNames?.get(id.slice(6))) || sessions[id]?.title || (id === 'qzone' ? 'QQ 空间' : id)
@@ -3276,7 +3332,7 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
         chat.pending++
       }
     }
-    return { at: Date.now(), total, pending, outOfScope, oldest, batches, used: state.extractBatches?.day === today ? state.extractBatches.count : 0,
+    return { at: Date.now(), total, pending, held, outOfScope, oldest, batches, used: state.extractBatches?.day === today ? state.extractBatches.count : 0,
       limit: cfg.extractDailyBatches ?? 24, chats: [...chats.values()].sort((a, b) => b.pending - a.pending || a.id.localeCompare(b.id)) }
   }
 
@@ -3297,92 +3353,80 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
     let batches = 0
     let budgetExhausted = false
     let compressionPending = false
+    let yielded = false
     batchBlocked = false
     try {
       await hub?.refreshFriends?.()
-      for (const day of hub.chatLogDays()) {
+      for (const day of hub.chatLogDays().sort()) {
         if (day > today || (day === today && !o.includeToday)) continue
         const snapshotVersion = forgetVersion
         const all = structuredClone(hub.chatLogOf(day))
-        const keep = extractionMask(all, getConfig())
-        const saved = (load().processed || {})[day]
-        // 旧版只记全天行数，无法知道其中哪些内容被跳过；保守地从头补提炼。
-        let done = saved && typeof saved === 'object' ? saved.offset : 0
-        let progress = saved && typeof saved === 'object' ? saved : 0
-        if (saved != null && typeof saved !== 'object') log.info(`${day}：旧版整理进度无法区分漏掉的内容，从头补提炼`)
-        while (done < all.length) {
-          // 记录每个聊天已完成的批次，失败后不重复提炼。
-          if (typeof progress === 'number' || progress.end <= progress.offset) progress = { offset: done, end: Math.min(all.length, done + EXTRACT_WINDOW), chats: {}, idle: progress?.idle || [] }
-          const byChat = new Map()
-          for (let i = progress.offset; i < progress.end; i++) {
-            const l = all[i]
-            if (String(l.chatId).startsWith('system:')) continue
-            if (!byChat.has(l.chatId)) byChat.set(l.chatId, [])
-            byChat.get(l.chatId).push({ line: l, index: i })
-          }
+        const { keep, initial, completed, held, byChat } = pendingDay(day, all, load(), o.retryRejected)
+        let done = initial.offset || 0
+        let extractionStopped = false
+        {
+          const end = all.length
           let stopped = false
-          // 同一窗口里也按来源优先级排队：私聊、小群先，别让窗口开头的大群把整轮预算吃光。
-          const byChatOrdered = [...byChat.entries()].sort((a, b) => compareExtractRank(
+          const ordered = [...byChat.entries()].sort((a, b) => compareExtractRank(
             extractRank(a[0], a[1].length, a[1].at(-1)?.line?.t),
-            extractRank(b[0], b[1].length, b[1].at(-1)?.line?.t),
-          ))
-          for (const [chatId, lines] of byChatOrdered) {
-            let n = progress.chats[chatId] || 0
-            while (n < lines.length) {
+            extractRank(b[0], b[1].length, b[1].at(-1)?.line?.t)))
+          // 同一天每个聊天先轮一批，再继续下一批；一批仍最多 80 行。
+          const longest = ordered.reduce((n, [, lines]) => Math.max(n, lines.length), 0)
+          for (let n = 0; n < longest; n += EXTRACT_LINES) {
+            for (const [chatId, lines] of ordered) {
+              if (n >= lines.length) continue
               if (snapshotVersion !== forgetVersion) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
-              while (n < lines.length && (!keep[lines[n].index] || lines[n].line.forgottenAt || isIdleDone(progress, lines[n].index))) n++
-              if (n >= lines.length) break
               if (batches >= EXTRACT_LIMIT) { stopped = true; break }
-              // issue #376：她正在回话/跑工具时先让路，别抢同一个模型端点把她的一轮挤死。
-              if (o.background && turnInProgress()) { noteTurnYield(); stopped = true; break }
-              if (!takeBatch()) { stopped = true; budgetExhausted = true; break }
-              const part = []
-              let end = n
-              while (end < lines.length && part.length < EXTRACT_LINES) {
-                const entry = lines[end]
-                if (keep[entry.index] && !entry.line.forgottenAt && !isIdleDone(progress, entry.index)) part.push(entry)
-                end++
-              }
-              const version = forgetVersion
+              if (o.background && turnInProgress()) { noteTurnYield(); stopped = true; yielded = true; break }
+              if (!takeBatch()) { stopped = true; extractionStopped = true; budgetExhausted = true; break }
+              const part = lines.slice(n, n + EXTRACT_LINES), version = forgetVersion
               const key = `${day}:${chatId}:${part[0].index}`
-              const r = await extractLines(chatId, part.map((x) => x.line), () => {
-                if (extractionStale(day, part.filter((x) => !x.line.forgottenAt).map((x) => x.index), version)) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
-                const s = load()
-                if (s.badBatches) delete s.badBatches[key]
-                s.processed = s.processed || {}
-                s.processed[day] = { ...progress, chats: { ...progress.chats, [chatId]: end } }
-                save(s)
-              })
-              if (!r.ok) {
-                // 只跳过模型答非所问的；断网、上游出错等恢复了还要接着提炼
-                const fails = recordBatchFailure(key, r)
-                log.warn(`${chatId} 第 ${n} 行起的 ${part.length} 行连续 ${fails} 次提炼不出来，跳过（流水还在）`)
-                const s = load()
-                if (s.badBatches) delete s.badBatches[key]
-                s.processed = s.processed || {}
-                s.processed[day] = { ...progress, chats: { ...progress.chats, [chatId]: end } }
-                save(s)
+              const checkpoint = () => {
+                if (extractionStale(day, part.map(x => x.index), version)) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
+                const state = load(), progress = state.processed?.[day]
+                if (state.badBatches) delete state.badBatches[key]
+                state.processed ??= {}
+                const base = progress && typeof progress === 'object' ? progress : { offset: 0, end: 0, chats: {} }
+                state.processed[day] = { ...base, idle: markIdle(base, part.map(x => x.index)) }
+                releaseHeld(state, day, part.map(x => x.index))
+                save(state)
               }
-              added += r.added || 0
-              insights += r.insights ? 1 : 0
+              const result = await extractLines(chatId, part.map(x => x.line), checkpoint)
               batches++
-              n = end
-              progress.chats[chatId] = n
+              if (result.contentRejected) {
+                if (extractionStale(day, part.map(x => x.index), version)) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
+                // Replace the attempted held rows rather than accumulating retry records.
+                const state = load(); releaseHeld(state, day, part.map(x => x.index)); save(state)
+                holdBatch(day, chatId, part)
+                for (const x of part) held.add(x.index)
+                continue
+              }
+              if (!result.ok) {
+                const fails = recordBatchFailure(key, result)
+                log.warn(`${chatId} 第 ${part[0].index} 行起的 ${part.length} 行连续 ${fails} 次提炼不出来，跳过（流水还在）`)
+                checkpoint()
+              }
+              for (const x of part) completed[x.index] = 1
+              added += result.added || 0
+              insights += result.insights ? 1 : 0
             }
             if (stopped) break
           }
-          if (stopped) break
-          done = progress.end
-          progress = { offset: done, end: done, chats: {}, idle: markIdle({ ...progress, offset: done }, []) }
-          const s = load()
-          s.processed = s.processed || {}
-          s.processed[day] = progress
-          save(s)
+          // Advance only over completed/excluded rows. Later successes stay in the
+          // existing sparse checkpoint, so a held batch cannot erase their progress.
+          if (snapshotVersion !== forgetVersion) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
+          const state = load(), progress = state.processed?.[day] || initial
+          done = progress.offset || 0
+          while (done < end && (completed[done] || !keep[done] || all[done].forgottenAt || String(all[done].chatId).startsWith('system:'))) done++
+          state.processed ??= {}
+          if (done >= (progress.end || 0)) state.processed[day] = { offset: done, end: done, chats: {}, idle: markIdle({ ...progress, offset: done }, []) }
+          else state.processed[day] = progress
+          save(state)
         }
         // 只在整天处理完且流水未变化时清理；压缩失败或预算不足就留到下次。
         const keepDays = Number(getConfig().memory.keepChatlogDays)
         const expire = keepDays >= 0 && day < dayKey(new Date(Date.now() - keepDays * 86400_000))
-        if (day < today && done === all.length && digest(hub.chatLogOf(day)) === digest(all) && (keepDays === 0 || expire)) {
+        if (!compressionPending && day < today && done === all.length && digest(hub.chatLogOf(day)) === digest(all) && (keepDays === 0 || expire)) {
           const ready = getConfig().memory.gistEnabled === false || await compressChatlog(day, all)
           if (!ready || digest(hub.chatLogOf(day)) !== digest(all) || !deleteLogAndProgress(day)) {
             compressionPending = true
@@ -3390,29 +3434,29 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
           }
         }
         days++
-        if (batches >= EXTRACT_LIMIT || budgetExhausted || compressionPending) break
+        if (batches >= EXTRACT_LIMIT || extractionStopped || yielded) break
       }
-      if (!await compressOld()) {
+      if (!yielded && !await compressOld()) {
         compressionPending = true
         if (batchBlocked) budgetExhausted = true
       }
       // 峰谷省钱：提炼（extraction）照常跑，不然聊天流水会过期；人物档案/说话风格/重复合并/
       // 记忆压缩这些额外模型调用推迟到谷时整理再补。
-      const deferExtra = shouldDeferBackground(getConfig())
+      const deferExtra = yielded || shouldDeferBackground(getConfig())
       if (!deferExtra) {
         consolidateDeferLogged = false
         if (days) await learnSelfStyle()
         profiles = await refreshProfiles(startedAt)
         // 先合并（内部 load→改→save），再重新读快照，否则下面那次 save(s) 会把合并结果覆盖回旧数据
         try { await mergeGroups() } catch (error) { log.warn('合并记忆出错：', error.message) }
-      } else if (!consolidateDeferLogged) {
+      } else if (!yielded && !consolidateDeferLogged) {
         log.info('峰时：人物档案 / 说话风格 / 重复记忆合并 / 记忆压缩推迟到谷时再整理')
         consolidateDeferLogged = true
       }
       // 细节淡化 → 长期印象（A；每次整理最多 COMPRESS.maxCallsPerRun 次模型调用）
       // 峰时 compressDetails() 内部会直接返回 deferred，不花调用。
       let compressed = 0
-      try { const cr = await compressDetails(); compressed = cr.created } catch (error) { log.warn('压缩记忆出错：', error.message) }
+      try { if (!yielded) { const cr = await compressDetails(); compressed = cr.created } } catch (error) { log.warn('压缩记忆出错：', error.message) }
       const s = load()
       // 遗忘：不重要、很久没被想起的自动记忆清掉，记忆库不会越堆越乱
       const before = s.items.length
@@ -3424,7 +3468,8 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
       s.lastConsolidate = { day: today, at: Date.now(), added, insights, days, forgot, profiles, compressed, deferred: deferExtra }
       save(s)
       log.info(`整理临时记忆：处理了 ${days} 天，新增或更新 ${added} 条长期记忆，更新了 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条不重要的旧记忆` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}`)
-      return { ok: true, added, insights, days, forgot, profiles, compressed, budgetExhausted, incomplete: batches >= EXTRACT_LIMIT || compressionPending, message: `整理好了：新增或更新 ${added} 条记忆，更新 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条旧的` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}` }
+      const heldCount = (await backlog()).held
+      return { ok: true, held: heldCount, added, insights, days, forgot, profiles, compressed, budgetExhausted, incomplete: yielded || batches >= EXTRACT_LIMIT || compressionPending, message: `${heldCount ? `本次整理结束；${heldCount} 行被内容网关拒绝，仍待处理。` : '整理好了：'}新增或更新 ${added} 条记忆，更新 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条旧的` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}` }
     } catch (error) {
       log.warn('整理临时记忆失败：', error.message)
       return { ok: false, message: error.message }
@@ -3536,43 +3581,33 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
       const pending = new Map()
       const latest = new Map()
       const state = load()
-      for (const day of hub.chatLogDays()) {
-        if (day > dayKey()) continue
+      const today = dayKey()
+      for (const day of hub.chatLogDays().sort()) {
+        if (day > today) continue
         const all = hub.chatLogOf(day)
-        const keep = extractionMask(all, getConfig())
-        const saved = state.processed?.[day]
-        const progress = saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
-        const seen = {}
-        for (let i = 0; i < all.length; i++) {
-          const l = all[i]
+        for (const l of all) {
           const chatId = String(l.chatId || '')
+          if (/^(private|group):/.test(chatId) && !l.forgottenAt && Number(l.t) > (latest.get(chatId) || 0)) latest.set(chatId, Number(l.t))
+        }
+        for (const [chatId, rows] of pendingDay(day, all, state).byChat) {
           if (!/^(private|group):/.test(chatId)) continue
-          if (!l.forgottenAt && Number(l.t) > (latest.get(chatId) || 0)) latest.set(chatId, Number(l.t))
-          if (i < (progress.offset || 0)) continue
-          const position = seen[chatId] || 0
-          if (i < (progress.end || 0)) seen[chatId] = position + 1
-          if (i < (progress.end || 0) && position < (progress.chats?.[chatId] || 0)) continue
-          if (!keep[i] || l.forgottenAt || isIdleDone(progress, i)) continue
           if (!pending.has(chatId)) pending.set(chatId, new Map())
-          const days = pending.get(chatId)
-          if (!days.has(day)) days.set(day, [])
-          days.get(day).push({ line: l, index: i })
+          pending.get(chatId).set(day, rows)
         }
       }
       const idleMs = (getConfig().memory.extractIdleMinutes ?? 30) * 60_000
       const minLines = getConfig().memory.extractMinLines ?? 20
-      // 先按来源排好队：私聊 → 小群 → 大群。同一来源内部仍按天、按 80 行切批。
+      // 往日积压先排队，不必等活跃群整群安静；今天的内容仍等待空闲且满足最少行数。
       const queues = [...pending.entries()]
         .map(([chatId, days]) => {
           const count = [...days.values()].reduce((n, rows) => n + rows.length, 0)
           const chunks = []
           for (const [day, rows] of days) for (let n = 0; n < rows.length; n += EXTRACT_LINES) chunks.push({ day, rows: rows.slice(n, n + EXTRACT_LINES) })
-          return { chatId, count, lastAt: latest.get(chatId) || 0, chunks, cursor: 0, stopped: false }
+          return { chatId, count, todayCount: days.get(today)?.length || 0, lastAt: latest.get(chatId) || 0, chunks, cursor: 0, stopped: false }
         })
-        .filter((q) => q.count >= minLines && q.lastAt && startedAt - q.lastAt >= idleMs)
-        .sort((a, b) => compareExtractRank(extractRank(a.chatId, a.count, a.lastAt), extractRank(b.chatId, b.count, b.lastAt)))
+        .filter((q) => q.chunks[0]?.day < today || (q.count >= minLines && q.lastAt && startedAt - q.lastAt >= idleMs))
 
-      // 每个来源一轮只发一批，轮着来：私聊再少也先轮到，大群再大也不能一次把 12 批吃光。
+      // 每个来源一轮只发一批，按最老日期排队；同一天仍优先私聊和小群。
       let lastActivityRevision = hub?.chatLogRevision?.()
       const lastActivity = (chatId) => {
         const revision = hub?.chatLogRevision?.()
@@ -3591,12 +3626,17 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
       let progressed = true
       while (batches < EXTRACT_LIMIT && progressed) {
         progressed = false
-        for (const q of queues) {
+        const ordered = queues.filter(q => !q.stopped && q.cursor < q.chunks.length).sort((a, b) =>
+          a.chunks[a.cursor].day.localeCompare(b.chunks[b.cursor].day) ||
+          compareExtractRank(extractRank(a.chatId, a.count, a.lastAt), extractRank(b.chatId, b.count, b.lastAt)))
+        for (const q of ordered) {
           if (batches >= EXTRACT_LIMIT) break
           while (!q.stopped && q.cursor < q.chunks.length) {
-            const last = lastActivity(q.chatId)
-            if (!last || Date.now() - last < idleMs) { q.stopped = true; break }
             const task = q.chunks[q.cursor++]
+            if (task.day === today) {
+              const last = lastActivity(q.chatId)
+              if (!last || Date.now() - last < idleMs || q.todayCount < minLines) { q.stopped = true; break }
+            }
             const current = hub.chatLogOf(task.day)
             const part = task.rows.flatMap(({ index }) => {
               const line = current[index]
@@ -3616,10 +3656,14 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
               const saved = s.processed[task.day]
               const progress = saved && typeof saved === 'object' ? saved : { offset: 0, end: 0, chats: {} }
               s.processed[task.day] = { ...progress, idle: markIdle(progress, part.map((x) => x.index)) }
+              releaseHeld(s, task.day, part.map(x => x.index))
               save(s)
             }
             const r = await extractLines(q.chatId, part.map((x) => x.line), checkpoint)
-            if (!r.ok) {
+            if (r.contentRejected) {
+              if (extractionStale(task.day, part.map(x => x.index), version)) throw new Error('聊天中有新的忘记请求，稍后重新提炼')
+              holdBatch(task.day, q.chatId, part)
+            } else if (!r.ok) {
               const fails = recordBatchFailure(key, r)
               log.warn(`${q.chatId} 的空闲批次连续 ${fails} 次提炼不出来，跳过（流水还在）`)
               checkpoint()
@@ -3649,6 +3693,7 @@ export function createMemoryStore({ dsh, getConfig, hub, log, fetchImpl, setConf
       for (const day of hub.chatLogDays?.() || []) {
         if (!cutoff || day >= cutoff) continue
         const rows = structuredClone(hub.chatLogOf(day))
+        if (heldRows(day, rows).size) continue
         if (!await compressChatlog(day, rows)) break
         if (digest(hub.chatLogOf(day)) !== digest(rows)) continue
         if (!deleteLogAndProgress(day)) break

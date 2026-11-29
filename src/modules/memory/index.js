@@ -647,7 +647,7 @@ export default {
     api.route('/memory/extract', async (req) => {
       const b = await http.body(req)
       // 立即整理一次：连今天的也提炼（今天的聊天流水不删，写日记还要用）
-      return memory.consolidate({ includeToday: b.includeToday !== false })
+      return memory.consolidate({ includeToday: b.includeToday !== false, retryRejected: true })
     })
     // 语义检索（Embedding RAG）：状态 / 连通性测试 / 清空重建
     api.route('/memory/vector/status', async () => ({ ok: true, ...memory.vectorStatus() }))
