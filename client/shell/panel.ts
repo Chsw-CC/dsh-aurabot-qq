@@ -30,7 +30,12 @@ import { VoiceTab } from '../tabs/chat/voice.ts'
 
 // ---------------- 面板主体 ----------------
 function PanelLayout({ navigation, children }) {
-  return h('div', { className: 'ab-wrap' }, navigation, h('main', { className: 'ab-content' }, children))
+  return h('div', { className: 'ab-wrap' },
+    h('a', { className: 'ab-skip-content', href: '#aurabot-content', onClick: event => {
+      event.preventDefault()
+      event.currentTarget.closest('.ab-wrap')?.querySelector('main')?.focus()
+    } }, '跳到主要内容'),
+    navigation, h('main', { className: 'ab-content', id: 'aurabot-content', tabIndex: -1 }, children))
 }
 
 function CapabilityNotice({ title, usage, names, command = false }: {
@@ -308,20 +313,49 @@ function AurabotPage() {
     focusAfterNavigation.current = ''
     if (target) document.getElementById(target)?.focus()
   }, [tab])
-  const go = async (id, focusId = '') => {
-    if (id === tab || navigating.current) return
+  const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
+  const go = async (id, focusId = '', fromHistory = false) => {
+    if (id === tab) return true
+    if (navigating.current) return false
     if (dirtyRef.current) {
       navigating.current = true
       try {
         const choice = await askDialog({ title: (curTab.label || '当前页面') + '有未保存的更改',
           message: describeChanges(draftBaseRef.current, draft), accept: '保存并离开', discard: '撤销并离开' })
-        if (choice.action === 'cancel') return
-        if (choice.action === 'accept' && !await save()) return
+        if (choice.action === 'cancel') return false
+        if (choice.action === 'accept' && !await save()) return false
         if (choice.action === 'discard') discardDraft()
       } finally { navigating.current = false }
     }
     focusAfterNavigation.current = focusId
-    setTab(id); try { localStorage.setItem('aurabot.tab', id) } catch (e) {} }
+    if (!fromHistory && window.history) {
+      const url = new URL(location.href)
+      url.searchParams.set('aurabotTab', id)
+      url.searchParams.delete('aurabotAccess')
+      history.pushState({ ...history.state, aurabotRoute: { index: ++routeIndex.current, from: tab } }, '', url)
+    }
+    setTab(id)
+    try { localStorage.setItem('aurabot.tab', id) } catch {}
+    return true
+  }
+  const popRoute = useRef(null)
+  popRoute.current = async event => {
+    const destination = event.state?.aurabotRoute
+    if (!destination) return
+    const target = new URL(location.href).searchParams.get('aurabotTab')
+    if (!target) return
+    if (await go(target, '', true)) routeIndex.current = destination.index
+    else if (routeIndex.current !== destination.index) history.go(routeIndex.current - destination.index)
+  }
+  useEffect(() => {
+    if (!window.history) return
+    const url = new URL(location.href)
+    url.searchParams.set('aurabotTab', tab)
+    history.replaceState({ ...history.state, aurabotRoute: history.state?.aurabotRoute || { index: 0 } }, '', url)
+    const handlePop = event => { void popRoute.current(event) }
+    window.addEventListener('popstate', handlePop)
+    return () => window.removeEventListener('popstate', handlePop)
+  }, [])
 
   // 未保存标记对的是「草稿基线」（/panel/config 快照），不再是 /state 的配置——
   // pulse 和 /save 返回的配置只更新展示，不回灌草稿，也不做基线。
@@ -531,12 +565,17 @@ function AurabotPage() {
       await reloadAccounts()
     } catch (error) { toast(error.message || '未能保存引导状态', 'err') }
   }
-  const pluginSwitch = (mod, enabled) => pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
   const changePlugin = async (mod, enabled) => {
     if (savingRef.current) throw Error('配置正在保存，请稍后重试。')
     savingRef.current = true
     try {
-      const change = pluginSwitch(mod, enabled)
+      const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
+      if (enabled && change.hasDraft) {
+        const decision = await askDialog({ title: '启用「' + mod.name + '」？',
+          message: '将使用上次保存的配置启动插件。本页草稿会保留，可随时用底部的「保存设置」提交。',
+          accept: '按已保存配置启用' })
+        if (decision.action !== 'accept') return null
+      }
       bustPanelGet('/panel/config')
       const result = await post('/save', change.patch)
       if (!result.ok) throw Error(result.message || '未能修改插件状态')
@@ -546,7 +585,7 @@ function AurabotPage() {
       if (snap) {
         draftSnapRef.current = snap
         if (result.configRevision != null) configRevRef.current = result.configRevision
-        draftBaseRef.current = change.reconcile(draftBaseRef.current || cfg, snap, false)
+        draftBaseRef.current = change.reconcile(draftBaseRef.current || cfg, snap)
         setDraft(current => change.reconcile(current, snap))
       }
       const savedModule = result.modules?.find(item => item.id === mod.id)
@@ -559,11 +598,10 @@ function AurabotPage() {
         if (result.action === 'discard') go(pluginTab(changed.conflictWith))
         throw Error(changed.error)
       }
-      if (change.hasDraft) toast('已保存此插件的配置并启用', 'ok')
       return result
     } finally { savingRef.current = false }
   }
-  const props = { st, boot, probeService, changePlugin, pluginSwitch, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
+  const props = { st, boot, probeService, changePlugin, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
   // 哪些模块的界面已经有内置页：标签页自己的 id，或者在 TAB_MODS 里给某个内置页供内容的模块
@@ -685,13 +723,15 @@ function AurabotPage() {
         h('label', null, '机器人总开关', h(Switch, { on: cfg.enabled, title: '机器人总开关', onChange: v => quickToggle('enabled', v) })),
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
-      h('section', { key: curTab.id, className: 'ab-view', 'aria-label': curTab.label },
+      h('section', { key: curTab.id, 'data-page': curTab.id, className: cx('ab-view', ['global', 'connect', 'security', 'voice', 'imagegen', 'video', 'local', 'group', 'speakup', 'autotelic'].includes(curTab.id) && 'ab-form-layout'), 'aria-label': curTab.label },
+        curTab.id === 'group' && window.history?.state?.aurabotRoute?.from === 'access' && h(Btn, { small: true, kind: 'ghost', onClick: () => history.back() }, '‹ 返回会话限制'),
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, instance: curTab.instance, ...props })),
-        pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : '') },
+        pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : pageConnection.status === 'online' ? ' ab-service-ready' : ' warn') },
           pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : (pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
         !curTab.page && !disabledPage && pageMod?.serviceState &&
-          h('p', { className: 'ab-note', role: 'status' }, contributions?.serviceState === 'testing' ? '插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '插件已启用，服务已经就绪。' : '插件已启用，但服务未就绪。'),
-        !curTab.page && disabledPage && h('p', { className: 'ab-note', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
+          h('p', { className: cx('ab-note', contributions?.serviceState === 'ready' ? 'ab-service-ready' : contributions?.serviceState === 'testing' ? '' : 'warn'), role: 'status' },
+            contributions?.serviceState === 'testing' ? '◌ 插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '✓ 插件已启用，服务已经就绪。' : contributions?.serviceState === 'failed' ? '△ 插件已启用，但服务未就绪。服务测试失败。' : '△ 插件已启用，但服务未就绪。服务待验证。'),
+        !curTab.page && disabledPage && h('p', { className: 'ab-note ab-service-off', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
         !curTab.page && h('div', { className: 'ab-capabilities' },
           h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
           h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools })),

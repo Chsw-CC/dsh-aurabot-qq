@@ -7,7 +7,7 @@ function applyAppearance() {
     else values = new URLSearchParams(localStorage.getItem('aurabot.sandbox.appearance') || '')
   } catch {}
   document.documentElement.dataset.mode = values.get('mode') || 'auto'
-  document.documentElement.dataset.palette = values.get('palette') || 'lilac'
+  document.documentElement.dataset.palette = values.get('palette') || 'ink'
 }
 applyAppearance()
 window.addEventListener('hashchange', applyAppearance)

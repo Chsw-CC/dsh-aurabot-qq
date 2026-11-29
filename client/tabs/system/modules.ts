@@ -5,8 +5,8 @@ import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
-import React, { useState, useEffect } from '../../core/ui/react.ts'
-import { API, get, post } from '../../core/api/api.ts'
+import React, { useState, useEffect, useRef } from '../../core/ui/react.ts'
+import { API, get, panelGet, post } from '../../core/api/api.ts'
 import { copy } from '../../core/ui/format.ts'
 import { pluginSettingsTab, PanelBoundary } from '../../core/nav.ts'
 import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
@@ -35,6 +35,7 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
     setSaving(patch.enabled === false ? '停用中…' : patch.enabled ? '启用中…' : '切换中…')
     try {
       const r = Object.hasOwn(patch, 'enabled') ? await changePlugin(m, patch.enabled) : await post('/save', { modules: { [m.id]: patch } })
+      if (!r) return
       if (r.ok === false) throw new Error(r.message || '保存失败')
       if (r.modules) setModules(r.modules)
       await reload()
@@ -134,7 +135,20 @@ function Market({ st, toast, reload, go }) {
   const [show, setShow] = useState('all')
   const [cat, setCat] = useState('')
   const [sort, setSort] = useState('hot') // hot | latest | updated | default
-  const load = (force?) => get('/modules/community' + (force ? '?force=1' : '')).then(setData)
+  const [loading, setLoading] = useState(false)
+  const requestId = useRef(0)
+  const load = async (force?) => {
+    const id = ++requestId.current
+    setLoading(true)
+    try {
+      const result = await panelGet('/modules/community' + (force ? '?force=1' : ''), { timeout: 25000 })
+      if (id === requestId.current) setData(result)
+    } catch (error) {
+      if (id === requestId.current) setData({ ok: false, message: error instanceof Error ? error.message : '请检查网络连接' })
+    } finally {
+      if (id === requestId.current) setLoading(false)
+    }
+  }
   useEffect(() => { load() }, [])
   // 模块市场地址：下拉选官方源（GitHub / Gitee 镜像）或自定义。拉当前值与可选源，改完可保存或恢复默认。
   const [builtins, setBuiltins] = useState([])
@@ -261,7 +275,7 @@ function Market({ st, toast, reload, go }) {
   const dateTextOf = (m) => { const t = marketTimeOf(m, timeMode || 'latest'); return t ? new Date(t).toISOString().slice(0, 10) : '' }
   const repoUrl = (m) => /^https?:\/\//i.test(String(m.source || '')) ? m.source : ''
   const num = (n) => (Number(n) >= 10000 ? (Number(n) / 10000).toFixed(1).replace(/\.0$/, '') + ' 万' : String(Number(n) || 0))
-  const chip = (id, label) => h('button', { key: id, type: 'button', className: cx('ab-chip', show === id && 'on'), onClick: () => setShow(id) }, label, h('span', { className: 'n' }, counts[id]))
+  const chip = (id, label) => h('button', { key: id, type: 'button', className: cx('ab-chip', show === id && 'on'), onClick: () => setShow(id) }, h('span', null, label), h('span', { className: 'n' }, counts[id]))
   const card = (m) => {
     const settings = m.installed ? () => go(pluginSettingsTab(m.id, m.kind, st)) : null
     const note = [m.foreign ? '有同名的自己写的文件夹，不会覆盖' : '', m.blocked].filter(Boolean).join(' · ')
@@ -305,7 +319,7 @@ function Market({ st, toast, reload, go }) {
       h('div', { className: 'ab-flex', style: { marginTop: 8 } },
         h(Btn, { small: true, disabled: busy === 'reg', onClick: () => saveReg() }, busy === 'reg' ? '保存中…' : '保存市场设置'),
         h(Btn, { small: true, disabled: busy === 'reg' || regPreset === 'github', onClick: () => { setRegMode('github'); setRegUrl(regDef || ''); saveReg(regDef || '') } }, '恢复默认 GitHub 源'))),
-    h(Card, { title: '搜索与筛选', right: h(Btn, { small: true, kind: 'ghost', onClick: () => load(true) }, '刷新') },
+    h(Card, { title: '搜索与筛选', right: h(Btn, { small: true, kind: 'ghost', disabled: loading, onClick: () => load(true) }, loading ? '刷新中…' : '刷新') },
       h('div', { className: 'ab-flex' },
         h('input', { className: 'ab-input', placeholder: '搜模块', value: q, onChange: (e) => setQ(e.target.value) }),
         chip('all', '全部'), chip('installed', '已安装'), chip('update', '可更新'),
@@ -317,7 +331,7 @@ function Market({ st, toast, reload, go }) {
       missingTimes ? h('div', { className: 'ab-small ab-muted', style: { marginTop: 8 } }, '有 ' + missingTimes + ' 个模块没有发布时间/更新时间，按原顺序排在最后。') : null,
       ((data && data.revoked) || []).map((r) => h('div', { key: r.id, className: 'ab-note err', style: { marginTop: 10 } }, '「' + r.id + '」' + r.version + ' 已撤回：' + r.reason + '。建议关闭或卸载。'))),
     (!data && cat !== 'builtin') ? h(Empty, { icon: '⏳', text: '加载中…' }) : null,
-    cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message, ' ', h(Btn, { small: true, onClick: () => load(true) }, '重试')) : null,
+    cat !== 'builtin' && data && data.ok === false ? h('div', { className: 'ab-note warn' }, '市场打不开：' + data.message, ' ', h(Btn, { small: true, disabled: loading, onClick: () => load(true) }, '重试')) : null,
     data && data.ok !== false && !shown.length ? h(Empty, { icon: '🐟', text: list.length ? '没有符合条件的模块' : '市场里还没有模块' }) : null,
     shown.length ? h('div', { className: 'ab-grid ab-market-grid' }, shown.map(card)) : null,
     h('a', { href: DEVELOPMENT_GUIDE, target: '_blank', rel: 'noreferrer' }, '插件开发指南（llms.txt）'))
@@ -409,8 +423,12 @@ function SchemaRows({ fields, render, sections = [] }) {
   const needle = searchable ? query.trim().toLocaleLowerCase() : ''
   const matches = needle ? fields.filter(field => [field.label, field.key, field.hint]
     .some(text => text?.toLocaleLowerCase().includes(needle))) : fields
-  const row = field => h(Row, { key: field.key, label: field.label || field.key,
-    hint: field.hint !== field.label ? field.hint : undefined }, render(field))
+  const row = field => {
+    const label = field.label || field.key
+    const command = /^(\/[^\s]+) · (.+)$/.exec(label)
+    return h(Row, { key: field.key, label: command ? h('code', { className: 'ab-command-name' }, command[1]) : label,
+      hint: field.hint && field.hint !== label ? field.hint : command?.[2] }, render(field))
+  }
   const remaining = new Map(matches.map(field => [field.key, field] as const))
   const groups = sections.map(section => {
     const rows = []
@@ -428,6 +446,12 @@ function SchemaRows({ fields, render, sections = [] }) {
       h('small', { role: 'status' }, needle ? matches.length + ' / ' + fields.length + ' 项' : fields.length + ' 项')),
     needle && !matches.length && h('p', { className: 'ab-desc' }, '没有匹配的配置项。'),
     groups, [...remaining.values()].map(row))
+}
+
+function installedField(moduleId, field) {
+  if (moduleId !== 'shangxueink/qzone' || field.role) return field
+  const legacyRoles = { botId: 'qq-bot', windowStart: 'time', windowEnd: 'time' }
+  return legacyRoles[field.key] ? { ...field, role: legacyRoles[field.key] } : field
 }
 
 function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go, setVoiceView }) {
@@ -448,23 +472,24 @@ function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, inst
     return h(Card, { title: '实例配置', className: 'ab-schema-form' }, h(Row, { label: '启用此实例' }, h(Switch, { on: item.enabled !== false, onChange: enabled => patch({ enabled }) })),
       h(ConflictNotice, { mod: runtime, go }),
       h(SchemaRows, { sections: m.configSections, fields: (m.settings || []).filter(s => fieldVisible(s, values)), render: s =>
-        h(SchemaField, { field: s, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
+        h(SchemaField, { field: installedField(m.id, s), accounts: st.connections, saved: item.config?.[s.key + 'Set'], value: s.type === 'password' ? item.config?.[s.key] : values[s.key],
           onChange: value => patch({ config: { ...item.config, [s.key]: value } }) }) }),
       m.id === 'adapter-satori' && h(SatoriAccount, { settings: { ...values, token: item.config?.token }, instance: m.id + '@' + instance,
         change: changes => patch({ config: { ...item.config, ...changes } }) }))
   }
   const field = (s) => h(SchemaField, {
-    field: s, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
+    field: installedField(m.id, s), accounts: st.connections, value: draftSettings[s.key], saved: settings[s.key + 'Set'],
     onChange: value => setSettings({ [s.key]: value }),
   })
   const visible = (m.settings || []).filter(s => fieldVisible(s, draftSettings))
   return h('div', { className: 'ab-grid' },
+    m.running && (boot?.pages || []).filter(page => page.moduleId === m.id).map(page =>
+      h('div', { className: 'ab-page-launch', key: page.path },
+        h(Btn, { kind: 'primary', onClick: () => go('page:' + page.path) }, '打开 ' + page.name))),
     (visible.length > 0 || (m.errors || []).length || !m.panel) ? h(Card, { title: embedded ? m.name : visible.length ? '插件配置' : '插件说明', className: 'ab-schema-form', desc: m.description, right: embedded && h('code', null, m.id) },
       !visible.length && !m.panel && !m.description && !m.errors?.length ? h('p', { className: 'ab-desc' }, '此插件没有可调整的参数。') : null,
-      m.running && (boot?.pages || []).filter(page => page.moduleId === m.id).map(page =>
-        h(Btn, { key: page.path, small: true, onClick: () => go('page:' + page.path) }, '打开 ' + page.name)),
       h(SchemaRows, { sections: m.configSections, fields: visible, render: field }),
-      m.id === 'asr' && h(Btn, { small: true, onClick: () => { setVoiceView('listen'); go('voice') } }, '配置语音识别接口'),
+      m.id === 'asr' && h(Btn, { small: true, onClick: () => { setVoiceView('listen'); go('voice') } }, '去语音页配置识别接口'),
       m.id === 'adapter-satori' && h(SatoriAccount, { settings: draftSettings, instance: m.id, change: setSettings }),
       (m.errors || []).length ? h('div', { className: 'ab-note err', style: { marginTop: 8 } }, '最近的报错：' + m.errors[0].message) : null) : null,
     m.usage && h(PluginUsage, { usage: m.usage }),

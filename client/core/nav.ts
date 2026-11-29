@@ -88,6 +88,7 @@ const readFolded = (): string[] => {
 
 function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename = () => {}, add = () => {}, remove = () => {}, toast = () => {} }: any) {
   const drawer = useRef(null)
+  const menuButton = useRef(null)
   const search = useRef(null)
   const [query, setQuery] = useState('')
   const [folded, setFolded] = useState(readFolded)
@@ -179,10 +180,10 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename =
       navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : t.id === 'appearance' ? 'M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))
   if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation, menu.content)
   return h('div', { className: 'ab-menu-bar' },
-    h('button', { type: 'button', 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: () => open() }, navIcon('M4 6h16M4 12h11M4 18h16')),
+    h('button', { type: 'button', ref: menuButton, 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: () => open() }, navIcon('M4 6h16M4 12h11M4 18h16')),
     h('span', null, navGroupOf(cur)?.label || 'AuraBot'),
     h('dialog', { className: 'ab-drawer', ref: drawer, 'aria-label': '功能菜单',
-      onClose: () => { setOpened(false); setQuery('') },
+      onClose: () => { setOpened(false); setQuery(''); menuButton.current?.focus({ preventScroll: true }) },
       onClick: event => { if (event.target === drawer.current && event.clientX >= drawer.current.getBoundingClientRect().right) drawer.current.close() } },
       h('button', { type: 'button', className: 'ab-drawer-close', 'aria-label': '关闭菜单', onClick: () => drawer.current.close() }, navIcon('m7 7 10 10M17 7 7 17')), rail, navigation, menu.content))
 }

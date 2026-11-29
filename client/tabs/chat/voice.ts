@@ -434,7 +434,7 @@ function VoiceTab({ voiceView, setVoiceView, st, draft, setDraft, toast, reload,
     h('button', { type: 'button', role: 'tab', 'aria-selected': voiceView === 'listen', className: cx(voiceView === 'listen' && 'on'), onClick: () => setVoiceView('listen') }, '听语音'),
     h('button', { type: 'button', role: 'tab', 'aria-selected': voiceView === 'services', className: cx(voiceView === 'services' && 'on'), onClick: () => setVoiceView('services') }, '扩展服务'))
   return h('div', null,
-    h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg),
+    h('div', { className: 'ab-flex', style: { margin: '0 0 12px' } }, seg, h(Btn, { small: true, kind: 'ghost', onClick: () => go('ext:asr') }, '语音识别设置')),
     voiceView === 'listen'
       ? h(Asr, { draft, setDraft, toast, go })
       : voiceView === 'services' ? h(VoiceServices, { selected: service, onSelect: setService, extensions, st, draft, setDraft, toast, reload })

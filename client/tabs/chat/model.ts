@@ -138,7 +138,7 @@ function VoiceSongModel({ draft, setDraft, flat }) {
   const rows = [
     h(Row, { key: 'v', label: '翻唱音色', hint: s && s.available === false ? (s.message || '翻唱环境还没装好，装好并导入音色后才能选') : '只列「翻唱」页导入过的 .pth 音色（带 index 的会标出来）' },
       f.select('voice.songVoice', [{ value: '', label: '不变声（TTS 原声）' }, ...voices.map((v) => ({ value: v.id, label: v.id + (v.hasIndex ? '（有 index）' : '') }))], { width: 280 })),
-    h(Row, { key: 'p', label: '变调', hint: '模型是男声训练的、想变成女声一般 +12；不确定就 0' },
+    h(Row, { key: 'p', label: '变调', hint: '男声转女声可先试 +12 个半音，保留原调选 0。' },
       f.num('voice.songPitch', { min: -24, max: 24 }), h('span', { className: 'ab-muted' }, ' 半音')),
     h('div', { key: 'n', className: 'ab-muted ab-small' }, !s ? '正在查翻唱音色…' : (s.available ? '变声要跑一次 RVC，会比普通语音慢几秒；单次变声失败会自动用原声。' : (s.message || '翻唱环境还没装好（面板「翻唱」页一键安装、导入音色后才能给语音条变声）'))),
   ]

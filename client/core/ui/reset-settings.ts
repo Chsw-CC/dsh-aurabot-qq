@@ -13,7 +13,7 @@ export function ConflictNotice({ mod, go }) {
     keys.map(id => h(Btn, { key: id, small: true, onClick: () => go(pluginTab(id)) }, id + ' 配置')))
 }
 
-export function PluginControls({ mod, instance, probeService, st, setDraft, toast, onModuleChange, reload, go, changePlugin, pluginSwitch }) {
+export function PluginControls({ mod, instance, probeService, st, setDraft, toast, onModuleChange, reload, go, changePlugin }) {
   const [busy, setBusy] = useState(false)
   const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
   const [query, setQuery] = useState('')
@@ -101,10 +101,10 @@ export function PluginControls({ mod, instance, probeService, st, setDraft, toas
     mod.serviceState && mod.running && mod.id === 'stickers' && accounts.length > 1 && h('select', { className: 'ab-input', 'aria-label': '测试表情的账号', value: account, onChange: e => setAccount(e.target.value) },
       h('option', { value: '' }, '选择测试账号'), accounts.map(row => h('option', { key: accountKey(row), value: accountKey(row) }, row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id))),
     service?.serviceState && service.serviceState === 'untested' && service.running && !['browser', 'ffmpeg'].includes(mod.id) && h('small', { className: 'ab-muted' }, '经测试后才能确认服务可成功调用'),
-    service?.serviceState && h(Btn, { kind: 'primary', disabled: busy || !service.running || service.serviceState === 'testing' || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
+    service?.serviceState && h(Btn, { kind: 'secondary', disabled: busy || !service.running || service.serviceState === 'testing' || (mod.id === 'stickers' && !chosen), title: '调用已保存配置的服务。生成测试内容可能消耗额度。', onClick: probe },
       service.serviceState === 'testing' ? '正在检测…' : service.serviceState === 'ready' ? '重新测试服务' : '测试服务'),
     h(ScriptTakeover, { script: scripts.find(item => item.slot === slot) }),
-    h('label', null, !pluginEnabled(mod) && pluginSwitch(mod, true).hasDraft ? '保存配置并启用' : instance ? '整个插件' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: instance ? '同时启停此插件的所有实例' : '插件总开关', onChange: toggle })),
+    h('label', null, instance ? '整个插件' : '插件总开关', h(Switch, { on: pluginEnabled(mod), disabled: busy, title: instance ? '同时启停此插件的所有实例' : '插件总开关', onChange: toggle })),
     h('div', { className: 'ab-reset-picker', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setFields(null) },
       onKeyDown: e => { if (e.key === 'Escape') { setFields(null); e.currentTarget.querySelector('[aria-expanded]')?.focus() } } },
       h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: reset }, '恢复默认配置项'),

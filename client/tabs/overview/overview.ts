@@ -28,7 +28,7 @@ function UpdateNotes({ st }) {
     notes ? h('div', { className: 'ab-note' },
       h('div', { className: 'ab-flex' }, h('b', null, '已更新到 v' + st.version), h('div', { className: 'ab-spacer' }), h(Btn, { small: true, kind: 'ghost', onClick: dismiss }, '知道了')),
       h('div', { style: { whiteSpace: 'pre-wrap', marginTop: 6 } }, notes)) : null,
-    upd ? h('div', { className: 'ab-note' },
+    upd ? h('div', { className: upd.newer ? 'ab-note' : 'ab-release-version' },
       h('b', null, '当前 v' + upd.current),
       upd.latest ? ' · npm v' + upd.latest : ' · ' + upd.message,
       upd.newer ? h('div', { className: 'ab-small' }, '新版本可在 DeepSeek Harness 的插件管理中更新。') : null) : null)
@@ -77,7 +77,7 @@ function Overview({ st, toast, go, openGuide }) {
   }
   return h('div', { className: 'ab-grid' },
     (!modelReady || !accounts.length || !cfg.owners?.length) && h(Card, { title: '开始使用', desc: '选择聊天模型、配置平台登录，再绑定人格和主人账号。',
-      right: h(Btn, { kind: 'primary', onClick: () => accounts.length ? go('bots') : openGuide() }, accounts.length ? '管理机器人' : '打开接入引导') }),
+      right: h(Btn, { kind: 'primary', onClick: () => accounts.length ? go('bots') : openGuide() }, accounts.length ? '添加或管理机器人' : '添加第一个机器人') }),
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),
     !cfg.enabled ? h('div', { className: 'ab-note warn' }, '机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。') : null,
@@ -189,7 +189,7 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
     setPending(p => ({ ...p, [id]: { on, from, needsAttention } }))
     try {
       const result = await changePlugin(mods.find(m => m.id === id), on)
-      const updated = result.modules?.find(m => m.id === id)
+      const updated = result?.modules?.find(m => m.id === id)
       if (updated?.error) toast(updated.error, 'err')
     } catch (error) { toast(error.message, 'err') }
     finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
@@ -273,8 +273,10 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
           h('i', { className: wait ? 'ab-spin' : cx('ab-dot', badge[0]), 'aria-hidden': true }), badge[1]),
         h('div', { className: 'ab-manager-actions' }, account ? h(Btn, { small: true, onClick: () => removeAccount(account) }, '删除实例') : h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
           title: (enabled ? '停用' : '启用') + mod.name }),
-          !account && (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
-            disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载'))))),
+          !account && (mod.hasUser || mod.builtin) && h('details', { className: 'ab-manager-more', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false } },
+            h('summary', { 'aria-label': mod.name + '的更多操作' }, '•••'),
+            h('button', { type: 'button', className: 'ab-manager-uninstall',
+            disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载')))))),
     !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }
 

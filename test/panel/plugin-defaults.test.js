@@ -38,7 +38,7 @@ test('读取插件默认配置不落盘，保存接受后续编辑并保留其�
   assert.equal(cfg._resetModules, undefined)
 })
 
-test('启用只提交当前插件草稿，回执保留其他设置和并发编辑', async () => {
+test('启用只提交插件开关，配置与并发编辑保持为草稿', async () => {
   const { pluginChange } = await import('../../client/core/ui/plugin-draft.ts')
   const mod = { id: 'author/music', builtin: false }
   const base = { theme: 'light', modules: {}, ext: { [mod.id]: { token: '', command: 'music' }, other: { value: 1 } } }
@@ -47,17 +47,18 @@ test('启用只提交当前插件草稿，回执保留其他设置和并发编�
   draft.ext.other.value = 2
   draft.ext[mod.id] = { token: 'fixture', command: 'play' }
   const change = pluginChange(mod, true, base, draft)
-  assert.deepEqual(change.patch, { modules: { [mod.id]: { enabled: true } }, ext: { [mod.id]: draft.ext[mod.id] } })
+  assert.equal(change.hasDraft, true)
+  assert.deepEqual(change.patch, { modules: { [mod.id]: { enabled: true } } })
   const saved = structuredClone(base)
   saved.modules[mod.id] = { enabled: true }
   saved.ext[mod.id] = { token: '', tokenSet: true, command: 'play' }
   const current = structuredClone(draft)
   current.ext[mod.id].command = 'newer'
   const next = change.reconcile(current, saved)
-  assert.deepEqual(next.ext[mod.id], { token: '', tokenSet: true, command: 'newer' })
+  assert.deepEqual(next.ext[mod.id], { token: 'fixture', command: 'newer' })
   assert.equal(next.ext.other.value, 2)
   assert.equal(next.theme, 'dark')
-  const nextBase = change.reconcile(base, saved, false)
+  const nextBase = change.reconcile(base, saved)
   assert.equal(nextBase.ext.other.value, 1)
   assert.equal(nextBase.theme, 'light')
 })

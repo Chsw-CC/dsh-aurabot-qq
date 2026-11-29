@@ -48,7 +48,20 @@ function InstallProgress({ inst }) {
       h('div', { className: 'ab-mood', style: { marginTop: 4 } }, h('i', { style: { width: Math.round((pr.done / pr.total) * 100) + '%' } }))) : null)
 }
 
-const SONG_PARTS = [['python', 'Python 环境'], ['applio', 'Applio（RVC 推理引擎）'], ['separator', '人声分离'], ['ffmpeg', 'ffmpeg（混音）'], ['weights', '预训练文件（音高、音色特征）'], ['separatorModel', '人声分离模型']]
+const SONG_PARTS = [
+  ['python', 'Python 环境', '运行翻唱工具'],
+  ['applio', 'Applio', 'RVC 音色转换引擎'],
+  ['separator', '人声分离', '拆分人声和伴奏'],
+  ['ffmpeg', 'FFmpeg', '混音与编码'],
+  ['weights', '预训练文件', '提取音高和音色特征'],
+  ['separatorModel', '人声分离模型', '识别人声轨道'],
+]
+
+function PartRow({ name, description, ready, pending = '待安装' }) {
+  return h('li', { className: 'ab-song-part' },
+    h('div', null, h('b', null, name), h('small', null, description)),
+    h('span', { className: cx('ab-part-state', ready && 'ready') }, ready ? '✓ 已就绪' : pending))
+}
 
 function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
   const saved = { ...st.config.song, ...st.config.ext?.song }
@@ -88,9 +101,10 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '翻唱', right: f.sw('song.enabled'), desc: '让ta用自己的声音唱歌：点歌 → 从网易云下载 → 分离人声和伴奏 → 用 RVC 换成ta的声音 → 混音 → 发语音条。支持语音的平台可以直接点歌。开启插件指令后，也可使用 /sing 歌名。' },
       h('div', { className: cx('ab-note', s.ready ? '' : 'warn') }, s.message),
-      h('div', { className: 'ab-checks', style: { marginTop: 12 } },
-        SONG_PARTS.map(([k, label]) => h('div', { key: k, className: cx('ab-check', s.parts[k] && 'done') }, h('i', { 'aria-hidden': true }, s.parts[k] ? '✓' : '·'), label, h('small', null, s.parts[k] ? '已就绪' : '待安装'))),
-        h('div', { className: cx('ab-check', s.voices.length && 'done'), title: s.voices.map((v) => v.id).join('、') }, h('i', null, s.voices.length ? '✓' : '·'), s.voices.length ? '音色模型 ×' + s.voices.length : '音色模型（在下面导入）')),
+      h('ul', { className: 'ab-song-parts', 'aria-label': '安装部件' },
+        SONG_PARTS.map(([key, name, description]) => h(PartRow, { key, name, description, ready: s.parts[key] })),
+        h(PartRow, { name: '音色模型', description: s.voices.length ? s.voices.map(v => v.id).join('、') : '可在下方导入音色',
+          ready: s.voices.length > 0, pending: '待导入' })),
       s.install.running ? null : h('div', { style: { marginTop: 12 } },
         h(Row, { label: '装到哪里', hint: '装完约 8 GB，音色模型也放这里。改了要先保存设置再点安装' }, h(RootPicker, { draft, setDraft, s })),
         h(Row, { label: '下载源', hint: '自动：安装前先测一下，官方源慢就用国内镜像（阿里云 / 南京大学 / npmmirror）' },
@@ -98,7 +112,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
       h('div', { className: 'ab-song-install-actions' },
         h(Btn, { kind: 'primary', small: true, disabled: s.install.running || (draft.song.root || '') !== (saved.root || ''), onClick: async () => { const r = await post('/song/install'); toast(r.message); setTimeout(load, 800) } },
           s.install.running ? h(Fragment, null, h('i', { className: 'ab-spin' }), ' 正在安装…') : Object.values(s.parts).every(Boolean) ? '重新检查 / 修复安装' : '一键安装'),
-        h('span', { className: 'ab-muted ab-small' }, (draft.song.root || '') !== (saved.root || '') ? '安装位置改了，先保存设置' : '安装目录 ' + s.root)),
+        h('span', { className: 'ab-muted ab-small' }, (draft.song.root || '') !== (saved.root || '') ? '安装位置改了，先保存设置' : h(Fragment, null, '安装目录 ', h('code', null, s.root)))),
       s.install.running ? h(InstallProgress, { inst: s.install }) : null,
       s.install.ok === true && !s.install.running ? h('div', { className: 'ab-note', style: { marginTop: 8 } }, '✓ ' + s.install.message) : null,
       s.install.log.length ? h('details', { style: { marginTop: 8 } }, h('summary', { className: 'ab-muted ab-small', style: { cursor: 'pointer' } }, '详细日志'),

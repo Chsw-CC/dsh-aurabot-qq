@@ -13,7 +13,7 @@ export interface SettingsField {
   key: string
   label?: string
   type: FieldType
-  role?: 'table' | 'radio' | 'link' | 'regex'
+  role?: 'table' | 'radio' | 'link' | 'regex' | 'qq-bot' | 'time'
   rows?: [number, number]
   default?: unknown
   hint?: string
@@ -45,7 +45,7 @@ export class SchemaNode<T = unknown> {
   private desc = ''
   private label = ''
   private multiline = false
-  private fieldRole?: 'table' | 'radio' | 'link' | 'regex'
+  private fieldRole?: SettingsField['role']
   private rows?: [number, number]
   private visibilityKey?: string
   private isHidden = false
@@ -106,7 +106,7 @@ export class SchemaNode<T = unknown> {
   }
 
   role(name: string, options?: { rows?: [number, number] }): this {
-    if (name === 'link' && this.kind === 'string') this.fieldRole = 'link'
+    if (this.kind === 'string' && (name === 'link' || name === 'qq-bot' || name === 'time')) this.fieldRole = name
     if (name === 'regex' && this.kind === 'array' && this.item?.kind === 'string') this.fieldRole = 'regex'
     if (name === 'table' && this.kind === 'array') this.fieldRole = 'table'
     if (name === 'radio' && this.kind === 'union') this.fieldRole = 'radio'

@@ -35,9 +35,18 @@ function OwnersField({ st, draft, setDraft }) {
 }
 
 function Access(props) {
-  const [tab, setTab] = useState('whitelist')
+  const [tab, setTab] = useState(() => {
+    const value = window.location && new URL(window.location.href).searchParams.get('aurabotAccess')
+    return ['blacklist', 'directory', 'people', 'groups'].includes(value) ? value : 'whitelist'
+  })
+  const selectTab = next => {
+    const url = new URL(location.href)
+    url.searchParams.set('aurabotAccess', next)
+    history.replaceState(history.state, '', url)
+    setTab(next)
+  }
   return h('div', { className: 'ab-grid' },
-    h('div', { className: 'ab-restrictions-nav' }, h(Seg, { value: tab, onChange: setTab, options: [
+    h('div', { className: 'ab-restrictions-nav' }, h(Seg, { value: tab, onChange: selectTab, options: [
       { value: 'whitelist', label: '平台白名单' }, { value: 'blacklist', label: '平台黑名单' },
       { value: 'directory', label: '平台权限' }, { value: 'people', label: '私聊用户' }, { value: 'groups', label: '群聊' },
     ] })),
@@ -286,17 +295,17 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
       h(Row, { label: 'ta怎么称呼你' }, f.text('ownerName', { placeholder: '主人' })),
     ),
     h(Card, { title: '主人授权' },
-      h(Row, { label: '主人私聊的权限', hint: '群聊永远没有电脑操作权限，这里管不到群。' },
+      h(Row, { label: '主人私聊的权限', hint: '仅作用于主人私聊。群聊权限在「聊天」中配置。' },
         h('div', { style: { width: '100%' } },
           h(Choices, { value: draft.ownerLevel, onChange: (v) => setDraft(setPath(draft, 'ownerLevel', v)), options: [
-            { value: 'full', label: '完整', desc: '私聊里让ta用电脑做事（查文件、跑命令、上网查）也能做' },
+            { value: 'full', label: '完整', desc: '允许查文件、运行命令和上网查询' },
             { value: 'social', label: '受限', desc: '只有发表情、发动态这类平台工具，碰不到电脑' },
             { value: 'chat', label: '纯聊天', desc: '什么工具都没有，只聊天' },
           ] }),
-          h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '切换后会给主人私聊换一个新的 DSH 会话（旧的还在侧栏里）。'))),
+          h('div', { className: 'ab-muted ab-small', style: { marginTop: 8 } }, '切换后开启新会话。旧会话可从侧栏查看。'))),
     ),
     h(Card, { title: '待办通知' },
-      h(Row, { label: '上报给主人', hint: '有会话在等授权、等你选东西时，ta 会用自己的话提醒你一句。' }, f.sw('notice.enabled')),
+      h(Row, { label: '上报给主人', hint: '会话等待授权或选择时，私聊提醒主人。' }, f.sw('notice.enabled')),
       h(Row, { label: '要授权时提醒', hint: '工具卡住、等你点批准的时候。' }, f.sw('notice.approval')),
       h(Row, { label: '要选选项时提醒', hint: '需要你选东西的时候。' }, f.sw('notice.question')),
       h(Row, { label: '合并等待（秒）', hint: '连着来几件事时先攒一会儿再提醒，免得刷屏。默认 8。' },
@@ -334,7 +343,7 @@ function WhitelistLevel({ draft, setDraft }) {
     h(Row, { label: '改白名单' },
       h(Choices, { value: draft.whitelistLevel || 'owner', onChange: (v) => setDraft(setPath(draft, 'whitelistLevel', v)), options: [
         { value: 'off', label: '关', desc: '谁说都不改' },
-        { value: 'owner', label: '仅主人私聊', desc: '只有你私聊让ta改才改（默认）' },
+        { value: 'owner', label: '仅主人私聊', desc: '仅接受主人的私聊请求' },
         { value: 'all', label: '所有人', desc: '白名单里的人、群里的人都能让ta改' },
       ] })))
 }
@@ -500,7 +509,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     // 组行 ① 被叫到时怎么回：6 项流式排一行
     h(Card, { title: '被叫到时怎么回', desc: '群模式为「允许 AI 聊天」时，被 @、引用回复或叫名字会触发回复，仍受总开关、暂停和次数限制。' },
       h('div', { className: 'ab-grp-row' },
-        h(Row, { label: '@ 了别人时忽略名字唤醒', hint: '消息里既 @ 了其他人又提到机器人的名字时，只按普通群消息判断是否插话。' }, f.sw('group.ignoreAtOthers')),
+        h(Row, { label: '@ 了别人时忽略名字唤醒', hint: '同时提到机器人名字并 @ 别人时，按普通群消息处理。' }, f.sw('group.ignoreAtOthers')),
         h(Row, { label: '每小时必回上限', hint: '一个群里一小时内因被 @、引用、叫名字而必回的次数最多这么多，超过就不回（主人说话不受限，也不计入）；小时一过自动恢复。0 = 不限' }, f.range('group.mustMaxPerHour', 0, 100, 5, (v) => (v === 0 ? '不限' : v + ' 次'))),
         h(Row, { label: '免打扰', hint: '开启时段内，群里只有主人的消息能触发回复。' },
           h('div', { className: 'ab-quiet-period' },

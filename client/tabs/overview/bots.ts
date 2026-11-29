@@ -149,7 +149,7 @@ export function AccountCards({ rows, go, right, toast, reload }) {
     rows.length ? h('div', { className: 'ab-account-grid' }, rows.map(row => {
       const status = row.status
       return h('div', { className: 'ab-account-card', key: JSON.stringify([row.instanceId, row.platform, row.id]) },
-        h('button', { type: 'button', className: 'ab-account', onClick: () => go('bots') },
+        h('button', { type: 'button', className: 'ab-account', title: row.platform === 'sandbox' ? '打开聊天沙盒' : '查看机器人配置', onClick: () => go(row.platform === 'sandbox' ? 'page:/sandbox' : row.instanceId ? 'ext:' + row.instanceId : 'bots') },
         h(AccountIdentity, { row, rows }),
         h('span', { className: 'ab-account-status' }, h('i', { className: cx('ab-dot', STATUS_DOT[status]) }), row.platform === 'sandbox' ? '沙盒' : STATUS_TEXT[status] || status)),
         h(Btn, { small: true, disabled: Boolean(pending) || !row.id || !row.platform, onClick: () => restart(row) }, pending === row.platform + '/' + row.id ? '处理中…' : '重新开始会话'))

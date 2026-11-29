@@ -35,8 +35,8 @@ function Switch({ on, checked, onChange, disabled, title, label }) {
   return h('button', { type: 'button', className: cx('ab-switch', value && 'on'), onClick: () => !disabled && onChange(!value), disabled, title: title || label, 'aria-label': title || label, role: 'switch', 'aria-checked': !!value })
 }
 
-function Row({ label, hint, children }) {
-  return h('div', { className: 'ab-row' }, h('div', { className: 'ab-label' }, h('b', null, label), hint ? h('small', null, hint) : null), h('div', { className: 'ab-ctl' }, children))
+function Row({ label, hint, children, className = '' }) {
+  return h('div', { className: cx('ab-row', className) }, h('div', { className: 'ab-label' }, h('b', null, label), hint ? h('small', null, hint) : null), h('div', { className: 'ab-ctl' }, children))
 }
 
 function FoldHeading({ title, icon, open, toggle, summary, right }) {
@@ -67,7 +67,7 @@ function Btn({ kind, small, onClick, disabled, children, title }) {
 
 let nextSelectId = 0
 
-function Select({ value, options, onChange, placeholder, width, ariaLabel, showIdentity = false }) {
+function Select({ value, options, onChange, placeholder, width, ariaLabel, compact = false, showIdentity = false }) {
   const [open, setOpen] = useState(false)
   const [act, setAct] = useState(-1)
   const ref = useRef(null)
@@ -130,7 +130,7 @@ function Select({ value, options, onChange, placeholder, width, ariaLabel, showI
       h('span', { className: 'ck' }, o.value === value ? '✓' : ''),
       h('span', { className: 'tx' }, h('span', { className: 'ab-sel-label' }, o.optionLabel || o.label), o.desc ? h('span', { className: 'ds' }, o.desc) : null)))
   })
-  return h('div', { className: cx('ab-sel', open && 'open'), ref, style: width ? { width, maxWidth: '100%' } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
+  return h('div', { className: cx('ab-sel', open && 'open', compact && 'ab-sel-compact'), ref, style: width ? { width, maxWidth: '100%' } : null, onBlur: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) } },
     h('button', { type: 'button', role: 'combobox', className: 'ab-sel-btn', 'data-empty': value == null || value === '' ? true : undefined, onClick: () => (open ? setOpen(false) : openAt()), onKeyDown: onKey, 'aria-label': ariaLabel, 'aria-haspopup': 'listbox', 'aria-expanded': open, 'aria-controls': open ? listId.current : undefined, 'aria-activedescendant': open && act >= 0 ? listId.current + '-' + act : undefined },
       showIdentity && cur?.desc
         ? h('span', { className: 'ab-selected-identity' }, h('b', null, cur.optionLabel || cur.label), h('small', null, cur.desc))
@@ -206,11 +206,11 @@ function FaceMapCard({ sources = [] }) {
       ? h('div', { className: 'ab-muted ab-small' }, '正在读表情目录…')
       : rows.length === 0
         ? h('div', { className: 'ab-muted ab-small' }, '没有匹配的')
-        : h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))', gap: 6, maxHeight: 260, overflow: 'auto', paddingRight: 4 } },
+        : h('div', { className: 'ab-face-map' },
             rows.map((x) => h('button', {
               key: x.kind + x.id,
               type: 'button',
-              title: '复制 ' + x.id,
+              title: x.name + ' · 复制 ' + x.id,
               onClick: () => copy(x),
               style: { display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', font: 'inherit', fontSize: 12, padding: '4px 8px', borderRadius: 6, border: '1px solid rgba(127,127,127,.22)', background: 'rgba(127,127,127,.06)', color: 'inherit', cursor: 'pointer', textAlign: 'left' },
             },
@@ -223,7 +223,7 @@ function FaceMapCard({ sources = [] }) {
                     })
                   : null,
                 h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, x.kind === 'emoji' ? x.label : x.name)),
-              h('span', { style: { fontFamily: 'ui-monospace, Consolas, monospace', opacity: 0.75 } }, x.id)))),
+              h('span', { style: { fontFamily: 'ui-monospace, Consolas, monospace', opacity: 0.75, whiteSpace: 'nowrap', flexShrink: 0 } }, x.id)))),
   )
 }
 
@@ -260,9 +260,9 @@ function ListArea({ value, onChange, placeholder, numbers }) {
 // 显式标 any，别让 TS 把 (path, props) 推成「两个都必须给」。
 export const FieldDefaults = React.createContext({})
 
-export function ResetValue({ label, onReset, children }) {
+export function ResetValue({ label, onReset, children, modified = true }) {
   return h('div', { className: 'ab-setting-actions' }, children,
-    h('button', { type: 'button', className: 'ab-field-reset', title: '恢复默认值',
+    modified && h('button', { type: 'button', className: 'ab-field-reset', title: '恢复默认值',
       'aria-label': label + ' · 恢复默认值', onClick: onReset }, '↺'))
 }
 
@@ -271,7 +271,7 @@ function BoundField({ path, draft, setDraft, children }) {
   const value = getPath(defaults, path)
   if (value === undefined) return children
   const reset = () => setDraft(setPath(draft, path, getPath(draft, path + 'Set') === true && value === '' ? null : structuredClone(value)))
-  return h(ResetValue, { label: path, onReset: reset }, children)
+  return h(ResetValue, { label: path, onReset: reset, modified: getPath(draft, path + 'Set') === true || JSON.stringify(getPath(draft, path)) !== JSON.stringify(value) }, children)
 }
 
 function useField(draft, setDraft): any {

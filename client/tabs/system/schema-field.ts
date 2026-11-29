@@ -1,3 +1,4 @@
+import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { RegexTools } from './regex-tools.ts'
 import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch, h } from '../../core/ui/ui.ts'
@@ -22,6 +23,7 @@ interface Field {
 }
 interface Props {
   field: Field
+  accounts?: { id: string; platform: string; selfId?: string; enabled?: boolean }[]
   value: unknown
   onChange: (value: unknown) => void
   saved?: boolean
@@ -44,12 +46,12 @@ function initial(field: Field): unknown {
   return ''
 }
 
-export function SchemaField({ field, value, onChange, saved = false }: Props) {
+export function SchemaField({ field, value, onChange, saved = false, accounts = [] }: Props) {
   const reset = () => onChange(saved && field.type === 'password' ? null : initial(field))
-  return h(ResetValue, { label: field.label || field.key, onReset: reset }, h(FieldInput, { field, value, onChange, saved }))
+  return h(ResetValue, { label: field.label || field.key, onReset: reset, modified: saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field))) }, h(FieldInput, { field, value, onChange, saved, accounts }))
 }
 
-function FieldInput({ field, value, onChange, saved }: Props) {
+function FieldInput({ field, value, onChange, saved, accounts }: Props) {
   const groupName = useId()
   const label = field.label || field.key
   let input
@@ -63,7 +65,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
         const cells = columns.map(column => {
           const update = next => onChange(rows.map((value, i) => i === index ? { ...data, [column.key]: next } : value))
           return h('td', { key: column.key }, fieldVisible(column, data) && h(SchemaField, {
-            field: column, value: data[column.key], onChange: update,
+            accounts, field: column, value: data[column.key], onChange: update,
           }))
         })
         return h('tr', { key: index }, cells, h('td', null,
@@ -78,7 +80,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
     input = h('div', { className: 'ab-schema-list' },
       rows.map((row, index) => h('div', { key: index, className: 'ab-schema-item' },
         h(SchemaField, {
-          field: { ...item, default: Array.isArray(field.default) && index < field.default.length ? field.default[index] : item.default,
+          accounts, field: { ...item, default: Array.isArray(field.default) && index < field.default.length ? field.default[index] : item.default,
             label: (item.label || label) + ' · ' + (index + 1) },
           value: row,
           onChange: next => onChange(rows.map((previous, i) => i === index ? next : previous)),
@@ -100,7 +102,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
             Row,
             { key: s.key, label: s.label || s.key },
             h(SchemaField, {
-              field: s,
+              accounts, field: s,
               value: data[s.key] ?? s.default,
               onChange: (next) => onChange({ ...data, [s.key]: next }),
             }),
@@ -109,6 +111,11 @@ function FieldInput({ field, value, onChange, saved }: Props) {
     )
   } else if (field.type === 'switch' || field.type === 'boolean') {
     input = h(Switch, { on: value === true, onChange, title: label })
+  } else if (field.role === 'qq-bot') {
+    const rows = accounts.filter(row => row.platform === 'qq' && isAccountEnabled(row))
+    const options = rows.map(row => ({ value: row.id, label: accountName(row, rows) + (row.selfId ? ' · ' + row.selfId : '') }))
+    if (value && !options.some(option => option.value === value)) options.push({ value: String(value), label: String(value) + '（当前不可用）' })
+    input = h(Select, { value: value || '', onChange, options: [{ value: '', label: '自动（唯一 QQ 账号）' }, ...options] })
   } else if (field.type === 'select' && field.role === 'radio') {
     input = h('div', { className: 'ab-radio-options', role: 'radiogroup', 'aria-label': label }, (field.options || []).map(option => {
       const choice = typeof option === 'string' ? { value: option, label: option } : option
@@ -117,9 +124,10 @@ function FieldInput({ field, value, onChange, saved }: Props) {
       }), choice.label || choice.value)
     }))
   } else if (field.type === 'select') {
+    const options = (field.options || []).map(o => typeof o === 'string' ? { value: o, label: o } : o)
     input = h(Select, {
-      value: value ?? initial(field),
-      options: (field.options || []).map((o) => (typeof o === 'string' ? { value: o, label: o } : o)),
+      value: value ?? initial(field), options,
+      compact: options.length > 0 && options.every(option => String(option.label || option.value).length <= 6),
       onChange,
     })
   } else {
@@ -131,7 +139,7 @@ function FieldInput({ field, value, onChange, saved }: Props) {
       rows: tag === 'textarea' ? field.rows?.[0] : undefined,
       style: tag === 'textarea' && field.rows ? { fieldSizing: 'content', lineHeight: '1.5em', paddingBlock: '6px', minHeight: 'calc(' + field.rows[0]*1.5 + 'em + 14px)', maxHeight: 'calc(' + field.rows[1]*1.5 + 'em + 14px)', overflowY: 'auto', resize: 'none', boxSizing: 'border-box' } : undefined,
       'aria-label': label,
-      type: number ? 'number' : secret ? 'password' : 'text',
+      type: number ? 'number' : secret ? 'password' : field.role === 'time' ? 'time' : 'text',
       value: value ?? '',
       min: field.min,
       max: field.max,
