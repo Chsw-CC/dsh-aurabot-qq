@@ -42,7 +42,7 @@ function fixture(t, { merge = false, overrides = {} } = {}) {
   t.after(() => {
     hub.dispose(); fake.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = previous
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   })
   let mid = 100
   async function send(quote, { direct = false, named = false, images = [] } = {}) {
