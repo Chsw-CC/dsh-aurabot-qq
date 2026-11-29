@@ -42,7 +42,7 @@ test('面板源码契约：仓库地址走 aureth-labs 组织，且带模块仓�
 
 test('面板源码契约：「关于」页是只读的，不走任何写接口', () => {
   const start = src.indexOf('function About({ st })')
-  const end = src.indexOf('function RecentLogs({ go })')
+  const end = src.indexOf('function RecentLogs(', start)
   assert.ok(start > 0 && end > start, 'About 组件位置异常')
   const body = src.slice(start, end)
   assert.ok(!body.includes("post('/"), '「关于」页不该有任何写请求')

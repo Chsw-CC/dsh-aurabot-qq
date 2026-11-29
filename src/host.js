@@ -3595,12 +3595,20 @@ export function apply(ctx, opts = {}) {
     if (bootstrapping(res)) return
     if (!responseWritable(res)) return
     const nav = navSummary()
+    const includeConfig = query(req).config === '1'
+    const setupDone = Boolean(cfg.setupDone)
+    let overviewStats
+    if (includeConfig && setupDone) {
+      const { received, sent, voice, stickers } = hub.stats()
+      const counts = { received, sent, voice, stickers }
+      if (Object.values(counts).every(count => Number.isFinite(count) && count >= 0)) overviewStats = counts
+    }
     return {
       ok: true,
       bootId,
       configRevision: configRevision(),
       version: VERSION,
-      setupDone: Boolean(cfg.setupDone),
+      setupDone,
       controls: controlsView(),
       connections: connectionsView(),
       snowluma: panelSnowluma(),
@@ -3608,7 +3616,8 @@ export function apply(ctx, opts = {}) {
       navigationRevision: nav.navigationRevision,
       modules: nav.modules,
       overviewSummary: true,
-      ...(query(req).config === '1' ? { config: publicConfig(cfg) } : {}),
+      ...(includeConfig ? { config: publicConfig(cfg) } : {}),
+      ...(overviewStats ? { overviewStats } : {}),
     }
   }, { serverTiming: 'aurabot-bootstrap', panelTiming: true })
   route('/panel/pulse', async (req, res) => {

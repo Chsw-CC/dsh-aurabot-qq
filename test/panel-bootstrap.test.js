@@ -180,6 +180,30 @@ test('bootstrap 仅在显式请求时合并同一实例和版本的脱敏配置'
   assert.equal(/pw-secret-12345|tok-secret-6789|img-key-98765/.test(raw()), false, '合并响应不能返回密钥原文')
 })
 
+test('完成向导后的合并 bootstrap 只读取四项内存统计', async (t) => {
+  const original = api.getConfig()
+  t.after(() => api.setConfig(original))
+  const counts = { received: 12, sent: 2, voice: 0, stickers: 4 }
+  let data = { ...counts, errors: 1, day: 'today' }
+  const stats = t.mock.method(api.hub, 'stats', () => data)
+  const sessions = t.mock.method(api.hub, 'panelSessionSummary')
+  for (const path of ['/panel/bootstrap', '/panel/bootstrap?config=0', '/panel/pulse', '/panel/config']) {
+    assert.equal(Object.hasOwn(await jsonOf(path), 'overviewStats'), false)
+  }
+  assert.equal(stats.mock.callCount(), 0)
+  assert.deepEqual((await jsonOf('/panel/bootstrap?config=1')).overviewStats, counts)
+  data = { ...data, voice: NaN }
+  assert.equal(Object.hasOwn(await jsonOf('/panel/bootstrap?config=1'), 'overviewStats'), false)
+  assert.equal(stats.mock.callCount(), 2)
+
+  api.setConfig({ ...original, setupDone: false })
+  const pendingSetup = await jsonOf('/panel/bootstrap?config=1')
+  assert.equal(pendingSetup.setupDone, false)
+  assert.equal(Object.hasOwn(pendingSetup, 'overviewStats'), false)
+  assert.equal(stats.mock.callCount(), 2)
+  assert.equal(sessions.mock.callCount(), 0)
+})
+
 test('首屏计时由合法关联 ID 开启，仅保留指定路由的计时元数据', async () => {
   const routes = [
     ['/panel/bootstrap?config=1&', 'startuptrace001'],
@@ -224,6 +248,7 @@ test('合并首屏配置和计时查询均经过现有面板访问闸', async ()
     const bootstrap = await callRaw('/panel/bootstrap?config=1&trace=' + traceId, caller)
     assert.equal(bootstrap.status, 403)
     assert.equal(Object.hasOwn(bootstrap.json, 'config'), false)
+    assert.equal(Object.hasOwn(bootstrap.json, 'overviewStats'), false)
     assert.equal(bootstrap.headers['x-aurabot-trace-id'], undefined)
     const metrics = await callRaw('/panel/timing', caller)
     assert.equal(metrics.status, 403)

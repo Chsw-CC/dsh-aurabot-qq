@@ -98,6 +98,15 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function afterPanelPaint(task) {
+      if (typeof requestAnimationFrame !== 'function' || typeof cancelAnimationFrame !== 'function') {
+        const timer = setTimeout(task, 0)
+        return () => clearTimeout(timer)
+      }
+      let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(task) })
+      return () => cancelAnimationFrame(frame)
+    }
+
     const confirmBackupJournalQuarantine = () => window.confirm('将损坏的备份恢复日志移到备份文件夹以保留排查副本？')
     const quarantineBackupJournal = () => post('/backup/recovery/quarantine', { confirmed: true }, { 'x-aurabot-backup': '1' })
     const clone = (o) => JSON.parse(JSON.stringify(o))
@@ -143,12 +152,12 @@ window.__ModuleLoader__.load({
     const panelTimingErrors = new Set(['AUTH', 'BOOTSTRAPPING', 'CANCELED', 'CONNECT', 'TIMEOUT'])
     let panelTimingPrefix
     let panelTimingSequence = 0
-    function beginPanelTiming(path) {
+    function panelTimingEnabled() {
+      try { return localStorage.getItem('aurabot.panel-timing') === '1' } catch { return false }
+    }
+    function beginPanelTiming(path, startupCycle) {
       const route = path.split('?', 1)[0]
-      if (!panelTimingRoutes.has(route)) return null
-      try {
-        if (localStorage.getItem('aurabot.panel-timing') !== '1') return null
-      } catch { return null }
+      if (!panelTimingRoutes.has(route) || !panelTimingEnabled()) return null
       panelTimingPrefix ??= Math.random().toString(36).slice(2, 14).padEnd(12, '0')
       const id = panelTimingPrefix + (++panelTimingSequence).toString(36)
       const started = panelNow()
@@ -156,6 +165,7 @@ window.__ModuleLoader__.load({
         try {
           console.info('[aurabot:panel-timing]', {
             traceId: id, path: route, event, at: Date.now(), elapsedMs: Math.round((panelNow() - started) * 10) / 10,
+            ...(startupCycle == null ? {} : { startupCycle }),
             ...fields,
           })
         } catch {}
@@ -200,7 +210,7 @@ window.__ModuleLoader__.load({
       if (ctl.signal.aborted) { canceled(); return }
       if (registry) registry.add(ctl)
       ctl.signal.addEventListener('abort', canceled, { once: true })
-      trace = beginPanelTiming(p)
+      trace = beginPanelTiming(p, opts?.startupCycle)
       timer = setTimeout(expire, timeout)
       // 在当前任务里发起 fetch，避免极短的打开已经结束后才派发请求。
       void (async () => {
@@ -257,11 +267,17 @@ window.__ModuleLoader__.load({
     const PANEL_STARTUP_RETRY_TIMEOUT = 2000
     const PANEL_FIRST_RECOVERY_MS = 7000
     const PANEL_RECOVERY_INTERVAL_MS = 15_000
+    const PANEL_INITIAL_PULSE_DELAY_MS = 500
     const validStartupStamp = (r) => r?.ok === true && typeof r.bootId === 'string' && Boolean(r.bootId)
       && Number.isInteger(r.configRevision) && r.configRevision >= 0
     const validStartupConfig = (config) => config && typeof config === 'object' && !Array.isArray(config)
       && typeof config.setupDone === 'boolean'
     let panelStartup = null
+    let startupTimingSequence = 0
+    function recordStartupTiming(startupCycle, event, fields) {
+      if (startupCycle == null) return
+      try { console.info('[aurabot:panel-startup]', { startupCycle, event, at: Date.now(), ...fields }) } catch {}
+    }
 
     function discardPanelStartup() { panelStartup?.dispose() }
 
@@ -275,6 +291,8 @@ window.__ModuleLoader__.load({
 
     function createPanelStartup() {
       const started = panelNow()
+      const startupCycle = panelTimingEnabled() ? ++startupTimingSequence : null
+      let mounts = 0
       let deadline = started + PANEL_STARTUP_BUDGET_MS
       const readers = new Set()
       let request = null, failure = null
@@ -286,7 +304,7 @@ window.__ModuleLoader__.load({
       const cycle = { attach, release, retry, dispose }
       const visible = () => readers.size > 0 && document.visibilityState !== 'hidden'
       const snapshot = () => ({
-        boot, config, error, ready, terminal, invalidated, recovering,
+        boot, config, error, ready, terminal, invalidated, recovering, startupCycle,
         inFlight: Boolean(request), slow: panelNow() >= started + PANEL_STARTUP_SLOW_MS,
       })
       const emit = () => { for (const reader of [...readers]) if (readers.has(reader)) reader.onUpdate(snapshot()) }
@@ -303,7 +321,9 @@ window.__ModuleLoader__.load({
         cancelRequest()
       }
       function dispose() {
+        if (disposed) return
         disposed = true
+        recordStartupTiming(startupCycle, 'dispose')
         if (panelStartup === cycle) panelStartup = null
         cleanup()
         for (const reader of readers) reader.cycle = null
@@ -334,6 +354,7 @@ window.__ModuleLoader__.load({
         retryUsed = true
         const now = panelNow()
         recoveryAt = recovering ? now + PANEL_RECOVERY_INTERVAL_MS : Math.max(started + PANEL_FIRST_RECOVERY_MS, now + 250)
+        recordStartupTiming(startupCycle, 'recovery-wait', { waitMs: Math.round(recoveryAt - now) })
         recovering = true
         advance()
       }
@@ -353,11 +374,11 @@ window.__ModuleLoader__.load({
           boot = result
           return true
         }
-        const { config: snapshot, ...summary } = result
+        const { config: snapshot, overviewStats, ...summary } = result
         if (!validStartupConfig(snapshot) || snapshot.setupDone !== summary.setupDone) return false
         if (readers.size === 0) { dispose(); return true }
         boot = summary
-        config = { ok: true, bootId: summary.bootId, configRevision: summary.configRevision, config: snapshot }
+        config = { ok: true, bootId: summary.bootId, configRevision: summary.configRevision, config: snapshot, overviewStats }
         return true
       }
       function startRequest(stage, retryRequest = false) {
@@ -369,7 +390,8 @@ window.__ModuleLoader__.load({
         request = controller
         lastRequestAt = now
         const path = stage === 'bootstrap' ? '/panel/bootstrap?config=1' : '/panel/config'
-        panelGet(path, { controller, timeout }).then((result) => {
+        recordStartupTiming(startupCycle, 'attempt', { stage, retry: retryRequest, recovering, timeoutMs: Math.round(timeout) })
+        panelGet(path, { controller, timeout, startupCycle }).then((result) => {
           if (disposed || terminal || request !== controller) return
           request = null
           if (result?.code === 'AUTH') { finish(result); return }
@@ -389,6 +411,7 @@ window.__ModuleLoader__.load({
         retryUsed = true
         error = failure.error
         scheduled = { stage: failure.stage, at: failure.at + (error.code === 'BOOTSTRAPPING' ? 500 : 250) }
+        recordStartupTiming(startupCycle, 'retry-wait', { stage: scheduled.stage, waitMs: Math.round(scheduled.at - panelNow()) })
         advance()
       }
       function advance() {
@@ -438,6 +461,8 @@ window.__ModuleLoader__.load({
       function attach(reader) {
         clearTimeout(idleTimer)
         reader.cycle = cycle
+        recordStartupTiming(startupCycle, mounts > 0 && readers.size === 0 ? 'handoff' : 'mount',
+          { mount: ++mounts, remainingMs: Math.max(0, Math.round(deadline - panelNow())) })
         readers.add(reader)
         if (terminal) reader.onUpdate(snapshot())
         else advance()
@@ -446,6 +471,7 @@ window.__ModuleLoader__.load({
         readers.delete(reader)
         reader.cycle = null
         if (readers.size > 0) return
+        recordStartupTiming(startupCycle, 'release', { inFlight: Boolean(request) })
         // 已完成的配置授权不跨无订阅者的空档。下一挂载可以接手仍在途的请求。
         config = null
         clearTimeout(retryTimer)
@@ -482,6 +508,10 @@ window.__ModuleLoader__.load({
       ['received', '今天收到', '📥'], ['sent', '今天发出', '📤'],
       ['voice', '语音条', '🎙️'], ['stickers', '表情包', '😺'],
     ]
+    function bootstrapOverviewStats(stats) {
+      const entries = overviewCounts.map(([key]) => [key, stats?.[key]])
+      return entries.every(([, count]) => Number.isFinite(count) && count >= 0) ? Object.fromEntries(entries) : null
+    }
     let recentOverview = null
     const recentOverviewNow = () => recentOverview && Date.now() - recentOverview.at < OVERVIEW_PREVIEW_MS ? recentOverview : null
     const previewMatches = (entry, response) => entry && entry === recentOverviewNow()
@@ -1740,16 +1770,19 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
     }
 
     function Overview({ st, toast, go, overviewError, retryOverview }) {
+      const [extrasReady, setExtrasReady] = useState(false)
+      useEffect(() => afterPanelPaint(() => setExtrasReady(true)), [])
       const cfg = st.config
       const preview = st.overviewPreview && st.overviewPreview === recentOverviewNow() ? st.overviewPreview : null
       const overviewSettled = !st.partial || st.overviewReady || Boolean(overviewError)
+      const showExtras = extrasReady && (overviewSettled || Boolean(st.overviewStats))
       const { qqDirectEnabled, qqConnected, mainConnected } = platformConnectionSummary(st)
       const currentPersona = (st.personas || []).find(p => p.id === cfg.persona?.current)
       const moodValue = st.mood?.value
       const sessionCount = st.sessionCount ?? (st.sessions ? Object.keys(st.sessions).filter(k => !k.startsWith('system:')).length : null)
       const quick = (p, body) => async () => { const r = await post(p, body); toast(r.message || (r.ok ? '好了' : '没成功')) }
       return h('div', { className: 'ab-grid' },
-        overviewSettled ? h(UpdateNotes, { st, toast }) : null,
+        showExtras ? h(UpdateNotes, { st, toast }) : null,
         st.persona?.claimPending && st.personas?.length ? h(ClaimBanner, { st, toast }) : null,
         st.partial && (!st.overviewReady || overviewError) ? h('div', { className: 'ab-note', role: overviewError ? 'alert' : 'status' },
           overviewError && (st.overviewReady || preview) ? '概览刷新失败，仍显示上次数据。' + overviewError
@@ -1767,8 +1800,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         cfg.enabled && qqDirectEnabled && !qqConnected ? h('div', { className: 'ab-note err' }, '还没连上 QQ' + (st.onebot && st.onebot.problem ? '：' + st.onebot.problem + '。' : '。') + ' 去通讯平台检查 QQ 直连配置。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         cfg.enabled && !qqDirectEnabled && !mainConnected ? h('div', { className: 'ab-note err' }, '还没有已连接的通讯平台，当前无法收发消息。', ' ', h('a', { href: '#', onClick: (e) => { e.preventDefault(); go('platforms') } }, '去通讯平台 →')) : null,
         st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
-        overviewStatCards(st.stats || preview?.stats),
-        overviewSettled ? h(UsageSummary, { sessions: st.sessions || st.sessionTitles }) : null,
+        overviewStatCards(st.stats || st.overviewStats || preview?.stats),
+        showExtras ? h(UsageSummary, { sessions: st.sessions || st.sessionTitles }) : null,
         h('div', { className: 'ab-grid ab-g2' },
           h(Card, { title: 'ta现在', desc: '心情会随聊天起伏，过一阵子慢慢回到平常。' },
             h('div', { className: 'ab-flex', style: { marginBottom: 8 } }, h('b', null, st.mood?.label || '—'),
@@ -1792,7 +1825,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               h(Btn, { small: true, kind: 'ghost', onClick: async () => { if (!confirm('把现在所有 QQ 会话归档、让ta从头开始聊？（旧会话在侧栏的归档里还能找到）')) return; const r = await post('/sessions/reset'); toast(r.message) } }, '重新开始所有 QQ 会话')),
           ),
         ),
-        h(RecentLogs, { go }),
+        h(RecentLogs, { go, active: extrasReady }),
       )
     }
 
@@ -1958,14 +1991,33 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       )
     }
 
-    function RecentLogs({ go }) {
+    function RecentLogs({ go, active }) {
       const [items, setItems] = useState(null)
-      useEffect(() => pollPanel(signal => get('/logs?limit=8&level=info', { signal }).then(r => {
-        if (!signal?.aborted && r.ok !== false) setItems(r.entries || [])
-      }), 5000), [])
-      return h(Card, { title: '最近动态', right: h(Btn, { kind: 'ghost', small: true, onClick: () => go('logs') }, '全部日志 →') },
-        items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { text: '还没有动静' }) :
-          h('div', { className: 'ab-logs', style: { maxHeight: 240 } }, items.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
+      const region = useRef(null)
+      useEffect(() => {
+        if (!active) return undefined
+        const start = () => pollPanel(signal => get('/logs?limit=8&level=info', { signal }).then(r => {
+          if (!signal?.aborted && r.ok !== false) setItems(r.entries || [])
+        }), 5000)
+        if (typeof IntersectionObserver !== 'function' || !region.current) return start()
+        let stopped = false
+        let stopPolling
+        const observer = new IntersectionObserver(([entry]) => {
+          if (stopped) return
+          if (entry?.isIntersecting) stopPolling ??= start()
+          else { stopPolling?.(); stopPolling = null }
+        })
+        observer.observe(region.current)
+        return () => {
+          stopped = true
+          observer.disconnect()
+          stopPolling?.()
+        }
+      }, [active])
+      return h('div', { ref: region },
+        h(Card, { title: '最近动态', right: h(Btn, { kind: 'ghost', small: true, onClick: () => go('logs') }, '全部日志 →') },
+          items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { text: '还没有动静' }) :
+            h('div', { className: 'ab-logs', style: { maxHeight: 240 } }, items.slice().reverse().map((e, i) => h(LogLine, { key: i, e })))))
     }
 
     function LogLine({ e }) {
@@ -13519,6 +13571,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const displayedEpoch = readEpoch.current
       const configReadEpoch = useRef(0)
       const retryRef = useRef(null)
+      const pulseAfterOverview = useRef(null)
       const [overviewError, setOverviewError] = useState('')
       const [startupStatus, setStartupStatus] = useState(null)
       const writablePanel = useRef(false)
@@ -13589,9 +13642,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         if (recentOverview && (!previewMatches(recentOverview, r) || snap.setupDone !== true)) discardOverviewPreview()
         const prevServerOrder = draftSnapRef.current?.ownerPrimary?.fallbackOrder
         const nextServerOrder = snap.ownerPrimary?.fallbackOrder
+        const resetOverviewStats = (r.configRevision != null && r.configRevision !== configRevRef.current) || snap.setupDone !== true
         if (r.configRevision != null) configRevRef.current = r.configRevision
         draftSnapRef.current = snap
-        setSt((prev) => (prev ? { ...prev, config: clone(snap) } : prev))
+        setSt(prev => prev ? {
+          ...prev, config: clone(snap),
+          ...(resetOverviewStats ? { overviewStats: null, overviewPreview: null } : {}),
+        } : prev)
         setDraft((current) => {
           if (!dirtyRef.current || !current) {
             draftBaseRef.current = clone(snap)
@@ -13651,7 +13708,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         setSt(prev => prev?.partial ? {
           ...prev, stats, ...(mood ? { mood } : {}), stickers, diary,
           personas: personas || [], persona, outbox, avatar, sessionCount, sessionTitles,
-          overviewPreview: null, overviewReady: true, overviewRevision: revision,
+          overviewStats: stats ? null : prev.overviewStats, overviewPreview: null, overviewReady: true, overviewRevision: revision,
         } : prev)
       }, [reads, loadConfigDraft, recoverPanel, denyPanelAccess])
       const retryOverview = useCallback(() => {
@@ -13688,11 +13745,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             setBootErr({ code: 'CONFIG', message: error?.message || '读不到插件配置' })
             setStartupStatus({ terminal: true })
           }
-          const hydrate = async (r, config) => {
+          const hydrate = async (r, config, startupCycle) => {
+            const hydrationStarted = startupCycle == null ? null : panelNow()
             const cr = await loadConfigDraft(config)
             if (!current()) return
             if (!cr || cr.ok === false || configRevRef.current !== cr.configRevision) { rejectHydration(cr); return }
             const summary = r.connections || []
+            const setupDone = r.setupDone === true && cr.config?.setupDone === true
+            const overviewStats = setupDone ? bootstrapOverviewStats(cr.overviewStats) : null
             setSt({
               partial: true,
               config: clone(draftSnapRef.current || cr.config),
@@ -13701,7 +13761,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
               onebot: connectionsToOnebot(summary, {}) || {},
               platforms: panelPlatforms(summary),
               snowluma: r.snowluma,
-              overviewPreview: r.setupDone === true && cr.config?.setupDone === true && previewMatches(candidate, cr) ? candidate : null,
+              overviewStats,
+              overviewPreview: setupDone && !overviewStats && previewMatches(candidate, cr) ? candidate : null,
               personas: [],
               mood: { label: '状态正在读取' },
               modules: r.modules || [],
@@ -13711,10 +13772,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             setStartupStatus(null)
             writablePanel.current = true
             setReady(true)
+            recordStartupTiming(startupCycle, 'hydrated', {
+              elapsedMs: hydrationStarted == null ? undefined : Math.round((panelNow() - hydrationStarted) * 10) / 10,
+              hasOverviewStats: Boolean(overviewStats),
+            })
           }
           lease = acquirePanelStartup({ onUpdate: (state) => {
             if (!current()) return
-            const { boot: nextBoot, config, error, slow, terminal, recovering, inFlight, ready: complete } = state
+            const { boot: nextBoot, config, error, slow, terminal, recovering, inFlight, ready: complete, startupCycle } = state
             setBootErr(error)
             setStartupStatus({ slow, terminal, recovering, inFlight })
             if (nextBoot !== bootRef.current) {
@@ -13732,7 +13797,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             }
             if (complete && !hydrating) {
               hydrating = true
-              hydrate(nextBoot, config).catch(rejectHydration)
+              hydrate(nextBoot, config, startupCycle).catch(rejectHydration)
             }
           } })
         }
@@ -13756,12 +13821,13 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         readRegistry.current.clear()
         clearTimeout(toastTimer.current)
       }, [])
-      // 轮询收敛：根轮询读 /panel/pulse（稳定期 12 秒，bootstrap 后预热期 2 秒）；
+      // bootstrap 已提供当前状态，先放行页面必需读取，再启动 pulse。
       // 页面隐藏时停止，恢复时立即补一次；连续失败按退避放缓（保留最近成功结果并靠 lastSyncAt 标注）。
       useEffect(() => {
         if (!ready) return undefined
         let stopped = false
         let timer = null
+        let initial = true
         let failures = 0
         let pendingRead = false
         const mountedAt = Date.now()
@@ -13770,6 +13836,8 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         const schedule = (ms) => { if (current()) { clear(); timer = setTimeout(tick, ms) } }
         const tick = async () => {
           if (!current() || pendingRead || document.visibilityState === 'hidden') return
+          initial = false
+          clear()
           pendingRead = true
           const r = await reads('/panel/pulse')
           pendingRead = false
@@ -13834,14 +13902,16 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           }
           schedule(Date.now() - mountedAt < 10000 ? 2000 : 12000)
         }
-        const onVis = () => {
-          if (document.visibilityState === 'hidden') { clear(); return }
-          clear()
-          tick()
-        }
+        const onVis = () => { if (document.visibilityState === 'hidden') clear(); else tick() }
+        pulseAfterOverview.current = () => { if (initial) void tick() }
         document.addEventListener('visibilitychange', onVis)
-        tick()
-        return () => { stopped = true; clear(); document.removeEventListener('visibilitychange', onVis) }
+        schedule(PANEL_INITIAL_PULSE_DELAY_MS)
+        return () => {
+          stopped = true
+          pulseAfterOverview.current = null
+          clear()
+          document.removeEventListener('visibilitychange', onVis)
+        }
       }, [ready, displayedEpoch, recoverPanel, denyPanelAccess])
       const go = (id) => {
         setTab(id)
@@ -13942,6 +14012,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         // 新回执：基线整体推进到回执版本；已确认字段（committedPaths）以权威快照为准，
         // unchangedPaths 只清脏标记（值本来就一致），其余本地草稿（含提交期间的新改动）原样保留。
         const hasNewerConfig = r.configRevision != null && configRevRef.current != null && r.configRevision < configRevRef.current
+        const revisionAdvanced = !hasNewerConfig && r.configRevision != null && r.configRevision !== configRevRef.current
         if (!hasNewerConfig && r.configRevision != null) configRevRef.current = r.configRevision
         const snap = clone((hasNewerConfig ? draftSnapRef.current : r.config) || draftSnapRef.current || {})
         draftSnapRef.current = snap
@@ -13968,7 +14039,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           return next
         })
         dirtyRef.current = false
-        setSt((prev) => (prev ? { ...prev, config: clone(snap) } : prev))
+        setSt(prev => prev ? {
+          ...prev, config: clone(snap),
+          ...(revisionAdvanced || snap.setupDone !== true ? { overviewStats: null, overviewPreview: null } : {}),
+        } : prev)
         toast(r.message || '保存好了', 'ok')
         // 不再立即 loadConfigDraft：它内部会用脱敏快照覆盖基线，再次把 dirty 钉死。
         return true
@@ -14017,7 +14091,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           return
         }
         if (tab === 'overview' && (!st.overviewReady || st.overviewRevision !== currentRevision)) {
-          void loadOverview()
+          const epoch = readEpoch.current
+          void loadOverview().finally(() => {
+            if (epoch === readEpoch.current) pulseAfterOverview.current?.()
+          })
         }
         // 轻量页仍需补齐当前可见的第三方嵌入面板。
         if (embeddedPanel) void loadState()
@@ -14096,6 +14173,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
             ? h('span', { className: 'ab-pill' }, 'OneBot ' + (qqConnected ? '已连接' : '未连接'))
             : null
       const persona = (st.personas || []).find((p) => p.id === cfg.persona?.current)
+      const waitingForAvatar = tab === 'overview' && st.partial && boot?.overviewSummary && !wantsWizard && !st.overviewReady
       const props = { st, boot, draft, setDraft: setD, toast, reload, go, openWizard: () => setWizardOpen(true),
         overviewError: boot?.overviewSummary ? overviewError : err, retryOverview: boot?.overviewSummary ? retryOverview : loadState,
         voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView, contentView, setContentView: pickContentView }
@@ -14164,7 +14242,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       return h('div', { className: 'ab-root' },
         h('div', { className: 'ab-wrap' },
           h('div', { className: 'ab-hero' },
-            h('button', { type: 'button', className: 'ab-avatar-btn', title: '点击换头像', onClick: () => pickAvatar(toast, reload) }, h('img', { className: 'ab-avatar', src: avatarSrc(st), alt: '头像' }), h('span', { className: 'ab-avatar-tip' }, '换头像')),
+            h('button', { type: 'button', className: 'ab-avatar-btn', title: '点击换头像', onClick: () => pickAvatar(toast, reload) },
+              waitingForAvatar
+                ? h('span', { className: 'ab-avatar', style: { display: 'grid', placeItems: 'center', fontSize: 34 }, 'aria-hidden': true }, '🐋')
+                : h('img', { className: 'ab-avatar', src: avatarSrc(st), alt: '头像' }),
+              h('span', { className: 'ab-avatar-tip' }, '换头像')),
             h('div', { className: 'ab-hero-main' },
               h('h1', null, (st.onebot.login && st.onebot.login.nickname) || '大肥鱼'),
               h('div', { className: 'ab-sub' }, (cfg.botQQ ? 'QQ ' + cfg.botQQ + ' · ' : '') + (persona ? persona.name : '默认人格') + ' · ' + st.mood.label),
