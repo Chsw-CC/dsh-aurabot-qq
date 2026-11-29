@@ -148,16 +148,12 @@ export function createApi(deps: ApiDeps) {
       },
     })
     const suffix = rec.instance ? [id, 'instances', rec.instance] : [id]
-    const persistent = () => {
-      const path = dataDir('modules-data', ...suffix)
-      mkdirSync(path, { recursive: true })
-      return path
-    }
     let home: string
     const pluginHome = () => {
       if (home) return home
-      const legacy = persistent()
+      const legacy = dataDir('modules-data', ...suffix)
       const root = dataDir('module-homes', ...suffix)
+      mkdirSync(legacy, { recursive: true })
       mkdirSync(root, { recursive: true })
       const link = (path: string, destination: string) => {
         if (!existsSync(path)) symlinkSync(destination, path, process.platform === 'win32' ? 'junction' : 'dir')
@@ -192,7 +188,7 @@ export function createApi(deps: ApiDeps) {
         return config.settings()
       }),
       pluginHome,
-      dataDir: (...parts) => join(persistent(), ...parts),
+      dataDir: (...parts) => join(pluginHome(), 'data', ...parts),
       tempDir: (...parts) => join(cacheDirectory('plugins', ...suffix), ...parts),
       // ---- 别的模块和插件内部 ----
       use: (other) => exportsOf(other),

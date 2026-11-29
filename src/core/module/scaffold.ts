@@ -17,6 +17,7 @@ export function createPlugin(id: string, displayName: string) {
     writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
     copyFileSync(join(PKG, TYPES_SRC), join(stage, 'aurabot.d.ts'))
     const entry = [
+      "import { Schema } from '@aurabot/plugin-api'",
       "import type { Ctx } from './aurabot.js'",
       '',
       'export const name = ' + JSON.stringify(title),

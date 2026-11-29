@@ -52,19 +52,24 @@ function requestedArchive(root: string) {
 
 // On Windows an open directory handle can prevent renaming a whole subtree even
 // when all its files are movable. A partially moved tree can be resumed in place.
-function archiveEntry(source: string, target: string) {
+function archiveEntry(source: string, target: string, rollback: Array<() => void>) {
   const entry = lstatSync(source)
   if (!existsSync(target)) {
-    try { renameSync(source, target); return }
+    try {
+      renameSync(source, target)
+      rollback.push(() => renameSync(target, source))
+      return
+    }
     catch (error) {
       if (!entry.isDirectory() || entry.isSymbolicLink() || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
       mkdirSync(target)
+      rollback.push(() => rmdirSync(target))
     }
   } else if (!entry.isDirectory() || entry.isSymbolicLink() || !lstatSync(target).isDirectory() || lstatSync(target).isSymbolicLink()) {
     throw Error('归档中已有同名条目：' + basename(target))
   }
-  for (const name of readdirSync(source)) archiveEntry(join(source, name), join(target, name))
-  try { rmdirSync(source) }
+  for (const name of readdirSync(source)) archiveEntry(join(source, name), join(target, name), rollback)
+  try { rmdirSync(source); rollback.push(() => mkdirSync(source)) }
   catch (error) {
     if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code) || readdirSync(source).length) throw error
   }
@@ -111,13 +116,24 @@ export function applyPendingReset() {
     // Windows permits the host to keep its working directory and launcher logs open during plugin reload.
     const runtime = new Set(['dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'])
     if (!resuming) mkdirSync(archive, { mode: 0o700 })
-    for (const name of readdirSync(root)) {
-      if (name !== marker && !runtime.has(name)) archiveEntry(join(root, name), join(archive, name))
+    const rollback: Array<() => void> = []
+    try {
+      for (const name of readdirSync(root)) {
+        if (name !== marker && !runtime.has(name)) archiveEntry(join(root, name), join(archive, name), rollback)
+      }
+      for (const name of runtime) {
+        const target = join(archive, name)
+        if (existsSync(join(root, name)) && !existsSync(target)) {
+          copyFileSync(join(root, name), target)
+          rollback.push(() => unlinkSync(target))
+        }
+      }
+      unlinkSync(join(root, marker))
+    } catch (error) {
+      for (const undo of rollback.reverse()) undo()
+      if (!resuming) rmdirSync(archive)
+      throw error
     }
-    for (const name of runtime) {
-      if (existsSync(join(root, name))) copyFileSync(join(root, name), join(archive, name))
-    }
-    unlinkSync(join(root, marker))
     return archive
   }
   try {

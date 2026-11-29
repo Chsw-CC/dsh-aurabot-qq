@@ -28,6 +28,8 @@ test('新建 TS 插件可使用指令，修改相对导入的子文件触发热�
   })
   await mods.boot()
   assert.equal('lib' in globalThis.aurabot, false)
+  config.modules['tools/greet'] = { enabled: true }
+  config.modules['wrong-format'] = { enabled: true }
   const created = mods.create('tools/greet', '问候')
   assert.equal(created.ok, true)
   await mods.sync()
