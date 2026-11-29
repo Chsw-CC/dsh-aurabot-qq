@@ -88,7 +88,7 @@ async function brain({ preset, text, images, callTool }) {
     const r = await callTool('send_file', { file: sendFilePath, name: '发个文件.txt' })
     return r && r.ok ? '文件发出去啦' : '发文件失败：' + (r ? r.message : '没有这个工具')
   }
-  if (text.includes('跑个慢任务')) { await new Promise((r) => setTimeout(r, 1500)); return '慢任务跑完了' }
+  if (text.includes('跑个慢任务')) { slowTaskEntered++; await new Promise((r) => setTimeout(r, 1500)); return '慢任务跑完了' }
   if (text.includes('改成快的')) return '好 改成快的'
   if (text.includes('语音说你好')) return '你好呀'
   if (text.includes('表情语音测试') || text.includes('表情补发失败测试')) return '<voice>晚安<face:呲牙>😁</voice>'
@@ -103,6 +103,7 @@ async function brain({ preset, text, images, callTool }) {
 
 let mock
 const qzonePrompts = []
+let slowTaskEntered = 0
 let fake
 let api
 let dataDir
@@ -188,10 +189,12 @@ test('主人私聊「在吗」：建会话（完整权限 preset）、按 ||| �
 })
 
 test('#7 主人私聊：她这一轮还在跑时再发消息，直接 steer 进去，不等整轮结束', async () => {
+  await until(() => !api.hub.busy())
   const agent = fake.agents.get(fake.workspaces[0].sessionIds[0])
   const before = agent.steered.length
+  const startedBefore = slowTaskEntered
   mock.push(priv(OWNER, text('跑个慢任务')))
-  await new Promise((r) => setTimeout(r, 700)) // 过了合并等待，这一轮已经在跑
+  await until(() => slowTaskEntered > startedBefore) // 过了合并等待，这一轮已经在跑
   mock.push(priv(OWNER, text('改成快的')))
   await until(() => agent.steered.length > before)
   const steered = agent.steered.at(-1).content.filter((c) => c.type === 'text').map((c) => c.text).join('')
