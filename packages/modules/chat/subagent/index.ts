@@ -4,6 +4,7 @@ import { isOwnerRoom, ownerRoom } from '../../../../src/core/config/owners.ts'
 // 结果经 Promise 直接返回给调用方，不占用工作区会话窗的常规聊天流。
 
 export interface SubagentDeps {
+  systemChatId?: (name: string) => string
   dsh: any
   getConfig: () => any
   agentFor: (chat: any) => Promise<{ agent: any }>
@@ -15,21 +16,12 @@ export interface SubagentDeps {
 
 type RunSubagentTurnOptions = Partial<Record<'timeoutMs' | 'moduleId' | 'source', any>>
 
-export function createSubagent({ dsh, getConfig, agentFor, assertActive, capabilitiesOf, log, getLastOwnerChatAt }: SubagentDeps) {
-  let parentAgent: any = null
-
-  // 常驻父级 agent：spawn 子级必须有活的 parent 句柄，这里挂一次反复用。
+export function createSubagent({ systemChatId = name => `system:${name}`, dsh, getConfig, agentFor, assertActive, capabilitiesOf, log, getLastOwnerChatAt }: SubagentDeps) {
   async function parent() {
-    if (parentAgent) {
-      const live = dsh.agents?.get?.(parentAgent.id) || dsh.agents?.get?.('session-' + parentAgent.id)
-      if (live === parentAgent) return parentAgent
-      parentAgent = null
-    }
     // 父级不能 noTools：spawn 子级继承父级的工具配置，父级没工具子级就拿不到 shell。
     // 父级本身从不发起回合（只当 spawn 挂钩），带工具没有副作用。
-    const chat = { chatId: 'system:ext-subagent-parent', kind: 'system', title: '子智能体调度' }
+    const chat = { chatId: systemChatId('ext-subagent-parent'), kind: 'system', title: '子智能体调度' }
     const { agent } = await agentFor(chat)
-    parentAgent = agent
     return agent
   }
 
@@ -125,7 +117,5 @@ export function createSubagent({ dsh, getConfig, agentFor, assertActive, capabil
     }
   }
 
-  function reset() { parentAgent = null }
-
-  return { subagentFor, runSubagentTurn, reset }
+  return { subagentFor, runSubagentTurn }
 }

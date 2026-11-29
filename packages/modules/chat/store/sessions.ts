@@ -4,6 +4,8 @@ import { isSharedRoom, isPrivateRoom, userOf } from '../../../../src/core/bot/ro
 import { readJson, writeJson } from '../../../../src/core/store/index.ts'
 import { personaDataDir, personaNow } from '../../../../src/persona/personas.ts'
 
+import type { HarnessBinding } from '../session/ownership.ts'
+
 export interface CreateSessionStoreOptions {
   getConfig: () => Record<string, any>
 }
@@ -11,10 +13,11 @@ export interface CreateSessionStoreOptions {
 export function createSessionStore({ getConfig }: CreateSessionStoreOptions) {  // 会话表和聊天流水都按人格分开（见 personas.js）：入口固定了人格，这里按「这件事的人格」取目录
   const pnow = () => personaNow(getConfig())
   const mapFile = (pid = pnow()) => personaDataDir(getConfig(), pid, 'sessions.json')
-  const map = (pid?: string): { chats: Record<string, any>; memoryCutoffs?: Record<string, number> } =>
+  const map = (pid?: string): { chats: Record<string, any>; bindings?: Record<string, HarnessBinding>; memoryCutoffs?: Record<string, number> } =>
     readJson(mapFile(pid), () => ({ chats: {} as Record<string, any> }))
   const saveMap = (m, pid?: string) => writeJson(mapFile(pid), m)
   const chatDir = (pid = pnow()) => personaDataDir(getConfig(), pid, 'chatlog')
+  const sessionAccounts = new Map<string, string>() // sessionKey → 当前登录的机器人账号 ID
   const sessionPersona = new Map() // sessionKey → 这个 DSH 会话属于哪个人格
   // 清理某人记忆的截止时间存在各人格自己的会话表里：在哪个人格下清理，就只清这个人格的
   const cutoffCache = new Map() // 会话表文件 → { QQ 号: 截止时间 }（还没认领时几个人格共用一个文件，按文件缓存）
@@ -40,5 +43,5 @@ export function createSessionStore({ getConfig }: CreateSessionStoreOptions) {  
     return messages.filter((message) => message && historyVisible(chatId, message.userId, message.createdAt))
   }
 
-  return { pnow, mapFile, map, saveMap, chatDir, sessionPersona, memoryCutoffs, memoryResetAt, chatMemoryCutoff, isBeforeMemoryReset, historyVisible, filterHistory }
+  return { pnow, mapFile, map, saveMap, chatDir, sessionAccounts, sessionPersona, memoryCutoffs, memoryResetAt, chatMemoryCutoff, isBeforeMemoryReset, historyVisible, filterHistory }
 }

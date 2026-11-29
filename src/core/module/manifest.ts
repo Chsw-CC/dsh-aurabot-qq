@@ -79,6 +79,11 @@ export function entryOf(dir: string): string {
     const path = relative(dir, file)
     if (!path || path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) return ''
     if (existsSync(file) && statSync(file).isFile()) return file
+    // Incremental tsc copies the source manifest alongside the emitted JavaScript.
+    if (main.endsWith('.ts')) {
+      const compiled = file.slice(0, -3) + '.js'
+      if (existsSync(compiled) && statSync(compiled).isFile()) return compiled
+    }
   }
   for (const name of FALLBACK_ENTRY) {
     const file = join(dir, name)

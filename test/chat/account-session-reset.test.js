@@ -3,11 +3,12 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { migrateSessionTitles } from '../../packages/modules/chat/session/ownership.ts'
 import { createSessionReset } from '../../packages/modules/chat/session/reset.ts'
 import { createSessionStore } from '../../packages/modules/chat/store/sessions.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-test('重新开始一个账号的会话，保留同平台另一账号和其他平台的同名群', async t => {
+function createTestStore(t) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-account-sessions-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -18,6 +19,22 @@ test('重新开始一个账号的会话，保留同平台另一账号和其他�
   })
   const getConfig = () => ({ persona: { current: 'first', dataOwner: 'first' } })
   const store = createSessionStore({ getConfig })
+  return { store, getConfig }
+}
+
+function resetFor(store, getConfig, workspaceRegistry, pending = new Map()) {
+  const noop = () => {}
+  return createSessionReset({
+    dsh: { workspaceRegistry }, getConfig,
+    log: { info: noop }, store, sessionToChat: new Map(), turnState: new Map(),
+    bindings: { mounted: new Map(), clearSlowNotices: noop }, clearSeed: noop, stopTyping: noop,
+    outputSources: new Map(), turnGuard: { isBusy: () => false, running: new Set(), pending },
+    sendChain: new Map(), isCreating: () => false,
+  })
+}
+
+test('重新开始一个账号的会话，保留同平台另一账号和其他平台的同名群', async t => {
+  const { store, getConfig } = createTestStore(t)
   const target = 'group:room#sandbox/bot'
   const keep = { 'group:room#sandbox/other': { sessionId: 'other' }, 'group:room#second/bot': { sessionId: 'second' } }
   for (const id of ['first', 'another']) {
@@ -25,14 +42,7 @@ test('重新开始一个账号的会话，保留同平台另一账号和其他�
   }
   const archived = []
   const pending = new Map([[target, {}]])
-  const noop = () => {}
-  const reset = createSessionReset({
-    dsh: { workspaceRegistry: { archiveSession: sid => archived.push(sid) } }, getConfig,
-    log: { info: noop }, store, sessionToChat: new Map(), turnState: new Map(),
-    bindings: { mounted: new Map(), clearSlowNotices: noop }, clearSeed: noop, stopTyping: noop,
-    outputSources: new Map(), turnGuard: { isBusy: () => false, running: new Set(), pending },
-    sendChain: new Map(), isCreating: () => false,
-  })
+  const reset = resetFor(store, getConfig, { archiveSession: sid => archived.push(sid) }, pending)
   const account = { platform: 'sandbox', botId: 'bot' }
   assert.equal((await reset.resetSessions(account)).ok, false)
   for (const id of ['first', 'another']) assert.ok(store.map(id).chats[target])
@@ -40,4 +50,58 @@ test('重新开始一个账号的会话，保留同平台另一账号和其他�
   assert.equal((await reset.resetSessions(account)).ok, true)
   assert.deepEqual(archived.sort(), ['alternate', 'another', 'first'])
   for (const id of ['first', 'another']) assert.deepEqual(store.map(id).chats, keep)
+})
+
+test('归档失败保留映射，重试只处理失败的会话，也保留其他机器人并发写入的数据', async t => {
+  const { store, getConfig } = createTestStore(t)
+  const account = { platform: 'sandbox', botId: 'bot', selfId: 'new-login' }
+  const chat = 'private:alice#sandbox/bot'
+  const background = 'system:search#sandbox/bot'
+  const otherLogin = { ...account, selfId: 'old-login', sessionId: 'old', chatId: chat }
+  store.saveMap({
+    chats: {
+      [chat]: { account, sessionId: 'live', sessions: { live: 'live', debug: 'debug' } },
+      [background]: { account, sessionId: 'background' },
+    },
+    bindings: { old: otherLogin, retired: { ...account, sessionId: 'retired', chatId: chat } },
+  })
+  const calls = []
+  let fail = true
+  const reset = resetFor(store, getConfig, {
+    list: () => [{ sessionIds: ['session-live', 'session-debug'] }],
+    async archiveSession(sid) {
+      calls.push(sid)
+      if (sid === 'session-debug' && fail) return { ok: false }
+      if (sid === 'session-live') {
+        const current = store.map()
+        current.chats['private:alice#satori/other'] = { sessionId: 'another-bot' }
+        store.saveMap(current)
+      }
+    },
+  })
+  assert.equal((await reset.resetSessions(account)).ok, false)
+  assert.deepEqual(store.map().chats[chat].sessions, { debug: 'debug' })
+  assert.ok(store.map().chats['private:alice#satori/other'])
+  assert.deepEqual(calls.sort(), ['background', 'retired', 'session-debug', 'session-live'])
+  calls.length = 0
+  fail = false
+  assert.equal((await reset.resetSessions(account)).ok, true)
+  assert.deepEqual(calls, ['session-debug'])
+  assert.deepEqual(store.map().bindings, { old: otherLogin })
+})
+
+test('旧标题按原房间的平台迁移，无法确认归属的后台任务单独命名', async t => {
+  const { store, getConfig } = createTestStore(t)
+  store.saveMap({ chats: {
+    'private:Alice#satori/bot-1': { sessionId: 'satori', title: 'QQ 私聊 · Alice' },
+    'private:Alice#sandbox/bot-2': { sessionId: 'sandbox', title: 'QQ 私聊 · Alice' },
+    'system:legacy': { sessionId: 'background', title: 'QQ · 搜索' },
+  } })
+  const titles = {}
+  const dsh = {
+    get: name => name === 'sessionController' && { rename: ({ sessionId, title }) => { titles[sessionId] = title } },
+    workspaceRegistry: { list: () => [{ sessionIds: ['session-satori', 'session-sandbox', 'session-background'] }] },
+  }
+  await migrateSessionTitles(dsh, getConfig, console)
+  assert.deepEqual(titles, { 'session-satori': 'satori 私聊 · Alice', 'session-sandbox': 'sandbox 私聊 · Alice', 'session-background': '后台 · 搜索' })
 })

@@ -139,7 +139,7 @@ export function AccountCards({ rows, go, right, toast, reload }) {
     if (!await confirmAction('重新开始「' + (row.nickname || row.selfId || row.id) + '」的所有会话？该账号的旧会话会归档。')) return
     setPending(row.platform + '/' + row.id)
     try {
-      const result = await post('/sessions/reset', { platform: row.platform, botId: row.id })
+      const result = await post('/sessions/reset', { platform: row.platform, botId: row.id, selfId: row.selfId })
       toast(result.message, result.ok ? 'ok' : 'err')
       if (result.ok) await reload()
     } finally { setPending('') }

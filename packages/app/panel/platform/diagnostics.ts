@@ -56,11 +56,12 @@ export function registerDiagnostics({ http, getConfig, connections, mods, hub })
 
   route('/sessions/reset', async req => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
-    const { platform, botId } = await readBody(req)
-    if (!platform || !botId || !connections().some(row => row.platform === platform && row.id === botId)) {
+    const { platform, botId, selfId } = await readBody(req)
+    const bot = connections().find(row => row.platform === platform && row.id === botId)
+    if (!platform || !botId || !bot || (selfId && selfId !== bot.selfId)) {
       return { ok: false, message: '请选择一个已接入的机器人账号' }
     }
-    return hub.resetSessions({ platform, botId })
+    return hub.resetSessions({ platform, botId, selfId: bot.selfId })
   })
   return { connectionProblem }
 }

@@ -1,4 +1,6 @@
-import { ownerId } from '../../../../src/core/config/owners.ts'
+import { scopeOfRoom } from '../../../../src/core/bot/room.ts'
+import { rememberSessions, sameLogin } from './ownership.ts'
+import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { workspaceDirOf, WORKSPACE_TITLE, sessionKey } from '../context/context.ts'
 import { mkdirSync } from 'node:fs'
 import { grantOwner } from '../../../../src/core/runtime/workspace-move.ts'
@@ -13,6 +15,7 @@ import type { createSessionStore } from '../store/sessions.ts'
 export function createSessionManager({
   dsh,
   resolveBot,
+  scope,
   getConfig,
   log,
   store,
@@ -55,18 +58,25 @@ export function createSessionManager({
     return c
   }
 
+  function accountFor(chat) {
+    const room = scopeOfRoom(chat.chatId) || scope
+    const bot = resolveBot(room.botId, room.platform)
+    return { ...room, selfId: String(bot?.selfId || '') }
+  }
+
   function titleFor(chat) {
+    const { platform } = accountFor(chat)
     const owner = getConfig().ownerName || '主人'
 
     const who = personaDataDir(getConfig(), pnow()) === dataDir() ? '' : `${selfName(getConfig())} · `
     if (chat.kind === 'system') {
       const t = String(chat.title || '后台')
-      return `QQ · ${who}${t.startsWith('QQ · ') ? t.slice(5) : t}`
+      return `${platform} · ${who}${t.startsWith('QQ · ') ? t.slice(5) : t}`
     }
-    if (chat.kind === 'group') return `QQ 群 · ${who}${groupNames.get(chat.groupId) || chat.groupId}`
-    return chat.userId === ownerId(getConfig())
-      ? `QQ · ${who}${owner}私聊`
-      : `QQ 私聊 · ${who}${chat.nickname || chat.userId}`
+    if (chat.kind === 'group') return `${platform} 群 · ${who}${groupNames.get(chat.groupId) || chat.groupId}`
+    return isOwnerRoom(getConfig(), chat.chatId)
+      ? `${platform} · ${who}${owner}私聊`
+      : `${platform} 私聊 · ${who}${chat.nickname || chat.userId}`
   }
 
   function presetForChat(chat, level) {
@@ -75,12 +85,13 @@ export function createSessionManager({
     return wanted && cfg.ext?.autotelic?.presetIdOverride ? wanted : presetFor(level, cfg, chat)
   }
 
-  const systemChatId = (name, scope = '') => {
-    const suffix = String(scope || '')
+  const systemChatId = (name, taskKey = '') => {
+    const suffix = String(taskKey || '')
       .trim()
       .replace(/[^\w:-]/g, '')
       .slice(0, 32)
-    return suffix ? `system:${name}:${suffix}` : `system:${name}`
+    const task = suffix ? `system:${name}:${suffix}` : `system:${name}`
+    return task + '#' + encodeURIComponent(scope.platform) + '/' + encodeURIComponent(scope.botId)
   }
 
   function sessionFailure(chatId) {
@@ -179,6 +190,7 @@ export function createSessionManager({
   }
 
   async function createSessionNow(chat, level, turnToken) {
+    const account = accountFor(chat)
     const ws = await ensureWorkspace()
     const workspacePath = workspaceDirOf(getConfig())
     checkTurn(chat.chatId, turnToken)
@@ -226,8 +238,12 @@ export function createSessionManager({
       assertActive()
       throw backoffError(chat.chatId, failure, error)
     }
-    assertActive()
     const sid = String(r.sessionId)
+    const created = map()
+    created.bindings ??= {}
+    created.bindings[sessionKey(sid)] = { ...account, sessionId: sid, chatId: chat.chatId }
+    saveMap(created)
+    assertActive()
     try {
       await controller().rename({ sessionId: sid, title })
     } catch (error) {
@@ -237,7 +253,10 @@ export function createSessionManager({
     checkTurn(chat.chatId, turnToken)
     assertActive()
     const m = map()
-    const prev = m.chats[chat.chatId] || {}
+    if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
+    rememberSessions(m, chat.chatId, m.chats[chat.chatId])
+    const previous = m.chats[chat.chatId]
+    const prev = previous?.account && !sameLogin(previous.account, account) ? {} : (previous || {})
     const mode = debug ? 'debug' : 'live'
     const sessions = prev.preset === preset && prev.level === level ? { ...(prev.sessions || {}) } : {}
     if (prev.sessionId && prev.preset === preset && prev.level === level) {
@@ -247,6 +266,7 @@ export function createSessionManager({
     sessions[mode] = sid
     m.chats[chat.chatId] = {
       ...prev,
+      account,
       sessionId: sid,
       mode,
       sessions,
@@ -285,7 +305,8 @@ export function createSessionManager({
     const entry = map().chats[chat.chatId]
 
     const mode = cfg.debug ? 'debug' : 'live'
-    const sameLevel = Boolean(entry && entry.preset === preset && entry.level === level)
+    const account = accountFor(chat)
+    const sameLevel = Boolean(entry && (!entry.account || sameLogin(entry.account, account)) && entry.preset === preset && entry.level === level)
     const prevMode = (entry && entry.mode) || 'live'
     const remembered = sameLevel
       ? (entry.sessions && entry.sessions[mode]) || (prevMode === mode ? entry.sessionId : '')
@@ -329,10 +350,12 @@ export function createSessionManager({
     assertMemoryCurrent?.()
 
     if (sid) {
+      if (!sameLogin(accountFor(chat), account)) throw new Error('机器人账号已切换，请重新发送')
       const mm = map()
       const rec = mm.chats[chat.chatId] || {}
       mm.chats[chat.chatId] = {
         ...rec,
+        account,
         sessionId: sid,
         mode,
         sessions: { ...(rec.sessions || {}), [mode]: sid },
@@ -340,6 +363,7 @@ export function createSessionManager({
         level,
         title: rec.title || titleFor(chat),
       }
+      rememberSessions(mm, chat.chatId, mm.chats[chat.chatId])
       saveMap(mm)
     }
     assertActive()
@@ -357,6 +381,7 @@ export function createSessionManager({
         log.info(`${chat.chatId} 的模型切到 ${want}`)
       }
     }
+    store.sessionAccounts.set(sessionKey(sid), account.selfId)
     sessionToChat.set(sessionKey(sid), chat.chatId)
     sessionPersona.set(sessionKey(sid), pnow())
     mount(agent, chat, level)

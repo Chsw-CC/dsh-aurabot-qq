@@ -86,7 +86,7 @@ test('待认领期间和老版本一样：当前人格也用根目录', async ()
   await say('还是老样子吗')
   const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`]
   assert.ok(entry?.sessionId)
-  assert.equal(entry.title, 'QQ · 主人私聊', '标题不变')
+  assert.equal(entry.title, 'qq · 主人私聊', '使用平台名')
   pendingSession = entry.sessionId
   assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'))
   assert.equal(existsSync(xiaoxingDir()), false)

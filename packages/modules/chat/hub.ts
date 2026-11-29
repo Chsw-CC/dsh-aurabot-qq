@@ -298,7 +298,10 @@ export function createHub({
     slowNoticeSent,
     dispose: disposeMounts,
   } = bindings
-  const sessions = createSessionManager({
+  let resettingSessions = false
+  let resolvingSessions = 0
+  const manager = createSessionManager({
+    scope,
     resolveBot: (id, platform) => {
       if (id && platform && resolveBot) return resolveBot(id, platform)
       const account = botOf?.()
@@ -318,8 +321,8 @@ export function createHub({
     hooks,
     mount,
   })
+  const sessions = { ...manager, agentFor }
   const {
-    agentFor,
     ensureWorkspace,
     chatCooldown,
     systemSessionCooldown,
@@ -435,6 +438,8 @@ export function createHub({
     hubBusy,
     isOwnedSession,
   } = createSessionQuery({
+    bot: botOf,
+    sessionAccounts: store.sessionAccounts,
     getConfig,
     isOwner,
     sessionKey,
@@ -480,7 +485,23 @@ export function createHub({
     applyGroupGate,
     turnSendersAllOwner,
   })
-  const { resetChat, resetPersonChat, resetSessions } = createSessionReset({
+  async function agentFor(...args: Parameters<typeof manager.agentFor>) {
+    if (resettingSessions) throw new Error('该机器人正在归档会话，请稍后再试')
+    resolvingSessions++
+    try { return await manager.agentFor(...args) }
+    finally { resolvingSessions-- }
+  }
+
+  async function resetSessions(account) {
+    if (resettingSessions || resolvingSessions || hubBusy()) {
+      return { ok: false, message: '该机器人正在处理会话，请稍后重试' }
+    }
+    resettingSessions = true
+    try { return await archiveSessions(account) }
+    finally { resettingSessions = false }
+  }
+
+  const { resetChat, resetPersonChat, resetSessions: archiveSessions } = createSessionReset({
     scope,
     dsh,
     getConfig,
@@ -578,6 +599,7 @@ export function createHub({
   })
 
   const subagent = createSubagent({
+    systemChatId: sessions.systemChatId,
     dsh,
     getConfig,
     agentFor,
@@ -594,7 +616,6 @@ export function createHub({
 
     stats.save(true)
 
-    subagent.reset()
     turnGuard.dispose()
     typing.stopAll()
     for (const done of [...pauses]) done()

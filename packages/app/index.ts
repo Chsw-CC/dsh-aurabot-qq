@@ -1,3 +1,4 @@
+import { migrateSessionTitles } from '../modules/chat/session/ownership.ts'
 import { botAccountKey } from '../../src/core/bot/account-key.ts'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
@@ -47,7 +48,7 @@ import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
-import { isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
+import { ownerRoom, isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
 import { createDialogue } from '../../src/core/llm/session-turn.ts'
 import { createMediaAccess } from '../../src/core/message/media/media.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
@@ -283,7 +284,7 @@ export function apply(ctx) {
   const generate = (options: AskModelOptions): Promise<string> => mods.services.require('llm').generate(options)
   ctx.effect(() => setOwnerBots(() => botRegistry.list(), (platform, id) => adapterRegistry.instanceOf(platform, id)?.split('@')[0] === 'sandbox'))
   const engines = createChatEngines({
-    registry: botRegistry, log: logger.child('chat'),
+    registry: botRegistry, log: logger.child('chat'), ownerChat: () => ownerRoom(getConfig()),
     create: (bot, scope) => createChatHub({
       bot, scope, resolveBot: (id, platform) => botRegistry.get(id, platform),
       getConfig: () => !cfg.enabled && adapterRegistry.instanceOf(scope.platform, scope.botId) === 'sandbox' ? { ...cfg, enabled: true } : cfg,
@@ -292,6 +293,7 @@ export function apply(ctx) {
     }),
   })
   hub = engines.router
+  void migrateSessionTitles(ctx, getConfig, log).catch(error => log.warn('迁移会话标题失败：' + error.message))
   ctx.on('llm/stream', sessionStreamProxy(id => hub.chatOfSession(id), id => ctx.sessions?.get(id)?.header?.parentSession))
   const http = createHttp({ ctx, getConfig, log, prefix: PREFIX, getMods: () => mods })
   const { send, readBody, readRaw, query, answer, route, panelBlocked, adminHostBlocked, csrfBlocked, isLoopbackAddr } = http

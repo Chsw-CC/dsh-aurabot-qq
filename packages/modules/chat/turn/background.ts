@@ -1,3 +1,4 @@
+import { rememberSessions } from '../session/ownership.ts'
 import { boundPersona } from '../../../../src/persona/bindings.ts'
 import { ownerRoom, primaryOwner, ownerId } from '../../../../src/core/config/owners.ts'
 import { type ReplyWait, sessionKey, SOURCE_KIND } from '../context/context.ts'
@@ -81,7 +82,10 @@ export function createBackgroundTurns({
     slowNoticeSent.delete(key)
     const m = map()
     if (m.chats[chatId]?.sessionId === sessionId) {
+      // Other modes and older presets still belong to this bot.
+      rememberSessions(m, chatId, m.chats[chatId])
       delete m.chats[chatId]
+      delete m.bindings?.[key]
       saveMap(m)
     }
     systemTurns.delete(chatId)

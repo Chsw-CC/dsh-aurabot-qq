@@ -1,3 +1,4 @@
+import { mappedIds, sameLogin } from './ownership.ts'
 import { isPrivateRoom, scopeOfRoom, userOf } from '../../../../src/core/bot/room.ts'
 
 export interface SessionQueryDeps {
@@ -5,6 +6,7 @@ export interface SessionQueryDeps {
   isOwner: (cfg: any, userId: string, where?: any) => boolean
   sessionKey: (id: string) => string
   turnState: any
+  sessionAccounts?: Map<string, string>
   sessionToChat: any
   sessionPersona: any
   mounted: any
@@ -15,21 +17,23 @@ export interface SessionQueryDeps {
   map: (persona?: string) => any
   personaDataRoots: (cfg: any) => Array<{ id: string }>
   scope?: { platform: string; botId: string }
+  bot?: () => { selfId?: string }
 }
 
 export function createSessionQuery(deps: SessionQueryDeps) {
   const { getConfig, isOwner, sessionKey, turnState, sessionToChat, sessionPersona, mounted, busy, isBusy, running, systemStarting, map, personaDataRoots, scope } = deps
 
-  function ownRoom(chatId: string): boolean {
+  function ownRoom(chatId: string, entry): boolean {
     if (!scope) return true
-    const room = scopeOfRoom(chatId)
-    return Boolean(room && room.platform === scope.platform && room.botId === scope.botId)
+    const owner = entry?.account || scopeOfRoom(chatId)
+    return sameLogin(owner, { ...scope, selfId: deps.bot?.()?.selfId })
   }
 
   function chatOfSession(sessionId: string): string {
     const key = sessionKey(sessionId)
     const live = sessionToChat.get(key)
-    if (live) return live
+    const login = deps.sessionAccounts?.get(key)
+    if (live && (!login || deps.bot?.()?.selfId === login)) return live
     return findSession(key)?.chatId || ''
   }
 
@@ -39,7 +43,7 @@ export function createSessionQuery(deps: SessionQueryDeps) {
     for (const { id } of personaDataRoots(getConfig())) {
       try {
         for (const [chatId, entry] of Object.entries(map(id).chats || {})) {
-          if (!(entry as any)?.sessionId || sessionKey((entry as any).sessionId) !== key || !ownRoom(chatId)) continue
+          if (!ownRoom(chatId, entry) || !mappedIds(entry).some(sid => sessionKey(sid) === key)) continue
           sessionPersona.set(key, id)
           return { chatId, persona: id }
         }

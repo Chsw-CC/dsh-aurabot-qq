@@ -83,11 +83,11 @@ test('全新安装：启动时把当前人格认领为根目录人格', () => {
 })
 
 let rootSession
-test('根目录人格的会话和流水仍在老路径，标题不变', async () => {
+test('根目录人格的会话和流水仍在老路径，标题使用平台前缀', async () => {
   await say(OWNER, '你好呀')
   const entry = sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-qq-onebot-v11`]
   assert.ok(entry?.sessionId)
-  assert.equal(entry.title, 'QQ · 主人私聊')
+  assert.equal(entry.title, 'qq · 主人私聊')
   rootSession = entry.sessionId
   assert.ok(rowsOf(dataDir).some((r) => r.text === '你好呀'))
   assert.equal(existsSync(xiaoxingDir('sessions.json')), false)

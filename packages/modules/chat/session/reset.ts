@@ -1,4 +1,5 @@
-import { roomKey, roomOf, userOf } from '../../../../src/core/bot/room.ts'
+import { mappedIds, rememberSessions, sameLogin, type SessionAccount } from './ownership.ts'
+import { roomKey, userOf } from '../../../../src/core/bot/room.ts'
 import { sessionKey } from '../context/context.ts'
 import { personaDataRoots } from '../../../../src/persona/personas.ts'
 import type { createSessionStore } from '../store/sessions.ts'
@@ -34,15 +35,15 @@ export function createSessionReset({
     if (!entry && !cutoff) return false
     const qq = userOf(chatId)
     if (cutoff) m.memoryCutoffs = { ...memoryCutoffs(), [qq]: cutoff }
+    rememberSessions(m, chatId, entry)
     delete m.chats[chatId]
     saveMap(m)
     if (cutoff) {
       memoryCutoffs()[qq] = cutoff
       chatLog.bumpRevision()
     }
-    const sessions = new Set(
-      [entry?.sessionId, ...(cutoff ? Object.values(entry?.sessions || {}) : [])].filter(Boolean),
-    )
+    const sessions = mappedIds(entry)
+    const persona = store.pnow()
     for (const sessionId of sessions) {
       const key = sessionKey(sessionId)
       sessionToChat.delete(key)
@@ -56,9 +57,14 @@ export function createSessionReset({
         stopTyping(key)
       }
       try {
-        Promise.resolve(reg?.archiveSession?.(sessionId)).catch((error) =>
-          log.debug('归档会话失败：', error.message),
-        )
+        Promise.resolve(reg.archiveSession(sessionId)).then(result => {
+          if (result === false || result?.ok === false) throw new Error('宿主拒绝归档')
+          const latest = map(persona)
+          if (latest.bindings?.[key]) {
+            delete latest.bindings[key]
+            saveMap(latest, persona)
+          }
+        }).catch(error => log.debug('归档会话失败：', error.message))
       } catch (error) {
         log.debug('归档会话失败：', error.message)
       }
@@ -92,46 +98,90 @@ export function createSessionReset({
     return { ok: true }
   }
 
-  function resetSessions(account: { platform: string; botId: string }) {
+  async function resetSessions(account: SessionAccount) {
     const reg = dsh.workspaceRegistry || dsh.get('workspaceRegistry')
-    const tasks = personaDataRoots(getConfig()).map(({ id }) => {
-      const storeMap = map(id)
-      const chats = Object.entries(storeMap.chats).filter(([key]) => {
-        const room = roomOf(key)
-        return room?.platform === account.platform && room.botId === account.botId
-      })
-      return { id, storeMap, chats }
-    })
-    const inUse = chat => isBusy(chat) || running.has(chat) || sendChain.has(chat) || isCreating(chat) || pending.has(chat)
-    if (tasks.some(task => task.chats.some(([chat]) => inUse(chat)))) {
-      return { ok: false, message: '该机器人正在处理消息，请等回复结束后再重试' }
-    }
-    const ids = new Set<string>()
-    for (const { id, storeMap, chats } of tasks) {
-      for (const [chat, entry] of chats) {
-        for (const sid of [entry.sessionId, ...Object.values(entry.sessions || {})]) {
-          if (typeof sid !== 'string' || !sid) continue
-          ids.add(sid)
-          const key = sessionKey(sid)
-          const rec = mounted.get(key)
-          if (rec) unmount(rec)
-          mounted.delete(key)
-          sessionToChat.delete(key)
-          turnState.delete(key)
-          clearSeed(key)
-          clearSlowNotices(key)
-          stopTyping(key)
+    const personas = personaDataRoots(getConfig())
+    const targets = new Map<string, string>()
+    const logins = new Set<string>()
+    for (const { id } of personas) {
+      const state = map(id)
+      for (const [chatId, entry] of Object.entries(state.chats)) rememberSessions(state, chatId, entry)
+      for (const binding of Object.values(state.bindings || {})) {
+        if (!sameLogin(binding, account)) continue
+        if (binding.selfId) logins.add(binding.selfId)
+        const chat = binding.chatId
+        if (isBusy(chat) || running.has(chat) || sendChain.has(chat) || isCreating(chat) || pending.has(chat)) {
+          return { ok: false, message: '该机器人正在处理消息，请等回复结束后再重试' }
         }
-        outputSources.delete(chat)
-        delete storeMap.chats[chat]
+        targets.set(sessionKey(binding.sessionId), binding.sessionId)
       }
-      if (chats.length) saveMap(storeMap, id)
     }
-    return Promise.allSettled([...ids].map(sid => Promise.resolve().then(() => reg.archiveSession(sid)))).then(results => {
-      const failed = results.filter(result => result.status === 'rejected').length
-      log.info(account.platform + '/' + account.botId + ' 已重新开始会话，归档 ' + (ids.size - failed) + ' 个')
-      return { ok: !failed, message: failed ? '会话已重新开始，有 ' + failed + ' 个旧会话未归档' : ids.size ? '已归档 ' + ids.size + ' 个会话，下一条消息会开启新会话' : '该机器人还没有会话' }
-    })
+    if (!account.selfId && logins.size > 1) {
+      return { ok: false, message: '此实例使用过多个机器人账号，请在机器人登录后重试' }
+    }
+    if (!targets.size) return { ok: true, message: '该机器人还没有绑定的 Harness 会话' }
+
+    const registered = new Map<string, string>()
+    for (const ws of reg?.list?.() || []) {
+      for (const sid of ws.sessionIds || []) registered.set(sessionKey(sid), sid)
+    }
+    const archived = new Set<string>()
+    for (const [key, sid] of targets) {
+      try {
+        const result = await reg.archiveSession(registered.get(key) || sid)
+        if (result === false || result?.ok === false) throw new Error(result?.message || '宿主拒绝归档')
+        archived.add(key)
+      } catch (error) {
+        log.warn?.('Harness 会话 ' + sid + ' 归档失败：' + error.message)
+      }
+    }
+
+    // Other bots can create sessions while Harness is archiving. Edit the latest map.
+    for (const { id } of personas) {
+      const state = map(id)
+      let changed = false
+      for (const [chat, entry] of Object.entries(state.chats)) {
+        const ids = mappedIds(entry)
+        if (!ids.some(sid => archived.has(sessionKey(sid)))) continue
+        rememberSessions(state, chat, entry)
+        const remaining = ids.filter(sid => !archived.has(sessionKey(sid)))
+        if (remaining.length) {
+          entry.sessions = Object.fromEntries(Object.entries(entry.sessions || {})
+            .filter(([, sid]) => !archived.has(sessionKey(sid))))
+          if (archived.has(sessionKey(entry.sessionId))) {
+            // Leave the failed binding retryable without promoting a debug session to live.
+            delete entry.sessionId
+          }
+        } else {
+          outputSources.delete(chat)
+          delete state.chats[chat]
+        }
+        changed = true
+      }
+      for (const key of archived) {
+        if (!state.bindings?.[key]) continue
+        delete state.bindings[key]
+        changed = true
+      }
+      if (changed) saveMap(state, id)
+    }
+    for (const key of archived) {
+      const rec = mounted.get(key)
+      if (rec) unmount(rec)
+      mounted.delete(key)
+      sessionToChat.delete(key)
+      store.sessionAccounts.delete(key)
+      store.sessionPersona.delete(key)
+      turnState.delete(key)
+      clearSeed(key)
+      clearSlowNotices(key)
+      stopTyping(key)
+    }
+    const failed = targets.size - archived.size
+    log.info(account.platform + '/' + account.botId + ' 已归档 ' + archived.size + ' 个 Harness 会话')
+    return { ok: !failed, message: failed
+      ? '已归档 ' + archived.size + ' 个会话，另有 ' + failed + ' 个未归档，可重试'
+      : '已归档 ' + archived.size + ' 个会话，下一条消息会开启新会话' }
   }
 
   return { resetChat, resetPersonChat, resetSessions }

@@ -88,7 +88,7 @@ const ANY = ['ensureDebugSession', 'debugSay', 'capture', 'simulateTurn', 'maybe
   'forgetChatLog', 'deleteChatLog', 'groupName', 'lastChatAt', 'selfId', 'groupNames']
 const BROADCAST = new Set(['remountAll', 'resetPersonChat', 'refreshFriends', 'setOutboundGuard', 'setOutboundEngineResolver'])
 
-export function createChatEngines({ registry, create, log }) {
+export function createChatEngines({ registry, create, log, ownerChat = () => '' }) {
   const hubs = new Map<string, any>()
   const keyOf = (platform: string, id: string) => platform + '/' + id
   function hubFor(bot: BotLike | undefined) {
@@ -108,9 +108,13 @@ export function createChatEngines({ registry, create, log }) {
     if (!room) return undefined
     return hubs.get(keyOf(room.platform, room.botId)) ?? hubFor(registry.get(room.botId, room.platform))
   }
-  const ofSession = (sessionId) => all().find(hub => {
-    try { return Boolean(hub.chatOfSession(sessionId)) } catch { return false }
-  })
+  function ofSession(sessionId) {
+    // A Harness user can open a saved conversation before its bot receives the first message.
+    for (const bot of registry.list()) {
+      const hub = hubFor(bot)
+      if (hub?.chatOfSession(sessionId)) return hub
+    }
+  }
   const ofChat = (chat) => ofRoom(typeof chat === 'string' ? chat : chat?.chatId)
   const any = () => all().find(hub => hub) ?? hubFor(registry.list()[0])
   const routed = (pick, name) => (key, ...rest) => {
@@ -147,8 +151,12 @@ export function createChatEngines({ registry, create, log }) {
       if (BY_CHAT.has(name)) return routed(ofChat, name)
       if (BROADCAST.has(name)) return (...args) => { let out; for (const hub of all()) out = hub[name](...args); return out }
       if (name === 'onSessionEvent') return (session, event) => { for (const hub of all()) hub.onSessionEvent(session, event) }
+      if (name === 'ensureDebugSession' || name === 'debugSay') return async (...args) => {
+        const hub = ofRoom(ownerChat())
+        return hub ? hub[name](...args) : { ok: false, message: '请选择已接入的主人机器人' }
+      }
       if (name === 'resetSessions') return account => {
-        const hub = hubs.get(keyOf(account.platform, account.botId)) ?? hubFor(registry.get(account.botId, account.platform)) ?? any()
+        const hub = hubs.get(keyOf(account.platform, account.botId)) ?? hubFor(registry.get(account.botId, account.platform))
         return hub?.resetSessions(account) ?? { ok: false, message: '没有可用的聊天引擎' }
       }
       if (name === 'onMessage') return (session, deleted) => hubFor(session.bot)?.onMessage(session, deleted)
