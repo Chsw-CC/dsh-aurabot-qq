@@ -191,6 +191,7 @@ export async function startMockOneBot({ selfId = '20000002', token = 'mock-token
     sent: (action) => calls.filter((c) => !action || c.action === action),
     async close() {
       for (const s of sockets) s.destroy()
+      server.closeAllConnections?.()
       await new Promise((r) => server.close(r))
     },
   }

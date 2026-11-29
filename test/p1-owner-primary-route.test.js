@@ -723,7 +723,10 @@ async function startFakeFeishuServer(t) {
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   const addr = server.address()
-  t.after(() => new Promise((resolve) => server.close(() => resolve())))
+  t.after(() => new Promise((resolve) => {
+    server.closeAllConnections?.()
+    server.close(() => resolve())
+  }))
   return { baseUrl: `http://127.0.0.1:${addr.port}` }
 }
 
@@ -755,8 +758,8 @@ test('P1-10：Golden Tests（evaluateOwnerTarget 纯重构等价性与 9 类基�
   const host = await import('../src/host.js')
   const api = host.apply(fake.ctx)
   t.after(async () => {
-    try { await mockOb.close() } catch {}
     fake.dispose()
+    try { await mockOb.close() } catch {}
     await new Promise((r) => setTimeout(r, 30))
   })
   await api.ready.catch(() => {})
@@ -928,8 +931,8 @@ test('P1-11：严格 fallbackOrder 选路、不绕过列表也不误触发旧 QQ
   const host = await import('../src/host.js')
   const api = host.apply(fake.ctx)
   t.after(async () => {
-    try { await mockOb.close() } catch {}
     fake.dispose()
+    try { await mockOb.close() } catch {}
     await new Promise((r) => setTimeout(r, 30))
   })
   await api.ready.catch(() => {})

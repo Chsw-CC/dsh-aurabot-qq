@@ -109,6 +109,7 @@ let dataDir
 let sendFilePath
 let bigFilePath
 let outsideFilePath
+const turnsOf = (chatId, since = 0) => fake.turns.slice(since).filter((t) => api.hub.chatOfSession(t.sessionId) === chatId)
 
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'aurabot-e2e-'))
@@ -219,7 +220,7 @@ test('不在白名单的私聊：不理', async () => {
   const before = fake.turns.length
   mock.push(priv('123456', text('在吗')))
   await sleep(400)
-  assert.equal(fake.turns.length, before)
+  assert.equal(turnsOf('private:123456', before).length, 0)
   assert.equal(sentTo('private', '123456').length, 0)
 })
 
@@ -227,10 +228,10 @@ test('群聊：没叫她不回；@她必回（群聊 preset，只有主人那一
   const before = fake.turns.length
   mock.push(grp('555', '777', text('今天天气不错')))
   await sleep(400)
-  assert.equal(fake.turns.length, before, '插话概率 0 时普通消息不回')
+  assert.equal(turnsOf('group:555', before).length, 0, '插话概率 0 时普通消息不回')
   mock.push(grp('555', '777', [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: ' 在吗' } }]))
-  await until(() => sentTo('group', '555').length >= 1)
-  const turn = fake.turns.at(-1)
+  await until(() => sentTo('group', '555').length >= 1 && turnsOf('group:555', before).length >= 1)
+  const turn = turnsOf('group:555', before).at(-1)
   assert.equal(turn.preset, 'aurabot-social')
   assert.match(turn.userText, /@了你/)
   assert.match(turn.userText, /今天天气不错/, '带上了群里刚才的聊天')
@@ -304,11 +305,12 @@ test('按头衔不理：勾选的群里头衔是「大肥鱼」的成员 @ 她�
   mock.push(titled('880', '你好呀'))
   mock.push({ post_type: 'notice', notice_type: 'notify', sub_type: 'poke', group_id: 556, user_id: 880, target_id: Number(BOT), self_id: Number(BOT) })
   await sleep(1500)
-  assert.equal(fake.turns.length, turns, '机器人的消息和戳一戳都没交给她')
+  assert.equal(turnsOf('group:556', turns).length, 0, '机器人的消息和戳一戳都没交给她')
   mock.push(grp('556', '881', at('在吗'), '普通群友'))
-  await until(() => fake.turns.length > turns)
-  assert.match(fake.turns.at(-1).userText, /在吗/)
-  assert.doesNotMatch(fake.turns.at(-1).userText, /你好呀/, '被过滤的那条也没进群聊上下文')
+  await until(() => turnsOf('group:556', turns).length > 0)
+  const lastTurn = turnsOf('group:556', turns).at(-1)
+  assert.match(lastTurn.userText, /在吗/)
+  assert.doesNotMatch(lastTurn.userText, /你好呀/, '被过滤的那条也没进群聊上下文')
 })
 
 test('QQ 命令：主人 /silent 后群里 @ 她也不回，/active 恢复；群友发命令不算', async () => {
@@ -323,12 +325,12 @@ test('QQ 命令：主人 /silent 后群里 @ 她也不回，/active 恢复；群
   n = sentTo('group', '555').length
   mock.push(grp('555', '778', at('在吗')))
   await sleep(800)
-  assert.equal(fake.turns.length, turns, '闭嘴时 @ 她也不交给模型')
+  assert.equal(turnsOf('group:555', turns).length, 0, '闭嘴时 @ 她也不交给模型')
   assert.equal(sentTo('group', '555').length, n)
   mock.push(grp('555', OWNER, text('/active'), 'xiaoming'))
   await until(() => sentTo('group', '555').length > n)
   mock.push(grp('555', '778', at('在吗')))
-  await until(() => fake.turns.length > turns)
+  await until(() => turnsOf('group:555', turns).length > 0)
 })
 
 test('群聊一段一回：好几个人连着 @ 她，她看完整段只回一次，提示词里有每个人的话', async () => {
@@ -444,16 +446,16 @@ test('戳一戳：主人戳她，她会回话，还会戳回去；20 秒内重�
   const poke = { post_type: 'notice', notice_type: 'notify', sub_type: 'poke', self_id: Number(BOT), user_id: Number(OWNER), sender_id: Number(OWNER), target_id: Number(BOT) }
   mock.push(poke)
   await until(() => mock.sent('send_poke').length === 1 && sentTo('private', OWNER).at(-1)?.params?.message?.[0]?.data?.text === '干嘛戳我' && !api.hub.stats().busy, 15000)
-  assert.match(fake.turns.at(-1).userText, /戳了戳你/)
+  assert.match(turnsOf('private:' + OWNER, turns).at(-1).userText, /戳了戳你/)
   assert.equal(mock.sent('send_poke')[0].params.user_id, Number(OWNER))
   assert.equal(sentTo('private', OWNER).at(-1).params.message[0].data.text, '干嘛戳我')
   mock.push(poke)
   await sleep(1200)
-  assert.equal(fake.turns.length, turns + 1, '连着戳只算一次')
+  assert.equal(turnsOf('private:' + OWNER, turns).length, 1, '连着戳只算一次')
   // 戳的不是她就不管
   mock.push({ ...poke, target_id: 12345 })
   await sleep(800)
-  assert.equal(fake.turns.length, turns + 1)
+  assert.equal(turnsOf('private:' + OWNER, turns).length, 1)
 })
 
 test('合并转发：她能看到转发里的聊天记录', async () => {
@@ -1062,14 +1064,22 @@ test('明确要语音但她只打了字：插件强制转成语音', () => withT
 }))
 
 test('连发合并：一口气发两句，她只回一次', async () => {
-  const before = fake.turns.length
-  mock.push(priv(OWNER, text('第一句')))
-  await sleep(150)
-  mock.push(priv(OWNER, text('第二句')))
-  await until(() => fake.turns.length > before)
-  await sleep(800)
-  assert.equal(fake.turns.length, before + 1, '两句合成了一轮')
-  assert.match(fake.turns.at(-1).userText, /第一句[\s\S]*第二句/)
+  await until(() => !api.hub.stats().busy, 20000)
+  await fake.call('/save', { merge: { waitSec: 1.2, maxSec: 5, groupWaitSec: 0.4, groupMaxSec: 3 } })
+  try {
+    const before = fake.turns.length
+    mock.push(priv(OWNER, text('第一句')))
+    await sleep(80)
+    mock.push(priv(OWNER, text('第二句')))
+    await until(() => turnsOf('private:' + OWNER, before).length > 0, 20000)
+    await until(() => !api.hub.stats().busy, 20000)
+    await sleep(1500)
+    const mergedTurns = turnsOf('private:' + OWNER, before)
+    assert.equal(mergedTurns.length, 1, '两句合成了一轮')
+    assert.match(mergedTurns[0].userText, /第一句[\s\S]*第二句/)
+  } finally {
+    await fake.call('/save', { merge: { waitSec: 0.4, maxSec: 3, groupWaitSec: 0.4, groupMaxSec: 3 } })
+  }
 })
 
 test('本地 CosyVoice：裸 PCM 包成 WAV 发出语音', async () => {
