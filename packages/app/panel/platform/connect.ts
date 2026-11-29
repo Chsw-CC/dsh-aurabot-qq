@@ -108,7 +108,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
   http.route('/panel/connect/owner', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const { instance, platform, botId, ownerId } = record(await http.readBody(req))
-    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
+    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
     if (!bot) return fail('请等待机器人上线后再绑定主人')
     if (typeof ownerId !== 'string' || !ownerId.trim() || ownerId.length > 256 || /[\p{Cc}]/u.test(ownerId)) return fail('请输入有效的主人 ID')
     const userId = ownerId.trim()
@@ -128,7 +128,7 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     if (
       typeof platform !== 'string' ||
       !/^[a-z][\w.-]{0,63}$/.test(platform) ||
-      (!adapter.platforms.includes(platform) && (!adapter.platforms.includes('*') || !mods.adapterCatalog.list().some(a => a.platforms.includes(platform))))
+      !adapter.platforms.includes(platform)
     )
       return fail('平台与适配器不匹配')
     const requestId = body.requestId

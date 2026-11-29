@@ -61,6 +61,11 @@ function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value.trim() : fallback
 }
 
+function adapterPlatforms(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [...new Set(value.filter((id): id is string => typeof id === 'string' && /^[a-z][\w.-]{0,63}$/.test(id)))]
+}
+
 function strings(value: unknown, fallback: string[] = []): string[] {
   return Array.isArray(value) ? value.map((item) => String(item)).filter(Boolean) : fallback
 }
@@ -118,7 +123,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       category: str(aurabot.category, 'other'),
       kind: aurabot.kind === 'adapter' || aurabot.kind === 'service' ? aurabot.kind : 'plugin',
       reusable: aurabot.reusable === true,
-      platforms: strings(aurabot.platforms, ['*']),
+      platforms: aurabot.kind === 'adapter' ? adapterPlatforms(aurabot.platforms) : strings(aurabot.platforms, ['*']),
       capabilities: strings(aurabot.capabilities),
       minPluginVersion: str(aurabot.minPluginVersion),
       api: Number(aurabot.api ?? 2) || 2,

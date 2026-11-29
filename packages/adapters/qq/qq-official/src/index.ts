@@ -62,8 +62,10 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
         log: { warn: (...args) => runtime.log(args.map(String).join(' ')) },
       })
 
+      const gatewayUrl = config.wsUrl ?? (await api.request<{ url: string }>('GET', '/gateway')).url
+      if (!gatewayUrl || new URL(gatewayUrl).protocol !== 'wss:') throw new Error('QQ 开放平台未返回有效的 WSS 网关')
       const gateway = new QQGateway({
-        url: config.wsUrl,
+        url: gatewayUrl,
         intents: config.intents ?? QQ_OFFICIAL_DEFAULT_INTENTS,
         token: () => token.get(),
         socketFactory: config.socketFactory,
@@ -91,7 +93,7 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
           if (bot.status !== 'online') return
           const message = inboundOf(type, data)
           if (message) {
-            runtime.emitMessage({ ...message, sn })
+            bot.dispatch(message, () => runtime.emitMessage({ ...message, sn }))
             return
           }
           const memberEvents = { GUILD_MEMBER_ADD: 'guild-member-added', GUILD_MEMBER_UPDATE: 'guild-member-updated', GUILD_MEMBER_REMOVE: 'guild-member-removed' }

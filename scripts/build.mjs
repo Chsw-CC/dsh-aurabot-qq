@@ -37,6 +37,14 @@ function copyAssets(from, to) {
     }
     if (!isDecl(entry) && !COPY_EXT.has(extname(entry).toLowerCase())) continue
     mkdirSync(dirname(dst), { recursive: true })
+    if (entry === 'package.json') {
+      const pkg = JSON.parse(readFileSync(src, 'utf8'))
+      if (pkg.aurabot?.kind === 'adapter' && pkg.main?.endsWith('.ts')) {
+        pkg.main = pkg.main.replace(/\.ts$/, '.js')
+        writeFileSync(dst, JSON.stringify(pkg, null, 2) + '\n')
+        continue
+      }
+    }
     copyFileSync(src, dst)
   }
 }

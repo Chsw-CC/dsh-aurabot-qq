@@ -49,6 +49,17 @@ test('v2：从 package.json.aurabot 读清单', () => {
   cleanupDir(dir)
 })
 
+test('适配器只能声明具体平台，通配符、重复项与无效值不会成为接入选项', t => {
+  const dir = tempModule({ 'index.mjs': 'export function apply() {}' })
+  t.after(() => cleanupDir(dir))
+  for (const [platforms, expected] of [
+    [undefined, []], [['*'], []], [['qq', null, false, 'qq', '*', 'sandbox', 'koishi'], ['qq', 'sandbox', 'koishi']],
+  ]) {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'transport', aurabot: { kind: 'adapter', platforms } }))
+    assert.deepEqual(readManifest(dir).manifest.platforms, expected)
+  }
+})
+
 test('仅有 V1 module.json 时明确报告缺少 V2 清单', () => {
   const dir = tempModule({
     'module.json': { id: 'weather', name: '天气', version: '0.9.0', capabilities: ['plugin-internals'] },

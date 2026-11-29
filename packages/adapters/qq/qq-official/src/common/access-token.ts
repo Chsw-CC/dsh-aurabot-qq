@@ -1,7 +1,7 @@
 /**
  * QQ 开放平台的 AccessToken。
  *
- * 频道机器人与官方机器人现在都走 `POST https://bots.qq.com/app/getAppAccessToken`：
+ * 频道机器人与官方机器人现在都走 `POST https://api.bot.qq.com/app/getAppAccessToken`：
  * 传 AppID + AppSecret，换一个两小时左右的 token。同一份凭据缓存复用，过期前主动刷新。
  */
 
@@ -22,7 +22,7 @@ interface AccessTokenResponse {
   message?: string
 }
 
-const DEFAULT_ENDPOINT = 'https://bots.qq.com/app/getAppAccessToken'
+const DEFAULT_ENDPOINT = 'https://api.bot.qq.com/app/getAppAccessToken'
 
 export class AccessTokenProvider {
   private readonly options: AccessTokenOptions

@@ -31,11 +31,11 @@ function useAdapters() {
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '填写主人 ID']
-const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord' }[id] || id)
+const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', sandbox: '沙盒', koishi: 'Koishi' }[id] || id)
 
 function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
-  const firstPlatform = first?.platforms.length === 1 && first.platforms[0] !== '*' ? first.platforms[0] : ''
+  const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
   const [step, setStep] = useState(0)
   const initialModel = st.config.model || {}
   const [model, setModel] = useState(initialModel.provider && initialModel.model ? JSON.stringify([initialModel.provider, initialModel.model]) : '')
@@ -58,8 +58,8 @@ function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolea
   }, [step])
   const pending = useRef(false)
   const [requestId] = useState(() => [...crypto.getRandomValues(new Uint8Array(16))].map(n => n.toString(16).padStart(2, '0')).join(''))
-  const platformIds = [...new Set<string>(adapters.flatMap(a => a.platforms).filter(p => p !== '*'))]
-  const available = adapters.filter(a => a.platforms.includes(platform) || a.platforms.includes('*'))
+  const platformIds = [...new Set<string>(adapters.flatMap(a => a.platforms))]
+  const available = adapters.filter(a => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find(a => a.id === adapterId)
   const ownerIds = [...new Set<string>(owners.split(/\r?\n/).map(id => id.trim()).filter(Boolean))]
   const fields = adapter?.fields.filter(f => f.key !== 'platform' && fieldVisible(f, settings)) || []
@@ -212,6 +212,6 @@ export function Bots({ toast, st, go, reloadAccounts }) {
   const { data, error, load } = useAdapters()
   return h('div', { className: 'ab-grid' },
     h(Card, { title: '机器人账号', desc: h('span', null, '按平台添加机器人，每个账号可独立设置主人与人格。 ', h('a', { href: docsUrl, target: '_blank', rel: 'noreferrer' }, '查看接入文档 ↗')), right: h(Btn, { kind: 'primary', disabled: !data, onClick: () => setAdding(true) }, '添加机器人') },
-      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.platform !== 'sandbox' && row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
+      error ? h('div', { className: 'ab-note err' }, error) : !data ? h('i', { className: 'ab-spin' }) : h(BotList, { rows: data.connections.filter(row => row.instance.split('@')[0] !== 'sandbox'), owners: data.owners, toast, reload: async () => { await load(); await reloadAccounts() } })),
     adding && data ? h(AddBotDialog, { data, st, go, toast, reload: async () => { await reloadAccounts(); await load() }, close: () => setAdding(false) }) : null)
 }

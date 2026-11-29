@@ -16,6 +16,7 @@ export async function loadDefinition(
   const { manifest } = readManifest(source.dir, { id: source.id })
   const def: ModuleDef = { ...manifest, ...named, id: source.id }
   if (manifest) {
+    if (def.kind === 'adapter') def.platforms = manifest.kind === 'adapter' ? manifest.platforms : []
     def.api = Math.max(Number(named.api || 1) || 1, manifest.api)
     if (!named.panel && manifest.panel && !existsSync(resolve(source.dir, String(manifest.panel))))
       delete def.panel

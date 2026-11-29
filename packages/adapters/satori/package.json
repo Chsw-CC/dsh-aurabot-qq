@@ -3,19 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Satori 协议适配器：任意 Satori 服务端接入为一个平台",
+  "description": "Satori 协议适配器：连接 QQ、沙盒或 Koishi 的 Satori 服务端",
   "main": "./src/plugin.ts",
   "aurabot": {
     "kind": "adapter",
     "reusable": true,
     "category": "platform",
     "platforms": [
-      "*",
       "qq",
-      "telegram",
-      "discord",
-      "yunhu",
-      "nextchat"
+      "sandbox",
+      "koishi"
     ],
     "capabilities": [
       "network"

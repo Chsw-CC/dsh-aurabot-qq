@@ -206,6 +206,8 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 
 ## 适配器
 
+在 `package.json` 的 `aurabot` 字段中填写 `{"kind":"adapter","platforms":["qq","sandbox"]}`。添加机器人时只展示该适配器逐项声明的平台。
+
 适配器插件导出 `kind = 'adapter'`，在 `apply` 里调用 `ctx.adapter(spec, config)`。
 
 ```ts

@@ -51,6 +51,7 @@ function createHarness() {
     const path = new URL(String(url)).pathname
     requests.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
     if (path === '/app/getAppAccessToken') return jsonResponse({ access_token: 'tok-2', expires_in: 7200 })
+    if (path === '/gateway') return jsonResponse({ url: 'wss://gateway.test/events' })
     if (path.endsWith('/messages')) return jsonResponse({ id: 'm-out', timestamp: '2026-11-26T08:00:00Z' })
     return jsonResponse({ message: 'not found' }, 404)
   }
@@ -61,7 +62,8 @@ function createHarness() {
     tokenEndpoint: 'https://token.test/app/getAppAccessToken',
     apiBase: 'https://api.test',
     fetchImpl,
-    socketFactory: () => {
+    socketFactory: url => {
+      assert.equal(url, 'wss://gateway.test/events')
       socket = new FakeGatewaySocket()
       return socket
     },
@@ -143,6 +145,25 @@ test('官方机器人：单聊事件用 user_openid 当会话 id', async (t) => 
   const send = harness.requests.at(-1)
   assert.equal(send.url, 'https://api.test/v2/users/user-openid-1/messages')
   assert.equal(send.body.content, '你好呀')
+})
+
+test('异步回复携带触发消息的 ID，交错的私聊与群聊各自计数', async t => {
+  const harness = createHarness()
+  const bot = await harness.spec.connect({}, harness.runtime)
+  t.after(() => harness.spec.disconnect(bot, {}))
+  const replies = []
+  harness.runtime.emitMessage = message => {
+    replies.push(Promise.resolve().then(async () => {
+      if (message.type === 'group') await bot.sendMessage(message.channelId, '群回复')
+      else await bot.sendPrivateMessage(message.userId, '私聊回复')
+      await bot.sendPrivateMessage('another-user', '另一个会话')
+    }))
+  }
+  harness.socket.push({ op: 0, t: 'GROUP_AT_MESSAGE_CREATE', d: { id: 'group-in', group_openid: 'group', author: { member_openid: 'member' } } })
+  harness.socket.push({ op: 0, t: 'C2C_MESSAGE_CREATE', d: { id: 'user-in', author: { user_openid: 'user' } } })
+  await Promise.all(replies)
+  const sends = harness.requests.filter(r => r.url.endsWith('/messages')).map(r => r.body)
+  assert.deepEqual(sends.map(r => [r.msg_id, r.msg_seq]), [['group-in', 1], ['user-in', 1], [undefined, undefined], [undefined, undefined]])
 })
 
 test('官方机器人：断开后 socket 关闭，发送抛错', async () => {

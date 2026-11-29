@@ -5,6 +5,8 @@
  * 被动回复必须带 `msg_id` + 递增的 `msg_seq`，否则会被平台拒掉。
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
+import type { InboundMessage } from '../../../../../src/types/adapter/adapter.ts'
 import type { BotStatus, Capability, SendOptions } from '../../../../../src/types/adapter/bot.ts'
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
@@ -40,7 +42,8 @@ export class QQOfficialBot extends Bot {
   private readonly api: QQOpenApi
   private readonly key: string
   private readonly log?: { warn: (...args: any[]) => void }
-  private sequence = 0
+  private readonly incoming = new AsyncLocalStorage<Pick<InboundMessage, 'type' | 'channelId' | 'messageId'>>()
+  private readonly sequences = new Map<string, number>()
   private self = ''
   private state: BotStatus = 'registered'
   private reason = ''
@@ -92,29 +95,37 @@ export class QQOfficialBot extends Bot {
     return CAPABILITIES.includes(capability)
   }
 
+  dispatch(message: InboundMessage, deliver: () => void): void {
+    this.incoming.run(message, deliver)
+  }
+
   /** 群聊：`group_openid` 来自入站事件的 `group_openid`。 */
   async sendMessage(groupOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendMessage')
-    const body = this.buildBody(content, options)
+    const body = this.buildBody('group', groupOpenId, content, options)
     return this.api.request('POST', `/v2/groups/${encodeURIComponent(groupOpenId)}/messages`, body)
   }
 
   /** 单聊：`user_openid` 来自入站事件的 `author.user_openid`。 */
   async sendPrivateMessage(userOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendPrivateMessage')
-    const body = this.buildBody(content, options)
+    const body = this.buildBody('private', userOpenId, content, options)
     return this.api.request('POST', `/v2/users/${encodeURIComponent(userOpenId)}/messages`, body)
   }
 
-  private buildBody(content: unknown, options?: SendOptions): QQOfficialMessageParams {
+  private buildBody(type: 'group' | 'private', id: string, content: unknown, options?: SendOptions): QQOfficialMessageParams {
     const body: QQOfficialMessageParams = {
       content: renderQQText(content, { supports: (capability) => this.supports(capability) }),
       msg_type: 0,
     }
-    if (options?.replyTo) {
-      body.msg_id = options.replyTo
-      this.sequence += 1
-      body.msg_seq = this.sequence
+    const incoming = this.incoming.getStore()
+    const replyTo = options?.replyTo || (incoming?.type === type && incoming.channelId === id ? incoming.messageId : undefined)
+    if (replyTo) {
+      body.msg_id = replyTo
+      body.msg_seq = (this.sequences.get(replyTo) ?? 0) + 1
+      this.sequences.delete(replyTo)
+      this.sequences.set(replyTo, body.msg_seq)
+      if (this.sequences.size > 8192) this.sequences.delete(this.sequences.keys().next().value)
     }
     return body
   }

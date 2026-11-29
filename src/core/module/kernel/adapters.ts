@@ -8,7 +8,7 @@ function describe(def: ModuleDef) {
   return {
     id: def.id,
     name: def.name || def.id,
-    platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : ['*'],
+    platforms: Array.isArray(def.platforms) ? def.platforms.filter(p => p !== '*') : [],
     reusable: Boolean(def.reusable),
     fields: schema?.toSettings() ?? (def.settings as SettingsField[] | undefined) ?? [],
     validate: (settings: Record<string, unknown>) => schema?.validate(settings),

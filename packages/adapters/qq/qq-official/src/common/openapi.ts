@@ -13,7 +13,7 @@ export interface QQOpenApiOptions {
   log?: (message: string) => void
 }
 
-const DEFAULT_BASE = 'https://api.sgroup.qq.com'
+const DEFAULT_BASE = 'https://api.bot.qq.com'
 
 export class QQOpenApi {
   private readonly options: QQOpenApiOptions
