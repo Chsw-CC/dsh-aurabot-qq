@@ -738,6 +738,45 @@ test('面板路由：/panel/outbound-policy 能读能写，且只认合法档位
   assert.equal(back.outbound.tier, 'pass')
 })
 
+test('wirePolicySources 开关兜底：仅 speakUp.enabled=false 且 ext.purpose 缺省时不注册 purpose 策略源', async (t) => {
+  const { createFakeDsh } = await import('./helpers/fake-dsh.js')
+  const { mkdtempSync: mkdtemp, writeFileSync: writeF, rmSync: rmDir } = await import('node:fs')
+  const { join: pjoin } = await import('node:path')
+  const dir = mkdtemp(join(tmpdir(), 'aurabot-wire-legacy-off-'))
+  const oldDir = process.env.AURABOT_DATA_DIR
+  const oldWs = process.env.AURABOT_WORKSPACE
+  process.env.AURABOT_DATA_DIR = dir
+  process.env.AURABOT_WORKSPACE = pjoin(dir, 'ws')
+  writeF(pjoin(dir, 'config.json'), JSON.stringify({
+    enabled: true, dryRun: true, setupDone: true, ownerQQ: '10001',
+    allow: { private: ['10001'], groups: [] },
+    speakUp: { enabled: false },
+    snowluma: { autoStart: false, autoAttach: false, dir: pjoin(dir, 'no-snowluma') },
+    voice: { enabled: false }, stickers: { enabled: false, autoChance: 0 },
+  }))
+  const fake = createFakeDsh({ brain: async () => '嗯' })
+  const host = await import('../src/host.js')
+  const api = host.apply(fake.ctx)
+  t.after(async () => {
+    try { fake.dispose() } catch {}
+    try { await api?.dispose?.() } catch {}
+    if (oldDir === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = oldDir
+    if (oldWs === undefined) delete process.env.AURABOT_WORKSPACE
+    else process.env.AURABOT_WORKSPACE = oldWs
+    try { rmDir(dir, { recursive: true, force: true }) } catch {}
+  })
+  await api.ready.catch(() => {})
+
+  const ob = (await fake.call('/panel/outbound-policy')).json()
+  assert.equal(ob.ok, true)
+  assert.equal(ob.outbound.sources.purpose, undefined, 'speakUp.enabled=false 且 ext.purpose 缺省时不得注册 purpose 策略源')
+
+  const pu = (await fake.call('/panel/purpose/status')).json()
+  assert.equal(pu.ok, true)
+  assert.equal(pu.purpose.enabled, false, 'purposeOverview 也应反映关闭状态')
+})
+
 /**
  * 起一个真模块，把 setup 收到的 api 暴露出来（验证 api.proactive 的实际形状）。
  * core 里给了 hub 的发送函数桩，避免模块误用时报错。

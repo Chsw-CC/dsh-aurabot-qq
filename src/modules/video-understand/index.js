@@ -89,8 +89,11 @@ export default {
     // 注意：缓存是磁盘持久化的，插件停止时不清空，跨重启命中
 
     // 面板/其他模块可查状态、清缓存（内置模块路由前缀为空 → /aurabot/api/video-understand/...）
-    api.route('/video-understand/status', () => ({ ok: true, status: engine.status() }))
-    api.route('/video-understand/clear-cache', () => engine.clearCache())
+    api.route('/video-understand/status', () => ({ ok: true, status: engine.status() }), { access: 'panel' })
+    api.route('/video-understand/clear-cache', (req) => {
+      if (String(req?.method || '').toUpperCase() !== 'POST') return { ok: false, message: '清空缓存需要 POST 请求' }
+      return engine.clearCache()
+    }, { access: 'panel' })
 
     return engine // understand / supports / estimate / status / clearCache
   },

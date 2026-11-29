@@ -119,17 +119,84 @@ test('withRetry：可重试错误退避重试，不可重试立刻抛', async ()
   assert.equal(m, 1, 'content-filter 一次都不重试')
 })
 
-test('setup：返回五个导出并注册两条路由', () => {
+test('setup：返回五个导出并注册两条受面板闸与方法门控的路由', async () => {
   const t = tmp()
-  const routes = []
+  const routes = new Map()
   const api = mockApi({ t })
-  api.route = (path) => routes.push(path)
+  api.route = (path, handler, options) => routes.set(path, { handler, options })
   const engine = def.setup(api)
   for (const fn of ['understand', 'supports', 'estimate', 'status', 'clearCache']) {
     assert.equal(typeof engine[fn], 'function', `导出 ${fn}`)
   }
-  assert.ok(routes.includes('/video-understand/status'))
-  assert.ok(routes.includes('/video-understand/clear-cache'))
+  assert.ok(routes.has('/video-understand/status'))
+  assert.ok(routes.has('/video-understand/clear-cache'))
+  assert.deepEqual(routes.get('/video-understand/status').options, { access: 'panel' })
+  assert.deepEqual(routes.get('/video-understand/clear-cache').options, { access: 'panel' })
+
+  const clearHandler = routes.get('/video-understand/clear-cache').handler
+  const getRes = await clearHandler({ method: 'GET' })
+  assert.equal(getRes.ok, false, 'clear-cache 拒绝 GET 请求')
+  const postRes = await clearHandler({ method: 'POST' })
+  assert.equal(postRes.ok, true, 'clear-cache 放行 POST 请求')
+})
+
+test('内置模块密码字段脱敏：createModules 注册后 publicConfig 不回传明文、mergeFromPanel 保留旧值', async () => {
+  const { createModules } = await import('../src/core/modules.js')
+  const { normalize, publicConfig, mergeFromPanel } = await import('../src/core/config.js')
+  const prevDir = process.env.AURABOT_DATA_DIR
+  const dir = tmp()
+  process.env.AURABOT_DATA_DIR = dir
+  let cfg = normalize({
+    enabled: true,
+    ext: {
+      'video-understand': {
+        visualApiKey: 'vis-secret-abc',
+        asrApiKey: 'asr-secret-def',
+        nativeApiKey: 'nat-secret-ghi',
+      },
+    },
+  })
+  const noop = { info() {}, warn() {}, error() {}, debug() {}, child() { return noop } }
+  const mods = createModules({
+    ctx: { effect: () => () => {}, on: () => () => {} },
+    core: {},
+    getConfig: () => cfg,
+    setConfig: (next) => { cfg = normalize(next) },
+    logger: { child: () => noop },
+    version: 'test',
+    builtins: [def],
+  })
+  try {
+    await mods.boot()
+    const pub = publicConfig(cfg)
+    const serialized = JSON.stringify(pub)
+    assert.ok(!serialized.includes('vis-secret-abc'))
+    assert.ok(!serialized.includes('asr-secret-def'))
+    assert.ok(!serialized.includes('nat-secret-ghi'))
+    assert.equal(pub.ext['video-understand'].visualApiKey, '')
+    assert.equal(pub.ext['video-understand'].visualApiKeySet, true)
+    assert.equal(pub.ext['video-understand'].asrApiKey, '')
+    assert.equal(pub.ext['video-understand'].asrApiKeySet, true)
+    assert.equal(pub.ext['video-understand'].nativeApiKey, '')
+    assert.equal(pub.ext['video-understand'].nativeApiKeySet, true)
+
+    const merged = mergeFromPanel(cfg, {
+      ext: {
+        'video-understand': {
+          visualApiKey: '',
+          asrApiKey: undefined,
+          nativeApiKey: 'new-native-key',
+        },
+      },
+    })
+    assert.equal(merged.ext['video-understand'].visualApiKey, 'vis-secret-abc')
+    assert.equal(merged.ext['video-understand'].asrApiKey, 'asr-secret-def')
+    assert.equal(merged.ext['video-understand'].nativeApiKey, 'new-native-key')
+  } finally {
+    mods.dispose()
+    if (prevDir === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = prevDir
+  }
 })
 
 test('supports：按输入类型与配置给路线（同步零网络）', () => {

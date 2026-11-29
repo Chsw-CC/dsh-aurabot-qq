@@ -3687,10 +3687,11 @@ export function apply(ctx, opts = {}) {
     const ownerChats = () => ownerPrivateChatIds(identity)
     const budget = createSharedBudget({ owner: ownerPerson, dataDir: dir, log: say })
     try {
-      // 目的引擎（P1/Q1 拍板默认开）：模块在跑且配置未显式关才注册。键缺省=开、显式 false 不注册；
-      // 引擎未 ready 时不注册，服务自己会处理 managed=false 与 deny 语义（设计稿故障语义：不得静默 pass）。
+      // 目的引擎（P1/Q1 拍板默认开）：模块在跑且配置未显式关才注册。
+      // 开关判定与 purposeConfig 同口径：(ext.purpose.enabled ?? speakUp.enabled ?? true) !== false；
+      // 引擎未 ready 或开关关闭时不注册，服务自己会处理 managed=false 与 deny 语义（设计稿故障语义：不得静默 pass）。
       const pu = use('purpose')
-      if (cfg.ext?.purpose?.enabled !== false && pu) {
+      if ((cfg.ext?.purpose?.enabled ?? cfg.speakUp?.enabled ?? true) !== false && pu) {
         const policy = createPurposePolicy({
           getConfig, engine: pu, state: () => pu.state?.() || null,
           dataDir: dir, log: say, identity, owner: ownerPerson, ownerChat: ownerChats, defaultPlatform, budget,
@@ -4466,7 +4467,7 @@ export function apply(ctx, opts = {}) {
     const quiet = quietWindowOf(awakeFrom, awakeTo)
     return {
       available: typeof pu?.status === 'function',
-      enabled: ext.enabled !== false, // P1/Q1 默认开：键缺省=开，显式 false 才算关（与 purposeConfig 同口径）
+      enabled: (ext.enabled ?? sp.enabled ?? true) !== false, // P1/Q1 默认开：缺省兼容旧 speakUp.enabled，显式设置优先（与 purposeConfig 同口径）
       status: pu?.status?.() ?? null,
       count: pu?.state?.().count ?? 0,
       carrier: ext.carrier === 'pet' ? 'pet' : 'qq',

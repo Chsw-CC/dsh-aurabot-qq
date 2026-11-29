@@ -473,9 +473,9 @@ export function createPurposePolicy({ getConfig, engine, state, now, dataDir, lo
 
   function enabled() {
     const cfg = cfgOf()
-    // 缺省 = 开（与 purpose/module.js 的 enabled: cfg.enabled !== false && ext.enabled !== false 对齐）：
-    // 只在显式 false（主人关过）时才关。
-    return cfg.enabled !== false && cfg.ext?.purpose?.enabled !== false
+    // 缺省 = 开，兼容旧 speakUp.enabled 兜底（与 purpose/module.js 的 purposeConfig 同口径）：
+    // ext.purpose.enabled 优先，未设时回落到 speakUp.enabled，仅在显式 false 时关闭。
+    return cfg.enabled !== false && (cfg.ext?.purpose?.enabled ?? cfg.speakUp?.enabled ?? true) !== false
   }
 
   /** 配置 → 门闸参数（与 purpose/module.js 的 purposeConfig 同口径，这里自带一份）。 */

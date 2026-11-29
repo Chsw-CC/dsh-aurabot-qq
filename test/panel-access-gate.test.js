@@ -125,3 +125,57 @@ test('面板闸：panelRemoteAccess 打开后放行远端（配置必须可持�
   const back = await fake.call('/panel/pet/behavior/status', null, {}, '203.0.113.7')
   assert.equal(back.status, 403, '关掉后立刻恢复拦截')
 })
+
+test('面板闸：video-understand 路由受面板闸与 POST 方法门控，且密钥不在 /panel/config 明文回传', async () => {
+  const remoteStatus = await fake.call('/video-understand/status', null, {}, '203.0.113.7')
+  assert.equal(remoteStatus.status, 403, '外网访问 /video-understand/status 必须返回 403')
+
+  const remoteClearGet = await fake.call('/video-understand/clear-cache', null, {}, '203.0.113.7', 'GET')
+  assert.equal(remoteClearGet.status, 403, '外网 GET /video-understand/clear-cache 必须返回 403')
+
+  const remoteClearPost = await fake.call('/video-understand/clear-cache', {}, {}, '203.0.113.7', 'POST')
+  assert.equal(remoteClearPost.status, 403, '外网 POST /video-understand/clear-cache 必须返回 403')
+
+  const localStatus = await fake.call('/video-understand/status', null, {}, '127.0.0.1', 'GET')
+  assert.equal(localStatus.status, 200)
+  assert.equal(localStatus.json().ok, true)
+
+  const localClearGet = await fake.call('/video-understand/clear-cache', null, {}, '127.0.0.1', 'GET')
+  assert.equal(localClearGet.status, 200)
+  assert.equal(localClearGet.json().ok, false, 'GET /video-understand/clear-cache 不得执行清缓存')
+
+  const localClearPost = await fake.call('/video-understand/clear-cache', {}, {}, '127.0.0.1', 'POST')
+  assert.equal(localClearPost.status, 200)
+  assert.equal(localClearPost.json().ok, true)
+
+  const prev = api.getConfig()
+  api.setConfig({
+    ...prev,
+    ext: {
+      ...prev.ext,
+      'video-understand': {
+        ...(prev.ext?.['video-understand'] || {}),
+        visualApiKey: 'secret-visual-key-1234',
+        asrApiKey: 'secret-asr-key-5678',
+        nativeApiKey: 'secret-native-key-9012',
+      },
+    },
+  })
+  try {
+    const cfgRes = await fake.call('/panel/config', null, {}, '127.0.0.1', 'GET')
+    assert.equal(cfgRes.status, 200)
+    const raw = cfgRes.raw()
+    assert.ok(!raw.includes('secret-visual-key-1234'), '/panel/config 不得回传 visualApiKey 明文')
+    assert.ok(!raw.includes('secret-asr-key-5678'), '/panel/config 不得回传 asrApiKey 明文')
+    assert.ok(!raw.includes('secret-native-key-9012'), '/panel/config 不得回传 nativeApiKey 明文')
+    const vu = cfgRes.json().config?.ext?.['video-understand']
+    assert.equal(vu?.visualApiKey, '')
+    assert.equal(vu?.visualApiKeySet, true)
+    assert.equal(vu?.asrApiKey, '')
+    assert.equal(vu?.asrApiKeySet, true)
+    assert.equal(vu?.nativeApiKey, '')
+    assert.equal(vu?.nativeApiKeySet, true)
+  } finally {
+    api.setConfig(prev)
+  }
+})

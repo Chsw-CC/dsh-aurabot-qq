@@ -737,6 +737,10 @@ export function scopeCoreForModule(core, id, compat = null) {
 export function createModules({ ctx, core, getConfig, setConfig, logger, version, builtins, personaMemoryRuntime }) {
   const log = logger.child('modules')
   const builtinDefs = new Map(builtins.map((d) => [d.id, d]))
+  const registerSecrets = (def) => {
+    for (const f of def?.settings || []) if (f && f.type === 'password' && f.key) registerSecretField(['ext', def.id, f.key])
+  }
+  for (const d of builtins) registerSecrets(d)
   const live = new Map() // id → 运行中的模块（见 start）
   const everStarted = new Set() // 曾成功启动过：重启时补一条“已恢复”，首次启动不刷屏
   const errors = new Map() // id → { message, at }  启动失败 / 加载失败
@@ -1342,7 +1346,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const id = def.id
     const rec = { id, def, source, platforms: modulePlatforms(def), exports: null, offs: [], tools: [], contexts: [], rules: [], commands: [], dshTools: [], errors: [], startedAt: Date.now(), ...extra }
     // 设置里的密码字段不回传给面板
-    for (const f of def.settings || []) if (f && f.type === 'password' && f.key) registerSecretField(['ext', id, f.key])
+    registerSecrets(def)
     // 设置的默认值补进配置（面板表单直接有值可改；已经填过的不动）
     if (def.defaults && typeof def.defaults === 'object') {
       const cur = getConfig().ext?.[id] || {}
@@ -1381,6 +1385,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (disposed) return
     const id = def.id
     const rec = { id, def, source: 'builtin', platforms: modulePlatforms(def), exports: null, offs: [], tools: [], contexts: [], rules: [], commands: [], dshTools: [], errors: [], startedAt: Date.now() }
+    registerSecrets(def)
     const restored = everStarted.has(id)
     live.set(id, rec)
     skipped.delete(id)

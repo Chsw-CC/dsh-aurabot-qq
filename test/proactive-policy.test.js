@@ -421,3 +421,29 @@ test('四态与 reasonText: configured / running / ready / error', () => {
     assert.equal(typeof ok.policy.reasonText(reason), 'string')
   }
 })
+
+test('purpose 开关兜底：ext.purpose.enabled 缺省时兼容 legacy speakUp.enabled', () => {
+  const legacyOff = purposePolicy({
+    cfg: { enabled: true, speakUp: { enabled: false }, ext: {} },
+  })
+  assert.equal(legacyOff.policy.state(), 'configured')
+  assert.equal(legacyOff.policy.ready(), false)
+  const denied = legacyOff.policy.reserve({ to: `private:${OWNER}`, at: NOON })
+  assert.equal(denied.ok, false)
+  assert.equal(denied.reason, 'quiet')
+  assert.equal(denied.detail, 'disabled')
+  resetSharedBudgets()
+
+  const extOverrideOn = purposePolicy({
+    cfg: { enabled: true, speakUp: { enabled: false }, ext: { purpose: { enabled: true, awakeFrom: 0, awakeTo: 24 } } },
+  })
+  assert.equal(extOverrideOn.policy.state(), 'ready')
+  assert.equal(extOverrideOn.policy.ready(), true)
+  resetSharedBudgets()
+
+  const extOverrideOff = purposePolicy({
+    cfg: { enabled: true, speakUp: { enabled: true }, ext: { purpose: { enabled: false } } },
+  })
+  assert.equal(extOverrideOff.policy.state(), 'configured')
+  assert.equal(extOverrideOff.policy.ready(), false)
+})

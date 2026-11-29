@@ -6721,10 +6721,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const seenQuotes = new Set()
       for (const x of quotes) {
         if (!x.quote?.ok || (!x.quote.images.length && !x.quote.stickers.length)) continue
-        if (seenQuotes.has(x.replyId)) continue
+        const qid = x.replyId != null && x.replyId !== '' ? String(x.replyId) : ''
+        if (qid && seenQuotes.has(qid)) continue
         const take = Math.min(2, imageRoom - quotedImages.length)
         if (take <= 0) break
-        seenQuotes.add(x.replyId)
+        if (qid) seenQuotes.add(qid)
         quotedImages.push(...await quoteImages(x.quote, take, route))
       }
     }

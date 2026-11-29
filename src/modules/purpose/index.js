@@ -73,9 +73,6 @@ export default {
       identity: api.core.identity,
       routeOwner: api.core.routeOwner,
       resolveOwnerRoute: api.core.resolveOwnerRoute,
-      identity: api.core.identity,
-      routeOwner: api.core.routeOwner,
-      resolveOwnerRoute: api.core.resolveOwnerRoute,
     })
     // P4：接住原 speakup 壳的「网关未连接不空跑」守卫（scheduler-gateway-idle.test.js 锁的行为）——
     // 网关没连上时 tick 跑了只会白白触发请求和日志（小闹钟触发也走 pushToSession → 网关）。
