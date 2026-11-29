@@ -121,11 +121,52 @@ function Overview({ st, toast, go, openGuide }) {
   )
 }
 
-function Manage({ st, toast, go, onModuleChange, reloadAccounts, changePlugin }) {
-  const mods = st.modules || []
-  const scripts = useLocalScripts(true, st.config.local)
+const manageTabs = [
+  { id: 'commands', label: '聊天命令' },
+  { id: 'tools', label: 'AI 工具' },
+  { id: 'plugins', label: '全部插件' },
+]
+
+function Manage(props) {
+  const [view, setView] = useState('commands')
   const [filter, setFilter] = useState('all')
   const [query, setQuery] = useState('')
+  function onTabKey(event, index) {
+    const count = manageTabs.length
+    const keys = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 }
+    if (!Object.hasOwn(keys, event.key)) return
+    event.preventDefault()
+    const next = keys[event.key]
+    setView(manageTabs[next].id)
+    event.currentTarget.parentElement.children[next].focus()
+  }
+  return h('div', { className: 'ab-grid' },
+    h('div', { className: 'ab-flex' }, h('div', { className: 'ab-seg', role: 'tablist', 'aria-label': '管理功能' },
+      manageTabs.map(({ id, label }, index) => h('button', {
+        key: id, id: 'ab-manage-' + id, type: 'button', role: 'tab', 'aria-selected': id === view,
+        'aria-controls': 'ab-manage-panel', tabIndex: id === view ? 0 : -1, className: cx(id === view && 'on'),
+        onClick: () => setView(id), onKeyDown: event => onTabKey(event, index),
+      }, label)))),
+    h('div', { id: 'ab-manage-panel', role: 'tabpanel', 'aria-labelledby': 'ab-manage-' + view },
+      view === 'commands' ? h(CommandList, { st: props.st, go: props.go })
+        : view === 'tools' ? h(ManageTools, { mods: props.st.modules || [], go: props.go, st: props.st })
+        : h(ManagePlugins, { ...props, filter, setFilter, query, setQuery })))
+}
+
+function ManageTools({ mods, st, go }) {
+  const buttons = mods.flatMap(mod => [
+      { id: mod.id, tools: mod.running ? mod.tools : [] },
+      ...(mod.instances || []).filter(item => item.running).map(item => ({ id: mod.id + '@' + item.id, tools: item.tools })),
+    ].flatMap(({ id, tools }) => (tools || []).map(name => h(Btn, { key: id + '/' + name, small: true,
+      onClick: () => go(id.includes('@') ? 'ext:' + id : pluginSettingsTab(id, mod.kind, st)) }, name + ' · ' + mod.name))))
+  return h(Card, { title: 'AI 工具' }, buttons.length
+    ? h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } }, buttons)
+    : h('p', { className: 'ab-muted' }, '当前没有插件向 AI 提供工具。'))
+}
+
+function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePlugin, filter, setFilter, query, setQuery }) {
+  const mods = st.modules || []
+  const scripts = useLocalScripts(true, st.config.local)
   const [pending, setPending] = useState({})
   const setEnabled = async (id, on, from, needsAttention) => {
     setPending(p => ({ ...p, [id]: { on, from, needsAttention } }))
@@ -217,13 +258,7 @@ function Manage({ st, toast, go, onModuleChange, reloadAccounts, changePlugin })
           title: (enabled ? '停用' : '启用') + mod.name }),
           !account && (mod.hasUser || mod.builtin) && h('button', { type: 'button', className: 'ab-manager-uninstall',
             disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载'))))),
-    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'),
-    h(CommandList, { st, go }),
-    h(Card, { title: 'AI 工具' }, mods.flatMap(mod => [
-      { id: mod.id, tools: mod.running ? mod.tools : [] },
-      ...(mod.instances || []).filter(item => item.running).map(item => ({ id: mod.id + '@' + item.id, tools: item.tools })),
-    ].flatMap(({ id, tools }) => (tools || []).map(name => h(Btn, { key: id + '/' + name, small: true,
-      onClick: () => go(id.includes('@') ? 'ext:' + id : pluginSettingsTab(id, mod.kind, st)) }, name + ' · ' + mod.name))))))
+    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }
 
 /** 「关于」页：三张通栏大卡（这是谁 / 加入我们 / 核心开发者），贡献者与许可默认折叠。

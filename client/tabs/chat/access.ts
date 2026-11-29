@@ -340,10 +340,21 @@ function WhitelistLevel({ draft, setDraft }) {
 /** 聊天里的主人命令一览。 */
 
 function CommandList({ st, go }) {
-  const [list, setList] = useState([])
+  const [list, setList] = useState(null)
+  const [failed, setFailed] = useState(false)
   const revision = JSON.stringify((st.modules || []).map(m => [m.id, m.commands, m.instances?.map(i => i.commands)]))
-  useEffect(() => { let live = true; get('/commands').then(r => { if (live) setList(r.list || []) }); return () => { live = false } }, [revision])
+  useEffect(() => {
+    let live = true
+    setFailed(false)
+    get('/commands').then(r => {
+      if (!Array.isArray(r.list)) throw new Error('命令列表无效')
+      if (live) setList(r.list)
+    }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [revision])
   return h(Card, { title: '聊天命令', desc: '主人可以在任一平台的私聊或白名单群使用命令。其他人获授权后可在自己的私聊使用对应命令。' },
+    failed || !list?.length ? h('p', { className: 'ab-muted', role: 'status' },
+      failed ? '读取聊天命令失败，请重新打开此标签。' : list ? '当前没有已注册的聊天命令。' : '正在加载命令…') :
     h('table', { className: 'ab-table' }, h('tbody', null, list.map((c) => h('tr', { key: c.name },
       h('td', { style: { whiteSpace: 'nowrap' } }, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, '/' + c.name), c.aliases.length ? h('div', { className: 'ab-muted ab-small' }, c.aliases.map((a) => '/' + a).join(' ')) : null),
       h('td', null, c.description), h('td', null, h(Btn, { small: true, onClick: () => go(pluginTab(c.module)) }, (st.modules || []).find(m => m.id === c.module)?.name || c.module)))))))
@@ -364,7 +375,7 @@ function OwnerBrief({ draft, setDraft }) {
   const on = (gid) => (ob.groups || []).includes(gid)
   const toggle = (gid) => setDraft(setPath(draft, 'group.ownerBrief.groups', on(gid) ? (ob.groups || []).filter((x) => x !== gid) : [...(ob.groups || []), gid]))
   return h(Card, { title: '主人私聊：群聊摘要', right: f.sw('group.ownerBrief.enabled'),
-    desc: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在「主人私聊 + 这句话提到群相关」时触发，不常驻、不写进记忆；默认关。先在「聊天 → 群聊」选择「仅模块」或「允许 AI 聊天」。' },
+    desc: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在「主人私聊 + 这句话提到群相关」时触发，不常驻、不写进记忆。先在「聊天 → 群聊」选择「仅模块」或「允许 AI 聊天」。' },
     h(Row, { label: '每个群给几条', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
     h(Row, { label: '只取哪些群', hint: '没勾 = 所有白名单群；只列白名单里的群' },
       groups.length
@@ -609,20 +620,21 @@ function ChatSettingsForm({ draft, setDraft }) {
       h(Row, { key: 'tt', label: '一轮最多等多久（分钟）', hint: '模型或工具卡住时，超过这么多分钟就强制放开，后面的消息正常开新一轮；不然会一直哑着。填 0 不兜底。默认 30' }, f.num('chat.turnTimeoutMinutes', { min: 0, max: 180 })),
     ]),
 
-    // 折叠 D：主人跨群与特权（6 项，含条件显隐）
-    more('主人跨群与特权', [
+    more('跨会话回忆', [
+      h(Row, { key: 'ob', label: '群聊摘要（主人私聊）', hint: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在主人私聊且提到群相关时触发，不常驻、不写进记忆。' }, f.sw('group.ownerBrief.enabled')),
+      h(Row, { key: 'ol', label: '每个群给几条摘要', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
+      h(Row, { key: 'og', label: '摘要只取哪些群', hint: '留空时，从该机器人最近 24 小时已记录的群与频道中选取。' }, h(OwnerBriefGroups, { draft, setDraft })),
+      h(Row, { key: 'cr', label: '能不能看别的群', hint: '只读白名单里的群，一次最多 50 条，主人随时能看。开到「群里也行」后，ta在 A 群的回答全群都看得到；读到的内容也会留在这个会话里。' }, f.choices('group.crossRead', [{ value: 'off', label: '关', desc: '只看当前聊天' }, { value: 'private', label: '私聊可以', desc: '主人，以及私聊里问的人本身在那个群（默认）' }, { value: 'group', label: '群里也行', desc: '再加上群里问的人都在那个群' }])),
+    ]),
+    more('群管理与本机工具', [
       h(Row, { key: 'pc', label: '私聊里的 /群设置 指令', hint: '私聊发 /群设置 查看用法。直接执行，不经过模型；批量修改先预览，再确认。只控制 /群设置，不影响自然语言管理、/权限 或群内的 /quiet。' }, f.sw('group.privateCommandsEnabled', { title: '群设置指令总开关' })),
-      h(Row, { key: 'ob', label: '群聊摘要（主人私聊）', hint: '主人在私聊里问起群里的事时，把最近 24 小时的群聊流水当成「ta自己的见闻」补进这一轮上下文。只在主人私聊且提到群相关时触发，不常驻、不写进记忆；默认关。' }, f.sw('group.ownerBrief.enabled')),
       h(Row, { key: 'ot', label: '群里的本机工具', hint: '默认关：群里ta只能聊天，没有任何电脑操作能力。「只有主人」＝主人在群里说话的那一轮ta才拿得到命令和文件工具。' },
         f.choices('group.ownerTools', [{ value: 'off', label: '谁都不行' }, { value: 'owner', label: '只有主人' }])),
       // 条件显隐：ownerTools 非 off 才出现群列表（保持原有依赖语义）
       draft.group.ownerTools && draft.group.ownerTools !== 'off'
         ? h(Row, { key: 'og2', label: '工具只在这些群生效', hint: '一行一个群号；留空 = 白名单里所有群都生效' }, f.list('group.ownerToolsGroups', { placeholder: '100200300' }))
         : null,
-      h(Row, { key: 'cr', label: '能不能看别的群', hint: '只读白名单里的群，一次最多 50 条，主人随时能看。开到「群里也行」后，ta在 A 群的回答全群都看得到；读到的内容也会留在这个会话里。' }, f.choices('group.crossRead', [{ value: 'off', label: '关', desc: '只看当前聊天' }, { value: 'private', label: '私聊可以', desc: '主人，以及私聊里问的人本身在那个群（默认）' }, { value: 'group', label: '群里也行', desc: '再加上群里问的人都在那个群' }])),
-      h(Row, { key: 'ol', label: '每个群给几条摘要', hint: '越少越省上下文；最多 30 条' }, f.range('group.ownerBrief.lines', 1, 30, 1, (v) => v + ' 条')),
-      h(Row, { key: 'og', label: '摘要只取哪些群', hint: '没勾 = 所有白名单群；只列白名单里的群' }, h(OwnerBriefGroups, { draft, setDraft })),
-    ]),
+    ].filter(Boolean)),
 
     // 折叠 E：发文件明细（3 项）
     more('发文件', [
