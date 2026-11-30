@@ -336,6 +336,7 @@ export interface PluginContext extends ScopeFactory {
     launch(options?: import('puppeteer-core').LaunchOptions): Promise<import('puppeteer-core').Browser>
     touch(page: import('puppeteer-core').Page): void
   } | null
+  readonly database: Pick<ReturnType<typeof import('../../../packages/modules/database/store.ts').openDatabase>, 'extend'|'get'|'create'|'set'|'remove'> | null
   readonly ffmpeg: FfmpegService | null
   readonly instanceId: string
   readonly id: string

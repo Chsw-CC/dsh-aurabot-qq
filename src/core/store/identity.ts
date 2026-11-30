@@ -17,6 +17,9 @@ function createDirectory(file: string) {
       platform TEXT NOT NULL, botId TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
       name TEXT NOT NULL DEFAULT '', alias TEXT NOT NULL DEFAULT '', level INTEGER CHECK(level BETWEEN 0 AND 5),
       seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (platform,botId,kind,id)) WITHOUT ROWID`)
+    if (!db.prepare('PRAGMA table_info('+name+')').all().some(col => col.name === 'nickname')) {
+      db.exec('ALTER TABLE '+name+" ADD COLUMN nickname TEXT NOT NULL DEFAULT ''")
+    }
     return {
       observe: db.prepare(`INSERT INTO ${name} (platform,botId,kind,id,name,seen) VALUES (?,?,?,?,?,?)
         ON CONFLICT (platform,botId,kind,id) DO UPDATE SET seen=excluded.seen,
@@ -68,9 +71,21 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     if (owner(key) && value !== null && value !== level(key)) throw new Error('主人权限由接入配置管理')
   }
   return {
+    setLevel(key: SubjectKey, value: number) {
+      checkLevel(key, value)
+      if (!Number.isInteger(value) || (key.kind === 'user' && (!key.botId && value !== 0 || value >= 4 && !owner(key)))) throw Error('高权限账号需要私聊验证；跨实例规则仅用于封禁')
+      const table = key.kind === 'user' ? store().users : store().channels
+      table.grant.run(key.platform,key.botId,key.kind,key.id,value)
+    },
+    initialize: () => { store() },
+    setNickname(key: SubjectKey, nickname: string) {
+      if (typeof nickname !== 'string' || nickname.length > 128) throw Error('昵称最长 128 字')
+      const table = key.kind === 'user' ? 'users' : 'channels'
+      return store().db.prepare('UPDATE '+table+' SET nickname=? WHERE platform=? AND botId=? AND kind=? AND id=?').run(nickname.trim(),key.platform,key.botId,key.kind,key.id).changes
+    },
     authority, level,
     nickname(key: SubjectKey) {
-      return String(store().db.prepare('SELECT alias FROM users WHERE platform=? AND botId=? AND kind=? AND id=?').get(key.platform,key.botId,key.kind,key.id)?.alias || '')
+      return String(store().db.prepare('SELECT nickname FROM users WHERE platform=? AND botId=? AND kind=? AND id=?').get(key.platform,key.botId,key.kind,key.id)?.nickname || '')
     },
     authorize(scope: Scope, actor: Incoming, userId: string, value: number) {
       if (typeof userId !== 'string' || !userId.trim() || userId.length > 512 || !Number.isInteger(value)) throw new Error('请提供有效的用户 ID 和权限等级')

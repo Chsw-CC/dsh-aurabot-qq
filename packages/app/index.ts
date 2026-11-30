@@ -351,7 +351,7 @@ export function apply(ctx) {
     generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn }),
   })
   mods = createModules({ ctx, core, deliverModule, chatLog: createPluginJournal(hub), getConfig, setConfig, logger, version: VERSION,
-    builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'log-stream': logger, 'local-scripts': local } })
+    builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'identity-directory': directory, 'log-stream': logger, 'local-scripts': local } })
   const mediaServices = localMediaServices(local, getConfig)
   function refreshLocalServices() {
     for (const { slot, name, service } of mediaServices) mods.services.setOverride(name, local.active(slot) ? service : null)
