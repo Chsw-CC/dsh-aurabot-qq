@@ -8,10 +8,10 @@ export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapt
 }
 
 const protocolLabels: Record<string, string> = {
-  'adapter-qq-onebot-v11': 'onebot v11',
-  'adapter-qq-official': 'qq 官方开放平台',
-  'adapter-satori': 'satori 协议',
-  'adapter-telegram': 'telegram Bot API',
+  'adapter-qq-onebot-v11': 'OneBot v11',
+  'adapter-qq-official': 'QQ 官方开放平台',
+  'adapter-satori': 'Satori 协议',
+  'adapter-telegram': 'Telegram Bot API',
 }
 
 export function adapterLabel(adapter: { id: string; name: string }) {

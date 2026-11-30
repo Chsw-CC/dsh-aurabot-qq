@@ -650,10 +650,25 @@ function AurabotPage() {
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
-  const instanceTabs = mods.flatMap(m => (draft.ext?.[m.id]?.instances || []).map(item => ({
-    id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
-    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: pluginGroup(m),
-  })))
+  const instanceTabs = mods.flatMap(m => {
+    const instances = draft.ext?.[m.id]?.instances || []
+    const isAdapter = m.kind === 'adapter'
+    const names = instances.map((item, index) => {
+      if (!isAdapter) return item.id
+      const account = st.connections?.find(row => row.instanceId === m.id + '@' + item.id)
+      const customId = /^bot-(?:[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(item.id) ? '' : item.id
+      return account?.nickname || account?.selfId || item.config?.selfId || customId || '机器人 ' + (index + 1)
+    })
+    const prefix = isAdapter ? adapterLabel(m) : m.name
+    return instances.map((item, index) => {
+      const name = names[index]
+      const suffix = names.indexOf(name) !== names.lastIndexOf(name) ? '（实例 ' + (index + 1) + '）' : ''
+      return {
+        id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
+        label: prefix + ' · ' + name + suffix, navGroup: pluginGroup(m),
+      }
+    })
+  })
   const tabs = TABS.filter(t => t.id !== 'database' || mods.some(m=>m.id==='database' && m.running)).filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
   const newAdapter = String(tab).startsWith('new-bot:') && mods.find(m => m.id === tab.slice(8) && m.kind === 'adapter')
