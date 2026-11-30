@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
 import { moduleDefaults, resetPreview, settingsTree } from './module-defaults.ts'
 import { withSessionOwner } from '../../../../src/core/llm/session-turn.ts'
-import { isOwnerOf, ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
+import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
 import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
@@ -242,9 +242,15 @@ export function registerModuleRoutes({
     const { owner, userId, chat } = simChat(input)
     const target = targetOfRoom(chat.chatId)
     const sessionId = 'sim-' + randomUUID()
-    const fromOwner = () => !!(owner && target && isOwnerOf(getConfig(), userId, target.platform, target.botId))
+    const session = { get authority() {
+      if (!target) return 0
+      const rank = mods.services.get('session-authority')?.read({platform:target.platform,botId:target.botId},
+        {type:target.type,channelId:target.id,userId}) ?? 0
+      return owner ? rank : Math.min(rank,1)
+    } }
+    const fromOwner = () => session.authority >= 4
     const level = fromOwner() && chat.kind === 'private' ? 'full' : 'social'
-    const tools = mods.buildTools({ chat, target, level, sessionId, actors: () => [userId] })
+    const tools = mods.buildTools({ chat, target, level, sessionId, session, actors: () => [userId] })
     return { level, tools, sessionId, fromOwner }
   }
 

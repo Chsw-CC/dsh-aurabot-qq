@@ -449,7 +449,13 @@ export function createHub({
     bot: botOf,
     sessionAccounts: store.sessionAccounts,
     getConfig,
-    isOwner,
+    isOwner: (cfg, userId, where) => {
+      const target = targetForAccount(where?.chatId, botOf())
+      const authority = services?.('session-authority')
+      if (!authority) return isOwner(cfg,userId,where)
+      return Boolean(target && authority.read({platform:target.platform,botId:target.botId},
+        {type:target.type,channelId:target.id,userId}) >= 4)
+    },
     sessionKey,
     turnState,
     sessionToChat,

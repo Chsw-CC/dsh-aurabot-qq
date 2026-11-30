@@ -4,7 +4,7 @@ import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { personaScope } from '../../../../src/persona/personas.ts'
 import { parseInbound } from './parse.ts'
-import { isOwner, checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../src/chat/policy/rules/access.ts'
+import { checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../src/chat/policy/rules/access.ts'
 import { chatMessageOrigin } from '../../../../src/chat/receipts.ts'
 import { policyFor, decideGroupReply, topicRelevance } from '../../../../src/chat/policy/rules/group.ts'
 import { sleep, type ContentBlock } from '../context/context.ts'
@@ -62,6 +62,7 @@ export function createIncomingMessages({
     if (!account || (account.selfId && self && account.selfId !== self)) return
     activity.selfId = self || activity.selfId
     const cfg = getConfig()
+    const admin = session.authority >= 4
     const msg = parseInbound(session, faces.nameOf)
     if (msg.userId === activity.selfId) return
     const limits = mediaLimits(cfg.media)
@@ -170,7 +171,7 @@ export function createIncomingMessages({
 
     const muted = isMuted?.(msg.chatId)
     let pace = policy.chatPace?.(msg.chatId)
-    if ((muted || pace === 'quiet') && (session.authority >= 4 || msg.mentioned && new Set(
+    if ((muted || pace === 'quiet') && (admin || msg.mentioned && new Set(
       (groupBuf.get(msg.chatId) || []).filter(row => row.at && now - row.t < 30000).map(row => row.uid)
     ).size >= 3)) {
       policy.clearMute?.(msg.chatId)
@@ -183,7 +184,7 @@ export function createIncomingMessages({
     const dislikeChance = Math.max(0, Math.min(1, Number(cfg.memory?.dislikeSilence ?? 0.85) || 0))
     if (
       dislikeChance > 0 &&
-      !isOwner(cfg, msg.userId, msg) &&
+      !admin &&
       dislikes?.(msg.userId) &&
       random() < dislikeChance
     ) {
@@ -288,7 +289,7 @@ export function createIncomingMessages({
         atOthersAny: msg.atOthers,
         repliedToBot: quotedBot && triggers.quote !== false,
         lastIsBot: Boolean(lastBotAt && (!priorMsg || lastBotAt > priorMsg.t)),
-        fromOwner: isOwner(cfg, msg.userId, msg),
+        fromOwner: admin,
         text: msg.wakeText,
         now,
         hour: new Date().getHours(),
@@ -379,7 +380,7 @@ export function createIncomingMessages({
     if (isDisposed() || wasCleared()) return
     logIncoming(text)
     activity.lastChatAt = now
-    if (msg.kind === 'private' && isOwner(cfg, msg.userId, msg)) activity.lastOwnerChatAt = now
+    if (msg.kind === 'private' && admin) activity.lastOwnerChatAt = now
     if (msg.kind === 'private') activity.lastPrivateAt.set(msg.userId, now)
     onActivity?.({
       kind: 'in',
@@ -388,7 +389,7 @@ export function createIncomingMessages({
       nickname: msg.nickname,
       text,
       direct: msg.kind === 'private' || msg.mentioned || mode === 'must',
-      owner: isOwner(cfg, msg.userId, msg),
+      owner: admin,
     })
 
     enqueue(

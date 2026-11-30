@@ -9,12 +9,13 @@ const owner = { kind: 'private', userId: OWNER, platform: 'qq', botId: 'adapter-
 const room = (id, platform = owner.platform) => JSON.stringify([platform, 'group', id])
 function setup(patch = {}) {
   let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, allow: { groups: [G] }, ...patch }), saves = 0, calls = 0
-  const deps = { getConfig: () => cfg, setConfig: next => { cfg = normalize(next); saves++ },
+  let legacyEnabled = true
+  const deps = { getConfig: () => ({...cfg,group:{...cfg.group,privateCommandsEnabled:legacyEnabled}}), setConfig: next => { cfg = normalize(next); saves++ },
     onebot: { call: async action => { assert.equal(action, 'get_group_list'); calls++; return [{ group_id: G, group_name: '甲' }, { group_id: H, group_name: '乙' }] } },
     mutes: { until: () => undefined }, log: { warn() {} } }
   deps.bot = () => ({ platform: 'qq', id: 'adapter-qq-onebot-v11', getGuildList: async () => (await deps.onebot.call('get_group_list')).map(row => ({ id: row?.group_id === undefined ? undefined : String(row.group_id), name: row?.group_name })) })
   return { deps, cfg: () => cfg, saves: () => saves, calls: () => calls,
-    patch: p => { cfg = normalize({ ...cfg, ...p }) }, run: (arg, msg = owner) => runGroupSettingsCommand(arg, msg, deps) }
+    patch: p => { if (p.group?.privateCommandsEnabled !== undefined) legacyEnabled = p.group.privateCommandsEnabled; cfg = normalize({ ...cfg, ...p }) }, run: (arg, msg = owner) => runGroupSettingsCommand(arg, msg, deps) }
 }
 const confirm = text => '确认 ' + text.match(/确认 (\d{6})/)[1]
 test('中文英文入口保留给内置命令，不能授权给非主人', async () => {

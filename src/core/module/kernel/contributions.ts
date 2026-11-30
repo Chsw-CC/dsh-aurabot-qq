@@ -33,7 +33,7 @@ export function createContributions(
       return (['private', 'group'] as const).map(kind => {
         const target = { platform: bot.platform, botId: bot.id, type: kind, id: kind === 'private' ? userId : '0' }
         return { target, level: 'full', chat: { chatId: roomKey(target), kind, userId, groupId: kind === 'group' ? target.id : '' },
-          sessionId: '', actors: () => [userId], images: [] }
+          sessionId: '', session: {authority:5}, actors: () => [userId], images: [] }
       })
     })
     return [...live.values()].flatMap(rec => rec.tools.flatMap(builder => {
