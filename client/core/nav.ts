@@ -1,3 +1,5 @@
+import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
+import { icon as logIcon } from '../../packages/modules/logger/client.ts'
 import { BrandMark } from './ui/brand-mark.ts'
 import { ordered,collapsedFor } from './nav-order.ts'
 import { useNavOrdering } from './nav-drag.ts'
@@ -110,7 +112,8 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     const next=prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]
     try{localStorage.setItem('aurabot.nav-folded',JSON.stringify(next))}catch{}return next
   })
-  const select=t=>{go(t.id);drawer.current?.close();palette.current?.close();setQuery('');setContext('')}
+  React.useLayoutEffect(()=>{setManual(null)},[cur.id])
+  const select=t=>{if(t.page || t.id==='logs' || t.id==='database')setManual(null);go(t.id);drawer.current?.close();palette.current?.close();setQuery('');setContext('')}
   const plugin=t=>{
     const mod=mods.find(m=>m.id===(t.ext||t.page?.moduleId||pagePlugin(t.id)))
     return mod && {...mod,instance:t.instance,tab:t.ext?t.id:pluginTab(mod.id)}
@@ -118,7 +121,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const menu=useNavMenu({select,rename,add,remove,toast})
   const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
   const groups=['人格与聊天','插件','服务','平台','控制台']
-  const defaults:Record<string,string[]>={groups,workbench:['overview','page:/sandbox','page:/webqq','logs'].filter(id=>byId.has(id))}
+  const defaults:Record<string,string[]>={groups,workbench:['overview','group','page:/sandbox','page:/webqq','logs'].filter(id=>byId.has(id))}
   groups.forEach(g=>defaults[g]=[])
   for(const t of tabs){
     if(defaults.workbench.includes(t.id)||footer.includes(t.id))continue
@@ -152,6 +155,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
+  const workbenchIcons = { overview:'M3 3h8v9H3z M14 3h7v5h-7z M3 15h8v6H3z M14 11h7v10h-7z', group:chatIcon, logs:logIcon }
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
@@ -159,7 +163,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     return h('div',{key:id,className:'v2-item',...(scope?sorting.bindings(scope,id):{})},
       h('button',{type:'button','data-tab':id,title:label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
         onContextMenu:menu.events(t,m,Boolean(t.page)).onContextMenu,onClick:()=>select(t)},
-        h('span',{className:'v2-symbol','aria-hidden':true},icons[id]||'·'),h('span',{className:'v2-label'},label),
+        h('span',{className:'v2-symbol','aria-hidden':true},(workbenchIcons[id] || t.page?.icon?.startsWith('M')) ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:workbenchIcons[id]||t.page.icon})) : icons[id]||'·'),h('span',{className:'v2-label'},label),
         community && h('small',{className:'v2-community'},'社区'),mark(t)),scope&&grip)
   }
   const arrange=(scope)=>ordered(sorting.order,scope,defaults[scope])
@@ -195,8 +199,9 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     },onClose:()=>{setDrawer(false);launcher.current?.focus()}},contents)):contents,
     notice&&h('div',{className:'v2-space-note',role:'status'},notice),
     h('span',{className:'v2-sr','aria-live':'polite'},sorting.announcement),
-    h('dialog',{ref:palette,className:'v2-palette','aria-label':'查找功能',onKeyDown:e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();palette.current.close()}}},
+    h('dialog',{ref:palette,className:'v2-palette','aria-label':'查找功能',onClick:e=>{if(e.target!==e.currentTarget)return;const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)palette.current.close()},onKeyDown:e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();palette.current.close()}}},
       h('input',{type:'search',ref:search,value:query,placeholder:'查找页面或操作',onChange:e=>setQuery(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&results[0])select(results[0])}}),
+      h('button',{type:'button',className:'v2-cancel-search',onClick:()=>palette.current.close()},'取消搜索'),
       results.map(t=>h('button',{key:t.id,onClick:()=>select(t)},t.id==='about'?'关于 AuraBot':t.navLabel||t.label)),
       '恢复侧栏默认顺序'.includes(needle)&&h('button',{onClick:()=>{sorting.reset();palette.current.close()}},'恢复侧栏默认顺序')))
 }

@@ -2,7 +2,7 @@ import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
 import { schemeIds } from '../../src/core/config/appearance-css.ts'
-import { Appearance, initialAppearance, QuickTheme } from '../tabs/system/appearance.ts'
+import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
@@ -79,6 +79,7 @@ function describeChanges(base, draft) {
 
 function AurabotPage() {
   useStyle()
+  const [startingAdapter, setStartingAdapter] = useState('')
   const [appearance, setAppearance] = useState(initialAppearance)
   const [systemDark,setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches || false)
   const [recent,setRecent] = useState(() => {
@@ -599,6 +600,7 @@ function AurabotPage() {
           accept: '按已保存配置启用' })
         if (decision.action !== 'accept') return null
       }
+      if (enabled && mod.kind === 'adapter') setStartingAdapter(mod.id)
       bustPanelGet('/panel/config')
       const result = await post('/save', change.patch)
       if (!result.ok) throw Error(result.message || '未能修改插件状态')
@@ -622,7 +624,7 @@ function AurabotPage() {
         throw Error(changed.error)
       }
       return result
-    } finally { savingRef.current = false }
+    } finally { setStartingAdapter(''); savingRef.current = false }
   }
   const props = { st, boot, probeService, changePlugin, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
@@ -736,9 +738,9 @@ function AurabotPage() {
         },
       }) },
       h('div', { className: 'ab-topbar' },
-        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '/')), h('b', { 'aria-current': 'page' }, curTab.label)),
+        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '›')), h('b', { 'aria-current': 'page' }, curTab.label)),
         h('div', { className: 'ab-spacer' }),
-        h(QuickTheme,{appearance,changeAppearance,go,recent}),
+
         curTab.id !== 'global' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
           h('label', { className: 'ab-switch-row' }, h('span', null, '机器人总开关'), h(Switch, { title: '机器人总开关', on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
@@ -750,12 +752,13 @@ function AurabotPage() {
       h('section', { key: curTab.id, 'data-page': curTab.id, className: cx('ab-view', ['global', 'connect', 'security', 'voice', 'imagegen', 'video', 'local', 'group', 'speakup', 'autotelic'].includes(curTab.id) && 'ab-form-layout'), 'aria-label': curTab.label },
         curTab.id === 'group' && window.history?.state?.aurabotRoute?.from === 'access' && h(Btn, { small: true, kind: 'ghost', onClick: () => history.back() }, '‹ 返回会话限制'),
         !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, instance: curTab.instance, ...props })),
-        pageConnection && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : pageConnection.status === 'online' ? ' ab-service-ready' : ' warn') },
-          pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : (pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
+        startingAdapter && startingAdapter === pageMod?.id && h('p',{className:'ab-note',role:'status'},'正在启用适配器，等待连接…'),
+        pageConnection && startingAdapter !== pageMod?.id && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : pageConnection.status === 'online' ? ' ab-service-ready' : ' warn') },
+          pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : ((pageConnection.status === 'disabled' || pageConnection.reason === '已停用') ? '正在启用适配器，等待连接…' : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
         !curTab.page && !disabledPage && pageMod?.serviceState &&
           h('p', { className: cx('ab-note', contributions?.serviceState === 'ready' ? 'ab-service-ready' : contributions?.serviceState === 'testing' ? '' : 'warn'), role: 'status' },
             contributions?.serviceState === 'testing' ? '◌ 插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '✓ 插件已启用，服务已经就绪。' : contributions?.serviceState === 'failed' ? '△ 插件已启用，但服务未就绪。服务测试失败。' : '△ 插件已启用，但服务未就绪。服务待验证。'),
-        !curTab.page && disabledPage && h('p', { className: 'ab-note ab-service-off', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
+        !curTab.page && startingAdapter !== pageMod?.id && disabledPage && h('p', { className: 'ab-note ab-service-off', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),
         !curTab.page && h('div', { className: 'ab-capabilities' },
           h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
           h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools })),
