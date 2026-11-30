@@ -1,4 +1,3 @@
-import { installOwnerCommands } from '../helpers/community-commands.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -21,7 +20,6 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   const root = mkdtempSync(join(tmpdir(), 'aurabot-host-switch-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
-  installOwnerCommands(root)
   const fake = createFakeDsh({ brain: async () => '收到' })
   t.after(() => {
     fake.dispose()
@@ -54,24 +52,24 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
     }
   `)
   writeFileSync(join(root, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
-    modules: { commands: { enabled: false }, chat: { enabled: false } },
-    ext: { sandbox: { platform: 'local-test' } } }))
+    modules: { 'owner-commands': { enabled: false }, chat: { enabled: false } },
+    ext: { 'owner-commands': {state:true}, sandbox: { platform: 'local-test' } } }))
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
   const call = async (route, data) => (await fake.call(route, data)).json()
   const save = async patch => assert.notEqual((await call('/save', patch)).ok, false)
   const cmds = () => app.modules.commands()
-  assert.equal(cmds().some(c => c.name === 'status'), false)
+  assert.equal(cmds().some(c => c.name === 'state'), false)
   assert.equal(app.modules.has(id), false)
   const adapter = (await call('/panel/adapters')).adapters.find(a => a.id === 'transport-probe')
   assert.equal(adapter.fields[0].key, 'endpoint')
-  await save({ modules: { [id]: { enabled: true }, 'transport-probe': { enabled: true }, commands: { enabled: true } } })
-  assert.deepEqual(cmds().filter(c => c.name === 'status').map(c => c.module), ['commands'])
+  await save({ modules: { [id]: { enabled: true }, 'transport-probe': { enabled: true }, 'owner-commands': { enabled: true } } })
+  assert.deepEqual(cmds().filter(c => c.name === 'state').map(c => c.module), ['owner-commands'])
   await until(() => app.bots.get('bot', 'external'))
   assert.equal(app.modules.has('chat'), false)
-  await save({ enabled: false, modules: { commands: { enabled: false } } })
+  await save({ enabled: false, modules: { 'owner-commands': { enabled: false } } })
   assert.equal(app.bots.get('bot', 'external'), undefined)
-  assert.equal(cmds().some(c => c.name === 'status'), false)
+  assert.equal(cmds().some(c => c.name === 'state'), false)
   assert.ok(cmds().some(c => c.name === 'hostprobe'))
   const sandbox = await until(async () => { const s = await call('/sandbox/status'); return s.connected && s })
   const send = (text, kind = 'group') => fetch(sandbox.url + '/_sandbox/send', { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -84,7 +82,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   await save({ modules: { [id]: { enabled: false } } })
   assert.equal(cmds().some(c => c.name === 'hostprobe'), false)
   const before = (await output()).length
-  await send('/hostprobe'); await send('hostmiddleware'); await send('/status')
+  await send('/hostprobe'); await send('hostmiddleware'); await send('/state')
   await delay(120)
   assert.equal((await output()).length, before)
   await save({ modules: { chat: { enabled: true } }, merge: { enabled: false } })

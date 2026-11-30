@@ -8,6 +8,7 @@ export interface GroupEventDeps {
   getSelfId: () => string
   bot: () => any
   userName(userId: string, guildId?: string): Promise<string>
+  authority?: (session: {type: string; channelId: string; userId: string}) => number
   hooks: any
   lastPoker: Map<string, string>
   groupResponseMode: (cfg: any, groupId: string, where?: any) => string
@@ -36,7 +37,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
       nickname = await deps.userName(chat.userId, chat.groupId) || nickname
     } catch (error) {}
     await deps.onMessage({
-      bot: account(), type: ev.type, channelId: chat.groupId, userId: chat.userId, userName: nickname, messageId: '0',
+      authority: deps.authority?.(ev) ?? 0, bot: account(), type: ev.type, channelId: chat.groupId, userId: chat.userId, userName: nickname, messageId: '0',
       elements: [{ type: 'file', attrs: { ...ev.file } }],
     })
   }
@@ -52,7 +53,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
     }
     if (deps.isDisposed()) return
     if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return
-    const target = { platform: account().platform, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
+    const target = { platform: account().platform, botId:account().id, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
     if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke === false) return
     const poker = chat.userId
     if (!poker || poker === self) return
@@ -66,7 +67,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
     if (deps.isDisposed()) return
     deps.log.info(`${chat.chatId}：${nickname} 戳了戳她`)
     await deps.onMessage({
-      trigger: 'poke', target, bot: account(), type: ev.type, channelId: ev.channelId, userId: poker, userName: nickname, messageId: '0',
+      trigger: 'poke', authority:deps.authority?.(ev) ?? 0, target, bot: account(), type: ev.type, channelId: ev.channelId, userId: poker, userName: nickname, messageId: '0',
       elements: [{ type: 'at', attrs: { id: self } }, { type: 'text', attrs: { content: ev.value ? ' [' + ev.value + '（这是戳一戳的动作）]' : ' [戳了戳你]' } }],
     })
   }

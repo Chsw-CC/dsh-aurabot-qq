@@ -416,6 +416,7 @@ export function createHub({
     userName,
     hooks,
     lastPoker,
+    authority: event => { const bot = botOf(); return bot ? services?.('session-authority')?.read({platform:bot.platform,botId:bot.id},event) ?? 0 : 0 },
     groupResponseMode,
     onMessage: (event) => onMessage(event),
     log,

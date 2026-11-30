@@ -1,4 +1,3 @@
-import { installOwnerCommands } from '../helpers/community-commands.js'
 // 端到端：假 DSH 宿主 + 假 QQ 网关，跑通 Aurabot 整条链路。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -42,11 +41,12 @@ async function brain({ preset, text, images, callTool }) {
   if (chatLine) text = chatLine[0]
   if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at:10000001> 看这个<sticker:开心>'
+  if (/^\[\d+\] [^\n]*本轮静音测试/m.test(text)) { const r = await callTool('set_chat_activity',{mode:'silent'}); return r?.message || '没有静音工具' }
   if (text.includes('热重载探针')) { const r = await callTool('probe73', {}); return r ? '探针:' + r.message : '没有探针工具' }
   if (text.includes('慢工具测试')) { const r = await callTool('slow74', {}); return r ? '慢工具好了' : '没有慢工具' }
   if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
   if (text.includes('排队权限测试1')) { await sleep(1200); return '第一轮好了' }
-  if (/<message\b/.test(text) && text.includes('戳了戳你')) return '干嘛戳我<poke>'
+  if (/用户·[^\n]*戳了戳你/.test(text)) return '干嘛戳我<poke>'
   if (/【私聊/.test(text) && text.includes('翻聊天记录')) { const r = await callTool('chat_history', { count: 5 }); return r.message.split('\n')[0] }
   if (text.includes('收画作表情测试')) { const r = await callTool('collect_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
   if (text.includes('存画作表情测试')) { const r = await callTool('save_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
@@ -100,7 +100,6 @@ let outsideFilePath
 before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), 'aurabot-e2e-'))
   process.env.AURABOT_DATA_DIR = dataDir
-  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   sendFilePath = join(dataDir, 'ws', '发个文件.txt')
@@ -127,8 +126,7 @@ before(async () => {
     group: { interjectChance: 0, burstMax: 50, overrides: { 557: { interjectChance: 1, minRelevance: 0, minRecentMessages: 0, cooldownSec: 0, quietHours: [0, 0] }, 559: { burstMax: 2 } } },
     merge: { waitSec: 0.4, maxSec: 3, groupWaitSec: 0.4, groupMaxSec: 3 },
     files: { enabled: true, maxMB: 1, dirs: [] },
-    // 内置命令表默认关（框架出厂零指令），这组用例要测 /silent、/active，显式打开
-    modules: { commands: { enabled: true }, 'adapter-qq-onebot-v11': { enabled:true } },
+    modules: { 'adapter-qq-onebot-v11': { enabled:true } },
   }))
   fake = createFakeDsh({ brain })
   const host = await import('../../packages/app/index.ts')
@@ -261,23 +259,20 @@ test('平台封禁会同时拦截群消息与戳一戳，其他成员照常回�
   assert.doesNotMatch(fake.turns.at(-1).userText, /你好呀/, '被过滤的那条也没进群聊上下文')
 })
 
-test('QQ 命令：主人 /silent 后群里 @ 她也不回，/active 恢复；群友发命令不算', async () => {
-  const at = (t) => [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: ' ' + t } }]
-  let n = sentTo('group', '555').length
-  mock.push(grp('555', '777', text('/silent')))
-  await sleep(500)
-  mock.push(grp('555', OWNER, text('/silent'), 'xiaoming'))
-  // 群友那句会交给模型，回复可能晚到、排在后面，所以等「不说话」那条出现，别只看最后一条
-  await until(() => sentTo('group', '555').slice(n).some((m) => /不说话/.test(JSON.stringify(m))))
+test('管理员用聊天工具暂停群聊，管理员再次发言时恢复', async t => {
+  const room = 'group:555#qq/adapter-qq-onebot-v11'
+  const mutes = api.modules.services.get('mutes')
+  t.after(() => mutes.clear(room))
+  const at = t => [{type:'at',data:{qq:BOT}}, ...text(t)]
+  assert.ok(!api.modules.commands().some(cmd => ['silent','active','normal','quiet'].includes(cmd.name)))
+  mock.push(grp('555', OWNER, at('本轮静音测试。'), 'xiaoming'))
+  await until(() => mutes.muted(room),20000)
   const turns = fake.turns.length
-  n = sentTo('group', '555').length
-  mock.push(grp('555', '778', at('在吗')))
+  mock.push(grp('555','778',at('还在吗')))
   await sleep(800)
-  assert.equal(fake.turns.length, turns, '闭嘴时 @ 她也不交给模型')
-  assert.equal(sentTo('group', '555').length, n)
-  mock.push(grp('555', OWNER, text('/active'), 'xiaoming'))
-  await until(() => sentTo('group', '555').length > n)
-  mock.push(grp('555', '778', at('在吗')))
+  assert.equal(fake.turns.length,turns)
+  mock.push(grp('555',OWNER,at('回来啦'), 'xiaoming'))
+  await until(() => !mutes.muted(room))
   await until(() => fake.turns.length > turns)
 })
 
@@ -324,8 +319,8 @@ test('群聊被引用：引用她的消息后，回复引用并 @ 对方', async
   const target = grp('555', '779', [{ type: 'reply', data: { id: sentId } }, ...text('谢谢你')])
   const n = sentTo('group', '555').length
   mock.push(target)
-  await until(() => sentTo('group', '555').length > n)
-  const segs = sentTo('group', '555').at(-1).params.message
+  const msg = await until(() => sentTo('group', '555').slice(n).find(m => m.params.message.some(seg => seg.type === 'reply' && seg.data.id === String(target.message_id))),20000)
+  const segs = msg.params.message
   assert.deepEqual(segs[0], { type: 'reply', data: { id: String(target.message_id) } })
   assert.deepEqual(segs[1], { type: 'at', data: { qq: '779' } })
 })
