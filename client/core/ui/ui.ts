@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import React, { useState, useEffect, useRef } from './react.ts'
 import { CSS } from './base-styles.ts'
 import { get } from '../api/api.ts'
@@ -30,12 +31,16 @@ function useStyle() {
 // 只认 on 的时候，模块面板里的开关会永远显示「关」：on 是 undefined，点了也不变色，
 // 看着就像点了没反应（dsh-image 的「用 DSH 已接入的模型生图」就是踩这个坑）。
 // label 同理：模块面板习惯写 label，这里当 title 兜住，不至于丢失提示。
-function Switch({ on, checked, onChange, disabled, title, label }) {
+function Switch({ on, checked, onChange, disabled, title, label }: {
+  on?: boolean; checked?: boolean; onChange: (value: boolean) => void; disabled?: boolean; title?: string; label?: string
+}) {
   const value = on === undefined ? checked : on
   return h('button', { type: 'button', className: cx('ab-switch', value && 'on'), onClick: () => !disabled && onChange(!value), disabled, title: title || label, 'aria-label': title || label, role: 'switch', 'aria-checked': !!value })
 }
 
-function Row({ label, hint, children, className = '' }) {
+function Row({ label, hint, children, className = '' }: {
+  label: ReactNode; hint?: ReactNode; children?: ReactNode; className?: string
+}) {
   return h('div', { className: cx('ab-row', className) }, h('div', { className: 'ab-label' }, h('b', null, label), hint ? h('small', null, hint) : null), h('div', { className: 'ab-ctl' }, children))
 }
 
@@ -46,7 +51,10 @@ function FoldHeading({ title, icon, open, toggle, summary, right }) {
     right || null)
 }
 
-function Card({ title, desc, icon, extra = null, right = extra, children, className, collapsible, defaultOpen = true }) {
+function Card({ title, desc, icon, extra = null, right = extra, children, className, collapsible, defaultOpen = true }: {
+  title?: ReactNode; desc?: ReactNode; icon?: ReactNode; extra?: ReactNode; right?: ReactNode; children?: ReactNode
+  className?: string; collapsible?: boolean; defaultOpen?: boolean
+}) {
   const [open, setOpen] = useState(!collapsible || defaultOpen)
   const head = !title ? null : collapsible
     ? h(FoldHeading, { title, icon, right, open, toggle: () => setOpen(v => !v) })
@@ -55,7 +63,9 @@ function Card({ title, desc, icon, extra = null, right = extra, children, classN
   return h('div', { className: cx('ab-card', className) }, head, desc && open ? h('p', { className: 'ab-desc' }, desc) : null, open ? children : null)
 }
 
-function Btn({ kind, small, onClick, disabled, children, title }) {
+function Btn({ kind, small, onClick, disabled, children, title }: {
+  kind?: string; small?: boolean; onClick?: () => void; disabled?: boolean; children?: ReactNode; title?: string
+}) {
   const [busy, setBusy] = useState(false)
   return h('button', {
     type: 'button', title, className: cx('ab-btn', kind, small && 'sm'), disabled: disabled || busy,
@@ -266,7 +276,7 @@ export function ResetValue({ label, onReset, children, modified = true }) {
       'aria-label': label + ' · 恢复默认值', onClick: onReset }, '↺'))
 }
 
-function BoundField({ path, draft, setDraft, children }) {
+export function BoundField({ path, draft, setDraft, children }) {
   const defaults = React.useContext(FieldDefaults)
   const value = getPath(defaults, path)
   if (value === undefined) return children

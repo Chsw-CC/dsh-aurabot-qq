@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "jsx": "react",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
@@ -16,6 +17,6 @@
     "removeComments": true,
     "declaration": false
   },
-  "include": ["client/**/*.ts", "packages/modules/*/web/**/*.ts"],
+  "include": ["client/**/*.ts", "client/**/*.tsx", "packages/modules/*/web/**/*.ts", "packages/modules/*/web/**/*.tsx"],
   "exclude": ["node_modules", "lib", "dist"]
 }
