@@ -59,12 +59,15 @@ export function createTransport({
     try {
       if (!allowed(bot)) return
       const gate = getConfig().inboundAccess
-      const code = message.content?.trim() || ''
+      const code = message.content?.trim() || toText(message.elements ?? []).trim()
       if (/^AB-[a-f0-9]{20}$/i.test(code)) {
         if (fromAdapter && message.type === 'private' && listMembership(gate, bot, message) !== 'blacklisted' &&
           directory.authority({platform:bot.platform,botId:bot.id}, message) > 0 &&
           pairing?.redeem(bot.platform, bot.id, bot.selfId, message.userId, code))
+        {
+          directory.observe({platform:bot.platform,botId:bot.id},message)
           await bot.sendPrivateMessage(message.userId, '已绑定此机器人。')
+        }
         return
       }
       if (!acceptsInbound(gate, bot, message)) return

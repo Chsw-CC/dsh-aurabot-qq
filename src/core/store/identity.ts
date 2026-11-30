@@ -59,7 +59,9 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     const table = key.kind === 'user' ? store().users : store().channels
     const rows = table.levels.all(key.platform, key.botId, key.kind, key.id)
     if (rows.some(row => row.level === 0)) return 0
-    return Number(rows.find(row => row.botId === key.botId)?.level ?? rows[0]?.level ?? 1)
+    const grant = Number(rows.find(row => row.botId === key.botId)?.level ?? rows[0]?.level ?? 1)
+    // Historical numeric grants alone do not prove control of a platform account.
+    return key.kind === 'user' ? Math.min(3, grant) : grant
   }
   function authority(scope: Scope, message: Incoming) {
     const user = level({ ...scope, kind: 'user', id: message.userId })
@@ -73,11 +75,16 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   return {
     setLevel(key: SubjectKey, value: number) {
       checkLevel(key, value)
+      if (owner(key)) return
       if (!Number.isInteger(value) || (key.kind === 'user' && (!key.botId && value !== 0 || value >= 4 && !owner(key)))) throw Error('高权限账号需要私聊验证；跨实例规则仅用于封禁')
       const table = key.kind === 'user' ? store().users : store().channels
       table.grant.run(key.platform,key.botId,key.kind,key.id,value)
     },
-    initialize: () => { store() },
+    initialize() {
+      const {db}=store()
+      const ensure=db.prepare("INSERT OR IGNORE INTO users(platform,botId,kind,id) VALUES(?,?,'user',?)")
+      for(const row of config().owners??[])ensure.run(row.platform,row.botId||'',row.userId)
+    },
     setNickname(key: SubjectKey, nickname: string) {
       if (typeof nickname !== 'string' || nickname.length > 128) throw Error('昵称最长 128 字')
       const table = key.kind === 'user' ? 'users' : 'channels'
@@ -120,7 +127,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       checkLevel(key, value)
       if (key.kind === 'user' && value !== null && value >= 4 && !owner(key)) throw new Error('管理员身份需要私聊验证')
       const table = key.kind === 'user' ? store().users : store().channels
-      table.edit.run(key.platform, key.botId, key.kind, key.id, alias, value)
+      table.edit.run(key.platform, key.botId, key.kind, key.id, alias, owner(key) ? null : value)
     },
     remove(key: SubjectKey) {
       const table = key.kind === 'user' ? store().users : store().channels
