@@ -1,5 +1,5 @@
 {
-  "name": "database",
+  "name": "@aurabot-plugin/database",
   "version": "3.0.0",
   "private": true,
   "type": "module",

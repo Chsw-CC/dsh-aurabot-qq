@@ -1,5 +1,5 @@
 {
-  "name": "browser",
+  "name": "@aurabot-plugin/browser",
   "version": "2.0.0",
   "type": "module",
   "main": "index.js",
