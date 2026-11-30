@@ -6,7 +6,7 @@ import { normalize } from '../../src/core/config/index.ts'
 import { Script } from 'node:vm'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 
-const CLIENT = () => injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS } }')
+const CLIENT = () => injectExports(clientBundleText(), '{ panelTest: { AurabotPage, TABS, nativePages } }')
 
 function makeReact() {
   let slots = []
@@ -189,12 +189,8 @@ test('关键页面在外壳内渲染各自的正文', async () => {
 })
 
 test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在组件」回归）', () => {
-  const src = CLIENT()
-  const p = loadPanel()
-  const m = src.match(/const body = [^\n]*?ExtPage : \{[\s\S]*?\n *\}\[curTab\.id\]/)
-  assert.ok(m, 'body 映射对象结构变了，测试要跟着改')
-  const mapBody = m[0]
-  for (const t of p.panelTest.TABS) {
-    assert.match(mapBody, new RegExp(`\\b${t.id}: [A-Za-z]+`), `TABS 里的 ${t.id} 在 body 映射里没有落点`)
+  const { TABS, nativePages } = loadPanel().panelTest
+  for (const tab of TABS) {
+    assert.equal(typeof nativePages[tab.id], 'function', tab.id + ' 应注册页面组件')
   }
 })
