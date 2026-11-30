@@ -1,3 +1,5 @@
+export type { TableData, RecordBackend, NativeBackend } from '../../src/types/plugin/database.ts'
+
 // Public plugin-specific contracts extend the same platform types used by AuraBot.
 import type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'
 export type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'

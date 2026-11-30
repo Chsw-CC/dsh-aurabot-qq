@@ -142,7 +142,7 @@ export function apply(ctx: Context) {
 
 ## 数据库
 
-依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。一次启用一个驱动；切回原驱动后继续使用它保存的数据。框架单独保留权限、身份关联和机器人验证信息。
+依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。在控制台启用第二个驱动并确认后，框架冻结原库写入、迁移并核对目标库，再切换服务。框架单独保留权限、身份关联和机器人验证信息。
 
 ```ts
 import type { Context } from '@aurabot/plugin-api'
@@ -165,6 +165,14 @@ export async function apply(ctx: Context) {
 
 `ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新，修改 `nickname` 设置称呼，管理权限遵守私聊验证规则。
 
+
+### 编写存储驱动
+
+驱动通过 `ctx.provide('database-backend', backend)` 注册，并导出 `openDatabaseBackend(ctx)` 供切换时打开目标库。面板、模型和业务插件共用 Minato 的 `ctx.database`。查询示例见 [Koishi 数据选择](https://koishi.chat/zh-CN/guide/database/selection.html)。
+
+JSONL 提供 `kind: 'records'`。框架使用 Minato 的 JavaScript 查询引擎，驱动只负责同步读取表快照（`load`）、原子提交有变化的表和删除名单（`commit`）、原子替换全库（`replace`）及检测是否初始化（`initialized`）。每张表携带模型字段、主键和索引配置、自增计数、数据行。非 JSON 值由框架编码。
+
+需要自行执行查询或使用异步 I/O 的存储可以实现 `kind: 'minato'`。其 `open({ directory })` 返回 Minato 服务、冻结写入并返回解锁函数的 `freeze()`、导出表快照的 `exportTables()` 和 `close()`。驱动另提供异步 `replace(tables)` 与 `load()` 用于导入及校验，适用于 LevelDB 等键值存储。身份表使用框架的 `directory` 读取身份和校验授权。
 
 ## 目标与房间
 
