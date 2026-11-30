@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, unlinkSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -37,7 +37,8 @@ test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async
   assert.deepEqual(readdirSync(root).sort(),['config','data','logs','mappings'])
   assert.equal(readFileSync(join(root,'logs/chat/sample.jsonl'),'utf8'),'line')
   const initial = readSettings()
-  const barFile = join(root,'config/plugin-bar.json')
+  const entries = JSON.parse(readFileSync(join(root,'mappings/plugin-instances.json'),'utf8'))
+  const barFile = join(root,'config/@local/bar',entries.find(e=>e.id==='bar').uuid+'.json')
   const barTime = statSync(barFile,{bigint:true}).mtimeNs
   const foo = structuredClone(initial)
   foo.ext.foo.a = 3
@@ -60,4 +61,28 @@ test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async
   assert.ok(applyPendingRestore(42)>0)
   assert.equal(readSettings().ext.bar.b,4)
   assert.ok(existsSync(join(root,'mappings/personas/alice/sessions.json')))
+})
+
+test('迁移编码文件名，同名插件和同插件的两个实例独立落盘',t=>{
+  const root=mkdtempSync(join(tmpdir(),'aurabot-scope-'))
+  const prev=process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR=root
+  t.after(()=>{if(prev)process.env.AURABOT_DATA_DIR=prev;else delete process.env.AURABOT_DATA_DIR;cleanupDir(root)})
+  prepareStorage()
+  for(const id of ['first/voice','second/voice','shangxueink/commands']){
+    const settings={instances:[{id:'first',config:{n:1}},{id:'second',config:{n:2}}]}
+    writeFileSync(join(root,'config/plugin-'+encodeURIComponent(id)+'.json'),JSON.stringify({id,settings,sections:{}}))
+  }
+  const cfg=readSettings()
+  const index=join(root,'mappings/plugin-instances.json')
+  const entries=JSON.parse(readFileSync(index))
+  assert.equal(new Set(entries.map(e=>e.uuid)).size,9)
+  for(const entry of entries){
+    const pkg=entry.id==='shangxueink/commands'?'@aurabot-plugin/commands':'@'+entry.id
+    assert.ok(existsSync(join(root,'config',pkg,entry.uuid+'.json')))
+  }
+  assert.ok(!readdirSync(join(root,'config')).some(n=>n.includes('%2F')))
+  unlinkSync(index)
+  assert.deepEqual(readSettings(),cfg)
+  assert.deepEqual(JSON.parse(readFileSync(index)).map(e=>e.uuid).sort(),entries.map(e=>e.uuid).sort())
 })

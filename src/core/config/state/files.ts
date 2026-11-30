@@ -13,6 +13,7 @@ import {
 import { join, isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
+import { pluginPackage } from '../../store/plugin-package.ts'
 import { sectionsByPlugin } from '../plugin-sections.ts'
 import { layoutPath, storageRoot } from '../../store/layout.ts'
 
@@ -30,6 +31,8 @@ function migrateLocalPath(_key: string, value: unknown) {
   const path = relative(storageRoot(), value)
   if (isAbsolute(path)) return value
   const rel = path.split(sep)
+  if (rel[0] === 'data' && rel[1] === 'plugins' && rel[2] && !rel[2].startsWith('@'))
+    return join(storageRoot(), layoutPath(['modules-data', ...rel.slice(2)].join('/')))
   if (
     !rel[0] ||
     rel[0] === '..' ||
@@ -80,43 +83,199 @@ function combine(parts: Parts) {
   }
   return cfg
 }
-function transaction<T>(operation: (dir: string, apply: (changes: Parts) => void) => T): T {
-  const dir = join(storageRoot(), 'config')
-  mkdirSync(dir, { recursive: true })
-  if (relative(dir, realpathSync.native(dir))) throw Error('配置目录不能是链接')
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+type Entry = { packageName?: string; id: string; instance: string; uuid: string }
+const keyOf = (id: string, instance = '') => JSON.stringify([id, instance])
+function child(dir: string, name: string) {
+  const path = join(dir, name)
+  mkdirSync(path, { recursive: true })
+  if (relative(path, realpathSync.native(path))) throw Error('配置目录不能是链接：' + path)
+  return path
+}
+function checked(entries: Entry[]): Map<string, Entry> {
+  const result = new Map<string, Entry>()
+  const ids = new Set<string>()
+  if (!Array.isArray(entries)) throw Error('插件实例映射无效')
+  for (const entry of entries) {
+    pluginPackage(entry.id)
+    const key = keyOf(entry.id, entry.instance)
+    if (
+      typeof entry.instance !== 'string' ||
+      !UUID.test(entry.uuid) ||
+      result.has(key) ||
+      ids.has(entry.uuid)
+    )
+      throw Error('插件实例映射冲突')
+    result.set(key, { ...entry, packageName: pluginPackage(entry.id) })
+    ids.add(entry.uuid)
+  }
+  return result
+}
+function transaction<T>(
+  operation: (
+    dir: string,
+    apply: (changes: Parts, preferred?: Entry[]) => void,
+    read: () => Parts,
+    mapping: () => Entry[],
+  ) => T,
+): T {
+  const root = storageRoot()
+  const dir = child(root, 'config')
+  const index = join(child(root, 'mappings'), 'plugin-instances.json')
+  const file = ({ id, uuid }: Entry) => {
+    const [scope, name] = pluginPackage(id).split('/')
+    return join(child(child(dir, scope), name), uuid + '.json')
+  }
+  const legacyFile = (name: string) => {
+    if (name !== 'global' && !/^plugin-[\w.%@-]+$/.test(name)) throw Error('无效的配置文件名')
+    return join(dir, name + '.json')
+  }
+  const write = (path: string, value: any) => {
+    regularFile(path)
+    if (value !== null) atomic(path, value)
+    else if (existsSync(path)) unlinkSync(path)
+  }
   regularFile(join(dir, '.lock.sqlite'))
   const lock = new DatabaseSync(join(dir, '.lock.sqlite'))
   const journal = join(dir, '.pending.json')
-  function replay(changes: Parts) {
-    for (const [name, value] of Object.entries(changes)) {
-      if (name !== 'global' && !/^plugin-[\w.%@-]+$/.test(name)) throw Error('无效的配置文件名')
-      const path = join(dir, name + '.json')
-      if (value === null) {
-        if (existsSync(path)) unlinkSync(path)
-      } else atomic(path, value)
+  function replay(job: Parts) {
+    if (job.format === 3) {
+      const entries = checked(job.entries)
+      for (const [key, value] of Object.entries(job.put)) write(file(entries.get(key)!), value)
+      if ('global' in job) write(legacyFile('global'), job.global)
+      atomic(index, [...entries.values()])
+      for (const old of checked(job.retired).values()) write(file(old), null)
+      for (const name of job.legacy) write(legacyFile(name), null)
+    } else {
+      for (const [name, value] of Object.entries(job)) write(legacyFile(name), value)
     }
     unlinkSync(journal)
   }
   try {
     lock.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
     if (existsSync(journal)) replay(parse(journal))
-    const apply = (changes: Parts) => {
-      if (Object.keys(changes).length) {
-        atomic(journal, changes)
-        replay(changes)
+    if (!existsSync(index) && readdirSync(dir).some((name) => name.startsWith('@'))) {
+      // Never treat existing scoped settings as a fresh installation if the index was removed.
+      const recovered: Entry[] = []
+      for (const scope of readdirSync(dir).filter((n) => /^@[a-z0-9._-]+$/i.test(n))) {
+        for (const name of readdirSync(child(dir, scope))) {
+          const parent = child(child(dir, scope), name)
+          const files = readdirSync(parent).filter((f) => UUID.test(f.slice(0, -5)) && f.endsWith('.json'))
+          const used = new Set<string>()
+          for (const filename of files) {
+            const main = parse(join(parent, filename))
+            if (
+              typeof main?.id !== 'string' ||
+              !Object.hasOwn(main, 'sections') ||
+              pluginPackage(main.id) !== scope + '/' + name
+            )
+              continue
+            recovered.push({ id: main.id, instance: '', uuid: filename.slice(0, -5) })
+            used.add(filename)
+            for (const { uuid } of main.instanceFiles || []) {
+              if (!uuid) continue
+              if (!UUID.test(uuid)) throw Error('插件实例映射无效')
+              const item = parse(join(parent, uuid + '.json'))
+              recovered.push({ id: main.id, instance: item.id ?? item.name, uuid })
+              used.add(uuid + '.json')
+            }
+          }
+          if (files.some((f) => !used.has(f))) throw Error('插件配置缺少主实例记录：' + parent)
+        }
       }
+      checked(recovered)
+      atomic(index, recovered)
     }
-    return operation(dir, apply)
+    let entries = checked(existsSync(index) ? parse(index) : [])
+    function apply(changes: Parts, preferred: Entry[] = [], legacy: string[] = []) {
+      if (!Object.keys(changes).length) return
+      const imported = checked(preferred)
+      const used = new Set([...entries.values()].map((e) => e.uuid))
+      const next = new Map(entries)
+      const put: Parts = Object.create(null)
+      const keep = (id: string, instance: string, value: any) => {
+        const key = keyOf(id, instance)
+        const candidate = imported.get(key)
+        const entry =
+          entries.get(key) ||
+          (candidate && !used.has(candidate.uuid) ? candidate : { id, instance, uuid: randomUUID() })
+        used.add(entry.uuid)
+        next.set(key, entry)
+        if (!entries.has(key) || !isDeepStrictEqual(parse(file(entry)), value)) put[key] = value
+        return entry.uuid
+      }
+      for (const [name, value] of Object.entries(changes)) {
+        if (name === 'global') continue
+        const id = decodeURIComponent(name.slice(7))
+        if (name !== 'plugin-' + encodeURIComponent(id) || (value && value.id !== id))
+          throw Error('插件配置名称不一致')
+        for (const [key, e] of entries) if (e.id === id) next.delete(key)
+        if (!value) continue
+        const main = structuredClone(value)
+        const instances = main.settings?.instances
+        if (Array.isArray(instances)) {
+          const seen = new Set<string>()
+          main.instanceFiles = instances.map((item) => {
+            const name = item?.id ?? item?.name
+            if (typeof name !== 'string' || !name || seen.has(name)) return { inline: item }
+            seen.add(name)
+            return { uuid: keep(id, name, item) }
+          })
+          delete main.settings.instances
+        }
+        keep(id, '', main)
+      }
+      const job = {
+        format: 3,
+        entries: [...next.values()],
+        put,
+        retired: [...entries].filter(([key]) => !next.has(key)).map(([, e]) => e),
+        legacy,
+        ...(Object.hasOwn(changes, 'global') && { global: changes.global }),
+      }
+      atomic(journal, job)
+      replay(job)
+      entries = next
+    }
+    const legacy = readdirSync(dir)
+      .filter((name) => name.startsWith('plugin-') && name.endsWith('.json'))
+      .map((name) => name.slice(0, -5))
+    if (legacy.length) {
+      const changes: Parts = Object.create(null)
+      for (const name of legacy) {
+        const part = parse(legacyFile(name))
+        if (entries.has(keyOf(part.id))) throw Error('新旧插件配置同时存在：' + part.id)
+        changes[name] = JSON.parse(JSON.stringify(part), migrateLocalPath)
+      }
+      if (existsSync(legacyFile('global')))
+        changes.global = JSON.parse(JSON.stringify(parse(legacyFile('global'))), migrateLocalPath)
+      apply(changes, [], legacy)
+    }
+    const read = () => {
+      const parts: Parts = Object.create(null)
+      if (existsSync(legacyFile('global'))) parts.global = parse(legacyFile('global'))
+      const byUuid = new Map([...entries.values()].map((e) => [e.uuid, e]))
+      for (const entry of entries.values()) {
+        if (entry.instance) continue
+        const main = parse(file(entry))
+        if (main.id !== entry.id) throw Error('插件配置与映射不符')
+        if (main.instanceFiles) {
+          main.settings.instances = main.instanceFiles.map((ref) => {
+            if (Object.hasOwn(ref, 'inline')) return ref.inline
+            const item = byUuid.get(ref.uuid)
+            if (!item?.instance || item.id !== entry.id) throw Error('插件实例配置与映射不符')
+            return parse(file(item))
+          })
+          delete main.instanceFiles
+        }
+        parts['plugin-' + encodeURIComponent(entry.id)] = main
+      }
+      return parts
+    }
+    return operation(dir, apply, read, () => [...entries.values()])
   } finally {
     lock.close()
   }
-}
-function readParts(dir: string): Parts {
-  const parts: Parts = Object.create(null)
-  for (const file of readdirSync(dir))
-    if (file === 'global.json' || (file.startsWith('plugin-') && file.endsWith('.json')))
-      parts[file.slice(0, -5)] = parse(join(dir, file))
-  return parts
 }
 function delta(old: Parts, next: Parts) {
   const changes = Object.create(null)
@@ -125,13 +284,18 @@ function delta(old: Parts, next: Parts) {
   }
   return changes
 }
+export function backupSettings() {
+  readSettings()
+  return transaction((_dir, _apply, read, mapping) => ({ ...combine(read()), $pluginInstances: mapping() }))
+}
 export function readSettings() {
-  return transaction((dir, apply) => {
-    let parts = readParts(dir)
+  return transaction((dir, apply, read) => {
+    let parts = read()
     const legacy = join(dir, 'import.json')
     if (existsSync(legacy)) {
-      const next = split(JSON.parse(JSON.stringify(parse(legacy)), migrateLocalPath))
-      apply(delta(parts, next))
+      const { $pluginInstances = [], ...config } = JSON.parse(JSON.stringify(parse(legacy)), migrateLocalPath)
+      const next = split(config)
+      apply(delta(parts, next), $pluginInstances)
       unlinkSync(legacy)
       parts = next
     }
@@ -158,8 +322,8 @@ export function writeSettings(next: Parts, previous: Parts, observed: Parts = pr
   const target = split(JSON.parse(JSON.stringify(next)))
   const baseline = split(JSON.parse(JSON.stringify(previous)))
   const expected = observed === previous ? baseline : split(observed)
-  return transaction((dir, apply) => {
-    const stored = readParts(dir)
+  return transaction((dir, apply, read) => {
+    const stored = read()
     if (!Object.hasOwn(stored, 'global')) {
       apply(delta(stored, target))
       return combine(target)

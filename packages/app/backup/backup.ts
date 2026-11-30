@@ -12,7 +12,7 @@ import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib'
 import { homedir } from 'node:os'
 import { join, parse, relative } from 'node:path'
 import { storageRoot, organized, layoutPath } from '../../../src/core/store/layout.ts'
-import { readSettings } from '../../../src/core/config/state/files.ts'
+import { backupSettings } from '../../../src/core/config/state/files.ts'
 import { dataDir, dshHome } from '../../../src/core/store/index.ts'
 import { captureMemoryBackup, MEMORY_FILES } from '../../modules/memory/index.ts'
 import { readEntries, readEntry } from './zip-read.ts'
@@ -270,7 +270,7 @@ export async function createBackup ({ version = '', workspaceDir = '', now = new
   const files = walked.filter(({ rel }) => !MEMORY_FILES.includes(memoryRel(rel)) && !LEGACY_LIFE_TEMP.some((pattern) => pattern.test(rel)))
   const queue: BackupQueueItem[] = files.map((entry) => ({ base: data, entry, name: 'data/' + entry.rel }))
   if(organized()){
-    queue.push({name:'data/config.json',captured:Buffer.from(JSON.stringify(readSettings()))})
+    queue.push({name:'data/config.json',captured:Buffer.from(JSON.stringify(backupSettings()))})
     for (const folder of ['mappings', 'logs']) {
       const origin = join(root, folder)
       if (relative(origin, realpathSync.native(origin))) throw unsafePath(folder)
@@ -604,7 +604,7 @@ export function applyPendingRestore (now = Date.now()): number {
     if (configText !== null) config.file = preparedFile(data, job + '/config.json', configText)
     const modules = info.market?.length ? preparedFile(data, job + '/modules.json', JSON.stringify(info.market)) : null
     const priorConfig = organized() && !checkPath(data, 'config.json').info
-      ? preparedFile(data, job + '/previous-config.json', JSON.stringify(readSettings()))
+      ? preparedFile(data, job + '/previous-config.json', JSON.stringify(backupSettings()))
       : undefined
     runRestoreMoves((move) => {
       if (priorConfig) move(data, priorConfig, data, keep + '/config.json')
