@@ -29,6 +29,7 @@ ${code}
 const baseOptions = {
   entryPoints: [join(ROOT, 'client', 'index.ts')],
   bundle: true,
+  loader: { '.css': 'text' },
   write: false,
   format: 'cjs',
   platform: 'browser',
