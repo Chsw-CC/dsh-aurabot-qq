@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
 import { openIdentityGroups } from '../../packages/modules/database/store.ts'
+import { apply as applyChatTools } from '../../packages/modules/chat-tools/index.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-test('绑定码限本机签发的账号、单次使用；管理员不能越级授权',t=>{
+test('绑定码限本机签发的账号、单次使用；管理员不能越级授权',async t=>{
   t.mock.timers.enable({apis:['Date']})
   let cfg=normalize({})
   const pair=createOwnerPairing(()=>cfg,next=>{cfg=normalize(next)})
@@ -26,7 +27,7 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.equal(redeem('admin',issue()),true)
   assert.deepEqual(cfg.owners.map(row=>row.role),[5,4])
   assert.deepEqual(cfg.inboundAccess.privateUsers.map(row=>row.id),['boss','admin'])
-  const identities=createIdentityDirectory(()=>':memory:',()=>cfg)
+  const identities=createIdentityDirectory(()=>':memory:',()=>cfg,owners=>{cfg=normalize({...cfg,owners})})
   t.after(()=>identities.close())
   const scope={platform:'qq',botId:'bot'}
   const actor={type:'private',channelId:'admin',userId:'admin'}
@@ -34,6 +35,40 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.equal(identities.level({...scope,kind:'user',id:'member'}),3)
   for(const level of [-1,1.5,4,5,6])assert.throws(()=>identities.authorize(scope,actor,'member',level))
   assert.throws(()=>identities.authorize(scope,actor,'boss',0))
+  const tg = {platform:'telegram',botId:'second'}
+  const user = {...tg,kind:'user',id:'member'}
+  const boss = {...actor,userId:'boss',channelId:'boss'}
+  let buildTools
+  let actors=['boss']
+  const bot={platform:'qq',id:'bot',status:'online',selfId:'self'}
+  const bots=[bot,{platform:'telegram',id:'second'},{platform:'telegram',id:'third'}]
+  applyChatTools({tool:builder=>{buildTools=builder},bots:{get:()=>bot,list:()=>bots},chat:{available:true},
+    root:{config:cfg},require:()=>identities})
+  const session={authority:5}
+  const context={chat:{kind:'group',chatId:'group:room#qq/bot'},target:{...scope,type:'group',id:'room'},session,actors:()=>actors}
+  const grant=buildTools(context).find(tool=>tool.name==='grant_user_authority')
+  const args={platform:'telegram',user_id:'member',authority:4}
+  assert.equal((await grant.execute(args)).ok,false)
+  actors=['boss','guest']
+  assert.equal((await grant.execute({...args,bot_id:'second'})).ok,false)
+  actors=['boss']
+  assert.equal((await grant.execute({...args,bot_id:'second'})).ok,true)
+  session.authority=1
+  assert.equal((await grant.execute({...args,bot_id:'second'})).ok,false)
+  assert.ok(!buildTools(context).some(tool=>tool.name==='grant_user_authority'))
+  assert.equal(identities.level(user),4)
+  assert.throws(()=>identities.authorize(scope,actor,'member',1,tg))
+  assert.throws(()=>identities.authorize(scope,boss,'member',5,tg))
+  identities.grantFromConsole(user,5)
+  assert.equal(identities.level(user),5)
+  const paired={...scope,kind:'user',id:'admin'}
+  identities.grantFromConsole(paired,5)
+  assert.equal(identities.level(paired),5)
+  assert.throws(()=>identities.authorize(scope,boss,'admin',3))
+  identities.grantFromConsole(paired,4)
+  identities.authorize(scope,boss,'admin',2)
+  assert.equal(identities.level(paired),2)
+  assert.ok(!cfg.owners.some(row=>row.userId==='admin'))
 })
 
 test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权限',t=>{

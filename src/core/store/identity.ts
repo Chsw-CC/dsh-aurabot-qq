@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { TargetType } from '../../types/core/target.ts'
+import { listMembership, type InboundAccess } from '../../chat/inbound/filter/global-access.ts'
 import { isOwnerOf, type Owner } from '../config/owners.ts'
 
 export type SubjectKind = 'user' | TargetType
@@ -7,7 +8,7 @@ export interface SubjectKey { platform: string; botId: string; kind: SubjectKind
 interface IdentityRow extends SubjectKey { name: string; alias: string; level: number | null; seen: number }
 type Scope = Pick<SubjectKey, 'platform' | 'botId'>
 type Incoming = { type: TargetType; channelId: string; userId: string; userName?: string; channelName?: string }
-type OwnerConfig = { owners?: Owner[] }
+type OwnerConfig = { owners?: Owner[]; inboundAccess?: InboundAccess }
 
 function createDirectory(file: string) {
   const db = new DatabaseSync(file)
@@ -37,11 +38,15 @@ function createDirectory(file: string) {
   }
   try {
     const users = table('users'), channels = table('channels')
+    // Numeric grants written before owner pairing were never effective above 3.
+    if (Number(db.prepare('PRAGMA user_version').get()?.user_version) === 0) {
+      db.exec('BEGIN IMMEDIATE; UPDATE users SET level=3 WHERE level>3; PRAGMA user_version=1; COMMIT')
+    }
     return { db, users, channels }
   } catch (error) { db.close(); throw error }
 }
 
-export function createIdentityDirectory(location: () => string, config: () => OwnerConfig) {
+export function createIdentityDirectory(location: () => string, config: () => OwnerConfig, updateOwners?: (owners: Owner[]) => void) {
   let state: ReturnType<typeof createDirectory> | undefined
   let closed = false
   function store() {
@@ -52,6 +57,9 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     return key.kind === 'user' && isOwnerOf(config(), key.id, key.platform, key.botId)
   }
   function level(key: SubjectKey): number {
+    const membership = listMembership(config().inboundAccess,{platform:key.platform,id:key.botId},
+      {type:key.kind==='user'?'private':key.kind,userId:key.kind==='user'?key.id:'',channelId:key.id})
+    if (membership === 'blacklisted') return 0
     if (owner(key)) {
       const binding = config().owners?.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))
       return binding?.role ?? 5
@@ -60,17 +68,34 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     const rows = table.levels.all(key.platform, key.botId, key.kind, key.id)
     if (rows.some(row => row.level === 0)) return 0
     const grant = Number(rows.find(row => row.botId === key.botId)?.level ?? rows[0]?.level ?? 1)
-    // Historical numeric grants alone do not prove control of a platform account.
-    return key.kind === 'user' ? Math.min(3, grant) : grant
+    return grant
   }
   function authority(scope: Scope, message: Incoming) {
+    if (listMembership(config().inboundAccess,{platform:scope.platform,id:scope.botId},message) === 'blacklisted') return 0
     const user = level({ ...scope, kind: 'user', id: message.userId })
     const required = level({ ...scope, kind: message.type, id: message.channelId })
     return required > 0 && user >= required ? user : 0
   }
-  function checkLevel(key: SubjectKey, value: number | null) {
+  function checkRange(value: number | null) {
     if (value !== null && (!Number.isInteger(value) || value < 0 || value > 5)) throw new Error('权限等级范围是 0 至 5')
+  }
+  function checkLevel(key: SubjectKey, value: number | null) {
+    checkRange(value)
     if (owner(key) && value !== null && value !== level(key)) throw new Error('主人权限由接入配置管理')
+  }
+  function writeGrant(key: SubjectKey, value: number) {
+    checkRange(value)
+    const owners = config().owners || []
+    const binding = owners.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))
+    if (owner(key)) {
+      if ((binding?.role ?? 5) === value) return
+      if (!binding?.botId || !updateOwners || owners.some(row => row.platform === key.platform && row.userId === key.id && !row.botId))
+        throw Error('此账号使用跨实例或内置绑定，请先在机器人设置中管理绑定')
+      store().users.grant.run(key.platform,key.botId,key.kind,key.id,value < 4 ? value : null)
+      updateOwners(value < 4 ? owners.filter(row => row !== binding) : owners.map(row => row === binding ? {...row, role:value as 4|5} : row))
+    } else {
+      store().users.grant.run(key.platform,key.botId,key.kind,key.id,value)
+    }
   }
   function validateLevel(key: SubjectKey, value: number) {
     checkLevel(key, value)
@@ -86,6 +111,13 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       const table = key.kind === 'user' ? store().users : store().channels
       table.grant.run(key.platform,key.botId,key.kind,key.id,value)
     },
+    grantFromConsole(key: SubjectKey, value: number) {
+      if (key.kind !== 'user' || !key.botId || !Number.isInteger(value)) throw Error('请选择具体机器人上的用户')
+      const {db} = store()
+      db.exec('BEGIN IMMEDIATE')
+      try { writeGrant(key,value); db.exec('COMMIT') }
+      catch (error) { db.exec('ROLLBACK'); throw error }
+    },
     initialize() {
       const {db}=store()
       const ensure=db.prepare("INSERT OR IGNORE INTO users(platform,botId,kind,id) VALUES(?,?,'user',?)")
@@ -100,16 +132,18 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     nickname(key: SubjectKey) {
       return String(store().db.prepare('SELECT nickname FROM users WHERE platform=? AND botId=? AND kind=? AND id=?').get(key.platform,key.botId,key.kind,key.id)?.nickname || '')
     },
-    authorize(scope: Scope, actor: Incoming, userId: string, value: number) {
+    authorize(scope: Scope, actor: Incoming, userId: string, value: number, destination: Scope = scope) {
+      if (!destination.platform || !destination.botId) throw Error('请选择目标机器人')
       if (typeof userId !== 'string' || !userId.trim() || userId.length > 512 || !Number.isInteger(value)) throw new Error('请提供有效的用户 ID 和权限等级')
-      const key: SubjectKey = { ...scope, kind: 'user', id: userId.trim() }
+      const key: SubjectKey = { ...destination, kind: 'user', id: userId.trim() }
       const { db, users } = store()
       db.exec('BEGIN IMMEDIATE')
       try {
         const rank = authority(scope, actor)
-        if (rank < 4 || level(key) >= rank || value >= rank || value >= 4) throw new Error('只有管理员可以为较低等级的成员授权；管理员身份需要私聊验证')
-        checkLevel(key, value)
-        users.grant.run(key.platform, key.botId, key.kind, key.id, value)
+        const previous = users.levels.all(key.platform,key.botId,key.kind,key.id)
+        const boundRank = owner(key) ? config().owners?.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))?.role ?? 5 : 0
+        if (rank < 4 || boundRank >= rank || previous.some(row => Number(row.level) >= rank) || level(key) >= rank || value >= rank) throw new Error('管理员仅可为比自己权限低的账号授予低于自己的等级')
+        writeGrant(key,value)
         db.exec('COMMIT')
       } catch (error) { db.exec('ROLLBACK'); throw error }
     },

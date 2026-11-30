@@ -31,7 +31,7 @@ export const version = '1.0.0'
 export const description = '翻聊天记录、跨天搜流水、读收到的文件；主人开口时给白名单里的人和群发消息或文件，管理白名单和群接话设置'
 
 export function apply(ctx, config) {
-  ctx.tool(({ chat, level, sessionId, target }) => {
+  ctx.tool(({ chat, level, sessionId, target, actors, session }) => {
     if (!target) return []
     const bot = ctx.bots.get(target.botId, target.platform)
     if (!bot || bot.status !== 'online') return []
@@ -222,6 +222,22 @@ export function apply(ctx, config) {
     if (whitelist) tools.push(whitelist)
     const groupSettings = groupSettingsTool(ctx, { chat, sessionId, bot, target })
     if (groupSettings) tools.push(groupSettings)
+    if (session?.authority >= 4) tools.push(defineTool({
+      name: 'grant_user_authority', description: '按当前发言人的权限为指定平台、机器人上的用户授权。多个机器人时需指定 bot_id。',
+      properties: { platform: str('目标平台'), user_id: str('目标用户 ID'), bot_id: str('目标机器人实例 ID'),
+        authority: { type:'integer', minimum:0, maximum:4, description:'新权限等级' } },
+      required: ['platform','user_id','authority'],
+      execute: ({ platform, user_id, bot_id, authority }) => {
+        const ids = [...new Set(typeof actors === 'function' ? actors() : [])]
+        if (session.authority < 4 || ids.length !== 1) return {ok:false,message:'需要一名明确的管理员发起授权'}
+        const bots = ctx.bots.list().filter(b => b.platform === platform && (!bot_id || b.id === bot_id))
+        if (bots.length !== 1) return {ok:false,message:'请指定目标机器人',bots:bots.map(b=>b.id)}
+        const directory = ctx.require('identity-directory')
+        directory.authorize({platform:target.platform,botId:target.botId},{type:target.type,channelId:target.id,userId:ids[0]},
+          user_id,authority,{platform,botId:bots[0].id})
+        return {ok:true,platform,bot_id:bots[0].id,user_id,authority}
+      },
+    }))
     return tools
   })
 }

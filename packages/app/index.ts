@@ -73,7 +73,7 @@ import { cleanText } from '../../src/core/support/util/text.ts'
 import { createBridge } from '../../src/core/runtime/bridge.ts'
 import { createDangerGuard, safeOwnedSession } from '../../src/security/danger.ts'
 import { createAuditor } from '../modules/autotelic/index.ts'
-import { setSsrpMode } from '../../src/core/net/index.ts'
+import { setDownloadLimit, setSsrpMode } from '../../src/core/net/index.ts'
 import { BUILTINS } from '../index.ts'
 import { ensureDevBuild } from './support.ts'
 import { createHttp } from './http.ts'
@@ -137,6 +137,7 @@ export function apply(ctx) {
   // 已注册的策略源实例（name → policy），给 deliver 的 enginePolicy 解析用
   const getConfig = () => cfg
   const personaMemoryRuntime = createPersonaMemoryRuntime({ getConfig, selfIdOf: chatId => { const room = roomOf(chatId); return room ? botRegistry.get(room.botId, room.platform)?.selfId ?? '' : '' } })
+  setDownloadLimit(() => getConfig().security.downloadMaxMB * 1024 ** 2)
   setSsrpMode(() => (getConfig().security && getConfig().security.ssrfMode === 'loose' ? 'loose' : 'strict'))
   const secrets = () => {
     registerSecret(cfg.voice?.fishApiKey)
@@ -203,7 +204,8 @@ export function apply(ctx) {
   let hub = null
   let dangerGuard = null // 危险命令确认（security.dangerConfirm 开着才生效）
   let approvalRelay = null
-  const directory = createIdentityDirectory(() => { ensureDir(dataDir()); return dataDir('identity.sqlite') }, getConfig)
+  const directory = createIdentityDirectory(() => { ensureDir(dataDir()); return dataDir('identity.sqlite') }, getConfig,
+    owners => setConfig({...getConfig(), owners}))
   const pairing = createOwnerPairing(getConfig, setConfig)
   const gateway = createChatGateway({
     directory, ctx, logger, getConfig, personaMemoryRuntime,

@@ -267,6 +267,15 @@ export function createHub({
     return {
       ...where, target,
       actors: () => turnSenders(where.sessionId),
+      session: {
+        get authority() {
+          const senders = turnSenders(where.sessionId)
+          if (!target || !senders?.length) return 0
+          const directory = services?.('session-authority')
+          return Math.min(...senders.map(userId => directory?.read({platform:target.platform,botId:target.botId},
+            {type:target.type,channelId:target.id,userId}) ?? 0))
+        },
+      },
       delegated: (capability) => privateCapabilityAllowed(getConfig(), chat, capability),
     }
   }
