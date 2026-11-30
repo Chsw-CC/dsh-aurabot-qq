@@ -152,15 +152,18 @@ export function createApi(deps: ApiDeps) {
     const pluginHome = () => {
       if (home) return home
       const legacy = dataDir('modules-data', ...suffix)
-      const root = dataDir('module-homes', ...suffix)
       mkdirSync(legacy, { recursive: true })
+      const root = dataDir('module-homes', ...suffix)
       mkdirSync(root, { recursive: true })
       const link = (path: string, destination: string) => {
         const oldRoot = storageRoot()
         const target = relative(oldRoot, destination).split(/[\\/]/)
         if (organized() && target[0] === 'data' && ['plugins','modules'].includes(target[1]) && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
           const old = join(oldRoot, target[1] === 'plugins' ? 'modules-data' : 'modules', ...target.slice(2))
-          if (resolve(readlinkSync(path)) === old) unlinkSync(path)
+          const previousData = join(oldRoot,'data/plugins',...suffix)
+          const priorLayout = join(oldRoot,'modules-data',...suffix)
+          const actual = resolve(readlinkSync(path))
+          if (actual !== resolve(destination) && (actual === old || actual === previousData || actual === priorLayout)) unlinkSync(path)
         }
         if (!existsSync(path)) symlinkSync(destination, path, process.platform === 'win32' ? 'junction' : 'dir')
         if (realpathSync(path) !== realpathSync(destination)) throw Error('插件目录映射不一致')

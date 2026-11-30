@@ -2,6 +2,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { pluginPackage } from './plugin-package.ts'
 import { layoutPath, organized, storageRoot } from './layout.ts'
 import { join, dirname } from 'node:path'
 
@@ -12,6 +13,9 @@ export function dshHome() {
 /** 插件所有数据都放这儿：~/.dsh/plugins-data/aurabot/ */
 export function dataDir(...parts) {
   const root = storageRoot()
+  if (organized(root) && parts[0] === 'modules-data' && parts[1]) {
+    return join(root,'data/plugins',pluginPackage(parts[1]),...parts.slice(2))
+  }
   return organized(root) ? join(root, layoutPath(parts.join('/'))) : join(root, ...parts)
 }
 

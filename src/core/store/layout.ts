@@ -6,8 +6,10 @@ import {
   readdirSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   writeFileSync,
 } from 'node:fs'
+import { pluginPackage, publisherScope } from './plugin-package.ts'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -37,6 +39,18 @@ const paths: Record<string, string> = {
 export function layoutPath(logical: string) {
   const [name, ...tail] = logical.split('/')
   if (!name) return 'data/framework'
+  if (name === 'modules-data' && tail.length && !tail[0].startsWith('@')) {
+    const owner = tail[0]
+    const installed = join(storageRoot(), 'data/modules', owner)
+    const scope =
+      ['shangxueink', 'aureth-labs'].includes(owner) ||
+      existsSync(join(storageRoot(), 'data/plugins', '@' + owner)) ||
+      (existsSync(installed) &&
+        !['package.json', 'index.js', 'index.mjs'].some((f) => existsSync(join(installed, f))))
+    if (scope && tail.length === 1) return 'data/plugins/' + publisherScope(owner)
+    const id = scope ? tail.slice(0, 2).join('/') : owner
+    return ['data/plugins', pluginPackage(id), ...tail.slice(scope ? 2 : 1)].join('/')
+  }
   if (name === 'persona-data' && tail.length === 2 && tail[1] === 'sessions.json') {
     return 'mappings/personas/' + tail[0] + '/sessions.json'
   }
@@ -50,6 +64,55 @@ function directory(path: string) {
   mkdirSync(path, { recursive: true })
   if (relative(path, realpathSync.native(path)) || !lstatSync(path).isDirectory()) {
     throw Error('数据目录必须是实际目录：' + path)
+  }
+}
+
+// Move only plugin-owned data. Installation paths and published route IDs are independent.
+function migratePluginData(root: string) {
+  const plugins = join(root, 'data/plugins')
+  if (!existsSync(plugins)) return
+  directory(plugins)
+  const move = (source: string, id: string) => {
+    const target = join(plugins, pluginPackage(id))
+    if (existsSync(target)) throw Error('插件数据迁移目标已存在：' + target)
+    directory(source)
+    directory(dirname(target))
+    renameSync(source, target)
+  }
+  const installed = join(root, 'data/modules')
+  const owners = new Set(['shangxueink', 'aureth-labs'])
+  const configs = join(root, 'config')
+  for (const name of readdirSync(configs)) {
+    const scope = /^plugin-(?:%40|@)?([a-z0-9._-]+)%2f/i.exec(name)?.[1]
+    if (scope) owners.add(scope)
+  }
+  const mappings = join(root, 'mappings/plugin-instances.json')
+  if (existsSync(mappings) && lstatSync(mappings).isFile()) {
+    for (const { id } of JSON.parse(readFileSync(mappings, 'utf8'))) {
+      if (typeof id === 'string' && id.includes('/')) owners.add(id.split('/')[0])
+    }
+  }
+  if (existsSync(installed))
+    for (const entry of readdirSync(installed, { withFileTypes: true })) {
+      if (
+        entry.isDirectory() &&
+        !existsSync(join(installed, entry.name, 'package.json')) &&
+        !existsSync(join(installed, entry.name, 'index.js')) &&
+        !existsSync(join(installed, entry.name, 'index.mjs'))
+      )
+        owners.add(entry.name)
+    }
+  for (const item of readdirSync(plugins, { withFileTypes: true })) {
+    if (!item.isDirectory() || !/^[a-z0-9]/i.test(item.name)) continue
+    const source = join(plugins, item.name)
+    if (!owners.has(item.name)) {
+      move(source, item.name)
+      continue
+    }
+    for (const plugin of readdirSync(source, { withFileTypes: true })) {
+      if (plugin.isDirectory()) move(join(source, plugin.name), item.name + '/' + plugin.name)
+    }
+    if (!readdirSync(source).length) rmdirSync(source)
   }
 }
 
@@ -141,6 +204,7 @@ export function prepareStorage() {
       move(join(root, 'config.json'), join(root, layoutPath('config.json')))
       writeFileSync(marker, '2\n', { flag: 'wx' })
     }
+    migratePluginData(root)
     active.add(root)
   } finally {
     lock.close()

@@ -13,7 +13,7 @@ import { createOutboundPolicy } from '../../../src/chat/policy/outbound/index.ts
 import { createRoomPolicies } from '../../../src/chat/policy/proactive/index.ts'
 
 export function createOutboundRuntime({ getConfig, logger, hub, use }) {
-  const dir = join(dataDir('modules-data'), 'outbound-policy')
+  const dir = dataDir('modules-data','outbound-policy')
   const roomPolicies = createRoomPolicies({
     getConfig, getEngine: () => use('purpose'), dataDir: dir, log: logger.child('出站策略'),
   })
