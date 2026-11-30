@@ -2,16 +2,17 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, copyFileSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
-import { dataDir, dshHome } from '../../../src/core/store/index.ts'
+import { storageRoot } from '../../../src/core/store/layout.ts'
+import { dshHome } from '../../../src/core/store/index.ts'
 import { tempRoot, cacheDirectory } from '../../../src/core/store/temp.ts'
 import { ROOT } from '../../../src/core/support/util/root.ts'
 
 const marker = '.aurabot-reset-request.json'
-export const resetPending = () => existsSync(dataDir(marker))
+export const resetPending = () => existsSync(join(storageRoot(),marker))
 
 function resetRoot() {
-  const dir = resolve(dataDir())
-  if (!isAbsolute(dataDir()) || lstatSync(dir).isSymbolicLink() || relative(dir, realpathSync(dir)) !== '') throw Error('数据目录必须是独立的实际目录')
+  const dir = resolve(storageRoot())
+  if (!isAbsolute(storageRoot()) || lstatSync(dir).isSymbolicLink() || relative(dir, realpathSync(dir)) !== '') throw Error('数据目录必须是独立的实际目录')
   for (const path of [homedir(), dshHome(), tmpdir(), ROOT, process.cwd()]) {
     const child = relative(dir, resolve(path))
     if (!child || (!isAbsolute(child) && child.split(/[\\/]/)[0] !== '..')) throw Error('不能重置系统、宿主或项目目录')
@@ -22,7 +23,7 @@ function resetRoot() {
 export function scheduleReset(backup = true) {
   const root = resetRoot()
   if (resetPending()) return
-  if (!lstatSync(join(root, 'config.json')).isFile()) throw Error('无法确认当前 AuraBot 数据目录')
+  if (!lstatSync(join(root, existsSync(join(root,'config','global.json')) ? 'config/global.json' : 'config.json')).isFile()) throw Error('无法确认当前 AuraBot 数据目录')
   writeFileSync(join(root, marker), JSON.stringify({ root, id: randomUUID(), backup }), { flag: 'wx', mode: 0o600 })
 }
 
@@ -81,9 +82,10 @@ export function applyPendingReset() {
   const archive = requestedArchive(root)
   const resuming = existsSync(archive)
   if (resuming && (process.platform !== 'win32' || !lstatSync(archive).isDirectory() || relative(archive, realpathSync(archive)) !== '')) throw Error('重置归档目录无效')
-  const config = join(root, 'config.json')
+  const relativeConfig = [root,archive].some(dir=>existsSync(join(dir,'config','global.json'))) ? 'config/global.json' : 'config.json'
+  const config = join(root, relativeConfig)
   const request = JSON.parse(readFileSync(join(root, marker), 'utf8'))
-  const proof = resuming && !existsSync(config) ? join(archive, 'config.json') : config
+  const proof = resuming && !existsSync(config) ? join(archive, relativeConfig) : config
   if (!(request.backup === false && request.purging === true && !existsSync(config)) && !lstatSync(proof).isFile()) {
     throw Error('无法确认当前 AuraBot 数据目录')
   }
@@ -96,11 +98,11 @@ export function applyPendingReset() {
     }
     if (existsSync(tempRoot())) rmSync(cacheDirectory(), { recursive: true, force: true, maxRetries: 4 })
     for (const entry of readdirSync(root)) {
-      if ([marker, 'config.json', 'dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'].includes(entry)) continue
+      if ([marker, relativeConfig.split('/')[0], 'dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'].includes(entry)) continue
       rmSync(join(root, entry), { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
     }
     // Keep the config as proof of ownership until the last potentially locked entry is gone.
-    rmSync(config, { force: true })
+    rmSync(join(root, relativeConfig.split('/')[0]), { recursive: relativeConfig.includes('/'), force: true })
     unlinkSync(join(root, marker))
     return
   }

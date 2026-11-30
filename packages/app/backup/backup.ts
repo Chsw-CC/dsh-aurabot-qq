@@ -11,6 +11,8 @@ import type { FileHandle } from 'node:fs/promises'
 import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib'
 import { homedir } from 'node:os'
 import { join, parse, relative } from 'node:path'
+import { storageRoot, organized, layoutPath } from '../../../src/core/store/layout.ts'
+import { readSettings } from '../../../src/core/config/state/files.ts'
 import { dataDir, dshHome } from '../../../src/core/store/index.ts'
 import { captureMemoryBackup, MEMORY_FILES } from '../../modules/memory/index.ts'
 import { readEntries, readEntry } from './zip-read.ts'
@@ -136,7 +138,8 @@ function checkPath (base: Boundary, rel: string, { directory = false, create = f
   if (!root.isDirectory() || fileId(root) !== base.id || relative(base.root, realpathSync.native(base.root))) {
     throw unsafePath(rel)
   }
-  const parts = rel ? rel.split('/') : []
+  const mapped = base.root === storageRoot() && organized() ? layoutPath(rel) : rel
+  const parts = mapped ? mapped.split('/') : []
   const target = join(base.root, ...parts)
   const ids = [base.id]
   let path = base.root
@@ -161,6 +164,13 @@ async function walk (base: Boundary, rel: string, out: WalkedFile[], skippedFile
   const dir = checkPath(base, rel, { directory: true })
   if (!dir.info || (parentKey && dir.parentKey !== parentKey)) throw unsafePath(rel)
   const items = await readdir(dir.path, { withFileTypes: true })
+  if (!rel && base.root === storageRoot() && organized()) {
+    for(const name of ['modules','modules-data','module-homes','sessions.json','chatlog','audit']){
+      const path=dataDir(name)
+      const stat=lstatSync(path,{throwIfNoEntry:false})
+      if(stat)items.push(Object.assign(stat,{name}) as unknown as typeof items[number])
+    }
+  }
   if (checkPath(base, rel, { directory: true }).key !== dir.key) throw unsafePath(rel)
   for (const item of items) {
     const path = rel ? rel + '/' + item.name : item.name
@@ -172,10 +182,10 @@ async function walk (base: Boundary, rel: string, out: WalkedFile[], skippedFile
           market.push(item.name)
           continue
         }
-        await walk(base, path, out, skippedFiles, market, extraSkip, dir.key, prefixLength)
+        await walk(base, path, out, skippedFiles, market, extraSkip, !rel && base.root === storageRoot() && organized() ? undefined : dir.key, prefixLength)
       } else if (item.isFile()) {
         const entry = checkPath(base, path)
-        if (!entry.info || entry.parentKey !== dir.key) throw unsafePath(path)
+        if (!entry.info || (entry.parentKey !== dir.key && !(base.root === storageRoot() && organized() && !rel))) throw unsafePath(path)
         out.push({ rel: path, key: entry.key, id: fileId(entry.info) })
       }
     } catch {
@@ -238,7 +248,7 @@ export function safeName (name: string): boolean {
 
 /** 打包数据目录，返回 { file, name, files, bytes, skipped }。configOnly = 只带配置/记忆/人格等文本数据，不带媒体、聊天流水和 DSH 会话。 */
 export async function createBackup ({ version = '', workspaceDir = '', now = new Date(), onProgress = () => {}, configOnly = false }: CreateBackupOptions = {}): Promise<BackupResult> {
-  const root = dataDir()
+  const root = storageRoot()
   await mkdir(root, { recursive: true })
   const data = dataBoundary(root)
   checkPath(data, 'backups', { directory: true, create: true })
@@ -256,9 +266,26 @@ export async function createBackup ({ version = '', workspaceDir = '', now = new
   // 记忆快照失败必须让备份失败，不能把缺一半的记忆库当成功交给用户。
   const memoryRoots = ['', ...new Set(walked.map(({ rel }) => memoryPrefix(rel)).filter(Boolean))]
   for (const prefix of memoryRoots) for (const rel of MEMORY_FILES) checkPath(data, prefix + rel)
-  const memoryFiles = memoryRoots.flatMap((prefix) => [...captureMemoryBackup(join(data.root, prefix))].map(([rel, captured]) => [prefix + rel, captured]))
+  const memoryFiles = memoryRoots.flatMap((prefix) => [...captureMemoryBackup(prefix ? dataDir(prefix.replace(/\/$/,'')) : dataDir())].map(([rel, captured]) => [prefix + rel, captured]))
   const files = walked.filter(({ rel }) => !MEMORY_FILES.includes(memoryRel(rel)) && !LEGACY_LIFE_TEMP.some((pattern) => pattern.test(rel)))
   const queue: BackupQueueItem[] = files.map((entry) => ({ base: data, entry, name: 'data/' + entry.rel }))
+  if(organized()){
+    queue.push({name:'data/config.json',captured:Buffer.from(JSON.stringify(readSettings()))})
+    for (const folder of ['mappings', 'logs']) {
+      const origin = join(root, folder)
+      if (relative(origin, realpathSync.native(origin))) throw unsafePath(folder)
+      const boundary = dataBoundary(origin)
+      if (!checkPath(boundary, 'personas', { directory: true }).info) continue
+      const entries: WalkedFile[] = []
+      await walk(boundary, 'personas', entries, skippedFiles)
+      for (const entry of entries) {
+        const match = folder === 'mappings'
+          ? /^personas\/([^/]+)\/(sessions\.json)$/.exec(entry.rel)
+          : /^personas\/([^/]+)\/chat\/(.+)$/.exec(entry.rel)
+        if (match) queue.push({base: boundary, entry, name: 'data/persona-data/' + match[1] + '/' + (folder === 'logs' ? 'chatlog/' : '') + match[2]})
+      }
+    }
+  }
   for (const [rel, captured] of memoryFiles) queue.push({ name: 'data/' + rel, captured })
   const sessionFiles: WalkedFile[] = []
   if (workspaceDir && existsSync(dshHome())) {
@@ -416,7 +443,7 @@ async function stageBackup (path: string, received?: { data: Boundary } & FileRe
         || !Array.isArray(market) || market.some((id) => typeof id !== 'string')) throw new Error('备份清单格式无效')
 
     await mkdir(dataDir(), { recursive: true })
-    data = dataBoundary(dataDir())
+    data = dataBoundary(storageRoot())
     job = '.restore-stage-' + randomUUID() + '.tmp'
     mkdirSync(checkPath(data, job, { directory: true }).path, { mode: 0o700 })
     let files = 0
@@ -475,7 +502,7 @@ function moveChecked (source: Boundary, file: FileRef, destination: Boundary, re
   const parent = rel.slice(0, Math.max(0, rel.lastIndexOf('/')))
   checkPath(destination, parent, { directory: true, create: true })
   const from = checkPath(source, file.rel, { directory })
-  const to = checkPath(destination, rel, { directory })
+  const to = checkPath(destination, rel, { directory, create: !directory })
   if (from.key !== file.key || to.info) throw unsafePath(rel)
   let copied = false
   try {
@@ -542,7 +569,7 @@ function preparedFile (data: Boundary, rel: string, content: string): FileRef {
 /** 启动时、读配置之前应用暂存备份。 */
 export function applyPendingRestore (now = Date.now()): number {
   if (restoreInProgress) throw new Error('另一个备份正在暂存')
-  const root = dataDir()
+  const root = storageRoot()
   if (!existsSync(root)) return 0
   const data = dataBoundary(root)
   const pendingRel = '.restore-pending.json'
@@ -576,7 +603,11 @@ export function applyPendingRestore (now = Date.now()): number {
   try {
     if (configText !== null) config.file = preparedFile(data, job + '/config.json', configText)
     const modules = info.market?.length ? preparedFile(data, job + '/modules.json', JSON.stringify(info.market)) : null
+    const priorConfig = organized() && !checkPath(data, 'config.json').info
+      ? preparedFile(data, job + '/previous-config.json', JSON.stringify(readSettings()))
+      : undefined
     runRestoreMoves((move) => {
+      if (priorConfig) move(data, priorConfig, data, keep + '/config.json')
       const saveOriginal = (rel: string): void => {
         const current = originals.get(rel)
         if (current) move(data, current, data, keep + '/' + rel)
@@ -668,7 +699,7 @@ export function stageReceivedBackup(buf, name = 'incoming.zip') {
       throw new Error('备份文件名不对')
     }
     await mkdir(dataDir(), { recursive: true })
-    const data = dataBoundary(dataDir())
+    const data = dataBoundary(storageRoot())
     checkPath(data, 'backups', { directory: true, create: true })
     const rel = 'backups/' + name
     const target = checkPath(data, rel)
