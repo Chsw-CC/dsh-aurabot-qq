@@ -17,6 +17,8 @@ interface Scope {
   active: boolean
 }
 interface Where {
+  actors: () => string[]
+  session: SessionLike
   images?: SessionPrompt['images']
   target: Target
   level: 'full' | 'social'
@@ -68,6 +70,8 @@ export function createDialogue(options: Options): Dialogue {
             const names = new Set(primary.map((t) => t.name))
             const registered = options.tools({
               sessionId,
+              session,
+              actors: () => [session.userId],
               target,
               images: prompt.images,
               level: owner() && session.isPrivate ? 'full' : 'social',

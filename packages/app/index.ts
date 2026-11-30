@@ -352,7 +352,7 @@ export function apply(ctx) {
     autotelicAuditOn: false,
   }
   const dialogue = createDialogue({
-    isOwner: session => isOwnerOf(getConfig(), session),
+    isOwner: session => session.authority >= 4 && directory.authority({platform:session.platform, botId:session.bot.id}, session) >= 4,
     tools: where => mods.buildTools(where, true),
     generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn }),
   })

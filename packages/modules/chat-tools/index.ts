@@ -1,3 +1,4 @@
+import { importWorkspaceFile } from './import-file.ts'
 import { groupOwnerTools } from '../../../src/chat/policy/rules/access.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../src/chat/memory-sharing.ts'
 import { ownersOn } from '../../../src/core/config/owners.ts'
@@ -143,6 +144,16 @@ export function apply(ctx, config) {
         const file = want ? list.findLast((f) => f.name === want) || list.findLast((f) => f.name.includes(want)) : list.at(-1)
         if (!file) return { ok: false, message: `没找到「${want}」，最近的文件有：${list.map((f) => f.name).join('、')}` }
         return readChatFile({ bot, chat, file, dsh: ctx.harness, canPreview: () => ctx.root.config.media?.receiveImages !== false })
+      },
+    }))
+    if (session?.authority >= 4 && ctx.root.config.files?.enabled) tools.push(defineTool({
+      name: 'import_workspace_file',
+      description: '按管理者要求，将浏览器下载目录或面板允许目录中的一个本地文件复制进当前聊天工作区。可用返回的绝对路径编辑副本或调用 send_file。',
+      properties: { file: str('要导入的源文件绝对路径') }, required: ['file'],
+      execute: async ({ file }) => {
+        if (!ctx.turnFromOwner(sessionId) || session.authority < 4) return { ok:false, message:'当前请求需要管理员权限' }
+        const path = await importWorkspaceFile(ctx.root.config, file)
+        return { ok:true, path, message:'工作区副本：' + path }
       },
     }))
     if ((level === 'full' || chat.kind === 'group') && ctx.root.config.files?.enabled) tools.push(defineTool({
