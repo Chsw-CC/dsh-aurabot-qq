@@ -3,6 +3,7 @@ import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { settingsIcon } from '../../packages/app/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
+import { configIcons } from './ui/config-icons.ts'
 import { BrandMark } from './ui/brand-mark.ts'
 import { ordered,collapsedFor } from './nav-order.ts'
 import { useNavOrdering } from './nav-drag.ts'
@@ -159,15 +160,19 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','内置插件':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
   const workbenchIcons = { overview:overviewIcon, global:settingsIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
+  const isEntry = id => Boolean(byId.get(id)?.page) || ['database','logs'].includes(id)
+  const entries = workbench.filter(isEntry)
+  const entriesOpen = editing || !folded.includes('workbench-pages')
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
     const m=plugin(t),label=t.navLabel||t.label,community=m?.community||(!m?.builtin && m?.id?.includes('/'))
+    const path = t.page?.icon?.startsWith('M') ? t.page.icon : m?.sidebarIcon || workbenchIcons[id] || configIcons[id] || (!icons[id] && (configIcons[m?.kind] || configIcons.plugin))
     return h('div',{key:id,className:'v2-item',...(scope?sorting.bindings(scope,id):{})},
       h('button',{type:'button','data-tab':id,title:t.pageTitle || label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
         onContextMenu:menu.events(t,m,Boolean(t.page)).onContextMenu,onClick:()=>select(t)},
-        h('span',{className:'v2-symbol','aria-hidden':true},(workbenchIcons[id] || t.page?.icon?.startsWith('M')) ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:workbenchIcons[id]||t.page.icon})) : icons[id]||'·'),h('span',{className:'v2-label'},label),
-        community && h('small',{className:'v2-community'},'社区'),mark(t)),scope&&grip)
+        h('span',{className:'v2-symbol','aria-hidden':true},path ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:path})) : icons[id]),h('span',{className:'v2-label'},label),
+        community && h('small',{className:'v2-community'},'社区'),!isEntry(id) && mark(t)),scope&&grip)
   }
   const arrange=(scope)=>ordered(sorting.order,scope,defaults[scope])
   const resetMenu=scope=>context===scope && h('button',{type:'button','data-nosort':true,className:'v2-reset',onClick:()=>{sorting.reset(scope);setContext('')}},'恢复本组默认顺序')
@@ -177,7 +182,8 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     h('header',null,h('button',{type:'button',title:collapsed?'展开导航':'收起导航','aria-label':collapsed?'展开导航':'收起导航',onClick:()=>narrow?drawer.current.close():setManual(!collapsed)},h(BrandMark,{size:30})),h('b',null,'AuraBot'),
       h('button',{type:'button',title:'查找功能',onClick:openPalette},'⌕')),
     h('div',{className:'v2-nav-scroll'},
-      h('section',{'data-region':'workbench'},indicator('workbench'),h('h3',{onContextMenu:e=>toggleContext(e,'workbench')},'工作台',editing&&h('button',{onClick:e=>toggleContext(e,'workbench')},'⋯')),resetMenu('workbench'),arrange('workbench').map(id=>item(id,'workbench'))),
+      h('section',{'data-region':'workbench'},indicator('workbench'),h('h3',{onContextMenu:e=>toggleContext(e,'workbench')},'工作台',editing&&h('button',{onClick:e=>toggleContext(e,'workbench')},'⋯')),resetMenu('workbench'),arrange('workbench').filter(id=>entriesOpen || !isEntry(id) || id===cur.id).map(id=>item(id,'workbench')),
+        entries.length>0 && !editing && h('div',{className:'v2-item'},h('button',{type:'button',title:entriesOpen?'收起应用入口':'展开应用入口','aria-label':entriesOpen?'收起应用入口':'展开应用入口','aria-expanded':entriesOpen,onClick:()=>toggle('workbench-pages')},h('span',{className:'v2-symbol','aria-hidden':true},entriesOpen?'⌃':'⌄'),h('span',{className:'v2-label'},entriesOpen?'收起应用入口':'应用入口（'+entries.length+'）')))),
       h('section',{'data-region':'settings'},indicator('settings'),h('h3',null,'设置',!collapsed&&h('button',{onClick:()=>edit(!editing)},editing?'完成':'整理')),
         editing&&h('button',{onClick:()=>sorting.reset()},'全部恢复默认'),
         arrange('groups').map(g=>{

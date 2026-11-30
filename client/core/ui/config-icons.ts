@@ -1,0 +1,22 @@
+// SVG paths use the same 24 × 24 coordinate system as registered console pages.
+export const configIcons = {
+  manage: 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v5H4zM14 15h6v5h-6z',
+  connect: 'M3 7h7l2 2h9v11H3zM3 7V5h7l2 2',
+  access: 'M4 5h16v12h-9l-5 4v-4H4zM8 9h8M8 13h5',
+  security: 'M12 3l8 3v6c0 4-3 7-8 10-5-3-8-6-8-10V6zM8 12l3 3 5-6',
+  backup: 'M3 9a9 9 0 1 1 0 7M3 4v5h5M12 7v6l4 2',
+  bots: 'M4 8h16v12H4zM12 8V4m-4 9h1m6 0h1m-7 4h6',
+  character: 'M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21v-2a8 6 0 0 1 16 0v2',
+  model: 'M6 6h12v12H6zM9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4',
+  voice: 'M3 11v2m4-6v10m5-14v18m5-14v10m4-6v2',
+  imagegen: 'M3 4h18v16H3zM4 18l6-7 4 4 3-3 4 5',
+  video: 'M3 6h13v13H3zM16 10l5-3v11l-5-3',
+  song: 'M9 18V6l11-3v12M9 18a3 2 0 1 1-3-2h3m11-1a3 2 0 1 1-3-2h3',
+  memory: 'M12 6C9 3 5 3 2 4v15c4-1 7-1 10 2 3-3 6-3 10-2V4c-4-1-7-1-10 2v15',
+  browser: 'M3 4h18v16H3zM3 9h18M6 6.5h1',
+  market: 'M4 10l2-6h12l2 6zM5 10v10h14V10M9 20v-6h6v6',
+  modules: 'M4 6l8-4 8 4v12l-8 4-8-4zM4 6l8 5 8-5m-8 5v11',
+  adapter: 'M7 3v5m7-5v5M4 8h13v3a6 6 0 0 1-6 6v4',
+  service: 'M4 5h16v6H4zM4 14h16v6H4zM7 8h1m-1 9h1',
+  plugin: 'M4 6h6a2.5 2.5 0 1 1 5 0h5v5a2.5 2.5 0 1 0 0 5v4H4z',
+}

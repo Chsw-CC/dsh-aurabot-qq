@@ -210,6 +210,7 @@ export function namedModuleDef(mod) {
     usage: typeof mod.usage === 'string' ? mod.usage : undefined,
     version: mod.version,
     kind: mod.kind,
+    sidebarIcon: mod.sidebarIcon,
     reusable: mod.reusable,
     reloadOnConfig: mod.reloadOnConfig,
     panel: mod.panel,

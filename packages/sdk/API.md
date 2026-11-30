@@ -325,3 +325,5 @@ try {
 控制台可设置浏览器路径与闲置回收时间，默认 10 分钟。页面导航及鼠标、键盘操作会更新活动时间。执行较长的后台任务时可调用 `ctx.puppeteer.touch(page)` 更新活动时间。
 
 插件配置页默认继承控制台的主题与表单布局。自定义面板可用 `const ref = ui.usePanelStyle('.preview { padding: 1rem }')`，将 `ref` 传给该面板的根元素。规则仅作用于这个面板，卸载时自动移除。
+
+插件设置入口默认使用类别图标。可在 client.ts 导出 sidebarIcon（24 × 24 坐标系内的 SVG path d），再从插件入口重新导出。aurabot.sidebarIcon 清单字段可为停用的插件提供同一图标。注册的页面使用各自的 icon。
