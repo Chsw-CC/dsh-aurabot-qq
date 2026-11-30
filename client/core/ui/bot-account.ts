@@ -25,6 +25,13 @@ export function adapterAccountName(account: { nickname?: string; selfId?: string
   return nickname || selfId || fallback
 }
 
+export function adapterSidebarLabel(id: string, account: { nickname?: string; selfId?: string } | undefined, configuredId: string | undefined, fallback: string) {
+  const moduleName = id.split('/').pop() || id
+  const shortName = moduleName === 'adapter-qq-onebot-v11' ? 'onebot' : moduleName.replace(/^adapter-/, '')
+  const bot = account?.nickname?.trim() || String(account?.selfId || '').trim() || String(configuredId || '').trim() || fallback
+  return shortName + '· ' + bot
+}
+
 export function accountName(row, rows) {
   const name = row.nickname || row.selfId || row.instanceId || row.id || row.platform
   const duplicate = rows.some(other => other !== row && other.platform === row.platform &&

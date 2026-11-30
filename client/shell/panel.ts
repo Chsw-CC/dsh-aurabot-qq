@@ -15,7 +15,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
-import { adapterAccountName, adapterLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
+import { adapterAccountName, adapterLabel, adapterSidebarLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
@@ -646,6 +646,7 @@ function AurabotPage() {
   const extTabs = mods.filter(m => !internalFeatures.has(m.id) && pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
     label: m.kind === 'adapter' ? adapterLabel(m) + ' · ' + baseAccountName(m.id) : m.name,
+    sidebarLabel: m.kind === 'adapter' ? adapterSidebarLabel(m.id, accounts.get(m.id), draft.ext?.[m.id]?.selfId, baseAccountName(m.id)) : undefined,
     ext: m.id,
     navGroup: pluginGroup(m),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
@@ -668,6 +669,7 @@ function AurabotPage() {
       return {
         id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
         label: prefix + ' · ' + name + suffix, navGroup: pluginGroup(m),
+        sidebarLabel: isAdapter ? adapterSidebarLabel(m.id, accounts.get(m.id + '@' + item.id), item.config?.selfId, name) : undefined,
       }
     })
   })
@@ -687,10 +689,11 @@ function AurabotPage() {
   const navTabs = tabs.map(t => {
     const id = t.page ? t.id : pagePlugin(t.id) || t.id
     const alias = Object.hasOwn(aliases, id) && aliases[id].trim()
-    return { ...t, navLabel: alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label) }
+    const title = alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label)
+    return { ...t, pageTitle: title, navLabel: alias || t.sidebarLabel || title }
   })
   const selected = navTabs.find(t => t.id === curTab.id)!
-  const pageTitle = selected.navLabel || curTab.label
+  const pageTitle = selected.pageTitle
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {

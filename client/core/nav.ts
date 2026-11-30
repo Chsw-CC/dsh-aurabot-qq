@@ -12,7 +12,7 @@ import { WhaleIcon, navIcon } from './ui/icons.ts'
 import { Btn, Card, cx, h } from './ui/ui.ts'
 
 // ---------------- 标签页 ----------------
-type TabDef = { id: string; label: string; flag?: string; flagFn?: (cfg: any) => boolean; flagDefault?: any; ext?: any; page?: any; instance?: string; navGroup?: string }
+type TabDef = { id: string; label: string; sidebarLabel?: string; flag?: string; flagFn?: (cfg: any) => boolean; flagDefault?: any; ext?: any; page?: any; instance?: string; navGroup?: string }
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'global', label: '全局设置' },
@@ -164,7 +164,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     const t=byId.get(id) as any;if(!t)return null
     const m=plugin(t),label=t.navLabel||t.label,community=m?.community||(!m?.builtin && m?.id?.includes('/'))
     return h('div',{key:id,className:'v2-item',...(scope?sorting.bindings(scope,id):{})},
-      h('button',{type:'button','data-tab':id,title:label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
+      h('button',{type:'button','data-tab':id,title:t.pageTitle || label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
         onContextMenu:menu.events(t,m,Boolean(t.page)).onContextMenu,onClick:()=>select(t)},
         h('span',{className:'v2-symbol','aria-hidden':true},(workbenchIcons[id] || t.page?.icon?.startsWith('M')) ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:workbenchIcons[id]||t.page.icon})) : icons[id]||'·'),h('span',{className:'v2-label'},label),
         community && h('small',{className:'v2-community'},'社区'),mark(t)),scope&&grip)
