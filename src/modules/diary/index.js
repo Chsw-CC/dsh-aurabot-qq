@@ -17,7 +17,7 @@ export default {
   platforms: ['qq'],
   description: '每天自己写几条 QQ 空间说说；主人私聊里能让她发说说（qq_send_qzone）',
   tab: 'diary',
-  files: ['features/qzone.js', 'features/qzone-audience.js', 'features/diary-image.js'],
+  files: ['features/qzone.js', 'adapters/qq/qzone-web.js', 'features/qzone-audience.js', 'features/diary-image.js'],
   setup(api) {
     const { hub, onebot, http } = api.core
     const qqOnebot = {

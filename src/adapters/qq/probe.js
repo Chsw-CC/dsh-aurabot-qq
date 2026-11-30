@@ -356,6 +356,8 @@ export function supportedActions(probe) {
     ]) set.add(a)
   }
   for (const a of ['send_private_msg', 'send_group_msg', 'send_msg', 'get_login_info', 'get_version_info', 'get_status', 'get_friend_list', 'get_group_list', 'get_group_info', 'get_group_member_info', 'get_group_member_list', 'get_stranger_info', 'can_send_image', 'can_send_record', 'set_group_ban', 'set_group_whole_ban', 'set_group_kick', 'set_group_special_title', '_send_group_notice', 'set_qq_profile', 'set_self_longnick', 'set_qq_avatar']) set.add(a)
+  // 标准凭据动作按需调用；启动探测不读取 Cookie。
+  for (const a of ['get_credentials', 'get_cookies', 'get_csrf_token']) set.add(a)
   return set
 }
 

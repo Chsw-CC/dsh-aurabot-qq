@@ -226,6 +226,7 @@ export const DEFAULTS = {
   },
   diary: {
     enabled: true,
+    qzoneWebCompat: false, // 日记与空间互动共用；只在明确开启后走 Web CGI
     timesPerDay: 2,
     windowStart: '10:00',
     windowEnd: '23:30',
@@ -870,6 +871,7 @@ export function normalize(raw) {  const c = deepMerge(DEFAULTS, raw)
   const lookProvider = typeof lookModel.provider === 'string' ? lookModel.provider.trim() : ''
   const lookName = typeof lookModel.model === 'string' ? lookModel.model.trim() : ''
   c.personaLook = { visionModel: lookProvider && lookName ? { provider: lookProvider, model: lookName } : { provider: '', model: '' } }
+  c.diary.qzoneWebCompat = c.diary.qzoneWebCompat === true
   c.diary.timesPerDay = num(c.diary.timesPerDay, 2, 0, 48)
   c.diary.windowStart = hhmm(c.diary.windowStart, '10:00')
   c.diary.windowEnd = hhmm(c.diary.windowEnd, '23:30')

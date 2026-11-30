@@ -10,7 +10,7 @@ export default {
   platforms: ['qq'],
   description: '逛好友的 QQ 空间点赞评论，回复自己说说下的评论',
   tab: 'diary',
-  files: ['features/qzone-social.js'],
+  files: ['features/qzone-social.js', 'adapters/qq/qzone-web.js'],
   setup(api) {
     const { hub, onebot } = api.core
     const qqOnebot = {

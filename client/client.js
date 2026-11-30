@@ -6637,9 +6637,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const on = modOn(st, 'diary')
       const load = () => (on ? get('/diary/history').then((r) => { setData(r); if (r.warning) toast(r.warning) }).catch((e) => toast('日记状态刷新失败：' + e.message)) : null)
       useEffect(() => { load() }, [on])
-      const social = modOn(st, 'qzone-social') ? h(QzoneSocial, { draft, setDraft, toast }) : h(ModOff, { name: '空间互动' })
-      if (!on) return h('div', { className: 'ab-grid' }, h(ModOff, { name: '空间日记' }), social)
+      const socialOn = modOn(st, 'qzone-social')
+      const social = socialOn ? h(QzoneSocial, { draft, setDraft, toast }) : h(ModOff, { name: '空间互动' })
+      const compat = h(Card, { title: 'QZone Web 兼容模式', right: f.sw('diary.qzoneWebCompat'), desc: '默认关闭，日记和空间互动沿用网关原有的空间接口。只有网关不支持空间接口时才需要开启；开启后通过 OneBot 取登录凭据，直接请求 QQ 空间 Web 接口。' })
+      if (!on) return h('div', { className: 'ab-grid' }, socialOn ? compat : null, h(ModOff, { name: '空间日记' }), social)
       return h('div', { className: 'ab-grid' },
+        compat,
         h(Card, { title: '空间日记', right: f.sw('diary.enabled'), desc: 'ta每天会在 QQ 空间发几条说说，结合当天聊过的事，用自己的口吻写。写日记那一轮不会发到聊天里。' },
           h(Row, { label: '每天写几次' }, f.num('diary.timesPerDay', { min: 0, max: 6 })),
           h(Row, { label: '时间段', hint: '在这段时间里随机挑时间' }, f.text('diary.windowStart', { size: 'sm' }), h('span', { className: 'ab-muted' }, '到'), f.text('diary.windowEnd', { size: 'sm' })),
