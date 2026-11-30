@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { $ } from 'minato'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
+import { startRecordDatabase } from '../../packages/modules/database/record-engine.ts'
 import { openDatabase } from '../../packages/modules/database/transfer.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -124,5 +125,35 @@ test('legacy SQL journal is imported once and incomplete trailing bytes are igno
     assert.deepEqual(await e.service.get('inventory'), [{ id: 7, name: '原数据' }])
   } finally {
     await e.close()
+  }
+})
+
+test('async native driver imports, executes and exports rows without a SQL backend', async (t) => {
+  const { records, sqlite, open } = await setup(t)
+  const native = {
+    kind: 'minato',
+    open: ({ directory }) => startRecordDatabase(records, directory),
+    replace: async (tables) => records.replace(tables),
+    load: async () => records.load(),
+  }
+  let engine = await open(sqlite)
+  try {
+    engine.service.extend('notes', { id: 'unsigned', text: 'string' }, { autoInc: true })
+    await engine.service.create('notes', { text: 'one' })
+    await engine.migrate(native)
+    await engine.close()
+    engine = await open(native)
+    await engine.service.set('notes', { id: 1 }, { text: 'two' })
+    await assert.rejects(engine.migrate({ ...native, load: async () => [] }), /不一致/)
+    assert.equal((await engine.service.create('notes', { text: 'three' })).id, 2)
+    await engine.migrate(sqlite)
+    await engine.close()
+    engine = await open(sqlite)
+    engine.service.extend('notes', { id: 'unsigned', text: 'string' }, { autoInc: true })
+    assert.deepEqual(await engine.service.get('notes', {}, { sort: { id: 'asc' } }), [
+      { id: 1, text: 'two' }, { id: 2, text: 'three' },
+    ])
+  } finally {
+    await engine.close()
   }
 })
