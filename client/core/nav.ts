@@ -1,3 +1,4 @@
+import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
 import { BrandMark } from './ui/brand-mark.ts'
@@ -39,12 +40,13 @@ const TABS: TabDef[] = [
   { id: 'appearance', label: '外观' },
   { id: 'about', label: '关于' },
   { id: 'logs', label: '日志' },
+  { id: 'database', label: '数据库' },
 ]
 
 // 内置标签页属于哪个模块：模块都没在跑就不显示这一页（语音识别 asr 已并入「语音」页）
 const TAB_MODS = { voice: ['voice'], stickers: ['stickers'], imagegen: ['imagegen'], video: ['video'], speakup: ['speakup', 'purpose'], pet: ['pet'], mood: ['mood', 'memory'], memory: ['memory', 'persona'], song: ['song'], autotelic: ['autotelic'] }
 
-const BUILTIN_PAGES = { browser: 'browser', chat: 'group', persona: 'character', llm: 'model', purpose: 'speakup', logger: 'logs', voice: 'voice', stickers: 'stickers', imagegen: 'imagegen', video: 'video', mood: 'mood', memory: 'memory', song: 'song', autotelic: 'autotelic', pet: 'pet' }
+const BUILTIN_PAGES = { browser: 'browser', chat: 'group', persona: 'character', llm: 'model', purpose: 'speakup', logger: 'logs', database: 'database', voice: 'voice', stickers: 'stickers', imagegen: 'imagegen', video: 'video', mood: 'mood', memory: 'memory', song: 'song', autotelic: 'autotelic', pet: 'pet' }
 export const pluginTab = id => BUILTIN_PAGES[id] || 'ext:' + id
 export function pluginSettingsTab(id, kind, state) {
   if (kind !== 'adapter' || state.connections?.some(account => account.instanceId === id)) return pluginTab(id)
@@ -96,7 +98,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const [query,setQuery]=useState(''),[folded,setFolded]=useState(readFolded)
   const [manual,setManual]=useState(null),[narrow,setNarrow]=useState(()=>window.matchMedia('(max-width:640px)').matches)
   const [editing,edit]=useState(false),[context,setContext]=useState(''),[notice,setNotice]=useState('')
-  const wide=Boolean(cur.page)||cur.id==='logs',collapsed=collapsedFor(wide,narrow,manual)
+  const wide=Boolean(cur.page)||(cur.id==='logs'||cur.id==='database'),collapsed=collapsedFor(wide,narrow,manual)
   const [openDrawer,setDrawer]=useState(false)
   useEffect(()=>{
     const media=window.matchMedia('(max-width:640px)')
@@ -121,7 +123,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const menu=useNavMenu({select,rename,add,remove,toast})
   const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
   const groups=['人格与聊天','插件','服务','平台','控制台']
-  const defaults:Record<string,string[]>={groups,workbench:['overview','group','page:/sandbox','page:/webqq','logs'].filter(id=>byId.has(id))}
+  const defaults:Record<string,string[]>={groups,workbench:['overview','group','page:/sandbox','page:/webqq','logs','database'].filter(id=>byId.has(id))}
   groups.forEach(g=>defaults[g]=[])
   for(const t of tabs){
     if(defaults.workbench.includes(t.id)||footer.includes(t.id))continue
@@ -155,7 +157,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
-  const workbenchIcons = { overview:'M3 3h8v9H3z M14 3h7v5h-7z M3 15h8v6H3z M14 11h7v10h-7z', group:chatIcon, logs:logIcon }
+  const workbenchIcons = { overview:'M3 3h8v9H3z M14 3h7v5h-7z M3 15h8v6H3z M14 11h7v10h-7z', group:chatIcon, logs:logIcon, database:databaseIcon }
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null

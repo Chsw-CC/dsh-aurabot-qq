@@ -2,6 +2,7 @@ import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
 import { schemeIds } from '../../src/core/config/appearance-css.ts'
+import { DatabasePage } from '../tabs/system/database.ts'
 import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
@@ -655,7 +656,7 @@ function AurabotPage() {
     id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
     label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
   })))
-  const tabs = TABS.filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
+  const tabs = TABS.filter(t => t.id !== 'database' || mods.some(m=>m.id==='database' && m.running)).filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
   const newAdapter = String(tab).startsWith('new-bot:') && mods.find(m => m.id === tab.slice(8) && m.kind === 'adapter')
   if (newAdapter) tabs.push({ id: tab, label: newAdapter.name, navGroup: 'adapters' })
@@ -678,7 +679,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
-    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, appearance: Appearance, about: About, backup: Backup,
+    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, pet: PetPanel, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, browser: Browser, security: Security, market: Market, modules: Modules, logs: Logs, database: DatabasePage, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
