@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -42,6 +42,12 @@ async function brain({ preset, text, images, callTool }) {
   if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at:10000001> 看这个<sticker:开心>'
   if (/^\[\d+\] [^\n]*本轮静音测试/m.test(text)) { const r = await callTool('set_chat_activity',{mode:'silent'}); return r?.message || '没有静音工具' }
+  if (text.includes('导入并发送参考图验收')) {
+    const copy = await callTool('import_workspace_file', {file:join(dataDir,'downloads','reference.png')})
+    if (!copy?.ok) return '导入失败'
+    const sent = await callTool('send_file', {file:copy.path,name:'reference.png'})
+    return sent?.ok ? '已发图' : '未能发图'
+  }
   if (text.includes('热重载探针')) { const r = await callTool('probe73', {}); return r ? '探针:' + r.message : '没有探针工具' }
   if (text.includes('慢工具测试')) { const r = await callTool('slow74', {}); return r ? '慢工具好了' : '没有慢工具' }
   if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
@@ -1463,4 +1469,24 @@ test('大 JSON 接口按 Accept-Encoding 压缩', async () => {
   assert.equal(j.ok, true)
   assert.ok(j.config, '解压后还是完整的 state')
   assert.equal('history' in j.mood, false, '心情历史已移出 /state')
+})
+
+test('管理员可以导入外部下载的参考图，然后把工作区副本发到私聊', async t => {
+  const downloads = join(dataDir,'downloads')
+  mkdirSync(downloads,{recursive:true})
+  const source = join(downloads,'reference.png')
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/6isAAAAASUVORK5CYII=','base64')
+  writeFileSync(source,bytes)
+  const previous = api.getConfig().files
+  await fake.call('/save',{files:{...previous,dirs:[downloads]}})
+  t.after(() => fake.call('/save',{files:previous}))
+  const before = sentTo('private',OWNER).length
+  mock.push(priv(OWNER,text('导入并发送参考图验收。')))
+  const turn = await until(() => fake.turns.find(t => t.toolCalls.some(c=>c.name==='import_workspace_file')),20000)
+  const copied = turn.toolCalls.find(c=>c.name==='import_workspace_file').result
+  assert.ok(copied.ok,copied.message)
+  assert.ok(copied.path.startsWith(join(dataDir,'ws')+sep))
+  assert.deepEqual(readFileSync(source),readFileSync(copied.path))
+  assert.equal(turn.toolCalls.find(c=>c.name==='send_file')?.result.ok,true)
+  assert.ok(sentTo('private',OWNER).slice(before).some(c=>c.params.message.some(s=>s.type==='image')))
 })
