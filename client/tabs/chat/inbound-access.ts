@@ -73,6 +73,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   return h('div', { className: 'ab-grid' },
     h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '黑名单优先。此开关控制面板规则，主人通过聊天设置的封禁即时生效，移除对应规则即可解除。' : '沙盒的所有会话均在白名单内。其他机器人需先私聊验证码绑定主人，再按名单接收消息。',
       right: blacklist && h(Switch, { title: '启用' + title, on: inherited || enabled(platform === '*' ? settings : local), disabled: inherited, onChange: setLimit }) },
+      !blacklist && h('p', { className: 'ab-desc' }, '绑定主人后，直接跟机器人私聊说你要把哪个群加到白名单里，机器人就会帮你加好。这里不需要手动编辑，除非你要精确添加或者是添加多个群。'),
       blacklist && h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
         h('option', { value: '*' }, '所有平台'), platforms.map(p => h('option', { key: p, value: p }, p === 'sandbox' ? '沙盒' : p))))),
     !blacklist && h(Card, { title: '允许机器人的所有会话', desc: '允许该机器人接收所有群、频道和私聊。启用的黑名单仍然优先。' },

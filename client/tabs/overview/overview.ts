@@ -1,15 +1,13 @@
 import { BrandMark } from '../../core/ui/brand-mark.ts'
 import { ownerChoices } from '../../core/ui/bot-account.ts'
 import { CommandList } from '../chat/access.ts'
-import { internalFeatures } from '../../core/nav.ts'
-import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
-import { pluginSettingsTab, pluginEnabled } from '../../core/nav.ts'
+import { pluginSettingsTab } from '../../core/nav.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { ScriptTakeover, scriptSlots, useLocalScripts } from '../../core/ui/script-takeover.ts'
 import { LogLine } from '../../core/log.ts'
-import { Btn, Card, Empty, Select, Switch, cx, h } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Select, cx, h } from '../../core/ui/ui.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
 
@@ -125,13 +123,10 @@ function Overview({ st, toast, go, openGuide }) {
 const manageTabs = [
   { id: 'commands', label: '聊天命令' },
   { id: 'tools', label: 'AI 工具' },
-  { id: 'plugins', label: '全部插件' },
 ]
 
 function Manage(props) {
   const [view, setView] = useState('commands')
-  const [filter, setFilter] = useState('all')
-  const [query, setQuery] = useState('')
   function onTabKey(event, index) {
     const count = manageTabs.length
     const keys = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count, Home: 0, End: count - 1 }
@@ -150,8 +145,7 @@ function Manage(props) {
       }, label)))),
     h('div', { id: 'ab-manage-panel', role: 'tabpanel', 'aria-labelledby': 'ab-manage-' + view },
       view === 'commands' ? h(CommandList, { st: props.st, go: props.go })
-        : view === 'tools' ? h(ManageTools, { mods: props.st.modules || [], go: props.go, st: props.st })
-        : h(ManagePlugins, { ...props, filter, setFilter, query, setQuery })))
+        : h(ManageTools, { mods: props.st.modules || [], go: props.go, st: props.st })))
 }
 
 function ManageTools({ mods, st, go }) {
@@ -159,14 +153,15 @@ function ManageTools({ mods, st, go }) {
   useEffect(() => {
     let active = true
     get('/modules/tool-catalog').then(result => { if (active) setData(result) })
+      .catch(() => { if (active) setData({ ok: false, message: '工具列表读取失败，请重新打开此标签页。' }) })
     return () => { active = false }
   }, [mods])
   return h(Card, { title: 'AI 工具' }, !data ? h('p', { role: 'status' }, '正在读取工具…')
     : data.ok === false ? h('p', { role: 'alert' }, data.message)
     : !data.tools?.length ? h('p', { className: 'ab-muted' }, '当前没有插件向 AI 提供工具。')
     : data.tools.map(tool => h('details', { className: 'ab-tool-entry', key: tool.instance + '/' + tool.name },
-      h('summary', null, h('strong', null, tool.name), h('span', { className: 'ab-muted' }, tool.plugin)),
-      h('p', null, tool.description || '此工具将在匹配会话中提供详细定义。'),
+      h('summary', null, h('strong', null, tool.name), h('span', { className: 'ab-tool-description' }, tool.description || '此工具将在匹配会话中提供详细定义。')),
+      h('small', { className: 'ab-muted' }, '所属插件 · ' + tool.plugin),
       h(ToolParameters, { title: '输入参数', schema: tool.input }), h(ToolParameters, { title: '输出参数', schema: tool.output }),
       h(Btn, { small: true, onClick: () => go(tool.instance.includes('@') ? 'ext:' + tool.instance : pluginSettingsTab(tool.moduleId, mods.find(m => m.id === tool.moduleId)?.kind, st)) }, '打开插件设置'))))
 }
@@ -180,105 +175,6 @@ function ToolParameters({ title, schema }) {
       : h('p', null, schema.type === 'object' ? schema.additionalProperties === false ? '无参数' : '对象，字段随结果而定' : schema.type || '任意类型'),
     schema && h('details', null, h('summary', null, '查看完整结构'), h('pre', null, JSON.stringify(schema, null, 2))))
 
-}
-
-function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePlugin, filter, setFilter, query, setQuery }) {
-  const mods = st.modules || []
-  const scripts = useLocalScripts(true, st.config.local)
-  const [pending, setPending] = useState({})
-  const setEnabled = async (id, on, from, needsAttention) => {
-    setPending(p => ({ ...p, [id]: { on, from, needsAttention } }))
-    try {
-      const result = await changePlugin(mods.find(m => m.id === id), on)
-      const updated = result?.modules?.find(m => m.id === id)
-      if (updated?.error) toast(updated.error, 'err')
-    } catch (error) { toast(error.message, 'err') }
-    finally { setPending(p => { const next = { ...p }; delete next[id]; return next }) }
-  }
-  const uninstall = async mod => {
-    const builtin = mod.builtin && !mod.hasUser
-    const purge = await confirmRemoval(mod.name, builtin ? '可从模块市场重新安装。清理仅作用于插件专属数据目录与配置。' : '插件源码将归档到 modules/.trash。')
-    if (purge === null) return
-    try {
-      const path = builtin ? '/modules/builtins/install-state' : mod.community ? '/modules/community/remove' : '/modules/remove'
-      const result = await post(path,
-        { id: mod.id, installed: false, purge })
-      if (result.ok) onModuleChange({ ...result, modules: result.modules || result.list })
-      toast(result.message, result.ok ? 'ok' : 'err')
-    } catch (error) { toast(error.message, 'err') }
-  }
-  const removeAccount = async account => {
-    const label = account.nickname || account.selfId || account.instanceId
-    if (!await confirmAction('断开「' + label + '」并删除该实例配置？')) return
-    try {
-      const result = await post('/panel/connect/remove', { instance: account.instanceId })
-      if (!result.ok) throw new Error(result.message || '删除失败')
-      await reloadAccounts()
-      toast('机器人实例已删除', 'ok')
-    } catch (error) { toast(error.message, 'err') }
-  }
-  const rows = mods.filter(mod => !internalFeatures.has(mod.id)).flatMap(mod => {
-    if (mod.kind === 'adapter') {
-      const accounts = (st.connections || []).filter(account => account.instanceId.split('@')[0] === mod.id)
-      const instances = new Map<string, (typeof accounts)[number]>()
-      for (const account of accounts) {
-        if (account.configured === false) continue
-        if (!instances.has(account.instanceId) || account.status === 'online') instances.set(account.instanceId, account)
-      }
-      return [...instances.values()].map(account => {
-        const enabled = account.stage !== 'disabled' && account.reason !== '已停用'
-        const online = enabled && account.status === 'online'
-        const kind = online ? 'ok' : enabled ? 'blocked' : 'off'
-        const label = account.nickname || account.selfId || ''
-        return { mod: { ...mod, name: label ? mod.name + ' · ' + label : mod.name, description: account.instanceId },
-          account, enabled, kind, badge: [online ? 'ok' : enabled ? 'warn' : '', online ? '已连接' : enabled ? account.reason || '等待连接' : '已停用'],
-          wait: null, script: null, needsAttention: kind === 'blocked' }
-      })
-    }
-    const enabled = pluginEnabled(mod)
-    const wait = pending[mod.id]
-    const kind = wait?.from || (!enabled ? 'off' : mod.error || !mod.running ? 'blocked' : 'ok')
-    const script = scripts.find(s => s.slot === scriptSlots[mod.id])
-    const badge = wait ? ['warn', wait.on ? '启用中…' : '停用中…'] : { ok: ['ok','运行中'], off: ['','已停用'], blocked: ['warn','待处理'] }[kind]
-    if (!wait && kind === 'ok' && mod.serviceState && mod.serviceState !== 'ready') {
-      badge[0] = 'warn'
-      badge[1] = mod.serviceState === 'testing' ? '正在检测服务' : mod.serviceState === 'failed' ? '服务测试失败' : '服务待验证'
-    }
-    return [{ mod, account: null, enabled, script, kind, badge, wait, needsAttention: wait?.needsAttention ?? (badge[0] === 'warn') }]
-  })
-  const groups = [
-    { id: 'all', label: '全部', items: rows },
-    { id: 'on', label: '已启用', items: rows.filter(row => row.enabled) },
-    { id: 'attention', label: '需关注', items: rows.filter(row => row.needsAttention) },
-    { id: 'off', label: '已停用', items: rows.filter(row => !row.enabled) },
-  ]
-  const needle = query.trim().toLowerCase()
-  const visible = groups.find(group => group.id === filter).items.filter(({ mod }) =>
-    !needle || [mod.name, mod.id, mod.description].some(value => value?.toLowerCase().includes(needle)))
-  return h('section', { className: 'ab-manager', 'aria-label': '插件管理' },
-    h('div', { className: 'ab-manager-bar' },
-      h('div', { className: 'ab-manager-filters', role: 'group', 'aria-label': '按状态筛选' }, groups.map(group =>
-        h('button', { key: group.id, type: 'button', 'aria-pressed': filter === group.id, onClick: () => setFilter(group.id) },
-          group.label, h('small', null, group.items.length)))),
-      h('input', { type: 'search', className: 'ab-input', 'aria-label': '搜索插件', placeholder: '搜索插件…', value: query, onChange: e => setQuery(e.target.value) })),
-    h('div', { className: 'ab-manager-heading', 'aria-hidden': true },
-      h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '操作')),
-    h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, account, enabled, kind, script, badge, wait, needsAttention }) =>
-      h('li', { key: account?.instanceId || mod.id, className: 'ab-manager-row', 'data-attention':needsAttention||undefined },
-        h('button', { type: 'button', className: 'ab-manager-name', title: '打开' + mod.name + '设置',
-          onClick: () => go(account ? 'ext:' + account.instanceId : pluginSettingsTab(mod.id, mod.kind, st)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
-        h('div', { className: 'ab-manager-description' }, mod.description && h('p', null, mod.description),
-          h(ScriptTakeover, { script }), mod.error && h('p', { className: 'ab-manager-error' }, mod.error),
-          kind === 'blocked' && h(Btn, { small: true, onClick: () => go('logs') }, '查看日志')),
-        h('span', { className: 'ab-manager-status', role: 'status' },
-          h('i', { className: wait ? 'ab-spin' : cx('ab-dot', badge[0]), 'aria-hidden': true }), badge[1]),
-        h('div', { className: 'ab-manager-actions' }, account ? h(Btn, { small: true, onClick: () => removeAccount(account) }, '删除实例') : h(Switch, { on: wait ? wait.on : enabled, disabled: Boolean(wait), onChange: v => setEnabled(mod.id, v, kind, needsAttention),
-          title: (enabled ? '停用' : '启用') + mod.name }),
-          !account && (mod.hasUser || mod.builtin) && h('details', { className: 'ab-manager-more', onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false } },
-            h('summary', { 'aria-label': mod.name + '的更多操作' }, '•••'),
-            h('button', { type: 'button', className: 'ab-manager-uninstall',
-            disabled: Boolean(wait), onClick: () => uninstall(mod), 'aria-label': '卸载' + mod.name }, '卸载')))))),
-    !visible.length && h('p', { className: 'ab-manager-empty', role: 'status' }, needle ? '没有匹配的插件' : '此状态下暂无插件'))
 }
 
 /** 「关于」页：三张通栏大卡（这是谁 / 加入我们 / 核心开发者），贡献者与许可默认折叠。
