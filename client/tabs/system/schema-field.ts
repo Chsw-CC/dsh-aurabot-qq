@@ -1,5 +1,5 @@
 import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
-import { RegexTools } from './regex-tools.ts'
+import { RegexTools } from '../../../packages/modules/outbound-filter/web/client.ts'
 import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch, h } from '../../core/ui/ui.ts'
 
