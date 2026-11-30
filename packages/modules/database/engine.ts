@@ -60,19 +60,20 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
     }
     _update(sel: any, keys: string[], fields: string[], update: any, row: any) {
       if (!Object.hasOwn(identities, sel.table)) return super._update(sel, keys, fields, update, row)
-      if (fields.some(k => Object.hasOwn(identityFields, k) && k !== 'nickname' && k !== 'auth')) {
-        throw Error('账号主键与平台信息由适配器维护')
+      if (fields.some(k => Object.hasOwn(identityFields, k) && !['name', 'nickname', 'auth'].includes(k))) {
+        throw Error('账号主键与最近活动时间由适配器维护')
       }
       executeUpdate(row, update, sel.ref)
       const key = row as SubjectKey
       const values = primary.map(k => row[k])
       if (fields.includes('auth')) directory.validateLevel(key, row.auth)
       if (fields.includes('nickname') && (typeof row.nickname !== 'string' || row.nickname.length > 128)) throw Error('昵称最长 128 字')
-      const builtin = fields.filter(k => k === 'auth' || k === 'nickname')
+      if (fields.includes('name') && (typeof row.name !== 'string' || row.name.length > 256)) throw Error('平台名称最长 256 字')
+      const builtin = fields.filter(k => ['name', 'nickname', 'auth'].includes(k))
       if (builtin.length) {
-        const columns = builtin.map(k => (k === 'auth' ? 'level' : 'nickname') + '=?')
+        const columns = builtin.map(k => (k === 'auth' ? 'level' : k) + '=?')
         this.db.prepare('UPDATE directory.' + identities[sel.table] + ' SET ' + columns.join(',') +
-          ' WHERE ' + primary.map(k => k + '=?').join(' AND ')).run(...builtin.map(k => k === 'nickname' ? row.nickname.trim() : row.auth >= 4 && key.kind === 'user' ? null : row.auth), ...values)
+          ' WHERE ' + primary.map(k => k + '=?').join(' AND ')).run(...builtin.map(k => k !== 'auth' ? row[k].trim() : row.auth >= 4 && key.kind === 'user' ? null : row.auth), ...values)
       }
       const extra = fields.filter(k => !Object.hasOwn(identityFields, k))
       if (!extra.length) return

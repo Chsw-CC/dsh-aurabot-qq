@@ -695,12 +695,17 @@ ${appearanceCss}
 .ab-db-toolbar :is(.ab-input,.ab-sel-btn,.ab-btn){min-height:36px;box-sizing:border-box}
 .ab-root .ab-db-toolbar :is(input,.ab-sel-btn)[data-empty]{background-image:none}
 .ab-db-table{overflow-x:auto;max-width:100%;border:1px solid var(--ab-hair);border-radius:10px}
-.ab-db-table .ab-table{margin:0;width:100%}
+.ab-db-workspace>*,.ab-db-accounts>*{min-width:0}
+.ab-db-table .ab-table{margin:0;width:100%;table-layout:fixed}
+.ab-db-table td{height:2.5rem;overflow:hidden;text-overflow:ellipsis;box-sizing:border-box}
+.ab-db-table .ab-db-cell,.ab-db-table .ab-db-cell-input{display:block;width:100%;min-width:0;height:2rem;box-sizing:border-box;font:inherit;color:inherit;text-align:start;padding:2px 5px;border:1px solid transparent;border-radius:4px;background:transparent}
+.ab-db-table .ab-db-cell{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}
+.ab-db-table .ab-db-cell:hover{background:var(--ab-foam)}
+.ab-db-table .ab-db-cell-input{border-color:var(--ab-deep);background:var(--ab-card)}
 .ab-db-table th{background:var(--ab-card-2);white-space:nowrap}
 .ab-db-table td{white-space:nowrap}
 .ab-db-table td>.ab-btn{padding:4px 8px}
-.ab-db-editor,.ab-db-pager{display:flex;align-items:center;gap:8px}
-.ab-db-editor>.ab-input{width:12rem}.ab-db-editor>.ab-sel{min-width:10rem}
+.ab-db-pager{display:flex;align-items:center;gap:8px}
 .ab-db-pager{margin-top:12px;justify-content:flex-end;font-variant-numeric:tabular-nums}
 @container ab-content (max-width:540px){
   .ab-db-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto}
