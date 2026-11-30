@@ -1,5 +1,5 @@
 {
-  "name": "mood",
+  "name": "@aurabot-plugin/mood",
   "version": "1.0.0",
   "private": true,
   "type": "module",
