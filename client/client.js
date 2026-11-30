@@ -6707,7 +6707,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
      *  - 可见区 2~3 个高频组（一律纯行式：Row 直接纵向排列，label 左、控件右；
      *    曾包在 ab-grp-row 网格里，但那套样式会把 Row 改写成竖排窄卡，已废弃）
      *  - 其余收进「更多设置（N 项）」折叠卡（collapsible + defaultOpen=false + ab-fold-sub）
-     *  - 冻结键（speakUp.awakeFrom、awakeTo、allow、reminder 系列、idleMinutes、间隔、maxPerDay、nudge）一个不丢，仅调整呈现位置
+     *  - 冻结键（speakUp.awakeFrom、awakeTo、allow、enabled、reminder 系列、idleMinutes、间隔、maxPerDay、nudge）一个不丢，仅调整呈现位置
      */
     function SpeakUp({ st, draft, setDraft, toast }) {
       const f = useField(draft, setDraft)
@@ -6740,9 +6740,10 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           h(Row, { label: '白名单', hint: '每行一个 QQ 号；也可以在 QQ 里发 /speak add QQ 号。名单里的人要在私聊白名单里，才能回ta' }, f.list('speakUp.allow', { placeholder: '每行一个 QQ 号', numbers: true })),
         ),
 
-        // ===== 可见区 ③ 小闹钟与追问（3 项）=====
+        // ===== 可见区 ③ 小闹钟与追问（4 项）=====
         h(Card, { title: '小闹钟与追问',
           desc: '她自己在对话里定的一次性提醒；到点会触发主动搭话，让她按当时说好的内容来找你。过期或触发成功后会自动消失。' },
+          h(Row, { label: '追问总闸（旧主动搭话开关）', hint: '关掉后ta不再「追问」，定时主动搭话不受影响。此键原本由旧「主动搭话」开关控制，那个模块并入目的引擎后保留兼容' }, f.sw('speakUp.enabled')),
           h(Row, { label: '她的小闹钟', hint: '开着她可以在和你的私聊里自己定时间，到点由目的引擎的系统提醒叫醒她' }, f.sw('speakUp.reminderEnabled')),
           h(Row, { label: '追问', hint: 'ta问了你一句、你 15~40 分钟没回，偶尔轻轻追一句（「人呢」之类），每句最多追一次' }, f.sw('ext.purpose.nudge', { on: draft.ext?.purpose?.nudge ?? draft.speakUp?.nudge ?? true })),
           h(Row, { label: '最多保留', hint: '未过期、未关闭的提醒；最多 10 条' }, f.num('speakUp.reminderLimit', { min: 1, max: 10 }), h('span', { className: 'ab-muted' }, '条')),
@@ -7049,7 +7050,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       }
       return h(Card, { title: '目的引擎', desc: 'ta会从聊天和记忆里找想跟你说的事，再按上面设定的时间和频率来找你。' },
         !p.available ? h('div', { className: 'ab-note' }, '目的引擎模块没在跑。到「已安装」页页看看模块状态。') : null,
-        h(Row, { label: '启用目的引擎', hint: '默认关闭。启用后按上面设定的节奏主动搭话。' },
+        h(Row, { label: '启用目的引擎', hint: '默认开（主动搭话已并入目的引擎）。按上面设定的节奏来找你；关闭后暂停主动搭话。' },
           h(Switch, { on: p.enabled, disabled: !p.available, onChange: save({ enabled: !p.enabled, __k: 'enabled' }) })),
         p.enabled ? h('div', { className: 'ab-flex', style: { gap: 8, flexWrap: 'wrap', margin: '4px 0 10px' } },
           chain.map(([l, n]) => h('div', { key: l, className: 'ab-card', style: { flex: '1 1 90px', padding: '8px 10px' } },
