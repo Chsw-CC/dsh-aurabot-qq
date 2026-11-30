@@ -36,6 +36,13 @@ test('读取插件默认配置不落盘，保存接受后续编辑并保留其�
   assert.equal(cfg.ext.voice.obsolete, undefined)
   assert.equal(cfg.ext.other.token, 'fixture')
   assert.equal(cfg._resetModules, undefined)
+  assert.equal(defaults.preview.changed,true)
+  const tree = (await fake.call('/panel/settings-tree')).json()
+  assert.equal(tree.plugins.voice.sections.voice.autoChance,0.18)
+  assert.equal(tree.global.voice,undefined)
+  assert.equal(JSON.stringify(tree).includes('fixture'),false)
+  assert.equal((await fake.call('/save',{_resetModules:['voice']})).json().ok,true)
+  for(let i=0;i<2;i++) assert.equal((await fake.call('/modules/default-settings',{id:'voice'})).json().preview.changed,false)
 })
 
 test('启用只提交插件开关，配置与并发编辑保持为草稿', async () => {

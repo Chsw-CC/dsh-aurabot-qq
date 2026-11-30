@@ -1,3 +1,5 @@
+import { settingsEqual } from '../core/ui/settings-equal.ts'
+import { paletteCss } from '../../src/core/config/appearance-css.ts'
 import { describeChanges } from '../core/ui/change-summary.ts'
 import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
@@ -374,7 +376,7 @@ function AurabotPage() {
 
   // 未保存标记对的是「草稿基线」（/panel/config 快照），不再是 /state 的配置——
   // pulse 和 /save 返回的配置只更新展示，不回灌草稿，也不做基线。
-  const dirty = useMemo(() => Boolean(draft && draftBaseRef.current) && JSON.stringify(draft) !== JSON.stringify(draftBaseRef.current), [draft])
+  const dirty = useMemo(() => Boolean(draft && draftBaseRef.current) && !settingsEqual(draft,draftBaseRef.current), [draft])
   dirtyRef.current = dirty
   const setD = (d) => setDraft(d)
   const discardDraft = () => {
@@ -388,7 +390,7 @@ function AurabotPage() {
     // 基线来自 /panel/config 快照；只提交本次编辑过的顶层字段，没变的键不回传
     //（整表字段照旧整键发送，mergeFromPanel 语义不变）。
     const baseline = draftBaseRef.current || st.config
-    const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b)
+    const changed = (a, b) => !settingsEqual(a,b)
     const expected: any = {}
     const body: any = {}
     for (const k of Object.keys(rest)) {
@@ -526,7 +528,8 @@ function AurabotPage() {
     const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
     const shellTabs = TABS
     const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
-    return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark), 'data-accent': appearance.accent },
+    return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark,boot?.themes), 'data-accent': appearance.accent },
+      boot?.themes && h('style',null,Object.entries(boot.themes).map(paletteCss).join('\n')),
       h(PanelLayout, { navigation: h(NavBar, { tabs: shellTabs, cur: shellCur, go, mark: () => null }) },
         h('div', { className: 'ab-hero' },
           h('div', { className: 'ab-avatar', style: { display: 'grid', placeItems: 'center', fontSize: 34 } }, '🐋'),
@@ -619,7 +622,7 @@ function AurabotPage() {
       return result
     } finally { setTransition(null); savingRef.current = false }
   }
-  const props = { st, boot, probeService, changePlugin, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
+  const props = { st, boot, extraThemes: boot?.themes || {}, probeService, changePlugin, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
   const mods = st.modules || []
   // 哪些模块的界面已经有内置页：标签页自己的 id，或者在 TAB_MODS 里给某个内置页供内容的模块
@@ -707,14 +710,15 @@ function AurabotPage() {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
     const base = draftBaseRef.current || cfg
-    if (id.startsWith('ext:')) { const k = id.slice(4).split('@')[0]; return JSON.stringify((draft.ext || {})[k]) !== JSON.stringify((base.ext || {})[k]) }
+    if (id.startsWith('ext:')) { const k = id.slice(4).split('@')[0]; return !settingsEqual(draft.ext?.[k],base.ext?.[k]) }
     // 「聊天」页的旁听名单存于 memory，也需要显示未保存标记。
     if (id === 'group' && (JSON.stringify(draft.memory?.passiveGroups) !== JSON.stringify(base.memory?.passiveGroups) || JSON.stringify(draft.allow?.groups) !== JSON.stringify(base.allow?.groups))) return true
     // 「生图」页也管着 dsh-image 模块的设置。
     if (id === 'imagegen' && JSON.stringify((draft.ext || {})['dsh-image']) !== JSON.stringify((base.ext || {})['dsh-image'])) return true
-    return (TAB_KEYS[id] || []).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(base[k]))
+    return (TAB_KEYS[id] || []).some((k) => !settingsEqual(draft[k],base[k]))
   }
-  return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark), 'data-accent': appearance.accent },
+  return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark,boot?.themes), 'data-accent': appearance.accent },
+      boot?.themes && h('style',null,Object.entries(boot.themes).map(paletteCss).join('\n')),
     (guide === 'open' || (guide === 'auto' && !cfg.setupGuideDismissed)) && h(WelcomeGuide, { st, go, toast, reloadAccounts, close: closeGuide }),
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
@@ -780,7 +784,7 @@ function AurabotPage() {
         startingAdapter && startingAdapter === pageMod?.id && h('p',{className:'ab-note',role:'status'},'正在启用适配器，等待连接…'),
         pageConnection && startingAdapter !== pageMod?.id && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : pageConnection.status === 'online' ? ' ab-service-ready' : ' warn') },
           pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : ((pageConnection.status === 'disabled' || pageConnection.reason === '已停用') ? '正在启用适配器，等待连接…' : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
-        !curTab.page && !disabledPage && pageMod?.serviceState &&
+        !curTab.page && curTab.id !== 'database' && !disabledPage && pageMod?.serviceState &&
           h('p', { className: cx('ab-note', contributions?.serviceState === 'ready' ? 'ab-service-ready' : contributions?.serviceState === 'testing' ? '' : 'warn'), role: 'status' },
             contributions?.serviceState === 'testing' ? '◌ 插件已启用，正在检测服务…' : contributions?.serviceState === 'ready' ? '✓ 插件已启用，服务已经就绪。' : contributions?.serviceState === 'failed' ? '△ 插件已启用，但服务未就绪。服务测试失败。' : '△ 插件已启用，但服务未就绪。服务待验证。'),
         !curTab.page && startingAdapter !== pageMod?.id && disabledPage && h('p', { className: 'ab-note ab-service-off', role: 'status' }, '插件已停用。配置可以先保存，启用后生效。'),

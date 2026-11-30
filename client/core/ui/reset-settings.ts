@@ -69,10 +69,16 @@ export function PluginControls({ mod, instance, probeService, st, setDraft, toas
       const result = await post('/modules/default-settings', { id: mod.id })
       if (!result.ok) throw Error(result.message)
       setDraft(current => {
-        const own = current.ext?.[mod.id] || {}
-        const settings = { ...result.settings, ...(own.instances && { instances: own.instances }) }
-        return { ...current, ...result.sections, ext: { ...current.ext, [mod.id]: settings },
-          _resetModules: [...new Set([...(current._resetModules || []), mod.id])] }
+        const { changed, settings, sections } = result.preview
+        const next = { ...current, ...sections, ext: { ...current.ext } }
+        if (settings === undefined) delete next.ext[mod.id]
+        else next.ext[mod.id] = { ...settings, ...(current.ext?.[mod.id]?.instances && { instances: current.ext[mod.id].instances }) }
+        const pending = new Set(current._resetModules || [])
+        if (changed) pending.add(mod.id)
+        else pending.delete(mod.id)
+        if (pending.size) next._resetModules = [...pending]
+        else delete next._resetModules
+        return next
       })
     } catch (error) { toast(error.message, 'err') }
     finally { setBusy(false) }

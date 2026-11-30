@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
-import { moduleDefaults } from './module-defaults.ts'
+import { moduleDefaults, resetPreview, settingsTree } from './module-defaults.ts'
 import { withSessionOwner } from '../../../../src/core/llm/session-turn.ts'
 import { isOwnerOf, ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
 import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
@@ -135,10 +135,11 @@ export function registerModuleRoutes({
       ],
     }
   })
+  route('/panel/settings-tree', () => ({ ok: true, ...settingsTree(getConfig(), mods.status(), mods.fields) }))
   route('/modules/default-settings', async req => {
     const { id } = await readBody(req)
     const mod = mods.status().find(m => m.id === id)
-    return mod ? { ok: true, ...moduleDefaults(mod, getConfig()) } : { ok: false, message: '找不到这个插件' }
+    return mod ? { ok: true, ...moduleDefaults(mod, getConfig()), preview: resetPreview(mod, getConfig(), mods.fields) } : { ok: false, message: '找不到这个插件' }
   })
   route('/modules/reload', async (req) => {
     const id = String((await readBody(req)).id || '')

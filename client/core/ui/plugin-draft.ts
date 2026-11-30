@@ -1,6 +1,6 @@
 import { sectionsByPlugin } from '../../../src/core/config/plugin-sections.ts'
 
-const same = (left, right) => JSON.stringify(left) === JSON.stringify(right)
+import { settingsEqual as same } from './settings-equal.ts'
 
 export function pluginChange(mod, enabled, baseline, draft) {
   const id = mod.id
