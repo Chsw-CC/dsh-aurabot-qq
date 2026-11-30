@@ -1,3 +1,4 @@
+import { themeParts, validStyles, type ThemeStyles } from './plugin-themes.ts'
 import { themes, tokens } from './themes.ts'
 
 export const followsMode = (scheme: string) => scheme === 'default' || scheme === 'mono'
@@ -7,11 +8,16 @@ export function themeKey(scheme: string, dark: boolean) {
   return followsMode(id) ? id + (dark ? '-dark' : '-light') : id
 }
 const cssName = (key: string) => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
-export function paletteCss([id, theme]: [string, { colors: string; mode: string }]) {
+export function paletteCss([id, theme]: [string, { colors: string; mode: string; styles?: ThemeStyles }]) {
   const values = theme.colors.split(' ')
   const vars = tokens.split(' ').map((key,i) => '--' + cssName(key) + ':' + values[i])
   const dark = theme.mode === 'dark'
-  return `[data-scheme="${id}"]{${vars.join(';')};color-scheme:${theme.mode};--hair:color-mix(in srgb,var(--ink) ${dark?7:8}%,transparent);--hair2:color-mix(in srgb,var(--ink) ${dark?13:14}%,transparent);--switch-on:var(${dark?'--acc-fill':'--ink'})}`
+  const rules = theme.styles && validStyles(theme.styles) ? Object.entries(theme.styles).map(([part, props]) => {
+    const selector = themeParts[part as keyof typeof themeParts]
+    const decor = selector.endsWith('::after') ? 'content:"";display:block;pointer-events:none;flex:none;' : ''
+    return `.ab-root[data-scheme="${id}"] ${selector}{${decor}${Object.entries(props).map(([k,v]) => k + ':' + v).join(';')}}`
+  }).join('\n') : ''
+  return `[data-scheme="${id}"]{${vars.join(';')};color-scheme:${theme.mode};--hair:color-mix(in srgb,var(--ink) ${dark?7:8}%,transparent);--hair2:color-mix(in srgb,var(--ink) ${dark?13:14}%,transparent);--switch-on:var(${dark?'--acc-fill':'--ink'})}` + rules
 }
 export const appearanceCss = Object.entries(themes).map(paletteCss).join('\n') + `
 [data-scheme]{--acc-soft:color-mix(in srgb,var(--acc) 16%,transparent)}
