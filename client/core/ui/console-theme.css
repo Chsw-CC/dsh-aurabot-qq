@@ -250,10 +250,6 @@
 .ab-root .ab-chat-settings .ab-grp-row>.ab-row>.ab-label{flex:1.4;min-width:0;padding-top:0}
 .ab-root .ab-chat-settings .ab-row .ab-label small{max-width:none}
 .ab-root .ab-chat-settings .ab-grp-row>.ab-row>.ab-ctl{width:auto;flex:1;justify-content:flex-end}
-.ab-quiet-period{display:grid;width:min(100%,260px);gap:6px}
-.ab-time-pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
-.ab-time-pair input.ab-input{width:100%;min-width:0;box-sizing:border-box}
-.ab-quiet-status{display:flex;justify-content:flex-end;align-items:center;gap:8px}
 .ab-account-status{white-space:nowrap;flex:none}
 .ab-root .ab-row:has(.ab-setting-actions){align-items:center}
 .ab-root .ab-row>.ab-ctl:has(.ab-setting-actions){justify-content:flex-end}

@@ -14,7 +14,8 @@ import { get, bustPanelGet, clone, copySecretFlags, maskSecretFields, post, shar
 import { getPath, ptrToDots, setPath, timeAgo } from '../core/ui/format.ts'
 import { pluginEnabled, pluginTab, pagePlugin, NAV_GROUPS, NavBar, TABS, TAB_MODS, TabBoundary, navGroupById, navGroupOf } from '../core/nav.ts'
 import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
-import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
+import { chatPages } from '../../packages/modules/chat/web/client.ts'
+import { Access, GlobalAccess } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
 import { adapterAccountName, adapterLabel, adapterSidebarLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
@@ -709,7 +710,7 @@ function AurabotPage() {
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, ...modelPages, voice: VoiceTab,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, ...chatPages, ...modelPages, voice: VoiceTab,
     ...stickerPages, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
