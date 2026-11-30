@@ -82,6 +82,9 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@minatojs/driver-sqlite": "5.0.3",
+    "cordis": "4.0.0-rc.3",
+    "minato": "4.0.1",
     "puppeteer-core": "^24.43.1",
     "puppeteer-finder": "^1.1.1",
     "undici": "^6.29.1"

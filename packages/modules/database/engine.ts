@@ -1,0 +1,208 @@
+import * as Cordis from 'cordis'
+import { Database, executeUpdate, type Tables } from 'minato'
+import SQLiteDriver from '@minatojs/driver-sqlite'
+import { pathToFileURL } from 'node:url'
+import type { SQLInputValue } from 'node:sqlite'
+import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/identity.ts'
+
+type Statement = [string, SQLInputValue[]]
+export interface DatabaseBackend {
+  path: string
+  restore?(run: (sql: string, params: SQLInputValue[]) => void): void
+  commit?(batch: Statement[], snapshot: () => Iterable<Statement>): void
+}
+
+const identities = { user: 'users', channel: 'channels' }
+const primary = ['platform', 'botId', 'kind', 'id']
+const identityFields = { platform: 'string', botId: 'string', kind: 'string', id: 'string',
+  name: 'string', nickname: 'string', auth: 'integer', seen: 'double' } as const
+const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"'
+
+/** Drivers share Minato's model, query builder and transaction semantics. A journal backend
+ * uses a transient query engine and persists only committed writes in its own format. */
+export async function startDatabase(backend: DatabaseBackend, identityPath: string, directory: IdentityDirectory) {
+  // Cordis rc.3 exposes Context at runtime, but its NodeNext declarations omit that export.
+  interface Fiber extends PromiseLike<unknown> { dispose(): Promise<void> }
+  const { Context } = Cordis as unknown as { Context: new () => {
+    plugin(plugin: unknown, config?: object): Fiber
+    database: Database
+  } }
+  const context = new Context()
+  let activeDriver: Adapter
+  class Adapter extends SQLiteDriver {
+    private batch: Statement[] | null = null
+    async start() {
+      await super.start()
+      activeDriver = this
+      backend.restore?.((sql, params) => this.db.prepare(sql).run(...params))
+      this.db.prepare('ATTACH DATABASE ? AS directory').run(identityPath)
+      this.db.function('effective_auth', (platform, botId, kind, id) => directory.level({ platform, botId, kind, id } as SubjectKey))
+    }
+    model(table: any) {
+      const name = typeof table === 'string' ? table.replace(/^_aurabot_profile_(user|channel)$/, '$1') : table
+      return super.model(name)
+    }
+    async prepare(table: string, drop?: string[]) {
+      if (!Object.hasOwn(identities, table)) return super.prepare(table, drop)
+      const backing = '_aurabot_profile_' + table
+      await super.prepare(backing, drop)
+      const extra = Object.keys(this.model(table).availableFields()).filter(k => !Object.hasOwn(identityFields, k))
+      const columns = extra.map(k => 'profile.' + identifier(k) + ' AS ' + identifier(k))
+      const join = primary.map(k => 'entry.' + k + '=profile.' + k).join(' AND ')
+      this.db.exec('DROP VIEW IF EXISTS temp.' + table)
+      this.db.exec('CREATE TEMP VIEW ' + table + ' AS SELECT entry.platform,entry.botId,entry.kind,entry.id,' +
+        'entry.name,entry.nickname,effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,entry.seen' +
+        (columns.length ? ',' + columns.join(',') : '') + ' FROM directory.' + identities[table] +
+        ' entry LEFT JOIN main.' + backing + ' profile ON ' + join)
+    }
+    _update(sel: any, keys: string[], fields: string[], update: any, row: any) {
+      if (!Object.hasOwn(identities, sel.table)) return super._update(sel, keys, fields, update, row)
+      if (fields.some(k => Object.hasOwn(identityFields, k) && k !== 'nickname' && k !== 'auth')) {
+        throw Error('账号主键与平台信息由适配器维护')
+      }
+      executeUpdate(row, update, sel.ref)
+      const key = row as SubjectKey
+      const values = primary.map(k => row[k])
+      if (fields.includes('auth')) directory.validateLevel(key, row.auth)
+      if (fields.includes('nickname') && (typeof row.nickname !== 'string' || row.nickname.length > 128)) throw Error('昵称最长 128 字')
+      const builtin = fields.filter(k => k === 'auth' || k === 'nickname')
+      if (builtin.length) {
+        const columns = builtin.map(k => (k === 'auth' ? 'level' : 'nickname') + '=?')
+        this.db.prepare('UPDATE directory.' + identities[sel.table] + ' SET ' + columns.join(',') +
+          ' WHERE ' + primary.map(k => k + '=?').join(' AND ')).run(...builtin.map(k => k === 'nickname' ? row.nickname.trim() : row.auth >= 4 && key.kind === 'user' ? null : row.auth), ...values)
+      }
+      const extra = fields.filter(k => !Object.hasOwn(identityFields, k))
+      if (!extra.length) return
+      const stored = this.sql.dump(row, sel.model)
+      const columns = [...primary, ...extra]
+      this._run('INSERT INTO _aurabot_profile_' + sel.table + ' (' + columns.map(identifier).join(',') +
+        ') VALUES (' + columns.map(() => '?').join(',') + ') ON CONFLICT DO UPDATE SET ' +
+        extra.map(k => identifier(k) + '=excluded.' + identifier(k)).join(','), columns.map(k => stored[k] ?? null))
+    }
+    async drop(table: string) {
+      if (Object.hasOwn(identities, table)) throw Error('平台身份由框架维护')
+      await super.drop(table)
+    }
+    async dropAll() {
+      for (const table of this.tables) if (!Object.hasOwn(identities, table)) await this.drop(table)
+    }
+    *_snapshot(): Generator<Statement> {
+      const objects = this.db.prepare("SELECT type,name,sql FROM main.sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all()
+      for (const object of objects) {
+        yield [String(object.sql), []]
+        if (object.type !== 'table') continue
+        const table = identifier(String(object.name))
+        const stmt = this.db.prepare('SELECT * FROM main.' + table)
+        stmt.setReadBigInts(true)
+        for (const row of stmt.iterate()) {
+          const values = Object.values(row)
+          yield ['INSERT INTO ' + table + ' VALUES (' + values.map(() => '?').join(',') + ')', values]
+        }
+      }
+      if (this.db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name='sqlite_sequence'").get()) {
+        yield ['DELETE FROM sqlite_sequence', []]
+        for (const row of this.db.prepare('SELECT name,seq FROM sqlite_sequence').all()) {
+          yield ['INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name,row.seq]]
+        }
+      }
+    }
+    _run(sql: string, params: SQLInputValue[] = [], after?: () => any) {
+      if (!backend.commit) return super._run(sql, params, after)
+      if (/^BEGIN\b/i.test(sql)) {
+        super._run(sql, params)
+        this.batch = []
+        return
+      }
+      if (/^ROLLBACK\b/i.test(sql)) {
+        this.batch = null
+        return super._run(sql, params)
+      }
+      if (/^COMMIT\b/i.test(sql)) {
+        try {
+          if (this.batch?.length) backend.commit(this.batch, () => this._snapshot())
+          return super._run(sql, params)
+        } catch (error) {
+          if (this.db.isTransaction) this.db.exec('ROLLBACK')
+          throw error
+        } finally { this.batch = null }
+      }
+      const statement: Statement = [sql, params]
+      if (this.batch) {
+        const result = super._run(sql, params, after)
+        this.batch.push(statement)
+        return result
+      }
+      this.db.exec('SAVEPOINT aurabot_write')
+      try {
+        const result = super._run(sql, params, after)
+        backend.commit([statement], () => this._snapshot())
+        this.db.exec('RELEASE aurabot_write')
+        return result
+      } catch (error) {
+        this.db.exec('ROLLBACK TO aurabot_write; RELEASE aurabot_write')
+        throw error
+      }
+    }
+    async _ensureSession() {
+      await this.transactionEnd
+    }
+    async withTransaction(run: () => Promise<void>) {
+      // The upstream driver resolves COMMIT inside a detached promise. Propagate a
+      // journal write failure to the original caller as well as rolling it back.
+      const previous = this.transactionEnd
+      let done: () => void
+      this.transactionEnd = new Promise<void>(resolve => { done = resolve })
+      await previous
+      try {
+        this._run('BEGIN TRANSACTION')
+        await run()
+        this._run('COMMIT')
+      } catch (error) {
+        if (this.db.isTransaction) this._run('ROLLBACK')
+        throw error
+      } finally { done() }
+    }
+    private transactionEnd = Promise.resolve()
+  }
+
+  const model = context.plugin(Database)
+  await model
+  const fiber = context.plugin(Adapter, { path: backend.path === ':memory:' ? backend.path : pathToFileURL(backend.path).href })
+  try {
+    await fiber
+    const service = context.database
+    if (!service) throw Error('数据库驱动启动失败')
+    for (const table of Object.keys(identities)) {
+      service.extend(table as keyof Tables, { ...identityFields } as never, { primary: [...primary] } as never)
+    }
+    // Adopt tables from the first SQLite workbench without deleting the old copy.
+    const sql = activeDriver.db
+    if (backend.path !== ':memory:' && sql.prepare("SELECT 1 FROM directory.sqlite_schema WHERE name='plugin_models'").get()) {
+      sql.exec('CREATE TABLE IF NOT EXISTS _aurabot_imports (name TEXT PRIMARY KEY)')
+      for (const old of sql.prepare('SELECT name,model FROM directory.plugin_models').all()) {
+        const name = String(old.name)
+        const model = JSON.parse(String(old.model))
+        service.extend(name as never,model.fields, {primary:model.primary} as never)
+        await service.prepared()
+        if (sql.prepare('SELECT 1 FROM _aurabot_imports WHERE name=?').get(name)) continue
+        await service.withTransaction(async tx => {
+          const rows = sql.prepare('SELECT * FROM directory.' + identifier('plugin.' + name)).all()
+          for (const row of rows) {
+            for (const key of Object.keys(row)) {
+              if (row[key] != null && model.fields[key] === 'json') row[key] = JSON.parse(String(row[key]))
+              if (row[key] != null && model.fields[key] === 'boolean') (row as any)[key] = Boolean(row[key])
+            }
+            await tx.upsert(name as never,[row] as never)
+          }
+        })
+        sql.prepare('INSERT INTO _aurabot_imports VALUES(?)').run(name)
+      }
+    }
+    await service.prepared()
+    return { service, driver: activeDriver as SQLiteDriver, close: async () => { await fiber.dispose(); await model.dispose() } }
+  } catch (error) {
+    await fiber.dispose()
+    await model.dispose()
+    throw error
+  }
+}

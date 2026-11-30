@@ -72,11 +72,17 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     if (value !== null && (!Number.isInteger(value) || value < 0 || value > 5)) throw new Error('权限等级范围是 0 至 5')
     if (owner(key) && value !== null && value !== level(key)) throw new Error('主人权限由接入配置管理')
   }
+  function validateLevel(key: SubjectKey, value: number) {
+    checkLevel(key, value)
+    if (!Number.isInteger(value) || (key.kind === 'user' && !owner(key) && ((!key.botId && value !== 0) || value >= 4))) {
+      throw Error('高权限账号需要私聊验证；跨实例规则仅用于封禁')
+    }
+  }
   return {
+    validateLevel,
     setLevel(key: SubjectKey, value: number) {
-      checkLevel(key, value)
+      validateLevel(key, value)
       if (owner(key)) return
-      if (!Number.isInteger(value) || (key.kind === 'user' && (!key.botId && value !== 0 || value >= 4 && !owner(key)))) throw Error('高权限账号需要私聊验证；跨实例规则仅用于封禁')
       const table = key.kind === 'user' ? store().users : store().channels
       table.grant.run(key.platform,key.botId,key.kind,key.id,value)
     },
