@@ -2,7 +2,9 @@
 
 import { readFileSync, statSync } from 'node:fs'
 import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
+import { isIP, type LookupFunction } from 'node:net'
+import { Agent } from 'undici'
+import { isLanFile, lanFileType } from './lan-file.ts'
 import { fileURLToPath } from 'node:url'
 
 /** 下载 / 取图的可调项。 */
@@ -123,6 +125,8 @@ export function isPrivateIp (ip: string | null | undefined): boolean {
 // ---------- SSRF 防护强度 ----------
 // 默认严格；setSsrpMode 保留给宿主/测试注入，未接面板时始终 strict。
 let modeGetter: () => string = () => 'strict'
+let fileDirectory = () => ''
+export function setLanFileDirectory(read: () => string) { fileDirectory = read }
 let downloadLimit = () => 50 * 1024 ** 2
 export function setDownloadLimit(read: () => number) { downloadLimit = read }
 export function setSsrpMode (fn: () => string): void { if (typeof fn === 'function') modeGetter = fn }
@@ -135,6 +139,22 @@ export function ssrfBlocked (ips: unknown, mode: 'strict' | 'loose' = currentSsr
   return mode === 'loose' ? list.every(isPrivateIp) : list.some(isPrivateIp)
 }
 
+// Recheck DNS at socket creation and give the connector only public addresses.
+function publicLookup(mode: 'strict' | 'loose'): LookupFunction {
+  return (host, options, done) => {
+    lookup(host, { all: true, verbatim: true }).then(rows => {
+      if (ssrfBlocked(rows.map(row => row.address), mode)) throw Error('不允许访问内网地址')
+      const usable = rows.filter(row => !isPrivateIp(row.address) && (!options.family || row.family === options.family))
+      if (!usable.length) throw Error('没有可用的公网地址')
+      if (options.all) done(null, usable)
+      else done(null, usable[0].address, usable[0].family)
+    }).catch(error => done(error, ''))
+  }
+}
+const publicAgents = {
+  strict: new Agent({ connect: { lookup: publicLookup('strict') } }),
+  loose: new Agent({ connect: { lookup: publicLookup('loose') } }),
+}
 export async function assertPublicUrl (url: string): Promise<void> {
   const u = new URL(url)
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('只允许 http / https')
@@ -154,10 +174,12 @@ export async function fetchGuarded (url: string, o: GuardedOptions = {}): Promis
   for (let hop = 0; hop <= 5; hop++) {
     await assertPublicUrl(current)
     const timeout = AbortSignal.timeout(o.timeoutMs ?? 20000)
-    const r = await fetchImpl(current, { signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout, redirect: 'manual' })
+    const request = { signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout, redirect: 'manual' as const, dispatcher: publicAgents[currentSsrpMode()] }
+    const r = await fetchImpl(current, request)
     if ([301, 302, 303, 307, 308].includes(r.status)) {
       const loc = r.headers.get('location')
       if (loc) {
+        await r.body?.cancel()
         current = new URL(loc, current).href
         continue
       }
@@ -226,8 +248,20 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
     return buf
   }
   if (/^https?:\/\//i.test(s)) {
-    const r = await fetchGuarded(s, o)
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const lan = currentSsrpMode() === 'loose' && isLanFile(new URL(s), fileDirectory())
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? 20000)
+    const r = lan ? await (o.fetchImpl || fetch)(s, {
+      redirect: 'error', credentials: 'omit', signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout,
+    }) : await fetchGuarded(s, o)
+    if (!r.ok) {
+      await r.body?.cancel()
+      throw new Error(`HTTP ${r.status}`)
+    }
+    const mime = r.headers.get('content-type')?.split(';')[0].trim().toLowerCase() || ''
+    if (lan && !/^(image\/|audio\/|video\/|application\/(octet-stream|pdf|zip|ogg)$)/.test(mime)) {
+      await r.body?.cancel()
+      throw new Error('内网文件下载仅接受可识别的文件类型')
+    }
     const len = Number(r.headers.get('content-length') || 0)
     if (len > maxBytes) {
       await r.body?.cancel().catch(() => {})
@@ -237,6 +271,7 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
     const reader = r.body.getReader()
     const chunks: Buffer[] = []
     let total = 0
+    let checkedType = !lan
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
@@ -246,7 +281,16 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
         throw tooLarge(total, maxBytes)
       }
       if (value) chunks.push(Buffer.from(value))
+      if (!checkedType && total >= 12) {
+        const types = lanFileType(Buffer.concat(chunks, 12))
+        if (!types.length || (mime !== 'application/octet-stream' && !types.includes(mime))) {
+          await reader.cancel()
+          throw new Error('内网文件内容与文件类型不符')
+        }
+        checkedType = true
+      }
     }
+    if (!checkedType) throw new Error('内网文件缺少有效文件头')
     return Buffer.concat(chunks)
   }
   // 本地文件：只在调用方明确允许时读（QQ 网关在本机，给的可能是本地缓存路径）
