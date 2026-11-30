@@ -5,6 +5,7 @@ export interface Owner {
   platform: string
   userId: string
   botId?: string
+  role?: 4 | 5
   note?: string
 }
 
@@ -26,7 +27,9 @@ function readOwners(value: unknown): Owner[] {
     if (seen.has(key)) continue
     seen.add(key)
     const note = typeof row.note === 'string' ? row.note.trim() : ''
-    rows.push({ platform, userId, ...(botId && { botId }), ...(note && { note }) })
+    const first = !rows.some(other => other.platform === platform && other.botId === (botId || undefined))
+    const role = row.role === 4 || row.role === 5 ? row.role : first ? 5 : 4
+    rows.push({ platform, userId, role, ...(botId && { botId }), ...(note && { note }) })
   }
   return rows
 }

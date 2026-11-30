@@ -49,7 +49,10 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     return key.kind === 'user' && isOwnerOf(config(), key.id, key.platform, key.botId)
   }
   function level(key: SubjectKey): number {
-    if (owner(key)) return 5
+    if (owner(key)) {
+      const binding = config().owners?.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))
+      return binding?.role ?? 5
+    }
     const table = key.kind === 'user' ? store().users : store().channels
     const rows = table.levels.all(key.platform, key.botId, key.kind, key.id)
     if (rows.some(row => row.level === 0)) return 0
@@ -62,17 +65,21 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   }
   function checkLevel(key: SubjectKey, value: number | null) {
     if (value !== null && (!Number.isInteger(value) || value < 0 || value > 5)) throw new Error('权限等级范围是 0 至 5')
-    if (owner(key) && value !== null && value !== 5) throw new Error('主人权限由接入配置管理')
+    if (owner(key) && value !== null && value !== level(key)) throw new Error('主人权限由接入配置管理')
   }
   return {
-    authority,
+    authority, level,
+    nickname(key: SubjectKey) {
+      return String(store().db.prepare('SELECT alias FROM users WHERE platform=? AND botId=? AND kind=? AND id=?').get(key.platform,key.botId,key.kind,key.id)?.alias || '')
+    },
     authorize(scope: Scope, actor: Incoming, userId: string, value: number) {
       if (typeof userId !== 'string' || !userId.trim() || userId.length > 512 || !Number.isInteger(value)) throw new Error('请提供有效的用户 ID 和权限等级')
       const key: SubjectKey = { ...scope, kind: 'user', id: userId.trim() }
       const { db, users } = store()
       db.exec('BEGIN IMMEDIATE')
       try {
-        if (authority(scope, actor) !== 5) throw new Error('只有 5 级用户可以授权')
+        const rank = authority(scope, actor)
+        if (rank < 4 || level(key) >= rank || value >= rank || value >= 4) throw new Error('只有管理员可以为较低等级的成员授权；管理员身份需要私聊验证')
         checkLevel(key, value)
         users.grant.run(key.platform, key.botId, key.kind, key.id, value)
         db.exec('COMMIT')
@@ -96,6 +103,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     },
     edit(key: SubjectKey, alias: string, value: number | null) {
       checkLevel(key, value)
+      if (key.kind === 'user' && value !== null && value >= 4 && !owner(key)) throw new Error('管理员身份需要私聊验证')
       const table = key.kind === 'user' ? store().users : store().channels
       table.edit.run(key.platform, key.botId, key.kind, key.id, alias, value)
     },

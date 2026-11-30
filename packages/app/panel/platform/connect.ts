@@ -1,4 +1,4 @@
-import { allowNewOwnerChats } from '../../../../src/chat/inbound/filter/global-access.ts'
+import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
@@ -13,6 +13,7 @@ import { instanceSettings, publicPluginSettings } from '../../../../src/core/con
 import { INSTANCE_RE, instanceKey } from '../../../../src/core/module/loader.ts'
 type Data = Record<string, unknown>
 interface Options {
+  pairing?: OwnerPairing
   http: ReturnType<typeof createHttp>
   mods: ReturnType<typeof createModules>
   adapterRegistry: AdapterRegistry
@@ -24,7 +25,7 @@ function record(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
 }
 const fail = (message: string) => ({ ok: false, message })
-export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError }: Options) {
+export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError }: Options) {
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
@@ -146,12 +147,9 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
     const { instance, platform, botId, ownerId } = record(await http.readBody(req))
     const bot = connections().find(row => row.instance === instance && row.platform === platform && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
     if (!bot) return fail('请等待机器人上线后再绑定主人')
-    if (typeof ownerId !== 'string' || !ownerId.trim() || ownerId.length > 256 || /[\p{Cc}]/u.test(ownerId)) return fail('请输入有效的主人 ID')
-    const userId = ownerId.trim()
-    const cfg = getConfig()
-    if (!cfg.owners.some(row => row.platform === bot.platform && row.userId === userId && (!row.botId || row.botId === bot.id)))
-      setConfig({ ...cfg, inboundAccess: allowNewOwnerChats(cfg.inboundAccess, [{ platform: bot.platform, botId: bot.id, userId }]), owners: [...cfg.owners, { platform: bot.platform, botId: bot.id, userId }] })
-    return { ok: true }
+    if (ownerId !== undefined) return fail('请通过私聊验证码绑定主人')
+    if (!pairing || !bot.selfId) return fail('请等待机器人上线')
+    return { ok: true, ...pairing.issue(bot.platform, bot.id, bot.selfId) }
   })
   http.route('/panel/connect', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
@@ -177,13 +175,8 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
         return fail('所选模型无效')
       setupModel = { provider, model }
     }
-    const ownerIds: string[] = []
     if (body.newAccount === true) {
-      if (!Array.isArray(body.ownerIds) || !body.ownerIds.length) return fail('请至少填写一个主人 ID')
-      for (const raw of body.ownerIds) {
-        if (typeof raw !== 'string' || !raw.trim() || raw.length > 256 || /[\p{Cc}]/u.test(raw)) return fail('请输入有效的主人 ID')
-        if (!ownerIds.includes(raw.trim())) ownerIds.push(raw.trim())
-      }
+      if (body.ownerIds !== undefined && (!Array.isArray(body.ownerIds) || body.ownerIds.length > 0)) return fail('请在机器人上线后通过私聊绑定主人')
       if (typeof body.persona !== 'string' || !listPersonas().some(card => card.id === body.persona)) return fail('请选择可用的角色卡')
     }
     if (instance && (!adapter.reusable || !INSTANCE_RE.test(instance)))
@@ -235,9 +228,6 @@ export function registerConnectionRoutes({ http, mods, adapterRegistry, getConfi
         else delete next.chatModels.pendingBots[key]
       }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
-      const others = cfg.owners.filter(o => !(o.platform === platform && o.botId === key))
-      next.owners = [...others, ...ownerIds.map(userId => ({ platform, botId: key, userId }))]
-      next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, others)
       const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === key && !b.type))
       next.persona = { ...next.persona, bindings: [...bindings, { platform, botId: key, persona: String(body.persona) }] }
     }

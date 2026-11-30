@@ -77,9 +77,10 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
       const known = getConfig().owners
       for (const row of body.owners) {
         if (!row?.userId?.trim?.() || !row.platform) return saveEnvelope({ ok: false, message: '请选择机器人并填写主人 ID' })
-        if (known.some(old => old.platform === row.platform && old.botId === row.botId && old.userId === row.userId)) continue
-        if (row.platform === 'sandbox' || !connections().some(bot => bot.platform === row.platform && (!row.botId || row.botId === bot.id) && bot.status === 'online' && bot.instance?.split('@')[0] !== 'sandbox'))
-          return saveEnvelope({ ok: false, message: '添加主人需要一个在线的平台机器人' })
+        const bound = known.find(old => old.platform === row.platform && old.botId === row.botId && old.userId === row.userId)
+        if (!bound || (row.role != null && row.role !== bound.role))
+          return saveEnvelope({ ok: false, message: '请在机器人页面生成验证码，并使用对应账号私聊绑定。' })
+        row.role = bound.role
       }
     }
     if (body?.consoleNetwork) {

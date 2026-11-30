@@ -1,5 +1,6 @@
 import { migrateSessionTitles } from '../modules/chat/session/ownership.ts'
 import { botAccountKey } from '../../src/core/bot/account-key.ts'
+import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
 import { createPluginJournal } from './runtime/journal.ts'
@@ -201,6 +202,7 @@ export function apply(ctx) {
   let dangerGuard = null // 危险命令确认（security.dangerConfirm 开着才生效）
   let approvalRelay = null
   const directory = createIdentityDirectory(() => { ensureDir(dataDir()); return dataDir('identity.sqlite') }, getConfig)
+  const pairing = createOwnerPairing(getConfig, setConfig)
   const gateway = createChatGateway({
     directory, ctx, logger, getConfig, personaMemoryRuntime,
     engines: () => engines,
@@ -208,7 +210,7 @@ export function apply(ctx) {
   })
   const { flushOutbox } = gateway
   const { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory } = createTransport({
-    directory, getConfig, log: logger.child('adapter'),
+    pairing, directory, getConfig, log: logger.child('adapter'),
     speak: async text => { const voice = await tts.speak(text); return typeof voice === 'string' ? voice : String(voice?.file ?? '') },
     emit: (event, payload) => mods?.emit(event, payload),
     hasListeners: event => mods?.hasListeners(event) ?? false,
@@ -358,7 +360,7 @@ export function apply(ctx) {
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
-  const configuredConnections = registerConnectionRoutes({ http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true

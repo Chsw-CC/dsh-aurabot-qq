@@ -1,5 +1,6 @@
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
-import { acceptsInbound } from '../../../src/chat/inbound/filter/global-access.ts'
+import type { OwnerPairing } from '../../../src/core/bot/owner-pairing.ts'
+import { acceptsInbound, listMembership } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { h, isElement, normalize, toText } from '../../../src/core/message/element/element.ts'
 import type { createSendEvents } from '../../../src/core/bot/send-events.ts'
@@ -21,6 +22,7 @@ import type { AurabotConfig } from '../../../src/core/config/shape/defaults.ts'
 import type { AreaLogger } from '../../../src/core/support/log/logger.ts'
 
 interface TransportOptions {
+  pairing?: OwnerPairing
   directory: IdentityDirectory
   getConfig(): AurabotConfig
   log: AreaLogger
@@ -39,7 +41,7 @@ export function createTransport({
   log,
   speak,
   emit,
-  directory, beforeMessage, hasListeners, emitAsync, sendEvents,
+  pairing, directory, beforeMessage, hasListeners, emitAsync, sendEvents,
   beforeEvent,
   respond,
 }: TransportOptions) {
@@ -55,9 +57,21 @@ export function createTransport({
 
   async function dispatchInbound(bot: BotLike, message: InboundMessage) {
     try {
-      if (!allowed(bot) || !acceptsInbound(getConfig().inboundAccess, bot, message)) return
+      if (!allowed(bot)) return
+      const gate = getConfig().inboundAccess
+      const code = message.content?.trim() || ''
+      if (/^AB-[a-f0-9]{20}$/i.test(code)) {
+        if (message.type === 'private' && listMembership(gate, bot, message) !== 'blacklisted' &&
+          directory.authority({platform:bot.platform,botId:bot.id}, message) > 0 &&
+          pairing?.redeem(bot.platform, bot.id, bot.selfId, message.userId, code))
+          await bot.sendPrivateMessage(message.userId, '已绑定此机器人。')
+        return
+      }
+      if (!acceptsInbound(gate, bot, message)) return
       const scope = { platform: bot.platform, botId: bot.id }
       const authority = directory.observe(scope, message)
+      const nickname = directory.nickname?.({ ...scope, id: message.userId, kind: 'user' })
+      if (nickname) message = { ...message, userName: nickname }
       if (!authority || beforeMessage(bot, message)) return
       emit('adapter/message', { ...message, platform: bot.platform, botId: bot.id })
       let reparsed = false
