@@ -10,6 +10,7 @@ import * as llm from './modules/llm/index.ts'
 import * as httpService from './modules/http/index.ts'
 import * as ffmpeg from './modules/ffmpeg/index.ts'
 import * as browser from './modules/browser/index.ts'
+import * as sqlite from './modules/database-sqlite/index.ts'
 import * as database from './modules/database/index.ts'
 import * as logger from './modules/logger/index.ts'
 import * as persona from './modules/persona/index.ts'
@@ -32,6 +33,7 @@ import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 
 const entries: Array<[string, Record<string, any>]> = [
   ['logger', logger],
+  ['database-sqlite', sqlite],
   ['database', database],
   ['http', httpService],
   ['browser', browser],

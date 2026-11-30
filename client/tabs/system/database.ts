@@ -38,7 +38,7 @@ export function DatabasePage({toast}) {
   }
   function cell(row,key,column){
     const type=data.fields[column], value=row[column]
-    const editable=!data.primary.includes(column) && (!['user','channel'].includes(table)||['auth','nickname'].includes(column))
+    const editable=!data.primary.includes(column) && (!['user','channel'].includes(table)||!['name','seen'].includes(column))
     const editing=edit?.key===key && edit?.column===column
     const display=column==='auth' ? value+' · '+rank[value] : column==='seen'&&value ? new Date(value).toLocaleString() : asText(value)||'—'
     if(!editing)return editable?h('button',{className:'ab-btn ghost',title:'编辑'+(fieldNames[column]||column),onClick:()=>setEdit({key,column,value:asText(value)})},display):display

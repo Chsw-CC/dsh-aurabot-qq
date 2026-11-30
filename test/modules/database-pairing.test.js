@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
-import { openDatabase } from '../../packages/modules/database/store.ts'
+import { openIdentityGroups } from '../../packages/modules/database/store.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -42,29 +42,23 @@ test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权�
   const cfg=normalize({owners:[{platform:'qq',botId:'q',userId:'same'}]})
   const directory=createIdentityDirectory(()=>path,()=>cfg)
   directory.initialize()
-  let db=openDatabase(path,directory)
+  let db=openIdentityGroups(path)
   t.after(()=>{db.close();directory.close();cleanupDir(root)})
   for(const [platform,botId] of [['qq','q'],['telegram','t']]){
     directory.observe({platform,botId},{type:'private',userId:'same',channelId:'same',userName:'花开富贵'})
   }
   const key={platform:'qq',botId:'q',kind:'user',id:'same'}
-  db.set('user',key,{nickname:'小明的爸爸'})
+  directory.setNickname(key,'小明的爸爸')
   assert.equal(directory.nickname(key),'小明的爸爸')
-  assert.equal(db.select('user',{},30,0,'小明')[0].name,'花开富贵')
-  assert.throws(()=>db.set('user',{...key,platform:'telegram',botId:'t'},{auth:5}))
+  assert.equal(directory.list('users','qq','q','',30,0).rows[0].name,'花开富贵')
+  assert.throws(()=>directory.setLevel({...key,platform:'telegram',botId:'t'},5))
   db.changeGroup('create',0,'真实管理员','','')
   const group=db.groups()[0].id
   for(const p of ['qq','telegram'])db.changeGroup('link',group,'',p,'same')
   assert.deepEqual(db.linked('qq','same','telegram').map(r=>r.id),['same'])
-  assert.equal(db.get('user',{platform:'telegram'})[0].auth,1)
-  db.extend('events',{id:'integer',payload:'json'})
-  db.create('events',{id:1,payload:{ok:true}})
-  db.extend('events',{flag:'boolean'})
-  db.set('events',{id:1},{flag:true})
-  db.close();db=openDatabase(path,directory)
-  assert.deepEqual(db.get('events',{id:1}),[{id:1,payload:{ok:true},flag:true}])
-  assert.throws(()=>db.set('events',{},{flag:false}))
-  assert.equal(db.remove('events',{id:1}),1)
+  assert.equal(directory.level({...key,platform:'telegram',botId:'t'}),1)
+  db.close();db=openIdentityGroups(path)
+  assert.equal(db.groups()[0].accounts.length,2)
   db.changeGroup('unlink',group,'','telegram','same')
   assert.equal(db.linked('qq','same','telegram').length,0)
 })

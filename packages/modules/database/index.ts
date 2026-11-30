@@ -1,35 +1,54 @@
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { openDatabase } from './store.ts'
+import { startDatabase, type DatabaseBackend } from './engine.ts'
+import { openIdentityGroups } from './store.ts'
 import { roomOf } from '../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 
 export const name = '数据库'
 export const description = '查看、筛选和编辑平台身份与插件数据。'
-export const inject = ['identity-directory']
+export const inject = ['identity-directory', 'database-backend']
 export const kind = 'service'
 
-export function apply(ctx:PluginContext) {
+export async function apply(ctx:PluginContext) {
   const directory = ctx.require<IdentityDirectory>('identity-directory')
   directory.initialize()
-  const database = openDatabase(dataDir('identity.sqlite'), directory)
+  const database = openIdentityGroups(dataDir('identity.sqlite'))
   ctx.effect(()=>database.close())
-  const {extend,get,create,set,remove}=database
-  ctx.provide('database',{extend,get,create,set,remove})
+  const {service, driver, close} = await startDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
+  ctx.effect(close)
+  ctx.provide('database', service)
   const panel = {access:'panel' as const}
-  ctx.server.get('/database/tables', () => ({ ok:true,tables:database.tables(),groups:database.groups() }),panel)
-  ctx.server.get('/database/rows',req=>{
+  ctx.server.get('/database/tables', () => ({ ok:true,tables:Object.keys(service.tables),groups:database.groups() }),panel)
+  function tableInfo(table: string) {
+    const model = service.tables[table]
+    if (!model) throw Error('数据表未注册')
+    const primary = Array.isArray(model.primary) ? model.primary : [model.primary]
+    const fields = Object.fromEntries(Object.entries(model.fields).map(([key, field]) => [key,field.deftype || field.type]))
+    return {primary,fields}
+  }
+  ctx.server.get('/database/rows',async req=>{
     const q=new URL(req.url,'http://localhost').searchParams
     const table=q.get('table')||'user'
     const offset=Math.max(0,Math.trunc(Number(q.get('offset')))||0)
-    const rows=database.select(table,{},31,offset,q.get('q')||'')
-    return {ok:true,...database.model(table), rows:rows.slice(0,30),more:rows.length>30}
+    const info=tableInfo(table)
+    const ident=(value:string)=>'"'+value.replaceAll('"','""')+'"'
+    const filter=q.get('q')||''
+    const where=Object.keys(info.fields).map(k=>'instr(CAST('+ident(k)+' AS TEXT),?)>0').join(' OR ')
+    await service.prepared()
+    const keys=driver.db.prepare('SELECT '+info.primary.map(ident).join(',')+' FROM '+ident(table)+
+      (filter?' WHERE '+where:'')+' ORDER BY '+info.primary.map(ident).join(',')+' LIMIT 31 OFFSET ?')
+      .all(...(filter?Object.keys(info.fields).map(()=>filter):[]), offset)
+    const rows=keys.length?await service.get(table as never,{$or:keys.slice(0,30)} as never,{sort:Object.fromEntries(info.primary.map(k=>[k,'asc']))} as never):[]
+    return {ok:true,...info, rows,more:keys.length>30}
   },panel)
   ctx.server.post('/database/edit',async req=>{
     const {table,key,patch}=await ctx.server.body(req)
-    if(database.model(table).primary.some(k=>!Object.hasOwn(key,k)))throw Error('请选择完整主键')
-    database.set(table,key,patch)
+    const info=tableInfo(table)
+    if (!key || !patch || info.primary.some(k=>!Object.hasOwn(key,k)) ||
+        Object.keys(patch).some(k=>info.primary.includes(k)||!Object.hasOwn(info.fields,k))) throw Error('请选择可编辑的字段')
+    await service.set(table as never,key,patch)
     return {ok:true}
   },panel)
   ctx.server.post('/database/groups',async req=>{
