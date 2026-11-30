@@ -38,6 +38,10 @@ export const redesignCss = `
 @media(prefers-reduced-motion:reduce){.ab-root .v2-nav .v2-item .v2-status[data-status=pending]{animation:none;outline:1px dotted var(--warn);outline-offset:2px}}
 .v2-nav[data-collapsed] .v2-item .v2-status{position:absolute;right:2px;bottom:4px}
 .v2-nav footer .ab-runtime{position:relative;inset:auto;width:100%}.v2-nav footer .ab-runtime>button{width:100%;justify-content:center}.v2-avatar{display:inline-grid;place-items:center;width:22px;height:22px;background:var(--acc-wash);color:var(--acc);border:1px solid var(--panel);border-radius:50%;overflow:hidden;margin-right:-5px;font-size:11px}.v2-avatar img{width:100%;height:100%;object-fit:cover}
+.v2-nav[data-collapsed] footer{grid-template-columns:minmax(0,1fr)}
+.v2-nav[data-collapsed] .ab-runtime>button{box-sizing:border-box;min-width:0;min-height:32px;padding-inline:2px;gap:4px}
+.v2-nav[data-collapsed] .ab-runtime>button .v2-avatar{display:none}
+.v2-nav[data-collapsed] .ab-runtime>button b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .v2-space-note{position:absolute;z-index:10;top:16px;right:100px;background:var(--ink);color:var(--canvas);padding:8px 14px;border-radius:12px;font-size:13px;pointer-events:none}.v2-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .v2-palette,.v2-drawer{color:var(--ink);background:var(--panel);border:1px solid var(--hair2);border-radius:16px;box-shadow:0 16px 65px #0003}.v2-palette::backdrop,.v2-drawer::backdrop{background:#1116;backdrop-filter:blur(3px)}
 .v2-palette[open]{width:min(450px,90vw);max-height:65dvh;padding:14px;overflow:auto}.v2-palette input{width:100%;padding:10px;color:var(--ink);background:var(--surface);border:1px solid var(--hair2);border-radius:8px}.v2-palette button,.v2-quick button{display:block;text-align:left;width:100%;padding:8px}
