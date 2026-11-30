@@ -1,7 +1,6 @@
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
 import { consoleAddresses, resolveConsoleHost } from '../../../../src/core/config/console-addresses.ts'
-import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
@@ -73,7 +72,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
   })
 
   route('/panel/console-addresses', () => ({ options: consoleAddresses(), ...listener?.status() }))
-  route('/save', async (req, res) => {
+  route('/save', async (req) => {
     const body = await readBody(req)
     if (Object.hasOwn(body, '_assistantRevision')) {
       if (body._assistantRevision !== configRevision()) return saveEnvelope({ ok:false, message:'配置已变更，请重新询问以取得当前设置。' })
@@ -91,14 +90,6 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     }
     if (body?.consoleNetwork?.host && body.consoleNetwork.host !== getConfig().consoleNetwork.host && !consoleAddresses().some(ip => ip.value === body.consoleNetwork.host)) return saveEnvelope({ ok: false, message: '请选择当前网卡上的具体 IPv4 地址' })
     if (body?.consoleNetwork?.host === '0.0.0.0') body.consoleNetwork.host = resolveConsoleHost('0.0.0.0',listener?.status().host)
-    let rebind
-    if (body?.consoleNetwork) {
-      try {
-        const {host} = consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork })
-        if (listener && host !== listener.status().host) rebind = await listener.prepare(host)
-      }
-      catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
-    }
     // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
     // 只检查新版面板显式附带的基线，旧版和模块的局部保存维持原约定。
     if (body?.memory && Object.hasOwn(body.memory, 'passiveGroups')) {
@@ -213,7 +204,6 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         log.debug('建调试会话失败：', error.message)
       }
     }
-    if (rebind) res.once('finish', () => { void rebind().catch(error => log.error('恢复控制台监听失败：', error.message)) })
     return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages() } }), message: '保存好了' + debugNote }
   })
 }
