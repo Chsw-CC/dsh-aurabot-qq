@@ -22,7 +22,7 @@ import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
 import { MemoryTab } from '../tabs/memory/memory.ts'
-import { Model } from '../tabs/chat/model.ts'
+import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { PluginPageFrame } from '../tabs/system/page.ts'
 import { moodPages } from '../../packages/modules/mood/web/client.ts'
@@ -709,7 +709,7 @@ function AurabotPage() {
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, ...modelPages, voice: VoiceTab,
     stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动

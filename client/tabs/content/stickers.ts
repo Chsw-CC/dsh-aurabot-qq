@@ -4,7 +4,8 @@ import { useState, useEffect, useRef } from '../../core/ui/react.ts'
 import { API, bustCache, get, getCached, post } from '../../core/api/api.ts'
 import { pct, setPath } from '../../core/ui/format.ts'
 import { Btn, Card, Empty, FaceMapCard, Range, Row, Select, cx, h, useField } from '../../core/ui/ui.ts'
-import { REACT_MOOD_BANDS } from '../chat/model.ts'
+// 和 src/features/companion.js 的 moodEffects 严丝合缝：心情区间 → 贴表情系数
+const REACT_MOOD_BANDS = [['85 以上', 1.6], ['70–84', 1.25], ['50–69', 1], ['35–49', 0.5], ['35 以下', 0.3]]
 
 const collectors = [
   { value: 'owner', label: '仅主人' },

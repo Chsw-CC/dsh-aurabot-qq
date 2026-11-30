@@ -3,7 +3,7 @@ import { get, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
 import { PinIcon } from '../../core/ui/icons.ts'
 import { Btn, Card, Range, Row, Select, cx, h, useField, usePersisted } from '../../core/ui/ui.ts'
-import { VoiceSongModel, pitchLabel, pitchNum, pitchText } from './model.ts'
+import { VoiceSongModel, pitchLabel, pitchNum, pitchText } from '../../../packages/modules/voice/web/SongVoice.tsx'
 import { ExtPage } from '../system/modules.ts'
 
 function BreezeVoices({ b, draft, setDraft }) {
