@@ -466,7 +466,7 @@ function installedField(moduleId, field) {
   return legacyRoles[field.key] ? { ...field, role: legacyRoles[field.key] } : field
 }
 
-function ExtPage({ st, boot, draft, setDraft, toast, reload, mod, embedded, instance, onModuleChange, go, setVoiceView }) {
+function ExtPage({ st, boot = undefined, draft, setDraft, toast, reload, mod, embedded = false, instance = undefined, go = undefined, setVoiceView = undefined }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return h(Empty, { icon: '🧩', text: '这个模块没在跑了' })
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }

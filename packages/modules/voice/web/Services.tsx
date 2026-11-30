@@ -1,0 +1,840 @@
+import React, { useState, Fragment } from '../../../../client/core/ui/react.ts'
+import { get, post } from '../../../../client/core/api/api.ts'
+import { getPath, setPath } from '../../../../client/core/ui/format.ts'
+import { Btn, Card, Range, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { pitchLabel, pitchNum, pitchText } from './SongVoice.tsx'
+import { ExtPage } from '../../../../client/tabs/system/modules.ts'
+import { BreezeVoices, BreezeQuota, VolcanoVoice } from './CloudVoices.tsx'
+
+export const VOICE_SERVICES = {
+  'fish-free': 'Fish Audio',
+  breeze: 'Breeze',
+  edge: '微软在线语音',
+  volcano: '豆包语音',
+  minimax: 'MiniMax',
+  cosyvoice: 'CosyVoice',
+  gptsovits: 'GPT-SoVITS',
+  http: '自定义 HTTP',
+}
+
+function FishBalance() {
+  const [busy, setBusy] = useState(false),
+    [result, setResult] = useState(null)
+  const check = async () => {
+    setBusy(true)
+    try {
+      setResult(await get('/voice/fish-balances'))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Row label="账号余额">
+      <div>
+        <Btn small disabled={busy} onClick={check}>
+          {busy ? '查询中…' : '查询已保存账号'}
+        </Btn>
+        {result && (
+          <div role="status" className="voice-status">
+            {result.ok && Array.isArray(result.rows) && result.rows.length
+              ? [
+                  ...result.rows.map(({ name, wallet, pack }, i) => (
+                    <div key={i}>
+                      <b>{name}</b>
+                      {' · API 余额：'}
+                      {wallet.error || '$' + wallet.usd}
+                      {' · 套餐点数：'}
+                      {pack.error ||
+                        pack.remaining.toLocaleString() +
+                          ' / ' +
+                          pack.total.toLocaleString() +
+                          (pack.extra
+                            ? '，额外 ' + pack.extra.toLocaleString()
+                            : '')}
+                    </div>
+                  )),
+                  <small className="ab-muted" key="note">
+                    免费语音不扣 API 余额。Fish 未提供免费语音的剩余字数。
+                  </small>,
+                ]
+              : result.ok
+                ? '还没有已保存的 Fish 密钥。'
+                : '查询失败，请稍后重试。'}
+          </div>
+        )}
+      </div>
+    </Row>
+  )
+}
+
+function VoiceKeyPool({ id, draft, setDraft }) {
+  const path = 'voice.keyPools.' + id
+  const pool = getPath(draft, path) || {},
+    rows = pool.accounts || []
+  let origin = ''
+  if (id === 'http') {
+    try {
+      const u = new URL(draft.voice.http.urlTemplate)
+      if (u.protocol === 'https:') origin = u.origin
+    } catch {}
+  }
+  const update = (field, value) =>
+    setDraft(setPath(draft, path + '.' + field, value))
+  const edit = (row, patch) =>
+    update(
+      'accounts',
+      rows.map((a) => (a.id === row.id ? { ...a, ...patch } : a)),
+    )
+  return (
+    <details className="ab-card ab-pool" open>
+      <summary>
+        {'多账号设置' +
+          (rows.length ? ' · ' + rows.length + ' 个附加账号' : '')}
+      </summary>
+      <Row label="分配方式">
+        <Select
+          ariaLabel="分配方式"
+          width={230}
+          value={pool.strategy || 'balanced'}
+          onChange={(v) => update('strategy', v)}
+          options={[
+            {
+              value: 'balanced',
+              label: '均衡使用（推荐）',
+              desc: '优先空闲账号，同样空闲就轮流用',
+            },
+            {
+              value: 'ordered',
+              label: id === 'http' ? '按添加顺序' : '优先主账号',
+              desc:
+                id === 'http'
+                  ? '先用排在前面的账号'
+                  : '主账号不可用时，按添加顺序使用',
+            },
+          ]}
+        />
+      </Row>
+      {rows.map((row, i) => (
+        <Row
+          key={row.id}
+          label={'附加账号 ' + (i + 1)}
+          hint={
+            id === 'http' && row.origin !== origin
+              ? '服务地址已更换，请重新填写密钥。'
+              : ''
+          }
+        >
+          <input
+            className="ab-input"
+            aria-label={'账号备注 ' + (i + 1)}
+            placeholder="账号备注（可选）"
+            value={row.name || ''}
+            maxLength={80}
+            onChange={(e) => edit(row, { name: e.target.value })}
+          />
+          <input
+            className="ab-input"
+            type="password"
+            autoComplete="new-password"
+            aria-label={'附加密钥 ' + (i + 1)}
+            placeholder={
+              row.apiKeySet ? '密钥已保存，留空不改' : '粘贴 API Key'
+            }
+            value={row.apiKey || ''}
+            onChange={(e) =>
+              edit(row, {
+                apiKey: e.target.value,
+                ...(id === 'http' && { origin }),
+              })
+            }
+          />
+          <Btn
+            small
+            onClick={() =>
+              update(
+                'accounts',
+                rows.filter((a) => a.id !== row.id),
+              )
+            }
+          >
+            移除
+          </Btn>
+        </Row>
+      ))}
+      {id === 'http' && !origin ? (
+        <span className="ab-muted">先填写 HTTPS 服务地址。</span>
+      ) : (
+        <Btn
+          small
+          onClick={() =>
+            update('accounts', [
+              ...rows,
+              {
+                id:
+                  globalThis.crypto?.randomUUID?.() ||
+                  'k-' +
+                    Date.now().toString(36) +
+                    '-' +
+                    Math.random().toString(36).slice(2),
+                name: '',
+                apiKey: '',
+                ...(id === 'http' && { origin }),
+              },
+            ])
+          }
+        >
+          添加账号
+        </Btn>
+      )}
+    </details>
+  )
+}
+
+export function VoiceServices({
+  selected,
+  onSelect,
+  extensions = [],
+  st,
+  draft,
+  setDraft,
+  toast,
+  reload,
+}) {
+  const options = [
+    ...Object.entries(VOICE_SERVICES).map(([value, label]) => ({
+      value,
+      label,
+    })),
+    ...extensions.map((m) => ({ value: 'ext:' + m.id, label: m.name || m.id })),
+  ]
+  const active = options.find((o) => o.value === selected) || options[0]
+  const httpPool =
+    active.value === 'http' &&
+    String(draft.voice.http?.headers || '').includes('{apiKey}')
+  const poolId = httpPool
+    ? 'http'
+    : ['fish-free', 'minimax', 'volcano'].includes(active.value) ||
+        (active.value === 'breeze' && draft.voice.breeze?.mode !== 'local')
+      ? active.value
+      : null
+  return (
+    <div className="ab-grid ab-voice-services">
+      <div className="ab-flex">
+        <b>配置服务</b>
+        <Select
+          ariaLabel="配置服务"
+          options={options}
+          value={active.value}
+          onChange={onSelect}
+          width={220}
+        />
+      </div>
+      {active.value.startsWith('ext:') ? (
+        <ExtPage
+          key={active.value}
+          mod={active.value.slice(4)}
+          st={st}
+          draft={draft}
+          setDraft={setDraft}
+          toast={toast}
+          reload={reload}
+          embedded
+        />
+      ) : (
+        <Card
+          key={active.value}
+          className="ab-voice-service"
+          title={active.label}
+        >
+          <VoiceServiceFields
+            id={active.value}
+            st={st}
+            draft={draft}
+            setDraft={setDraft}
+            toast={toast}
+            reload={reload}
+          />
+        </Card>
+      )}
+      {poolId ? (
+        <VoiceKeyPool
+          key={'pool:' + poolId}
+          id={poolId}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
+  const f = useField(draft, setDraft)
+  if (id === 'edge')
+    return [
+      !st.voice.edgeInstalled ? (
+        <Row
+          key="i"
+          label="edge-tts"
+          hint="装在插件自己的 Python 环境里，不影响系统"
+        >
+          <Btn
+            small
+            onClick={async () => {
+              toast('正在安装，可能要一两分钟…')
+              const r = await post('/voice/install')
+              toast(r.message)
+              reload()
+            }}
+          >
+            安装 edge-tts
+          </Btn>
+        </Row>
+      ) : null,
+      <Row key="v" label="音色">
+        {f.select(
+          'voice.voice',
+          [
+            {
+              value: 'zh-CN-XiaoyiNeural',
+              label: '晓伊',
+              desc: '活泼女声',
+              group: '普通话',
+            },
+            {
+              value: 'zh-CN-XiaoxiaoNeural',
+              label: '晓晓',
+              desc: '温柔女声',
+              group: '普通话',
+            },
+            {
+              value: 'zh-CN-YunxiNeural',
+              label: '云希',
+              desc: '少年男声',
+              group: '普通话',
+            },
+            {
+              value: 'zh-CN-liaoning-XiaobeiNeural',
+              label: '晓北',
+              desc: '东北女声',
+              group: '方言',
+            },
+            {
+              value: 'zh-CN-shaanxi-XiaoniNeural',
+              label: '晓妮',
+              desc: '陕西女声',
+              group: '方言',
+            },
+            {
+              value: 'zh-TW-HsiaoChenNeural',
+              label: '曉臻',
+              desc: '台湾女声',
+              group: '方言',
+            },
+          ],
+          { width: 220 },
+        )}
+      </Row>,
+      <Row key="r" label="语速">
+        {f.select(
+          'voice.rate',
+          [
+            { value: '-20%', label: '慢一点' },
+            { value: '-10%', label: '稍慢' },
+            { value: '+0%', label: '正常' },
+            { value: '+10%', label: '稍快' },
+            { value: '+20%', label: '快一点' },
+          ],
+          { width: 140 },
+        )}
+      </Row>,
+      <Row key="p" label="音调" hint="只调整微软在线声音的高低。">
+        <Range
+          min={-80}
+          max={80}
+          step={10}
+          value={pitchNum(draft.voice.pitch)}
+          fmt={pitchLabel}
+          onChange={(v) =>
+            setDraft(setPath(draft, 'voice.pitch', pitchText(v)))
+          }
+        />
+      </Row>,
+    ]
+  if (id === 'cosyvoice')
+    return [
+      <Row key="u" label="服务地址" hint="填写已启动的 CosyVoice 服务地址。">
+        {f.text('voice.cosyvoice.url', {
+          size: 'wide',
+          placeholder: 'http://127.0.0.1:50000',
+        })}
+      </Row>,
+      <Row key="m" label="模式">
+        {f.select(
+          'voice.cosyvoice.mode',
+          [
+            { value: 'sft', label: '预置音色（sft）' },
+            { value: 'instruct', label: '带语气指令（instruct）' },
+          ],
+          { width: 220 },
+        )}
+      </Row>,
+      <Row key="s" label="音色 ID" hint="例如 中文女、中文男">
+        {f.text('voice.cosyvoice.spkId')}
+      </Row>,
+      draft.voice.cosyvoice.mode === 'instruct' ? (
+        <Row key="i" label="语气指令" hint="例如：用甜美撒娇的语气说">
+          {f.text('voice.cosyvoice.instruct', { size: 'wide' })}
+        </Row>
+      ) : null,
+      <Row
+        key="r"
+        label="采样率"
+        hint="CosyVoice 1 是 22050，CosyVoice 2 是 24000"
+      >
+        {f.select(
+          'voice.cosyvoice.sampleRate',
+          [
+            { value: 22050, label: '22050 Hz' },
+            { value: 24000, label: '24000 Hz' },
+          ],
+          { width: 160 },
+        )}
+      </Row>,
+    ]
+  if (id === 'gptsovits')
+    return [
+      <Row
+        key="u"
+        label="服务地址"
+        hint="填写已启动的 GPT-SoVITS v2 服务地址。"
+      >
+        {f.text('voice.gptsovits.url', {
+          size: 'wide',
+          placeholder: 'http://127.0.0.1:9880',
+        })}
+      </Row>,
+      <Row key="a" label="参考音频路径" hint="服务那台电脑上的路径">
+        {f.text('voice.gptsovits.refAudio', { size: 'wide' })}
+      </Row>,
+      <Row key="p" label="参考音频的文字">
+        {f.text('voice.gptsovits.promptText', { size: 'wide' })}
+      </Row>,
+    ]
+  if (id === 'fish-free')
+    return (
+      <Fragment>
+        <Row
+          label="API 密钥"
+          hint={draft.voice.fishApiKeySet ? '' : '已在 DSH 配过密钥可留空。'}
+        >
+          <input
+            className="ab-input wide"
+            type="password"
+            autoComplete="new-password"
+            aria-label="Fish API Key"
+            value={draft.voice.fishApiKey || ''}
+            placeholder={
+              draft.voice.fishApiKey === null
+                ? '保存后移除'
+                : draft.voice.fishApiKeySet
+                  ? '已保存，留空不改'
+                  : '粘贴 Fish API Key'
+            }
+            onChange={(e) =>
+              setDraft(setPath(draft, 'voice.fishApiKey', e.target.value))
+            }
+          />
+          <a
+            href="https://fish.audio/app/developers/get-started/"
+            target="_blank"
+            rel="noreferrer"
+            className="ab-btn sm"
+          >
+            获取密钥 ↗
+          </a>
+          {draft.voice.fishApiKeySet ? (
+            <Btn
+              small
+              onClick={() =>
+                setDraft(
+                  setPath(
+                    draft,
+                    'voice.fishApiKey',
+                    draft.voice.fishApiKey === null ? '' : null,
+                  ),
+                )
+              }
+            >
+              {draft.voice.fishApiKey === null ? '撤销移除' : '移除已存密钥'}
+            </Btn>
+          ) : null}
+        </Row>
+        <FishBalance />
+        <Row label="音色 ID" hint="留空使用默认声音。">
+          {f.text('voice.fishReferenceId', {
+            size: 'wide',
+            placeholder: '音色 ID（32 位）',
+          })}
+        </Row>
+      </Fragment>
+    )
+  if (id === 'volcano')
+    return <VolcanoVoice key="volcano" draft={draft} setDraft={setDraft} />
+  if (id === 'breeze')
+    return [
+      (() => {
+        // 缺东西时先提示（不拦保存）：不然只有点「试听」才报错，还看不懂缺哪个
+        const b = draft.voice.breeze || {}
+        const miss =
+          b.mode === 'local'
+            ? !String(b.url || '').trim()
+              ? ['服务地址']
+              : []
+            : [
+                !String(b.key || '').trim() &&
+                !b.keySet &&
+                !draft.voice.keyPools?.breeze?.accounts?.some(
+                  (a) => a.apiKeySet || a.apiKey,
+                )
+                  ? 'API Key'
+                  : '',
+                !String(b.voiceId || '').trim() ? '音色 id' : '',
+              ].filter(Boolean)
+        const localDown = b.mode === 'local' && !String(b.url || '').trim()
+        return miss.length ? (
+          <div className="ab-note warn voice-warning">
+            {'还差：' +
+              miss.join('、') +
+              '。不填的话说话会退回 系统语音（照常发声，只是不是 Breeze 的音色）。'}
+            {localDown
+              ? '本地模式要先把 breeze_infer 跑起来，地址填它的 /v1 前缀（例如 http://127.0.0.1:7860）。'
+              : ''}
+          </div>
+        ) : null
+      })(),
+      <Row
+        key="mode"
+        label="模式"
+        hint="云端走 BreezeBlue 官方接口；本地走自己跑的 breeze_infer"
+      >
+        <Select
+          width={240}
+          value={draft.voice.breeze?.mode || 'cloud'}
+          options={[
+            { value: 'cloud', label: '云端（BreezeBlue）' },
+            { value: 'local', label: '本地自建（breeze_infer）' },
+          ]}
+          onChange={(v) => {
+            const cur = String(draft.voice.breeze?.url || '').trim()
+            const defaults = [
+              '',
+              'https://api.breeze.blue',
+              'http://127.0.0.1:7860',
+            ]
+            const url = defaults.includes(cur)
+              ? v === 'local'
+                ? 'http://127.0.0.1:7860'
+                : 'https://api.breeze.blue'
+              : cur
+            setDraft(
+              setPath(
+                setPath(draft, 'voice.breeze.mode', v),
+                'voice.breeze.url',
+                url,
+              ),
+            )
+          }}
+        />
+      </Row>,
+      <Row
+        key="u"
+        label="服务地址"
+        hint="云端填 https://api.breeze.blue；自建就填自己的地址"
+      >
+        {f.text('voice.breeze.url', {
+          size: 'wide',
+          placeholder: 'https://api.breeze.blue',
+        })}
+      </Row>,
+      draft.voice.breeze?.mode === 'local' ? null : (
+        <Row
+          key="k"
+          label="API Key"
+          hint="Breeze 控制台 → API Keys 生成，brz_ 开头；已保存就不回显"
+        >
+          {f.text('voice.breeze.key', {
+            type: 'password',
+            placeholder: draft.voice.breeze?.keySet ? '已保存' : 'brz_…',
+            size: 'wide',
+          })}
+        </Row>
+      ),
+      draft.voice.breeze?.mode === 'local' ? null : (
+        <Row
+          key="v"
+          label="音色 id"
+          hint="从音色库复制，或点下方「列出音色」选择。"
+        >
+          {f.text('voice.breeze.voiceId', {
+            size: 'wide',
+            placeholder: 'voc_…',
+          })}
+        </Row>
+      ),
+      draft.voice.breeze?.mode === 'local' ? null : (
+        <BreezeVoices
+          key="voices"
+          b={draft.voice.breeze}
+          draft={draft}
+          setDraft={setDraft}
+        />
+      ),
+      <details key="tuning" className="ab-voice-options" open>
+        <summary>Breeze 声音微调</summary>
+        <Row key="m" label="模型" hint="默认 breeze-tts-2">
+          {f.text('voice.breeze.model', { placeholder: 'breeze-tts-2' })}
+        </Row>
+        <Row key="l" label="语种">
+          {f.text('voice.breeze.languageCode', { placeholder: 'zh' })}
+        </Row>
+        {draft.voice.breeze?.mode === 'local' ? (
+          <Row
+            key="i"
+            label="语气说明"
+            hint="本地模式用：这段描述就是音色设计（voice design），不填就用模型默认声音"
+          >
+            {f.text('voice.breeze.instructions', {
+              size: 'wide',
+              placeholder: '清亮柔软、略带奶气的普通话少女音',
+            })}
+          </Row>
+        ) : null}
+        {draft.voice.breeze?.mode === 'local' ? (
+          <Row
+            key="g"
+            label="指令遵循强度"
+            hint="数值越高，声音越接近你的描述。"
+          >
+            {f.range('voice.breeze.guidanceScale', 0, 10, 0.5, (v) =>
+              String(v || '4'),
+            )}
+          </Row>
+        ) : null}
+      </details>,
+      draft.voice.breeze?.mode === 'local' ? null : (
+        <details key="quota-settings" className="ab-voice-options" open>
+          <summary>每日额度与签到</summary>
+          <Row
+            key="em"
+            label="账号邮箱"
+            hint="填了才能自动领每日额度（免费额度约 250 句短话）"
+          >
+            {f.text('voice.breeze.email', {
+              size: 'wide',
+              placeholder: 'you@example.com',
+            })}
+          </Row>
+          <Row
+            key="pw"
+            label="账号密码"
+            hint="存在本机 config.json（和别的密钥一样，面板里不回显）；留空 = 用已保存的"
+          >
+            {f.text('voice.breeze.password', {
+              type: 'password',
+              placeholder: draft.voice.breeze?.passwordSet
+                ? '已保存'
+                : '不填就不自动领额度',
+            })}
+          </Row>
+          <Row
+            key="ac"
+            label="自动领每日额度"
+            hint="每小时醒一次，一天最多领一次；失败只记日志"
+          >
+            {f.sw('voice.breeze.autoClaim')}
+          </Row>
+          <BreezeQuota key="quota" b={draft.voice.breeze} toast={toast} />
+        </details>
+      ),
+    ]
+  if (id === 'minimax')
+    return [
+      (() => {
+        // 缺东西时先提示（不拦保存）：不然只有点「试听」才报错，还看不懂缺哪个
+        const m = draft.voice.minimax || {}
+        const miss = [
+          !String(m.apiKey || '').trim() &&
+          !m.apiKeySet &&
+          !draft.voice.keyPools?.minimax?.accounts?.some(
+            (a) => a.apiKeySet || a.apiKey,
+          )
+            ? 'API Key'
+            : '',
+          !String(m.voiceId || '').trim() ? 'Voice ID' : '',
+        ].filter(Boolean)
+        return miss.length ? (
+          <div className="ab-note warn voice-warning">
+            {'还差：' +
+              miss.join('、') +
+              '。不填的话说话会退回 系统语音（照常发声，只是不是 MiniMax 的音色）。'}
+          </div>
+        ) : null
+      })(),
+      <Row
+        key="k"
+        label="API Key"
+        hint="MiniMax 开放平台「接口密钥」里创建；只存在本机"
+      >
+        {f.text('voice.minimax.apiKey', {
+          size: 'wide',
+          type: 'password',
+          placeholder: draft.voice.minimax?.apiKeySet
+            ? '已保存（不改就留空）'
+            : 'sk-api-…',
+        })}
+      </Row>,
+      <Row
+        key="l"
+        label="开放平台"
+        hint="还没注册就先注册；拿 Key 在「接口密钥」页"
+      >
+        <div className="ab-flex">
+          <a
+            href="https://platform.minimax.cn/console/home"
+            target="_blank"
+            rel="noreferrer"
+          >
+            注册 / 登录开放平台 ↗
+          </a>
+          <span className="ab-muted">·</span>
+          <a
+            href="https://platform.minimax.cn/audio/voices"
+            target="_blank"
+            rel="noreferrer"
+          >
+            音色库（试听后复制 Voice ID）↗
+          </a>
+        </div>
+      </Row>,
+      <Row
+        key="v"
+        label="Voice ID"
+        hint="音色库右侧「复制 Voice ID」；声音设计 / 复刻拿到的自定义 id 也填这里"
+      >
+        {f.text('voice.minimax.voiceId', {
+          size: 'wide',
+          placeholder: 'Chinese (Mandarin)_Soft_Girl',
+        })}
+      </Row>,
+      <details key="tuning" className="ab-voice-options" open>
+        <summary>MiniMax 声音与服务设置</summary>
+        <Row key="m" label="模型">
+          {f.select(
+            'voice.minimax.model',
+            [
+              { value: 'speech-2.8-turbo', label: '2.8 Turbo（快、便宜）' },
+              { value: 'speech-2.8-hd', label: '2.8 HD（更细腻）' },
+              { value: 'speech-2.6-turbo', label: '2.6 Turbo（没有语气词）' },
+              { value: 'speech-2.6-hd', label: '2.6 HD（没有语气词）' },
+            ],
+            { width: 220 },
+          )}
+        </Row>
+        <Row key="e" label="情绪" hint="选「自动」会按文字判断。">
+          {f.select(
+            'voice.minimax.emotion',
+            [
+              { value: 'auto', label: '自动' },
+              { value: 'happy', label: '高兴' },
+              { value: 'sad', label: '难过' },
+              { value: 'angry', label: '生气' },
+              { value: 'fearful', label: '害怕' },
+              { value: 'disgusted', label: '嫌弃' },
+              { value: 'surprised', label: '惊讶' },
+              { value: 'calm', label: '平静' },
+            ],
+            { width: 160 },
+          )}
+        </Row>
+        <Row key="s" label="语速">
+          {f.range(
+            'voice.minimax.speed',
+            0.5,
+            2,
+            0.05,
+            (v) => (Number(v) || 1).toFixed(2) + '×',
+          )}
+        </Row>
+        <Row key="p" label="语调">
+          {f.range(
+            'voice.minimax.pitch',
+            -12,
+            12,
+            1,
+            (v) => (Number(v) > 0 ? '+' : '') + (Number(v) || 0),
+          )}
+        </Row>
+        <Row
+          key="b"
+          label="服务地址"
+          hint="国内用 api.minimax.cn；海外账号改 api.minimax.io"
+        >
+          {f.text('voice.minimax.baseUrl', {
+            size: 'wide',
+            placeholder: 'https://api.minimax.cn',
+          })}
+        </Row>
+      </details>,
+    ]
+  if (id === 'http')
+    return [
+      <Row
+        key="u"
+        label="接口地址"
+        hint="GET：地址里带 {text}；POST：填接口地址就行"
+      >
+        {f.text('voice.http.urlTemplate', {
+          size: 'wide',
+          placeholder: 'https://openspeech.bytedance.com/api/v1/tts',
+        })}
+      </Row>,
+      <Row key="m" label="请求方式">
+        {f.select(
+          'voice.http.method',
+          [
+            { value: 'GET', label: 'GET' },
+            { value: 'POST', label: 'POST' },
+          ],
+          { width: 140 },
+        )}
+      </Row>,
+      <Row
+        key="h"
+        label="请求头"
+        hint="每行一项。多账号可填 Authorization: Bearer {apiKey}。"
+      >
+        {f.area('voice.http.headers', {
+          size: 'wide',
+          rows: 2,
+          placeholder: 'Authorization: Bearer;你的token',
+        })}
+      </Row>,
+      String((draft.voice.http || {}).method || 'GET').toUpperCase() !==
+      'GET' ? (
+        <Row
+          key="b"
+          label="请求体"
+          hint="{text} 换成要念的话（自动转义），{reqid} 换成每次不同的随机串"
+        >
+          {f.area('voice.http.body', {
+            size: 'wide',
+            rows: 6,
+            placeholder:
+              '{"app":{"appid":"你的appid","token":"随便填","cluster":"volcano_tts"},"user":{"uid":"aurabot"},"audio":{"voice_type":"zh_female_wanwanxiaohe_moon_bigtts","encoding":"mp3"},"request":{"reqid":"{reqid}","text":"{text}"}}',
+          })}
+        </Row>
+      ) : null,
+    ]
+  return null
+}
