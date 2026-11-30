@@ -442,14 +442,23 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
   async function viaOpenAI (c, prompt, image, refs) {
     const base = String(c.baseUrl || '').replace(/\/+$/, '')
     if (!base || !c.model) throw new Error('还没填生图服务地址或模型')
-    const headers = image ? {} : { 'content-type': 'application/json' }
+    // 火山方舟（豆包 Seedream）没有 /images/edits：图生图仍是 /images/generations，
+    // 参考图放 JSON 的 image 字段（data URL，可传数组）。默认 watermark=true 会盖「AI生成」，一起关掉。
+    const isArk = /(^|\.)volces\.com|volcengine/i.test(base)
+    const headers = image && !isArk ? {} : { 'content-type': 'application/json' }
     if (c.apiKey) headers.authorization = `Bearer ${c.apiKey}`
     // 配了备用服务时，5xx 交给上层切备用（比原地重试快，也不会两边都烧钱）；没配备用才原地重试。
     const hasFallback = Boolean(c.fallbackEnabled && Array.isArray(c.fallbacks) && c.fallbacks.length)
     // response_format、image_size 不是每家都认（官方 OpenAI 就不认）：被拒了去掉再发。被拒的请求没出图，重发不会多画
     const body = { model: c.model, prompt, size: c.size, n: 1, ...(c.gif ? GIF_FIELDS : { response_format: 'b64_json', image_size: c.size }) }
+    const endpoint = image && !isArk ? 'edits' : 'generations'
     let requestBody
-    if (image) {
+    if (image && isArk) {
+      const refsData = refs.map((buf) => `data:${mimeOf(buf)};base64,${buf.toString('base64')}`)
+      body.image = refs.length > 1 ? refsData : refsData[0]
+      body.watermark = false
+      log.info?.('生图：火山方舟参考图走 generations + image 字段')
+    } else if (image) {
       requestBody = new FormData()
       refs.forEach((buf, index) => requestBody.append(refs.length > 1 ? 'image[]' : 'image', new Blob([buf], { type: mimeOf(buf) }), `reference-${index + 1}.` + mimeOf(buf).split('/')[1]))
       for (const [key, value] of Object.entries({ prompt, model: c.model, size: c.size, ...(c.gif ? GIF_FIELDS : {}) })) requestBody.append(key, value)
@@ -457,7 +466,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     let r, j
     let retries = 0
     for (;;) {
-      try { r = await fetch(`${base}/images/${image ? 'edits' : 'generations'}`, { method: 'POST', headers, body: requestBody || JSON.stringify(body), signal: AbortSignal.timeout(180000) }) } catch (error) { error.imageRequestFailed = true; error.imageNetworkFailure = true; throw error }
+      try { r = await fetch(`${base}/images/${endpoint}`, { method: 'POST', headers, body: requestBody || JSON.stringify(body), signal: AbortSignal.timeout(180000) }) } catch (error) { error.imageRequestFailed = true; error.imageNetworkFailure = true; throw error }
       j = await r.json().catch(() => ({}))
       if (r.ok) break
       const message = j?.error?.message || j?.message || `HTTP ${r.status}`

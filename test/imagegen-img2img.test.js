@@ -484,3 +484,19 @@ test('标签紧贴对应图片，发送者/编号只进入新消息，未知来�
   assert.equal(s.tool.description, description)
   assert.equal(JSON.stringify(s.tool.parameters), parameters)
 })
+
+test('火山方舟（豆包 Seedream）参考图：走 generations + JSON image data URL，并关掉 watermark', async () => {
+  const seen = []
+  const cfg = config({ baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seedream-5-5' })
+  const gen = createImageGen({ getConfig: () => cfg, log, fetchImpl: async (url, init) => { seen.push({ url, init }); return result() } })
+
+  assert.deepEqual(await gen.generate('保持红色，把方块换成圆形', { image: PNG }), PNG)
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].url, 'https://ark.cn-beijing.volces.com/api/v3/images/generations')
+  assert.equal(seen[0].init.headers['content-type'], 'application/json')
+  const body = JSON.parse(seen[0].init.body)
+  assert.equal(body.model, 'doubao-seedream-5-5')
+  assert.match(body.image, /^data:image\/png;base64,/)
+  assert.equal(body.watermark, false)
+  assert.equal(body.response_format, 'b64_json')
+})
