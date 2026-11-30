@@ -639,17 +639,23 @@ function AurabotPage() {
     return m.tab
   }
   const accounts = new Set((st.connections || []).map(row => row.instanceId))
+  const pluginGroup = m => {
+    const kind = m.navigationKind || m.kind
+    if (kind === 'adapter') return 'adapters'
+    if (kind === 'service') return 'services'
+    return m.navGroup || (m.builtin ? 'builtin' : 'plugins')
+  }
   const extTabs = mods.filter(m => !internalFeatures.has(m.id) && pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
     label: m.kind === 'adapter' ? adapterLabel(m) : m.name,
     ext: m.id,
-    navGroup: m.kind === 'adapter' ? 'adapters' : m.kind === 'service' ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+    navGroup: pluginGroup(m),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
   const instanceTabs = mods.flatMap(m => (draft.ext?.[m.id]?.instances || []).map(item => ({
     id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
-    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.kind === 'service' ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: pluginGroup(m),
   })))
   const tabs = TABS.filter(t => t.id !== 'database' || mods.some(m=>m.id==='database' && m.running)).filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
