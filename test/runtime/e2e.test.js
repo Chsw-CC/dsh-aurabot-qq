@@ -547,13 +547,13 @@ test('引用消息：私聊能看到被引用的内容；引用她自己时标�
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7001' } }, ...text('这个你看到了吗')]))
     await until(() => fake.turns.slice(before).some((t) => /上周说的那件事/.test(String(t.userText))), 15000)
     const t1 = fake.turns.slice(before).find((t) => /上周说的那件事/.test(String(t.userText)))
-    assert.match(String(t1.userText), /<quote id="7001"[^>]*><author id="10000001"/)
+    assert.match(String(t1.userText), /> .*用户·主人\(10000001\)/)
 
     before = fake.turns.length
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7002' } }, ...text('你还记得吗')]))
     await until(() => fake.turns.slice(before).some((t) => /我说过的晚安/.test(String(t.userText))), 15000)
     const t2 = fake.turns.slice(before).find((t) => /我说过的晚安/.test(String(t.userText)))
-    assert.match(String(t2.userText), /<quote[^>]*><author[^>]*aura:self="true"/, '引用的是她自己，要标成「你」')
+    assert.match(String(t2.userText), /> .*机器人本人·/, '引用的是她自己，要标成「你」')
   } finally {
     delete mock.state.messages
   }
@@ -568,7 +568,7 @@ test('引用消息：群聊里也能看到被引用的内容', async () => {
     mock.push(grp('557', OWNER, [{ type: 'reply', data: { id: '7101' } }, ...text('你看这个')], '主人'))
     await until(() => fake.turns.slice(before).some((t) => /昨晚那把打得好/.test(String(t.userText))), 20000)
     const t = fake.turns.slice(before).find((t) => /昨晚那把打得好/.test(String(t.userText)))
-    assert.match(String(t.userText), /<quote id="7101"[^>]*><author id="999" name="小明"/, '群提示词里要带引用说明')
+    assert.match(String(t.userText), /> .*用户·小明\(999\)/, '群提示词里要带引用说明')
   } finally {
     delete mock.state.messages
   }
@@ -621,7 +621,7 @@ test('引用消息：get_msg 只回空 url + 裸文件名时，从消息历史�
     await until(() => fake.turns.slice(before).some((t) => t.images >= 1), 20000)
     const t = fake.turns.slice(before).find((x) => x.images >= 1)
     assert.ok(t.images >= 1, '历史里的图片地址要补上，表情包才算真的看到')
-    assert.match(String(t.userText), /<quote[^>]*><author[^>]*aura:self="true"/, '她自己的表情包标成「你」')
+    assert.match(String(t.userText), /> .*机器人本人·/, '她自己的表情包标成「你」')
   } finally {
     delete mock.state.messages
     delete mock.state.history
@@ -633,9 +633,9 @@ test('引用消息：拉不到内容时明确告诉她没读到（不装看见�
   try {
     const before = fake.turns.length
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7301' } }, ...text('这个呢')]))
-    await until(() => fake.turns.slice(before).some((t) => /<quote id="7301"\/>/.test(String(t.userText))), 15000)
-    const t = fake.turns.slice(before).find((t) => /<quote id="7301"\/>/.test(String(t.userText)))
-    assert.match(String(t.userText), /<quote id="7301"\/>/, '只有引用 ID，不编造原文')
+    await until(() => fake.turns.slice(before).some((t) => /> \[引用消息 7301\]/.test(String(t.userText))), 15000)
+    const t = fake.turns.slice(before).find((t) => /> \[引用消息 7301\]/.test(String(t.userText)))
+    assert.match(String(t.userText), /> \[引用消息 7301\]/, '只有引用 ID，不编造原文')
   } finally {
     mock.state.failGetMsg = false
   }

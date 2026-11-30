@@ -1,28 +1,24 @@
 import { h, type Element } from '../../../../src/core/message/element/element.ts'
 
-export function messageTime(value: number) {
-  const time = value < 1e12 ? value * 1000 : value
-  const date = new Date(time)
-  return value > 0 && Number.isFinite(date.getTime()) ? date.toISOString() : undefined
-}
-
 export function textElements(text: string): Element[] {
   return text.split('\n').flatMap((line, i) => i ? [h('br'), h.text(line)] : [h.text(line)])
 }
 
-export function promptMessage(row, body: Element[], quote?: Element) {
-  return h.stringify(h('message', {
-    id: row.mid && row.mid !== '0' ? row.mid : undefined,
-    'aura:time': messageTime(row.t),
-  }, [h('author', { id: row.uid, name: row.nick }), ...(quote ? [quote] : []), ...body]))
+function speaker(time: number, role: string, name: string, id: string) {
+  const at = new Date(time < 1e12 ? time * 1000 : time)
+  const stamp = time > 0 && Number.isFinite(at.getTime()) ? at.toTimeString().slice(0, 5) + ' ' : ''
+  const clean = (value: string) => String(value || '').replace(/[\r\n]+/g, ' ')
+  return stamp + role + '·' + clean(name || id || '未知') + (id && id !== name ? '(' + clean(id) + ')' : '') + '：'
 }
 
-export function promptQuote(id: string, q): Element {
-  const children: Element[] = []
-  if (q?.ok) {
-    children.push(h('author', { id: q.uid || undefined, name: q.who || undefined,
-      'aura:self': q.isBot || undefined }), ...textElements(q.text || ''))
-    if (!q.text && q.records) children.push(h.text('[语音]'))
-  }
-  return h('quote', { id, 'aura:time': messageTime(q?.time) }, children)
+export function promptMessage(row, body: Element[], quote?: string) {
+  const text = body.map(el => el.type === 'br' ? '\n' : el.type === 'at'
+    ? '@' + (el.attrs.name || el.attrs.id || '全体成员') + ' ' : el.attrs.content || '').join('')
+  return (quote ? quote + '\n' : '') + speaker(row.t, '用户', row.nick, row.uid) + text
+}
+
+export function promptQuote(id: string, q): string {
+  if (!q?.ok) return '> [引用消息 ' + String(id).replace(/[\r\n]/g, '') + ']'
+  const text = speaker(q.time, q.isBot ? '机器人本人' : '用户', q.who, q.uid) + (q.text || (q.records?.length ? '[语音]' : ''))
+  return text.split(/\r?\n/).map(line => '> ' + line).join('\n')
 }

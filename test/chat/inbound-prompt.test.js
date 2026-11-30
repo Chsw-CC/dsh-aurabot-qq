@@ -18,9 +18,10 @@ test('Satori 私聊从真实频道取引用，保留作者、原话、提及和�
   const resolver = createQuoteResolver({currentMedia:() => account, bot:() => bot, selfId:() => bot.selfId,
     log:{debug() {}}, historyVisible:() => true})
   const quote = await resolver.info(msg.replyId, msg)
-  const xml = promptMessage({mid:msg.messageId, uid:msg.userId, nick:msg.nickname, t:1796043600000},
+  const prompt = promptMessage({mid:msg.messageId, uid:msg.userId, nick:msg.nickname, t:1796043600000},
     msg.body, promptQuote(msg.replyId, quote))
-  assert.match(xml, /<quote id="old"[^>]*><author id="robot" name="机器人" aura:self="true"\/>在追剧呢<\/quote>/)
-  assert.match(xml, /name="A&amp;B"/)
-  assert.match(xml, /<at id="robot"\/>我的意思是<br\/>你在看什么剧？&lt;\/message&gt;<\/message>$/)
+  assert.match(prompt, /^> \d\d:\d\d 机器人本人·机器人\(robot\)：在追剧呢\n/)
+  assert.match(prompt, /用户·A&B\(alice\)：@robot 我的意思是\n你在看什么剧？<\/message>$/)
+  assert.equal(promptQuote('missing', null), '> [引用消息 missing]')
+  assert.equal(promptQuote('q', {ok:true, who:'甲', text:'第一行\n第二行'}), '> 用户·甲：第一行\n> 第二行')
 })
