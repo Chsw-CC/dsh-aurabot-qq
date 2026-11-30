@@ -1,8 +1,9 @@
+import { dataDir } from '../../store/index.ts'
+import { storageRoot } from '../../store/layout.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { dataDir } from '../../store/index.ts'
 import { compareVersions } from '../../runtime/update.ts'
 import type { AurabotConfig } from '../../config/index.ts'
 import type { AreaLogger } from '../../support/log/logger.ts'
@@ -49,7 +50,7 @@ function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw new Error('插件目录不能是链接')
 }
 
-export const localMarketDir = () => resolve(dataDir()) + '.market-local'
+export const localMarketDir = () => storageRoot() + '.market-local'
 export const localMarketAvailable = () => existsSync(join(localMarketDir(), 'market.json'))
 
 async function readLocalMarketFile(relative: string, limit: number) {
@@ -163,7 +164,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       if (!manifest || error) throw new Error(error || '发行包清单无效')
       const pkg = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
       if (manifest.version !== entry.version) throw new Error(`市场索引标注 ${entry.name}@${entry.version}，下载包内为 ${pkg.name}@${manifest.version}。请等待市场重新同步后再试。`)
-      if (pkg.name !== entry.name || pkg.type !== 'module' || pkg.aurabot.api !== entry.api) throw new Error('发行包的名称、模块类型或接口版本与索引不符')
+      if ((pkg.name !== entry.name && pkg.name !== '@' + entry.owner + '/' + entry.name) || pkg.type !== 'module' || pkg.aurabot.api !== entry.api) throw new Error('发行包的名称、模块类型或接口版本与索引不符')
       writeFileSync(join(stage, SOURCE_FILE), JSON.stringify({ id, version: entry.version, sha256: entry.artifact.sha256, source: entry.source, installedAt: new Date().toISOString() }))
       const upgrading = existsSync(target)
       const previousSwitch = getConfig().modules[id]

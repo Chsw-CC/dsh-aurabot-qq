@@ -20,7 +20,8 @@ export function createDocs({ userDir, version }: CreateDocsOptions) {
       const dest = join(userDir(), DOC)
       if (!existsSync(dest) || readFileSync(dest, 'utf8') !== doc) writeFileSync(dest, doc, 'utf8')
       // 类型提示：模块开头写 /** @type {import('../../aurabot').AurabotModule} */，编辑器就有补全
-      const types = readFileSync(join(PKG, TYPES_SRC), 'utf8')
+      const built = join(PKG, '..', 'dist', TYPES_SRC)
+      const types = readFileSync(existsSync(built) ? built : join(PKG, TYPES_SRC), 'utf8')
       const tdest = join(userDir(), TYPES)
       if (!existsSync(tdest) || readFileSync(tdest, 'utf8') !== types) writeFileSync(tdest, types, 'utf8')
     } catch (error) {}

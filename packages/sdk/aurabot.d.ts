@@ -1,105 +1,16 @@
-// Aurabot 插件类型（v2）。插件每次启动会把这份文件同步到 modules/ 下，别改它。
-//
-// 写法只有一种：
-//   export const name = '…'; export function apply(ctx, config) { … }
-//
-// VS Code 里把入口写成 .ts，或在 .mjs 顶上写
-//   /** @type {import('./aurabot').AurabotModule} */
-// 就能拿到 ctx / session / h 的完整补全。
-
-export interface Element {
-  type: string
-  attrs: Record<string, any>
-  children?: Element[]
-}
-
-export type ElementSource = string | Element | Element[] | null | undefined
-export type Selector = string | ((element: Element) => boolean)
-
-/** 全局 `h`（宿主注入，不用 import）。 */
-export interface ElementFactory {
-  (type: string, attrs?: Record<string, any>, children?: Element[]): Element
-  text(content: string): Element
-  at(id: string | number, name?: string): Element
-  image(url: string, extra?: Record<string, any>): Element
-  voice(url: string, extra?: Record<string, any>): Element
-  video(url: string, extra?: Record<string, any>): Element
-  file(url: string, name?: string): Element
-  face(id: string | number): Element
-  poke(id?: string | number): Element
-  quote(id: string | number): Element
-  forward(idOrChildren: string | number | Element[]): Element
-  parse(source: string): Element[]
-  stringify(source: ElementSource): string
-  select(source: ElementSource, selector: Selector): Element[]
-  normalize(source: ElementSource): Element[]
-  degrade(source: ElementSource, supports: (capability: Capability) => boolean): Element[]
-  isElement(value: unknown): value is Element
-}
-
-export type Capability =
-  | 'text' | 'at' | 'face' | 'image' | 'voice' | 'video' | 'file'
-  | 'forward' | 'markdown' | 'html' | 'satori' | 'quote' | 'reaction' | 'poke'
-
-export type BotStatus = 'registered' | 'connecting' | 'online' | 'offline' | 'error'
-
-export interface SendOptions {
-  proactive?: boolean
-  proactiveCause?: string
-  replyTo?: string
-  timeoutMs?: number
-}
+// Public plugin-specific contracts extend the same platform types used by AuraBot.
+import type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'
+export type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'
+import type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, FileRef } from '../../src/types/adapter/bot.ts'
+export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, FileRef } from '../../src/types/adapter/bot.ts'
+import type { Target } from '../../src/types/core/target.ts'
+export type { Target } from '../../src/types/core/target.ts'
+import type { MessageQuote } from '../../src/types/core/session.ts'
+export type { MessageQuote } from '../../src/types/core/session.ts'
 
 export interface ModuleSendOptions extends SendOptions {
   proactive?: boolean
   proactiveCause?: string
-}
-
-export interface User {
-  id: string
-  name?: string
-  nick?: string
-  avatar?: string
-  isBot?: boolean
-  raw?: unknown
-}
-
-export interface Guild {
-  id: string
-  name?: string
-  avatar?: string
-  raw?: unknown
-}
-
-export type ChannelType = 'text' | 'voice' | 'category' | 'direct'
-
-export interface Channel {
-  id: string
-  type: ChannelType
-  name?: string
-  guildId?: string
-  parentId?: string
-  raw?: unknown
-}
-
-export interface GuildMember {
-  user: User
-  nick?: string
-  roles?: string[]
-  joinedAt?: number
-  raw?: unknown
-}
-
-export interface Message {
-  userName?: string
-  channelType?: 'private' | 'group' | 'channel'
-  id: string
-  channelId: string
-  userId: string
-  content: string
-  elements?: Element[]
-  createdAt?: number
-  raw?: unknown
 }
 
 /** 一个已上线的机器人。资源方法对齐 Satori；平台不支持的会抛 UnsupportedApiError。 */
@@ -138,36 +49,11 @@ export declare abstract class Bot {
   getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string>
 }
 
-/** 聊天里收到的文件。id/extra 是平台取件凭据，原样交给 getFileUrl。 */
-export interface FileRef {
-  name: string
-  id?: string
-  url?: string
-  extra?: Record<string, unknown>
-}
-
 /** 三种取法：ctx.bots[0] / ctx.bots('号') / ctx.bots.list()。 */
 export type BotsAccessor = Bot[] & {
   (id: string, platform?: string): Bot | undefined
   get(id: string, platform?: string): Bot | undefined
   list(): Bot[]
-}
-
-export interface Target {
-  platform: string
-  botId: string
-  type: 'private' | 'group' | 'channel'
-  id: string
-}
-
-/** 一条入站消息。所有发送方法都是异步的，调用方一律 await。 */
-export interface MessageQuote {
-  id: string
-  channelId: string
-  userId?: string
-  content?: string
-  createdAt?: number
-  deletedAt?: number
 }
 
 export interface Session {

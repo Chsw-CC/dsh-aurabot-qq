@@ -1,6 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { PKG, ID_RE, TYPES_SRC, idDir } from './loader.ts'
+import { ID_RE, idDir } from './loader.ts'
 
 export function createPlugin(id: string, displayName: string) {
   if (!ID_RE.test(id)) return { ok: false, message: '请输入小写插件名，例如 weather 或 team/weather' }
@@ -12,13 +12,12 @@ export function createPlugin(id: string, displayName: string) {
   mkdirSync(parent, { recursive: true })
   const stage = mkdtempSync(join(parent, '.new-'))
   try {
-    const manifest = { name, version: '0.1.0', type: 'module', main: './index.ts',
+    const manifest = { name: id.includes('/') ? '@' + id : name, version: '0.1.0', type: 'module', main: './index.ts',
+      devDependencies: { '@aurabot/plugin-api': 'https://raw.githubusercontent.com/shangxueink/dsh-aurabot-qq-market-dev-plugins/d56047134bce2dae323105f99a1747fe2380b405/vendor/aurabot-plugin-api-2.0.0-beta.25.tgz' },
       aurabot: { api: 2, displayName: title, platforms: ['*'], capabilities: [], reloadOnConfig: true } }
     writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
-    copyFileSync(join(PKG, TYPES_SRC), join(stage, 'aurabot.d.ts'))
     const entry = [
-      "import { Schema } from '@aurabot/plugin-api'",
-      "import type { Ctx } from './aurabot.js'",
+      "import { Schema, type Ctx } from '@aurabot/plugin-api'",
       '',
       'export const name = ' + JSON.stringify(title),
       "export const config = Schema.object({ greeting: Schema.string().default('你好').description('问候语') })",
