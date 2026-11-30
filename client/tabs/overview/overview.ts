@@ -1,3 +1,4 @@
+import { BrandMark } from '../../core/ui/brand-mark.ts'
 import { ownerChoices } from '../../core/ui/bot-account.ts'
 import { CommandList } from '../chat/access.ts'
 import { internalFeatures } from '../../core/nav.ts'
@@ -89,8 +90,8 @@ function Overview({ st, toast, go, openGuide }) {
     cfg.enabled && cfg.debug ? h(Card, { title: '调试对话', desc: '在这里直接跟她说话：走她的人格和工具，但不经过聊天平台、不写记忆。和左侧栏那个调试会话是同一个会话。' }, h(DebugChat, { toast })) : null,
     st.outbox && st.outbox.count ? h('div', { className: 'ab-note warn' }, `网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`) : null,
     h('div', { className: 'ab-message-stats' },
-      h('div', { className: 'ab-message-stat' }, h('span', null, '今天收到'), h('strong', null, (s.received || 0).toLocaleString())),
-      h('div', { className: 'ab-message-stat' }, h('span', null, '今天发出'), h('strong', null, (s.sent || 0).toLocaleString()),
+      h('div', { className: 'ab-message-stat' }, h('span', null, '今天收到'), h(Counter,{value:s.received||0})),
+      h('div', { className: 'ab-message-stat' }, h('span', null, '今天发出'), h(Counter,{value:s.sent||0,delay:80}),
         h('dl', { className: 'ab-media-counts' }, [['语音', s.voice], ['表情包', s.stickers], ['图片', s.images], ['视频', s.videos]].map(([label, count]) =>
           h('div', { key: label }, h('dt', null, label), h('dd', null, count || 0)))))),
     h(UsageSummary),
@@ -263,7 +264,7 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
     h('div', { className: 'ab-manager-heading', 'aria-hidden': true },
       h('span', null, '功能名称'), h('span', null, '说明'), h('span', null, '状态'), h('span', null, '操作')),
     h('ul', { className: 'ab-manager-list' }, visible.map(({ mod, account, enabled, kind, script, badge, wait, needsAttention }) =>
-      h('li', { key: account?.instanceId || mod.id, className: 'ab-manager-row' },
+      h('li', { key: account?.instanceId || mod.id, className: 'ab-manager-row', 'data-attention':needsAttention||undefined },
         h('button', { type: 'button', className: 'ab-manager-name', title: '打开' + mod.name + '设置',
           onClick: () => go(account ? 'ext:' + account.instanceId : pluginSettingsTab(mod.id, mod.kind, st)) }, h('span', null, mod.name), h('i', { 'aria-hidden': true })),
         h('div', { className: 'ab-manager-description' }, mod.description && h('p', null, mod.description),
@@ -285,7 +286,21 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
  *  文字名单取自 GitHub contributors 与版本说明（含没有 commit 的反馈者）。
  *  仓库已从个人账号迁到 aureth-labs 组织：主仓 + 模块仓（模块市场/桌宠素材都在模块仓）。 */
 
+function Counter({value,delay=0}){
+  const [shown,show]=useState(value)
+  useEffect(()=>{
+    if(!window.requestAnimationFrame||window.matchMedia('(prefers-reduced-motion: reduce)').matches){show(value);return}
+    let frame=0;const start=performance.now()+delay
+    const tick=now=>{const t=Math.min(1,Math.max(0,(now-start)/900));show(Math.round(value*(t===1?1:1-2**(-10*t))));if(t<1)frame=requestAnimationFrame(tick)}
+    frame=requestAnimationFrame(tick);return ()=>cancelAnimationFrame(frame)
+  },[value,delay])
+  return h('strong',null,shown.toLocaleString())
+}
+
 function About({ st }) {
+  const [storage,setStorage]=useState('—'),[copied,setCopied]=useState(false)
+  useEffect(()=>{let mounted=true;get('/modules').then(r=>{if(mounted && r.dir)setStorage(r.dir.replace(/[\\/]modules[\\/]?$/,''))}).catch(()=>{});return ()=>{mounted=false}},[])
+  useEffect(()=>{if(copied){const timer=setTimeout(()=>setCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
   const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
   const gh = (name) => h('a', { key: 'gh-' + name, href: 'https://github.com/' + name, target: '_blank', rel: 'noreferrer' }, '@' + name)
@@ -314,10 +329,15 @@ function About({ st }) {
     h('summary', null, title),
     h('div', { className: 'inner' }, children))
   return h('div', { className: 'ab-grid' },
+    h('section',{className:'v2-about'},h(BrandMark,{size:160,orbit:true}),h('h2',null,'AuraBot'),
+      h('button',{type:'button',className:'ab-btn sm',disabled:!st.version,onClick:async()=>{try{await navigator.clipboard.writeText(st.version);setCopied(true)}catch{}}},h('code',null,copied?'已复制':st.version?'v'+st.version:'—')),
+      h('p',null,'住在聊天里的 AI 伙伴'),h('small',null,'灵境以太')),
+    h(Card,{title:'运行信息'},kv([['运行时长',st.startedAt?Math.max(0,Math.floor((Date.now()-st.startedAt)/60000))+' 分钟':'—'],['已装插件数',st.modules?.length??'—'],['机器人数',st.connections?.length??'—'],['存储位置',storage]])),
     h(Card, { className: 'ab-about-lead', title: 'Aurabot · 住在聊天里的 AI 伙伴「大肥鱼」🐟', desc: 'v' + st.version + ' · 面板 API v' + (st.apiVersion || '?') },
       h('p', null, '一个 DeepSeek Harness 插件，由 aureth-labs 组织维护，通过平台适配器接入 QQ、Telegram 等任意聊天平台，每个机器人地位相同。聊天、语音、表情包、日记这些是插件自带的本事；平台适配器、桌宠、群管这些在「模块市场」一键安装，模块本体都在模块仓库里，也可以自己写。'),
       h('div', { className: 'ab-flex', style: { marginTop: 14 } },
         h('a', { key: 'repo', className: 'ab-btn sm', href: repo, target: '_blank', rel: 'noreferrer' }, 'GitHub 主仓库'),
+        ...[['更新日志','/blob/beta/CHANGELOG.md'],['问题反馈','/issues'],['开源许可','/blob/beta/LICENSE']].map(([label,path])=>h('a',{key:path,className:'ab-btn sm',href:repo+path,target:'_blank',rel:'noreferrer'},label)),
         h('a', { key: 'mods', className: 'ab-btn sm', href: mods, target: '_blank', rel: 'noreferrer' }, '模块仓库'),
         h('a', { key: 'doc', className: 'ab-btn sm', href: 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/', target: '_blank', rel: 'noreferrer' }, '用户手册'),
       ),

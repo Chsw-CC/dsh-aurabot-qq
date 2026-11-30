@@ -133,10 +133,10 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const openPalette=()=>{setQuery('');palette.current?.showModal();search.current?.focus()}
   useEffect(()=>{
     const key=e=>{
-      if((e.ctrlKey||e.metaKey||e.altKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette()}
+      if((e.ctrlKey||e.metaKey||e.altKey)&&e.key.toLowerCase()==='k'){e.preventDefault();e.stopImmediatePropagation();openPalette()}
       if(e.ctrlKey && e.key==='\\'&&!narrow){e.preventDefault();setManual(!collapsed)}
     }
-    window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key)
+    window.addEventListener('keydown',key,true);return ()=>window.removeEventListener('keydown',key,true)
   },[collapsed,narrow])
   const [bars,setBars]=useState({})
   React.useLayoutEffect(()=>{
@@ -184,12 +184,18 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
             resetMenu(g),open&&ids.map((id,i)=>h(React.Fragment,{key:id},g==='插件'&&!sorting.order.items[g]?.length && i>0&&enabled(ids[i-1])&&!enabled(id)&&h('hr'),item(id,g))))
         }))),
     h('footer',null,runtimeStatus,h('div',{className:'v2-foot-actions'},item('appearance'),item('about'))),menu.content)
-  const needle=query.trim().toLowerCase(),results=tabs.filter(t=>[t.label,t.navLabel,t.id,NAV_ALIAS[t.id]].join(' ').toLowerCase().includes(needle))
+  const needle=query.trim().toLowerCase(),results=tabs.filter(t=>[t.id==='about'?'关于 AuraBot':t.label,t.navLabel,t.id,NAV_ALIAS[t.id],...(plugin(t)?.settings||[]).map(field=>field.label||field.title)].join(' ').toLowerCase().includes(needle))
   return h(React.Fragment,null,narrow?h(React.Fragment,null,h('button',{type:'button',ref:launcher,className:'v2-launch','aria-label':'打开导航',onClick:()=>{drawer.current.showModal();setDrawer(true)}},'☰'),
-    h('dialog',{ref:drawer,className:'v2-drawer','aria-label':'功能菜单',onClose:()=>{setDrawer(false);launcher.current?.focus()}},contents)):contents,
+    h('dialog',{ref:drawer,className:'v2-drawer','aria-label':'功能菜单',onKeyDown:e=>{
+      if(e.key!=='Tab')return
+      const focusable=Array.from(e.currentTarget.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]')).filter((el:HTMLElement)=>el.getClientRects().length) as HTMLElement[]
+      const first=focusable[0],last=focusable[focusable.length-1]
+      if(e.shiftKey && document.activeElement===first){e.preventDefault();last?.focus()}
+      else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first?.focus()}
+    },onClose:()=>{setDrawer(false);launcher.current?.focus()}},contents)):contents,
     notice&&h('div',{className:'v2-space-note',role:'status'},notice),
     h('span',{className:'v2-sr','aria-live':'polite'},sorting.announcement),
-    h('dialog',{ref:palette,className:'v2-palette','aria-label':'查找功能'},
+    h('dialog',{ref:palette,className:'v2-palette','aria-label':'查找功能',onKeyDown:e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();palette.current.close()}}},
       h('input',{type:'search',ref:search,value:query,placeholder:'查找页面或操作',onChange:e=>setQuery(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&results[0])select(results[0])}}),
       results.map(t=>h('button',{key:t.id,onClick:()=>select(t)},t.id==='about'?'关于 AuraBot':t.navLabel||t.label)),
       '恢复侧栏默认顺序'.includes(needle)&&h('button',{onClick:()=>{sorting.reset();palette.current.close()}},'恢复侧栏默认顺序')))

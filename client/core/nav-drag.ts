@@ -48,7 +48,8 @@ export function useNavOrdering(root,defaults) {
   const bindings=(scope,id)=>({
     'data-order-key':position(scope,id),'data-order-id':id,'data-order-scope':scope,
     onPointerDown:e=>{
-      if(e.button!==0 || !e.isPrimary || e.target.closest('[data-nosort]'))return
+      if(e.target.closest('[data-nosort]')){blockClick.current=false;return}
+      if(e.button!==0 || !e.isPrimary)return
       e.stopPropagation();blockClick.current=false;cancelTimer()
       const el=e.currentTarget,x=e.clientX,y=e.clientY,touch=e.pointerType==='touch'
       const start=()=>{

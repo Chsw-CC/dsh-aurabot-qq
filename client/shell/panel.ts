@@ -32,7 +32,13 @@ import { VoiceTab } from '../tabs/chat/voice.ts'
 
 // ---------------- 面板主体 ----------------
 function PanelLayout({ navigation, children }) {
-  return h('div', { className: 'ab-wrap' },
+  return h('div', { className: 'ab-wrap',onPointerMove:event=>{
+    const tile=event.target.closest?.('.ab-account-card,[data-attention]')
+    if(!tile || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    const bounds=tile.getBoundingClientRect()
+    tile.style.setProperty('--pointer-x',event.clientX-bounds.left+'px')
+    tile.style.setProperty('--pointer-y',event.clientY-bounds.top+'px')
+  }},
     h('a', { className: 'ab-skip-content', href: '#aurabot-content', onClick: event => {
       event.preventDefault()
       event.currentTarget.closest('.ab-wrap')?.querySelector('main')?.focus()
@@ -91,7 +97,7 @@ function AurabotPage() {
       setRecent(list);try{writeAppearance(localStorage,next);localStorage.setItem('aurabot.recentThemes',JSON.stringify(list))}catch{}}
     if(!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches){apply();return}
     const x=event?.clientX || innerWidth/2,y=event?.clientY || innerHeight/2
-    const transition=document.startViewTransition(async()=>{apply();await new Promise<void>(done=>requestAnimationFrame(()=>done()))})
+    const transition=document.startViewTransition(async()=>{apply();await new Promise<void>(done=>setTimeout(done,0))})
     transition.ready.then(()=>document.documentElement.animate([{clipPath:'circle(0 at '+x+'px '+y+'px)'},{clipPath:'circle('+Math.hypot(innerWidth,innerHeight)+'px at '+x+'px '+y+'px)'}],{duration:450,pseudoElement:'::view-transition-new(root)'})).catch(()=>{})
   }
   const [st, setSt] = useState(null)
@@ -347,7 +353,9 @@ function AurabotPage() {
       url.searchParams.delete('aurabotAccess')
       history.pushState({ ...history.state, aurabotRoute: { index: ++routeIndex.current, from: tab } }, '', url)
     }
-    setTab(id)
+    if(document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      document.startViewTransition(async()=>{setTab(id);await new Promise<void>(done=>setTimeout(done,0))})
+    }else setTab(id)
     try { localStorage.setItem('aurabot.tab', id) } catch {}
     return true
   }
@@ -475,11 +483,13 @@ function AurabotPage() {
     // 不再立即 loadConfigDraft：它内部会用脱敏快照覆盖基线，再次把 dirty 钉死。
     return true
   }
+  const [savedAt,setSavedAt]=useState(0)
+  useEffect(()=>{if(savedAt){const timer=setTimeout(()=>setSavedAt(0),800);return ()=>clearTimeout(timer)}},[savedAt])
   const savingRef = useRef(false)
   const save = async (override?) => {
     if (savingRef.current) return false
     savingRef.current = true
-    try { return await saveImpl(override) }
+    try { const ok=await saveImpl(override);if(ok)setSavedAt(Date.now());return ok }
     catch (error) { toast('保存失败：' + (error && error.message ? error.message : error), 'err'); return false }
     finally { savingRef.current = false }
   }
@@ -753,7 +763,7 @@ function AurabotPage() {
           h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, systemDark, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
-      dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
+      savedAt && !dirty ? h('div',{className:'v2-saved',role:'status','aria-label':'已保存'},'✓') : dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
         h('span', { className: 'ab-muted ab-small' }, h('span', { className: 'ab-kbd' }, 'Ctrl'), ' + ', h('span', { className: 'ab-kbd' }, 'S')),
         h(Btn, { kind: 'ghost', onClick: discardDraft }, '撤销'),
         h(Btn, { kind: 'primary', onClick: () => save() }, '保存设置')) : null,
