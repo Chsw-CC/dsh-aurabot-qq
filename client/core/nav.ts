@@ -3,7 +3,6 @@ import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { settingsIcon } from '../../packages/app/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
-import { configIcons } from './ui/config-icons.ts'
 import { BrandMark } from './ui/brand-mark.ts'
 import { ordered,collapsedFor } from './nav-order.ts'
 import { MoreApps } from './nav-more.ts'
@@ -167,11 +166,11 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
     const m=plugin(t),label=t.navLabel||t.label,community=m?.community||(!m?.builtin && m?.id?.includes('/'))
-    const path = t.page?.icon?.startsWith('M') ? t.page.icon : m?.sidebarIcon || workbenchIcons[id] || configIcons[id] || (!icons[id] && (configIcons[m?.kind] || configIcons.plugin))
+    const path = t.page?.icon?.startsWith('M') ? t.page.icon : m?.sidebarIcon || workbenchIcons[id] || (!icons[id] && overviewIcon)
     return h('div',{key:id,className:'v2-item',...(scope?sorting.bindings(scope,id):{})},
       h('button',{type:'button','data-tab':id,title:t.pageTitle || label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
         onContextMenu:menu.events(t,m,Boolean(t.page)).onContextMenu,onClick:()=>select(t)},
-        h('span',{className:'v2-symbol','aria-hidden':true},path ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:path})) : icons[id]),h('span',{className:'v2-label'},label),
+        (!scope || scope==='workbench') && h('span',{className:'v2-symbol','aria-hidden':true},path ? h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.6,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:path})) : icons[id]),h('span',{className:'v2-label'},label),
         community && h('small',{className:'v2-community'},'社区'),!isEntry(id) && mark(t)),scope&&grip)
   }
   const arrange=(scope)=>ordered(sorting.order,scope,defaults[scope])
@@ -195,7 +194,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
           const ids=arrange(g)
           return h('section',{key:g,className:'v2-group','data-group':g,...sorting.bindings('groups',g)},
             h('div',{className:'v2-group-head'},h('button',{type:'button',title:g,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
-              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip),
+              h('span',{className:'v2-symbol','aria-hidden':true},navIcon(NAV_GROUPS.find(group=>group.id===key)?.icon)),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip),
             resetMenu(g),h('div',{className:'v2-group-body','data-open':open||undefined,ref:el=>{if(el)el.inert=!open}},
               h('div',null,ids.map(id=>item(id,g)))))
         }))),
