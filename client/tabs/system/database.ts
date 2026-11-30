@@ -1,6 +1,6 @@
 import { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
-import { Btn, Card, h } from '../../core/ui/ui.ts'
+import { Btn, Card, Select, h } from '../../core/ui/ui.ts'
 
 const api='/database/'
 const fieldNames={platform:'平台',botId:'机器人',id:'ID',kind:'类型',name:'平台名称',auth:'权限',nickname:'昵称',seen:'最近活动'}
@@ -10,8 +10,13 @@ const asText=value=>value == null?'':typeof value==='object'?JSON.stringify(valu
 export function DatabasePage({toast}) {
   const [table,setTable]=useState('user'),[filter,setFilter]=useState(''),[page,setPage]=useState(0)
   const [tables,setTables]=useState([]),[groups,setGroups]=useState([]),[data,setData]=useState(null)
+  const [query,setQuery]=useState('')
   const [revision,refresh]=useState(0),[edit,setEdit]=useState(null),[error,setError]=useState('')
   const [group,setGroup]=useState(''),[label,setLabel]=useState(''),[busy,setBusy]=useState(false)
+  useEffect(()=>{
+    const timer=setTimeout(()=>setQuery(filter.trim()),150)
+    return ()=>clearTimeout(timer)
+  },[filter])
   const selected=groups.find(g=>String(g.id)===group)
   useEffect(()=>{
     let active=true
@@ -21,10 +26,10 @@ export function DatabasePage({toast}) {
   useEffect(()=>{
     let active=true
     setEdit(null);setError('')
-    const q=new URLSearchParams({table,q:filter,offset:String(page*30)})
+    const q=new URLSearchParams({table,q:query,offset:String(page*30)})
     get(api+'rows?'+q).then(r=>{if(!active)return;if(!r.ok){setData(null);setError(r.message)}else setData({...r,table})})
     return ()=>{active=false}
-  },[table,page,filter,revision])
+  },[table,page,query,revision])
   async function write(route,payload) {
     if(busy)return
     setBusy(true)
@@ -52,28 +57,30 @@ export function DatabasePage({toast}) {
         await write('edit',{table,key:JSON.parse(key),patch:{[column]:next}})
       } catch(e){toast('字段值格式不正确','err')}
     }
-    return h('form',{onSubmit:e=>{e.preventDefault();void save()}},
-      authority?h('select',{value:edit.value,onChange:change},rank.slice(0,table === 'user' ? (row.botId ? 4 : 1) : 6).map((r,i)=>h('option',{key:i,value:String(i)},i+' · '+r))):
+    return h('form',{className:'ab-db-editor',onSubmit:e=>{e.preventDefault();void save()}},
+      authority?h(Select,{ariaLabel:'权限等级',value:edit.value,onChange:value=>setEdit({...edit,value}),
+        options:rank.slice(0,table === 'user' ? (row.botId ? 4 : 1) : 6).map((r,i)=>({value:String(i),label:i+' · '+r}))}):
       h('input',{className:'ab-input',value:edit.value,autoFocus:true,onChange:change,'aria-label':fieldNames[column]||column}),
-      h('button',{type:'submit',disabled:busy},'保存'),h('button',{type:'button',onClick:()=>setEdit(null)},'取消'))
+      h('button',{type:'submit',className:'ab-btn primary small',disabled:busy},'保存'),h('button',{type:'button',className:'ab-btn small',onClick:()=>setEdit(null)},'取消'))
   }
-  const choose=t=>{setTable(t);setPage(0);setFilter('')}
-  return h('div',{className:'ab-grid'},
+  const choose=t=>{setTable(t);setPage(0);setFilter('');setQuery('')}
+  return h('div',{className:'ab-grid ab-database'},
     h(Card,{title:'数据表'},
-      h('div',{className:'ab-flex'},
-        h('select',{'aria-label':'数据表',value:table,onChange:e=>choose(e.target.value)},tables.map(t=>h('option',{key:t,value:t},t))),
-        h('input',{className:'ab-input','aria-label':'筛选记录',placeholder:'筛选当前表',value:filter,onChange:e=>{setFilter(e.target.value);setPage(0)}})),
+      h('div',{className:'ab-db-toolbar'},
+        h(Select,{ariaLabel:'数据表',value:table,onChange:choose,options:tables.map(t=>({value:t,label:t}))}),
+        h('input',{className:'ab-input',type:'search','aria-label':'筛选记录',placeholder:'筛选当前表',value:filter,onChange:e=>{setFilter(e.target.value);setPage(0)}})),
       error&&h('p',{role:'alert'},error),
-      data?.table===table && h('div',{style:{overflowX:'auto'}},h('table',{className:'ab-table'},h('thead',null,h('tr',null,Object.keys(data.fields).map(k=>h('th',{key:k},fieldNames[k]||k)),table==='user'&&selected&&h('th',null,'身份关联'))),
+      data?.table===table && h('div',{className:'ab-db-table',role:'region','aria-label':'记录',tabIndex:0},h('table',{className:'ab-table'},h('thead',null,h('tr',null,Object.keys(data.fields).map(k=>h('th',{key:k},fieldNames[k]||k)),table==='user'&&selected&&h('th',null,'身份关联'))),
         h('tbody',null,data.rows.map(row=>{
           const key=JSON.stringify(Object.fromEntries(data.primary.map(k=>[k,row[k]])))
           return h('tr',{key},Object.keys(data.fields).map(k=>h('td',{key:k},cell(row,key,k))),table==='user'&&selected&&h('td',null,h(Btn,{small:true,disabled:busy,onClick:()=>write('groups',{action:'link',groupId:selected.id,platform:row.platform,id:row.id})},'关联到 '+selected.name)))
         })))),
       data?.table===table && !data.rows.length && h('p',{className:'ab-muted'},'没有匹配的记录'),
-      h('div',{className:'ab-flex'},h(Btn,{small:true,disabled:!page,onClick:()=>setPage(page-1)},'上一页'),h('span',null,'第 '+(page+1)+' 页'),h(Btn,{small:true,disabled:!data?.more,onClick:()=>setPage(page+1)},'下一页'))),
+      h('div',{className:'ab-db-pager'},h(Btn,{small:true,disabled:!page,onClick:()=>setPage(page-1)},'上一页'),h('span',null,'第 '+(page+1)+' 页'),h(Btn,{small:true,disabled:!data?.more,onClick:()=>setPage(page+1)},'下一页'))),
     table==='user'&&h(Card,{title:'跨平台身份关联',desc:'选择身份分组，再在上表关联对应的账号。每个账号保留自己的权限。'},
-      h('div',{className:'ab-flex'},
-        h('select',{'aria-label':'身份分组',value:group,onChange:e=>{setGroup(e.target.value);setLabel('')}},h('option',{value:''},'选择身份分组'),groups.map(g=>h('option',{key:g.id,value:String(g.id)},g.name))),
+      h('div',{className:'ab-db-toolbar'},
+        h(Select,{ariaLabel:'身份分组',value:group,onChange:id=>{setGroup(id);setLabel('')},
+          options:[{value:'',label:'选择身份分组'},...groups.map(g=>({value:String(g.id),label:g.name}))]}),
         h('input',{className:'ab-input','aria-label':'分组名称',placeholder:'分组名称',value:label,onChange:e=>setLabel(e.target.value)}),
         h(Btn,{small:true,disabled:busy||!label.trim(),onClick:async()=>{if(await write('groups',{action:'create',name:label}))setLabel('')}},'新建'),
         selected&&h(Btn,{small:true,disabled:busy||!label.trim(),onClick:()=>write('groups',{action:'rename',groupId:selected.id,name:label})},'重命名')),
