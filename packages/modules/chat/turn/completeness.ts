@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { cacheDirectory } from '../../../../src/core/store/temp.ts'
 import { buildTokenizer } from '../../../../src/core/llm/wordpiece.ts'
 
+// 句子完整性判断使用 AstrBot 消息防抖插件的 Small 模型：https://github.com/advent259141/astrbot_plugin_debounce
 const repo = 'https://modelscope.cn/models/advent259141/astrbot_debouncer_small/resolve/master/'
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
