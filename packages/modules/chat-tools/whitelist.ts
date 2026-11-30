@@ -1,54 +1,83 @@
-import { isOwnerOf } from '../../../src/core/config/owners.ts'
-import { whitelistPermits, whitelistVisible } from '../../../src/chat/policy/rules/access.ts'
+import { acceptsInbound, listMembership, type InboundAccess } from '../../../src/chat/inbound/filter/global-access.ts'
+import { isChannelId } from '../../../src/core/bot/id.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
-import { chatId as cleanId } from '../../../src/core/bot/id.ts'
-
-export { cleanId }
-
-export function planWhitelist(cfg, { action, kind, id }: Record<string, unknown>, scope = { platform: '', botId: '' }, selfId = '') {
-  const act = String(action || '').trim().toLowerCase()
-  if (!['add', 'remove'].includes(act)) return { ok: false, message: 'action 只能是 add 或 remove' }
-  const k = String(kind || '').trim().toLowerCase()
-  if (!['private', 'group'].includes(k)) return { ok: false, message: 'kind 只能是 private（私聊的人）或 group（群）' }
-  const n = cleanId(id)
-  if (!n) return { ok: false, message: '编号不对：填用户 ID 或群 ID' }
-  const label = k === 'private' ? '用户' : '群'
-  const listName = k === 'private' ? '私聊白名单' : '群白名单'
-  if (k === 'private' && isOwnerOf(cfg, n, scope.platform, scope.botId))
-    return act === 'remove' ? { ok: false, message: '主人不能被移出私聊白名单' } : { ok: true, message: '主人本来就能私聊，不用加白名单' }
-  if (k === 'private' && act === 'add' && n === String(selfId)) return { ok: false, message: '这是我自己的号，不用加' }
-  const list = ((k === 'private' ? cfg.allow?.private : cfg.allow?.groups) || []).map(String)
-  const has = list.includes(n)
-  const modeNote = k === 'group' && (cfg.group?.moduleOnlyGroups || []).includes(n) ? '；仍为仅模块，@ 也不触发 AI。要恢复 AI 聊天，请修改群响应模式' : ''
-  if (act === 'add') {
-    if (has) return { ok: true, message: `${label} ${n} 已经在${listName}里了${modeNote}` }
-    return { ok: true, changed: true, message: `${label} ${n} 加进${listName}了${modeNote}`, next: [...list, n] }
-  }
-  if (!has) return { ok: true, message: `${label} ${n} 本来就不在${listName}里` }
-  return { ok: true, changed: true, message: `${label} ${n} 从${listName}移出了`, next: list.filter((x) => x !== n) }
+export function changeChatList(gate: InboundAccess, scope: { platform: string; botId: string }, blacklist: boolean, kind: string, id: string, add: boolean) {
+  const key = blacklist ? (kind === 'group' ? 'blockedGroups' : 'blockedUsers') : (kind === 'group' ? 'groups' : 'privateUsers')
+  const rows = gate[key] ?? []
+  const matches = row => row.platform === scope.platform && row.botId === scope.botId && row.id === id && row.channels === undefined
+  const exists = rows.some(matches)
+  if (add && rows.some(row => matches(row) && (!blacklist || row.enforced))) return gate
+  if (!add && !exists) return gate
+  const next = rows.filter(row => !matches(row))
+  if (add) next.push({ ...scope, id, ...(blacklist && { enforced: true as const }) })
+  return { ...gate, [key]: next }
 }
 
-export function whitelistTool(ctx, { chat, sessionId, target, selfId }) {
+export function chatListTools(ctx, { chat, target, session, actors, bot }) {
+  if (!['group', 'private', 'channel'].includes(target.type) || !['group', 'private', 'channel'].includes(chat.kind)) return []
+  if (ctx.root.config.whitelistLevel === 'off' || session?.authority !== 5) return []
   const scope = { platform: target.platform, botId: target.botId }
-  if (!whitelistVisible(ctx.root.config, chat, scope)) return null
-  return defineTool({
-    name: 'chat_whitelist',
-    description: '改白名单：action 填 add（加进）或 remove（移出），kind 填 private（某个人可以私聊你）或 group（允许群消息交给模块；是否 AI 接话另看群响应模式），id 填用户 ID 或群 ID。主人不能被移出。群模式用 group_settings 查询或修改。',
-    properties: { action: str('add 加进 / remove 移出'), kind: str('private 私聊的人 / group 群'), id: str('用户 ID 或群 ID') },
-    required: ['action', 'kind', 'id'],
-    execute: async (args) => {
-      const allowed = whitelistPermits(ctx.root.config, chat, ctx.turnFromOwner(sessionId), scope)
-      if (!allowed.ok) return allowed
-      const key = String(args.kind).trim().toLowerCase() === 'private' ? 'private' : 'groups'
-      let result = planWhitelist(ctx.root.config, args, scope, selfId)
-      if (!result.ok || !result.changed) return result
-      ctx.root.update((cur) => {
-        result = planWhitelist(cur, args, scope, selfId)
-        if (!result.ok || !result.changed) return cur
-        return { ...cur, allow: { ...cur.allow, [key]: result.next } }
-      })
-      return { ok: result.ok, message: result.message }
-    },
+  const self = bot.selfId
+  const inGroup = target.type !== 'private'
+  function authorizedSource(cfg) {
+    const senders = new Set<string>(typeof actors === 'function' ? actors() : [])
+    if (cfg.whitelistLevel === 'off' || session?.authority !== 5 || session.platformTurn === false || senders.size !== 1 || !self) return undefined
+    const [userId] = senders
+    const source = { type: target.type, channelId: target.id, userId }
+    const current = ctx.bots.get(scope.botId, scope.platform)
+    if (current?.selfId === self && current.status === 'online' && (inGroup || target.id === userId) &&
+      acceptsInbound(cfg.inboundAccess, bot, source) && ctx.require('identity-directory').authority(scope, source) === 5) return source
+  }
+
+  return [false, true].map(blacklist => {
+    const label = blacklist ? '黑名单' : '白名单'
+    return defineTool({
+      name: blacklist ? 'chat_blacklist' : 'chat_whitelist',
+      description: '仅按本轮 5 级主人的明确要求，增删当前机器人的' + label + '。private 指用户，group 指群或频道。群里可以按群名片指定成员。群内回执勿透露其他群号。' +
+        (blacklist ? '封禁用户覆盖其私聊和群发言。' : '放行会话后仍按聊天触发设置接话。'),
+      properties: {
+        action: { ...str('添加或移除'), enum: ['add', 'remove'] },
+        kind: { ...str('用户或群'), enum: ['private', 'group'] },
+        id: str('用户 ID、群或频道 ID；在群中指当前群可填 here'),
+        member_name: str('仅在当前群，只有名字时填写准确群名片或昵称，与 id 二选一'),
+      },
+      required: ['action', 'kind'],
+      execute: async ({ action, kind, id, member_name }) => {
+        const denied = { ok: false, message: '仅接受已放行会话中 5 级主人本人的请求。' }
+        const source = authorizedSource(ctx.root.config)
+        if (!source) return denied
+        if ((action !== 'add' && action !== 'remove') || (kind !== 'private' && kind !== 'group') || Boolean(id) === Boolean(member_name))
+          return { ok: false, message: '请明确操作、名单类型，并指定一个账号或群。' }
+        if (member_name) {
+          if (!inGroup || kind !== 'private' || typeof member_name !== 'string') return { ok: false, message: '请指定目标 ID。' }
+          let members
+          try { members = await bot.getUserList(chat.guildId || target.id) }
+          catch { return { ok: false, message: '无法读取当前群成员，请主人 @ 对方或提供账号 ID。' } }
+          const found = new Set<string>(members.filter(m => [m.nick, m.user.nick, m.user.name].includes(member_name.trim())).map(m => m.user.id))
+          if (found.size !== 1) return { ok: false, message: '无法唯一确定这位成员，请主人 @ 对方或提供账号 ID。' }
+          id = [...found][0]
+        }
+        if (kind === 'group' && id === 'here' && inGroup) id = target.id
+        if (!isChannelId(id) || id === '*') return { ok: false, message: '请提供有效的目标 ID。' }
+        if (authorizedSource(ctx.root.config)?.userId !== source.userId) return denied
+        const add = action === 'add'
+        const directory = ctx.require('identity-directory')
+        const removesAccess = blacklist ? add : !add
+        if (kind === 'private' && (id === self || (removesAccess && directory.level({ ...scope, id, kind: 'user' }) === 5)))
+          return { ok: false, message: '此操作不能用于机器人自己或移除主人的访问权限。' }
+        const gate = ctx.root.config.inboundAccess
+        const next = changeChatList(gate, scope, blacklist, kind, id, add)
+        if (next !== gate) ctx.root.update(cur => ({ ...cur, inboundAccess: changeChatList(cur.inboundAccess, scope, blacklist, kind, id, add) }))
+        const unblocked = blacklist && !add && kind === 'private' && directory.unblockUser(scope, source, id)
+        const subject = { type: kind, channelId: id, userId: kind === 'private' ? id : '' }
+        const membership = listMembership(ctx.root.config.inboundAccess, bot, subject)
+        let message = (next === gate && !unblocked ? '名单无需变更。' : (add ? '已加入' : '已移出') + label + '。')
+        if (membership === 'blacklisted' && !(blacklist && add)) message += '目标仍受已有黑名单规则限制。'
+        if (membership === 'whitelisted' && !blacklist && !add) message += '其他放行规则仍然有效。'
+        if (kind === 'private' && membership !== 'blacklisted' && directory.level({ ...scope, kind: 'user', id }) === 0) message += '此用户另有 0 级权限限制。'
+        return { ok: true, message }
+      },
+    })
   })
 }

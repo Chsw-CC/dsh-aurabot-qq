@@ -270,6 +270,10 @@ export function createHub({
       ...where, target,
       actors: () => turnSenders(where.sessionId),
       session: {
+        get platformTurn() {
+          const state = turnState.get(sessionKey(where.sessionId))
+          return Boolean(state?.turnToken && !state.directOwner && !state.system)
+        },
         get authority() {
           const senders = turnSenders(where.sessionId)
           if (!target || !senders?.length) return 0

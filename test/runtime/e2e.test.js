@@ -39,6 +39,14 @@ async function brain({ preset, text, images, callTool }) {
   // 记忆等上下文可能整段挂在用户消息前面：从聊天正文那行截断
   const chatLine = text.match(/【(?:私聊|群聊)[\s\S]*$/)
   if (chatLine) text = chatLine[0]
+  if (text.includes('群内放行第二位联系人')) {
+    const result = await callTool('chat_whitelist', { action: 'add', kind: 'private', id: '30000098' })
+    return result?.ok ? '群内设置成功' : '未能放行'
+  }
+  if (text.includes('放行测试联系人')) {
+    const result = await callTool('chat_whitelist', { action: 'add', kind: 'private', id: '30000097' })
+    return result?.ok ? '联系人已放行' : '未能放行'
+  }
   if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at:10000001> 看这个<sticker:开心>'
   if (/^\[\d+\] [^\n]*本轮静音测试/m.test(text)) { const r = await callTool('set_chat_activity',{mode:'silent'}); return r?.message || '没有静音工具' }
@@ -1200,12 +1208,12 @@ test('#58 在 DSH 会话窗口里直接打字：这一轮按主人说的算（�
   api.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '帮我把 B 站头像改一下' }] } })
   assert.equal(api.hub.turnSendersAllOwner(sid), true, '面板里直接打字也算主人')
   assert.equal(api.hub.turnHasOwner(sid), true)
-  await until(() => { const a = fake.agents.get(sid); return Boolean(a && a.tools.get('chat_whitelist')) }, 10000)
-  const agent = fake.agents.get(sid)
-  const tool = agent && agent.tools.get('chat_whitelist')
-  assert.ok(tool, '会话里有改白名单工具')
-  const r = await tool.execute({ action: 'add', kind: 'private', id: '30000003' }, { agent })
-  assert.equal(r.ok, true, JSON.stringify(r))
+  // 面板可以对话，但名单管理必须来自已放行的平台会话。
+  const tool = fake.agents.get(sid)?.tools.get('chat_whitelist')
+  if (tool) {
+    const r = await tool.execute({ action: 'add', kind: 'private', id: '30000003' }, { agent: fake.agents.get(sid) })
+    assert.equal(r.ok, false)
+  }
   // 从 QQ 转进来的消息（source.kind = 'aurabot'）不会误标成「面板里直接打字」
   api.hub.onSessionEvent({ id: sid }, { type: 'turn/end', data: { turn: 999999, reason: { kind: 'completed' } } })
   api.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { role: 'user', source: { kind: 'aurabot' }, content: [{ type: 'text', text: 'x' }] } })
@@ -1489,4 +1497,18 @@ test('管理员可以导入外部下载的参考图，然后把工作区副本�
   assert.deepEqual(readFileSync(source),readFileSync(copied.path))
   assert.equal(turn.toolCalls.find(c=>c.name==='send_file')?.result.ok,true)
   assert.ok(sentTo('private',OWNER).slice(before).some(c=>c.params.message.some(s=>s.type==='image')))
+})
+
+test('OneBot 主人私聊用名单工具放行后，目标可立即开启私聊', async () => {
+  mock.push(priv(OWNER, text('放行测试联系人')))
+  await until(() => sentTo('private', OWNER).some(call => call.params.message.some(segment => segment.data.text === '联系人已放行')))
+  mock.push(priv('30000097', text('在吗')))
+  await until(() => sentTo('private', '30000097').length > 0)
+})
+
+test('OneBot 主人在获准群中可放行私聊联系人', async () => {
+  mock.push(grp('555', OWNER, [{ type: 'at', data: { qq: BOT } }, ...text('群内放行第二位联系人')]))
+  await until(() => sentTo('group', '555').some(call => call.params.message.some(segment => segment.data.text?.trim() === '群内设置成功')), 35000)
+  mock.push(priv('30000098', text('在吗')))
+  await until(() => sentTo('private', '30000098').length > 0)
 })
