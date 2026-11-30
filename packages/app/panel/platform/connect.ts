@@ -190,6 +190,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     )
       return fail('适配器配置应为对象')
     const input = { ...record(body.settings) }
+    if (body.newAccount === true && id === 'adapter-qq-onebot-v11' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
     const keys = new Set(adapter.fields.map((f) => f.key))
     if (Object.keys(input).some((key) => !keys.has(key))) return fail('含有适配器未声明的配置项')
     if (keys.has('platform')) input.platform = platform
@@ -202,7 +203,13 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       const replay = cfg.modules[id]?.baseCreationId === requestId && !cfg.modules[id]?.baseDisabled ? id
         : rows.some(row => row.id === 'bot-' + requestId) ? instanceKey(id, 'bot-' + requestId) : ''
       if (replay && !body.revise) return { ok: true, instance: replay, platform }
-      if (replay) { revising = true; instance = replay === id ? '' : 'bot-' + requestId }
+      if (replay) {
+        if (body.revise && cfg.owners.some(owner => owner.platform === platform && owner.botId === replay)) {
+          return fail('此实例已经绑定主人，请到机器人页面管理已绑定的账号')
+        }
+        revising = true
+        instance = replay === id ? '' : 'bot-' + requestId
+      }
     }
     if (body.newAccount === true && !revising && (baseTaken || rows.length > 0)) {
       if (!adapter.reusable) return fail('此适配器只支持一个账号')
