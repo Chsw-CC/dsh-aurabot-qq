@@ -10,18 +10,23 @@ export function* snapshot(db: DatabaseSync): Generator<Statement> {
     yield [String(object.sql), []]
     if (object.type !== 'table') continue
     const table = identifier(String(object.name))
-    const stmt = db.prepare('SELECT * FROM main.' + table)
+    const fields = db.prepare('SELECT name,hidden FROM pragma_table_xinfo(?,?) ORDER BY cid').all(object.name,'main')
+    const columns = fields.filter(field => field.hidden === 0).map(field => String(field.name))
+    const names = new Set(fields.map(field => String(field.name).toLowerCase()))
+    const rowid = ['rowid','_rowid_','oid'].find(key => !names.has(key))
+    const meta = db.prepare('SELECT wr FROM pragma_table_list WHERE schema=? AND name=?').get('main',object.name)
+    if (rowid && meta?.wr === 0) columns.unshift(rowid)
+    const fieldsSql = columns.map(identifier).join(',')
+    const insert = 'INSERT INTO ' + table + ' (' + fieldsSql + ') VALUES (' + columns.map(() => '?').join(',') + ')'
+    const stmt = db.prepare('SELECT ' + columns.map((key,i) => identifier(key) + ' AS c' + i).join(',') + ' FROM main.' + table)
     stmt.setReadBigInts(true)
-    for (const row of stmt.iterate()) {
-      const values = Object.values(row)
-      yield ['INSERT INTO ' + table + ' VALUES (' + values.map(() => '?').join(',') + ')', values]
-    }
+    for (const row of stmt.iterate()) yield [insert, columns.map((_,i) => row['c' + i])]
   }
   if (db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name='sqlite_sequence'").get()) {
     const query = db.prepare('SELECT name,seq FROM sqlite_sequence ORDER BY name')
     query.setReadBigInts(true)
     const rows = query.all()
-    if (rows.length) yield ['DELETE FROM sqlite_sequence', []]
+    if (rows.length || objects.some(obj => obj.type === 'table' && /\bAUTOINCREMENT\b/i.test(String(obj.sql)))) yield ['DELETE FROM sqlite_sequence', []]
     for (const row of rows) {
       yield ['INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name,row.seq]]
     }
