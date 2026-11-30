@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { emptyOrder, mergedOrder, moveEntry, ordered, resetOrder, collapsedFor } from '../../client/core/nav-order.ts'
-import { readAppearance } from '../../client/tabs/system/theme-state.ts'
+import { readAppearance, resolvedKey } from '../../client/tabs/system/theme-state.ts'
 import { themes, tokens } from '../../src/core/config/themes.ts'
 import { schemeIds } from '../../src/core/config/appearance-css.ts'
 
@@ -39,8 +39,10 @@ function contrast(a,b){
   const x=luminance(a),y=luminance(b)
   return (Math.max(x,y)+.05)/(Math.min(x,y)+.05)
 }
-test('11 套主题与默认明暗的色值完整，正文和状态文字对比度至少 4.5',()=>{
-  assert.equal(schemeIds.length,11)
+test('12 套主题与默认明暗的色值完整，正文和状态文字对比度至少 4.5',()=>{
+  assert.equal(schemeIds.length,12)
+  assert.equal(resolvedKey({scheme:'mono',mode:'system'}, true),'mono-dark')
+  assert.equal(resolvedKey({scheme:'mono',mode:'light'}, true),'mono-light')
   for(const [id,theme] of Object.entries(themes)){
     const colors=theme.colors.split(' '),keys=tokens.split(' ')
     assert.equal(colors.length,keys.length)

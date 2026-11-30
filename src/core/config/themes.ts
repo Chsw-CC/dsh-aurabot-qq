@@ -1,6 +1,8 @@
 export const tokens = 'canvas panel surface sunk ink sub dim acc accFill accInk accWash eye ok okBg warn warnBg err errBg off offBg'
 
 export const themes = {
+  'mono-light': { name: '简约黑白', mode: 'light', colors: '#F5F5F5 #FAFAFA #FFFFFF #EEEEEE #181818 #555555 #777777 #242424 #242424 #FFFFFF #E7E7E7 #4B4B4B #2C764A #E2EDE6 #995900 #F2E9DB #B3261E #F4E1E0 #575757 #EEEEEE', dots: '#202020 #888888 #E0E0E0' },
+  'mono-dark': { name: '简约黑白', mode: 'dark', colors: '#121212 #181818 #222222 #151515 #F1F1F1 #B3B3B3 #909090 #E8E8E8 #E8E8E8 #181818 #383838 #BEBEBE #5CC489 #23352D #E8A13A #373022 #F2766B #382A29 #B5B5B5 #303030', dots: '#EFEFEF #AAAAAA #333333' },
   'default-light': { name: '默认', mode: 'light', colors: '#EFEDE8 #F8F7F4 #FFFFFF #F1EFEA #17201F #5B6463 #8A9190 #0A7378 #0B7A80 #FFFFFF #D8EAEB #12A5AC #2C764A #E2EDE6 #995900 #F2E9DB #B3261E #F4E1E0 #656C6A #EBEDEC', dots: '#12A5AC #2C764A #B3261E' },
   'default-dark': { name: '默认', mode: 'dark', colors: '#0D0F0F #131616 #1A1E1E #111414 #E9EEEC #A3ADAB #6E7876 #4CC3C4 #4CC3C4 #0D0F0F #223839 #5FD8D9 #5CC489 #23352D #E8A13A #373022 #F2766B #382A29 #8C9593 #282D2D', dots: '#5FD8D9 #5CC489 #F2766B' },
   'latte': { name: 'Latte', mode: 'light', colors: '#DCE0E8 #E6E9EF #EFF1F5 #E6E9EF #4C4F69 #5C5F77 #8C8FA1 #7A33D7 #8839EF #FFFFFF #DFD4F4 #179299 #2E731F #D6E6D9 #8F5B13 #EDE3D7 #B90D32 #EBD1DB #616373 #DFE1E7', dots: '#8839EF #40A02B #D20F39' },

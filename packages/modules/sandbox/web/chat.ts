@@ -1,9 +1,10 @@
+import { themeKey } from '../../../../src/core/config/appearance-css.ts'
 import type { SandboxMessage, SandboxSnapshot } from '../protocol.ts'
 
 function applyAppearance(values: URLSearchParams) {
   const scheme = values.get('scheme') || 'default'
   const mode = values.get('mode') === 'dark' ? 'dark' : 'light'
-  document.documentElement.dataset.scheme = scheme === 'default' ? 'default-' + mode : scheme
+  document.documentElement.dataset.scheme = themeKey(scheme, mode === 'dark')
   document.documentElement.dataset.accent = values.get('accent') || 'ink'
 }
 const applyHash = () => applyAppearance(new URLSearchParams(location.hash.slice(1)))

@@ -1,8 +1,10 @@
 import { themes, tokens } from './themes.ts'
 
-export const schemeIds = ['default', ...Object.keys(themes).filter(id => !id.startsWith('default-'))]
+export const followsMode = (scheme: string) => scheme === 'default' || scheme === 'mono'
+export const schemeIds = ['default', 'mono', ...Object.keys(themes).filter(id => !id.startsWith('default-') && !id.startsWith('mono-'))]
 export function themeKey(scheme: string, dark: boolean) {
-  return schemeIds.includes(scheme) && scheme !== 'default' ? scheme : 'default-' + (dark ? 'dark' : 'light')
+  const id = schemeIds.includes(scheme) ? scheme : 'default'
+  return followsMode(id) ? id + (dark ? '-dark' : '-light') : id
 }
 const cssName = (key: string) => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
 const palettes = Object.entries(themes).map(([id, theme]) => {

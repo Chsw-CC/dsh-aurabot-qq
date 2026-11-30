@@ -5,7 +5,7 @@ export function readAppearance(storage: Storage): Appearance {
   if (!scheme) {
     let legacy = { palette: '', mode: '' }
     try { legacy = JSON.parse(storage.getItem('aurabot.appearance') || '{}') || legacy } catch {}
-    const next = { scheme: 'default', mode: ['light','dark'].includes(legacy.mode) ? legacy.mode : 'system', accent: legacy.palette === 'rose' ? 'rose' : 'ink' }
+    const next = { scheme: storage.getItem('aurabot.appearance') ? 'default' : 'mono', mode: ['light','dark'].includes(legacy.mode) ? legacy.mode : 'system', accent: legacy.palette === 'rose' ? 'rose' : 'ink' }
     writeAppearance(storage,next)
     return next
   }
