@@ -1,5 +1,5 @@
 {
-  "name": "outbound-filter",
+  "name": "@aurabot-plugin/outbound-filter",
   "version": "2.0.0",
   "private": true,
   "type": "module",

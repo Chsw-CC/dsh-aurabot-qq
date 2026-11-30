@@ -1,5 +1,5 @@
 {
-  "name": "owner-commands",
+  "name": "@aurabot-plugin/owner-commands",
   "version": "1.0.0",
   "private": true,
   "type": "module",
