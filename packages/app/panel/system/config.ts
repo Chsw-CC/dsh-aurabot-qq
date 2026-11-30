@@ -78,6 +78,13 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       if (body._assistantRevision !== configRevision()) return saveEnvelope({ ok:false, message:'配置已变更，请重新询问以取得当前设置。' })
       delete body._assistantRevision
     }
+    if (body.modules) {
+      const drivers = mods.status().filter(m => m.databaseBackend)
+      const active = drivers.find(m => m.running)
+      if (active && drivers.some(m => m.id !== active.id && body.modules[m.id]?.enabled === true && !m.running)) {
+        return saveEnvelope({ok:false,message:'请从目标数据库插件确认迁移并切换驱动。'})
+      }
+    }
     if (Array.isArray(body?.owners)) {
       const known = getConfig().owners
       for (const row of body.owners) {

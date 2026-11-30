@@ -590,8 +590,7 @@ function AurabotPage() {
     savingRef.current = true
     try {
       const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
-      const isDriver = id => id === 'database-sqlite' || id === 'shangxueink/database-jsonl'
-      const previous = enabled && isDriver(mod.id) && mods.find(m => m.id !== mod.id && isDriver(m.id) && m.running)
+      const previous = enabled && mod.databaseBackend && mods.find(m => m.id !== mod.id && m.databaseBackend && m.running)
       if (previous) {
         const decision = await askDialog({ title:'此服务已由「' + previous.name + '」提供，确定切换？',
           message:'将当前数据库的表和数据完整迁入「' + mod.name + '」，替换目标库原有内容。校验一致后才会停用原驱动。',

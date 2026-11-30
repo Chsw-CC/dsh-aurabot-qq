@@ -77,6 +77,7 @@ export function createModuleCatalog({
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
         serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
         reusable: Boolean(def.reusable),
+        databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         builtin: Boolean(b),
         builtinVersion: b?.version || '',
         hasUser: Boolean(u),
@@ -191,6 +192,7 @@ export function createModuleCatalog({
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
         serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
         reusable: Boolean(def.reusable),
+        databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         enabled,
         running: rec ? rec.source : null, // 'builtin' | 'user' | null
         instanceCount: instanceRecs.length,
