@@ -114,7 +114,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-stat .l{color:var(--ab-sub);font-size:12px}
 .ab-row{display:flex;align-items:flex-start;gap:16px;padding:10px 0;border-top:1px solid var(--ab-line)}
 .ab-row:first-of-type{border-top:0}
-.ab-row .ab-label{flex:0 0 180px;padding-top:5px}
+.ab-row .ab-label{flex:1;min-width:0;padding-top:5px}
 .ab-row .ab-label b{display:block;font-weight:560}
 .ab-row .ab-label small{display:block;color:var(--ab-dim);font-size:11.5px;line-height:1.45;margin-top:2px}
 .ab-row .ab-ctl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -435,8 +435,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-stat .ic{position:absolute;right:14px;top:12px;font-size:22px;opacity:.9}
 .ab-stat .n{font-size:28px;line-height:1.2}
 .ab-row{padding:12px 0;gap:20px}
-.ab-row .ab-label{flex:0 0 200px}
-.ab-row .ab-label small{max-width:200px}
 .ab-range{max-width:440px}
 .ab-range .val{min-width:0;padding:1px 9px;border-radius:999px;background:var(--ab-foam);font-size:12px;white-space:nowrap}
 .ab-range input[type=range]{height:4px}

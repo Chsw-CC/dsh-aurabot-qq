@@ -280,7 +280,7 @@ export const consoleTheme = `
 .ab-root .ab-preference-rows{display:grid}
 .ab-root .ab-preference-rows>.ab-row{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:12px 22px;padding:14px 0}
 .ab-root .ab-preference-rows>.ab-row>.ab-label{padding:0;min-width:0;width:auto}
-.ab-root .ab-preference-rows .ab-label small{max-width:60ch;line-height:1.55}
+.ab-root .ab-preference-rows .ab-label small{max-width:none;line-height:1.55}
 .ab-root .ab-preference-rows>.ab-row>.ab-ctl{min-width:0;width:auto;justify-content:flex-end;gap:7px}
 .ab-root .ab-stat{background:var(--ab-card-2);border-color:transparent;box-shadow:none}
 .ab-memory-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -302,7 +302,7 @@ export const consoleTheme = `
   align-items:center;column-gap:clamp(16px,3cqw,40px)
 }
 .ab-root .ab-schema-form>.ab-row>.ab-label{padding-top:0;min-width:0}
-.ab-schema-form>.ab-row>.ab-label small{max-width:52ch}
+.ab-schema-form>.ab-row>.ab-label small{max-width:none}
 .ab-root .ab-schema-form>.ab-row>.ab-ctl{justify-content:flex-end;justify-self:stretch;width:auto;min-width:0}
 .ab-schema-form .ab-ctl>.ab-setting-actions:has(>:is(.ab-input,.ab-textarea)){
   flex:1;max-width:34rem
@@ -370,7 +370,7 @@ ${appearanceCss}
   .ab-root .ab-card>.ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-switch,.ab-input,.ab-slider,.ab-textarea))>.ab-label{
     flex:1 1 54%;width:auto;min-width:0;padding-top:0
   }
-  .ab-root .ab-card>.ab-row:has(>.ab-ctl>.ab-setting-actions)>.ab-label small{max-width:65ch}
+  .ab-root .ab-card>.ab-row:has(>.ab-ctl>.ab-setting-actions)>.ab-label small{max-width:none}
   .ab-root .ab-card>.ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-switch,.ab-input,.ab-slider,.ab-textarea))>.ab-ctl{
     flex:1 1 40%;justify-content:flex-end
   }
@@ -433,13 +433,21 @@ ${appearanceCss}
 .ab-sel-label{word-break:normal;overflow-wrap:anywhere;text-wrap:pretty}
 .ab-sel-pop .tx{min-width:0;overflow-wrap:anywhere;white-space:normal}
 .ab-satori-account{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+/* Size the text track from its contents. Leave room for editors, while small
+   controls only claim their intrinsic width. Reset on each row for nested forms. */
+.ab-row{--ab-setting-columns:fit-content(65%) minmax(0,1fr)}
+@container ab-content (min-width:680px){
+  .ab-row:where(:has(>.ab-label + .ab-ctl)){display:grid;grid-template-columns:var(--ab-setting-columns)}
+}
+.ab-row:has(>.ab-ctl>:is(.ab-switch,.ab-range):only-child),
+.ab-row:has(>.ab-ctl>.ab-setting-actions:only-child>:is(.ab-switch,.ab-range):first-child){--ab-setting-columns:minmax(0,1fr) fit-content(50%)}
 .ab-root .ab-row>.ab-label{min-width:0;text-align:left;align-self:start;padding-top:0;white-space:normal;overflow-wrap:anywhere}
-.ab-root .ab-row>.ab-label>small{max-width:68ch;white-space:normal;overflow-wrap:anywhere}
+.ab-root .ab-row>.ab-label>small{max-width:none;white-space:normal;overflow-wrap:anywhere}
 .ab-root .ab-row>.ab-ctl{justify-content:flex-end;align-self:center;max-width:100%;box-sizing:border-box}
 .ab-root .ab-row>.ab-ctl>.ab-flex{justify-content:flex-end;max-width:100%;min-width:0}
 .ab-root .ab-row>.ab-ctl :is(.ab-input,.ab-sel,.ab-textarea){min-width:0;max-width:100%;box-sizing:border-box}
 @media(min-width:761px){
-  .ab-root .ab-card>.ab-row:not(:has(.ab-schema-array,.ab-schema-table,.ab-choices)){display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center}
+  .ab-root .ab-card>.ab-row:not(:has(.ab-schema-array,.ab-schema-list,.ab-schema-object,.ab-schema-table,.ab-choices)){display:grid;grid-template-columns:var(--ab-setting-columns);align-items:center}
   .ab-root .ab-card>.ab-row>.ab-label{width:auto}
 }
 @media(max-width:760px){
@@ -612,7 +620,7 @@ ${appearanceCss}
 .ab-song-install-actions code{word-break:break-all}
 .ab-root .ab-label small,.ab-root .ab-card-desc{text-wrap:pretty}
 @container ab-content (min-width:680px){
-  .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl){display:grid;grid-template-columns:minmax(0,min(29%,21rem)) minmax(0,1fr)!important;align-items:center;gap:14px}
+  .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl):where(:not(:has(.ab-schema-list,.ab-schema-table,.ab-schema-object))){display:grid;grid-template-columns:var(--ab-setting-columns);align-items:center;gap:14px}
   .ab-root .ab-card.ab-schema-form>.ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
   .ab-root .ab-card.ab-schema-form .ab-ctl>.ab-setting-actions:has(>input:is([type=time],[type=number])){width:auto;justify-content:flex-start;margin-inline-start:0}
   .ab-root .ab-card.ab-schema-form .ab-setting-actions>input[type=number]{width:8rem;margin:0}
@@ -638,7 +646,7 @@ ${appearanceCss}
 }
 /* Built-in settings share a reading column and an aligned control column. */
 @container ab-content (min-width:680px){
- .ab-root .ab-form-layout .ab-card .ab-row:has(>.ab-ctl){display:grid;grid-template-columns:minmax(0,min(31%,13rem)) minmax(0,1fr)!important;gap:10px 14px}
+ .ab-root .ab-form-layout .ab-card .ab-row:has(>.ab-ctl){display:grid;grid-template-columns:var(--ab-setting-columns);gap:10px 14px}
  .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
  .ab-root .ab-form-layout .ab-row>.ab-label small{max-width:none;text-wrap:pretty}
  .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl>.ab-flex{justify-content:flex-start}
@@ -651,10 +659,10 @@ ${appearanceCss}
 .ab-root .ab-tool-entry>summary::before{content:'▸';color:var(--ab-sub)}.ab-root .ab-tool-entry[open]>summary::before{content:'▾'}
 .ab-root .ab-tool-entry>summary span{margin:0}
 @container ab-content (min-width:481px){
- .ab-root .ab-form-layout .ab-card .ab-row.ab-media-preference:has(>.ab-ctl){grid-template-columns:minmax(0,min(31%,13rem)) minmax(0,1fr)!important;gap:4px 14px}
+ .ab-root .ab-form-layout .ab-card .ab-row.ab-media-preference:has(>.ab-ctl){grid-template-columns:var(--ab-setting-columns);gap:4px 14px}
  .ab-root .ab-media-preference>.ab-label{display:contents}
  .ab-media-preference>.ab-label>b{grid-area:1/1;align-self:center}
- .ab-root .ab-media-preference>.ab-label>small{grid-area:2/1/auto/-1;max-width:60ch}
+ .ab-root .ab-media-preference>.ab-label>small{grid-area:2/1/auto/-1;max-width:none}
  .ab-root .ab-card .ab-media-preference>.ab-ctl{grid-area:1/2;justify-self:start!important;justify-content:flex-start!important}
 }
 .ab-root .ab-form-layout .ab-row .ab-switch.on,.ab-root .ab-schema-form .ab-row .ab-switch.on{background:color-mix(in srgb,var(--ab-sea) 72%,var(--ab-sub))}

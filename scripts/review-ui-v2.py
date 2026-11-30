@@ -11,7 +11,7 @@ SCHEMES = ["default", "latte", "frappe", "macchiato", "mocha", "rosepine", "rose
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://127.0.0.1:8787/")
 parser.add_argument("--output", type=Path, default=Path(".future/r34-ui"))
-parser.add_argument("--section", choices=["themes", "interactions", "all"], default="all")
+parser.add_argument("--section", choices=["themes", "interactions", "layout", "all"], default="all")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 errors = []
@@ -87,6 +87,22 @@ with sync_playwright() as playwright:
         expect(body).to_have_css("background-color",expected,timeout=10000)
         bg=body.evaluate("e=>getComputedStyle(e).backgroundColor")
         return {"scheme":want,"token":actual,"body":bg}
+    if args.section in ("layout", "all"):
+        go("聊天", "group")
+        for width in (1912, 390):
+            page.set_viewport_size({"width": width, "height": 900})
+            hint = root.locator(".ab-label small").filter(has_text="没人叫它、也没在聊天时，偶尔加入话题。").first
+            expect(hint).to_be_visible()
+            lines = hint.evaluate("""el => {
+                const range = document.createRange()
+                range.selectNodeContents(el)
+                return new Set([...range.getClientRects()].map(rect => rect.top)).size
+            }""")
+            assert lines == 1, (width, "短说明被提前折行", lines)
+            if width == 1912:
+                long_hint = root.locator(".ab-row").filter(has=page.get_by_text("每小时必回上限", exact=True)).locator(".ab-label small").first
+                assert long_hint.evaluate("e => e.offsetWidth > e.closest('.ab-row').clientWidth * .6")
+        page.set_viewport_size({"width": 1440, "height": 900})
     if args.section in ("themes","all"):
 
         for i,scheme in enumerate(SCHEMES):
