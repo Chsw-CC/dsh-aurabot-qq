@@ -10,7 +10,7 @@ import { createCodexAuth } from './codex-auth.js'
 import { createCodexImage } from './codex-image.js'
 import { mimeOf } from '../chat/inbound.js'
 import { drawFormat, gifError, gifSizeFor, gifFrameCount, GIF_FIELDS } from './image-format.js'
-import { imageToolBlock } from '../core/img.js'
+import { imageToolBlock, configuredFfmpegPath } from '../core/img.js'
 import { canSeeImages } from '../core/llm.js'
 import { imageSizeFor, normalizeRequestedSize } from './image-shape.js'
 export { imageToolBlock }
@@ -541,7 +541,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
 
   // 保留本地调用方的附件辅助接口，与模块工具共用同一份图片登记实现。
   const canSee = async () => Boolean(dsh && (await canSeeImages(dsh, getConfig())) === true)
-  const toolImage = async (buf) => dsh ? imageToolBlock(dsh, buf, { ffmpegPath: getConfig().bili?.ffmpegPath, log }) : null
+  const toolImage = async (buf) => dsh ? imageToolBlock(dsh, buf, { ffmpegPath: configuredFfmpegPath(getConfig()), log }) : null
   async function referenceLimit() {
     const c = getConfig().imageGen
     if (c.img2img === false) return 0
@@ -564,7 +564,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
 }
 
 /**
- * qq_draw_image 工具结果里那句话。
+ * draw_image 工具结果里那句话。
  * 看不了图、或者「让她画完自己看一眼」关着时，都要如实说，否则她会照着提示词编画面细节。
  * 这里只回一句话，不带文件路径；能不能把「已保存到本机：路径」告诉她，由调用方按
  * 「这张图有没有真的交出去」决定（能看图 + 开关开着 + 附件登记成功才给）。
@@ -576,7 +576,7 @@ export function drawToolMessage ({ visual = false, seeOwn = true } = {}) {
 }
 
 /**
- * qq_draw_image 的工具结果怎么渲染：一行文字 +（有图时）image 块。
+ * draw_image 的工具结果怎么渲染：一行文字 +（有图时）image 块。
  * image 一般是 DSH 附件块（imageToolBlock() 登记过的），原样透传；没图就只回文字。
  */
 export function drawResultBlocks (_args, value) {

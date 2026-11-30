@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../src/core/config.js'
-import { groupMemberRestriction, ignoredGroupMember, blockedGroupTrigger, validMemberFilter } from '../src/chat/member-filter.js'
+import { groupMemberRestriction as restriction, ignoredGroupMember as ignored, blockedGroupTrigger as blocked, validMemberFilter } from '../src/chat/member-filter.js'
+import { makeTestIdentity } from './helpers/identity.js'
+const groupMemberRestriction = (cfg, msg) => restriction(cfg, msg, makeTestIdentity(cfg.ownerQQ, 'qq'))
+const ignoredGroupMember = (cfg, msg) => ignored(cfg, msg, makeTestIdentity(cfg.ownerQQ, 'qq'))
+const blockedGroupTrigger = (cfg, msg) => blocked(cfg, msg, makeTestIdentity(cfg.ownerQQ, 'qq'))
 import { createHub } from '../src/chat/hub.js'
 import { createFakeDsh } from './helpers/fake-dsh.js'
 
@@ -24,7 +28,7 @@ function setup(t, { brain = async () => '[沉默]', patch = {}, hooks = {}, mute
     memory: { enabled: true }, merge: { enabled: false }, titleFilter: { enabled: false },
     chat: { bubbleMinMs: 0, bubbleMaxMs: 0 }, ...patch })
   const fake = createFakeDsh({ brain }), calls = [], handled = [], prompts = [], commands = [], collected = []
-  const hub = createHub({ getConfig: () => cfg, dsh: fake.ctx, isMuted: () => muted,
+  const hub = createHub({ getConfig: () => cfg, identity: makeTestIdentity(OWNER, 'qq'), dsh: fake.ctx, isMuted: () => muted,
     log: { info() {}, warn() {}, error() {}, debug() {} },
     onCommand: async msg => { commands.push(msg.text); return '' },
     stickers: { collect: async (...args) => { collected.push(args); return { ok: true } } },
@@ -58,6 +62,7 @@ test('两种模式严格校验；旧配置保持完全忽略，主人/私聊/其
   assert.equal(blockedGroupTrigger(cfg, msg), true)
   for (const m of [{ ...msg, kind: 'private' }, { ...msg, userId: OWNER }, { ...msg, groupId: H }])
     assert.equal(blockedGroupTrigger(cfg, m), false)
+  assert.equal(blockedGroupTrigger(cfg, { ...msg, platform: 'feishu' }), false, 'QQ 号码规则不套用到别的平台')
   for (const mode of ['', 'bad', null, false]) {
     cfg.memberFilter.rules[0].mode = mode
     assert.equal(validMemberFilter(cfg.memberFilter), false)
@@ -178,4 +183,14 @@ test('非白名单群开启旁听时只记文字，不下载图片或触发处�
   await s.hub.onMessage(s.event('旁听内容', U, [at, image]))
   assert.ok(s.rows().some(x => x.text.includes('旁听内容')), JSON.stringify(s.rows()))
   assert.deepEqual(s.calls, []); assert.deepEqual(s.handled, []); assert.equal(s.fake.agents.size, 0)
+})
+
+test('背景消息完成网关重放回执，不作为未完成请求再次重放', async t => {
+  const s = setup(t), receipts = []
+  await s.hub.onMessage(s.event('背景', U, [at]), {
+    migrationReceipt: { onVerified: result => receipts.push(result) },
+  })
+  assert.deepEqual(receipts, [{ status: 'filtered', reason: 'group-member-background' }])
+  assert.equal(s.fake.agents.size, 0)
+  assert.ok(s.rows().some(x => x.text === '背景'))
 })
