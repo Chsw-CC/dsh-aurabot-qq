@@ -77,7 +77,18 @@ function Btn({ kind, small, onClick, disabled, children, title }: {
 
 let nextSelectId = 0
 
-function Select({ value, options, onChange, placeholder, width, ariaLabel, compact = false, showIdentity = false }) {
+interface Choice<T> {
+  value: T
+  label: string
+  optionLabel?: string
+  desc?: string
+  group?: string
+}
+
+function Select<T>({ value, options, onChange, placeholder, width, ariaLabel, compact = false, showIdentity = false }: {
+  value: T; options: Choice<T>[]; onChange: (value: T) => void; placeholder?: string
+  width?: string | number; ariaLabel?: string; compact?: boolean; showIdentity?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const [act, setAct] = useState(-1)
   const ref = useRef(null)
@@ -245,7 +256,9 @@ function Range({ value, min, max, step, onChange, fmt }) {
     h('span', { className: 'val' }, fmt ? fmt(value) : value))
 }
 
-function Seg({ value, options, onChange, disabled }) {
+function Seg<T>({ value, options, onChange, disabled }: {
+  value: T; options: Choice<T>[]; onChange: (value: T) => void; disabled?: boolean
+}) {
   return h('div', { className: 'ab-seg' + (disabled ? ' off' : '') }, options.map((o) => h('button', { key: o.value, type: 'button', className: value === o.value ? 'on' : '', disabled: !!disabled, onClick: () => { if (!disabled) onChange(o.value) } }, o.label)))
 }
 

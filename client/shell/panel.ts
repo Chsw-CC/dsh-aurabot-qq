@@ -4,7 +4,7 @@ import { describeChanges } from '../core/ui/change-summary.ts'
 import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
-import { DatabasePage } from '../tabs/system/database.ts'
+import { databasePages } from '../../packages/modules/database/web/client.ts'
 import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
@@ -710,7 +710,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
-    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, database: DatabasePage, appearance: Appearance, about: About, backup: Backup,
+    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
