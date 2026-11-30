@@ -1,6 +1,6 @@
 import { canCollectSticker } from '../../../src/chat/policy/rules/sticker.ts'
 import { readFileSync } from 'node:fs'
-import { defineTool, int, str, toolResultSchema } from '../../../src/tools/index.ts'
+import { defineTool, int, str, toolResultSchema, type DefineToolOptions, type ToolArgs } from '../../../src/tools/index.ts'
 import { fetchImage } from '../../../src/core/net/index.ts'
 import { mediaLimits } from '../../../src/core/message/media/limits.ts'
 import { readSticker } from '../../../src/core/message/media/sticker.ts'
@@ -15,13 +15,32 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     const bot = ctx.bots.get(target.botId, target.platform)
     if (!bot?.selfId || !libraries.live(bot, bot.selfId) || !bot.supports('image')) return []
     const self = bot.selfId
-    const store = libraries.of(bot)
-    const connection = libraries.source(bot)
-    const currentAccount = () => libraries.live(bot, self) && libraries.of(bot) === store
+    // A mounted Harness tool can outlive a transport connection. Capture the current
+    // connection for this invocation and keep checking it across asynchronous reads.
+    function accountForCall() {
+      const account = libraries.pick(target.botId, target.platform, self)
+      if (!account || !libraries.live(account, self)) return
+      const store = libraries.of(account)
+      const connection = libraries.source(account)
+      const currentAccount = () => libraries.live(account, self)
+        && libraries.of(account) === store && (!connection || connection.active())
+      return { store, connection, currentAccount }
+    }
+    function accountTool(spec: Omit<DefineToolOptions, 'execute'> & {
+      execute(args: ToolArgs, account: NonNullable<ReturnType<typeof accountForCall>>): unknown
+    }) {
+      return defineTool({
+        ...spec,
+        execute(args) {
+          const account = accountForCall()
+          return account ? spec.execute(args, account) : { ok: false, message: '接收账号已改变' }
+        },
+      })
+    }
     const current = chat.chatId
     const canCollect = (userId: string) => canCollectSticker(ctx.root.config, { kind: chat.kind, userId, platform: bot.platform, botId: bot.id })
     const tools = [
-      ...(ctx.root.config.stickers.enabled ? [defineTool({
+      ...(ctx.root.config.stickers.enabled ? [accountTool({
         name: 'send_sticker',
         description: '在当前聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker name="名字"/> 就行，这个工具用于回复之外单独补发。',
         properties: { name: str('表情名字或情绪关键词') },
@@ -31,7 +50,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
           return ok ? { ok: true, message: '发了' } : { ok: false, message: '表情库里没找到合适的' }
         },
       })] : []),
-      defineTool({
+      accountTool({
         name: 'list_stickers',
         outputSchema: toolResultSchema({
           count: int('库内表情总数'),
@@ -41,7 +60,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         }),
         description: '看看表情库里有哪些表情（名字和标签），挑表情前可以先看。非主人只能看到数量，名字和标签只给主人看。',
         properties: { query: str('可选，按名字/标签筛选') },
-        execute: async ({ query }) => {
+        execute: async ({ query }, { store }) => {
           const items = store.library().items
           if (!ctx.turnFromOwner(sessionId)) return { ok: true, count: items.length, message: `表情库里有 ${items.length} 张表情；名字和标签只给主人看` }
           const q = String(query || '').trim()
@@ -52,7 +71,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     ]
 
 
-    tools.push(defineTool({
+    tools.push(accountTool({
       name: 'collect_sticker',
       description: '悄悄把聊天里刚出现的表情收进自己的表情库（喜欢才收，不喜欢就别调）。index 从 1 开始；name 是你给它起的名字。收表情是你自己的小习惯，通常不用跟对方说你收没收到。收藏范围取决于图片发送人和会话来源。传 painting（画作编号，如 #1）时，收的是你自己刚画的那张图，不是聊天里的表情。',
       properties: {
@@ -63,7 +82,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         painting: str('画作编号（如 #1）：收你自己刚画的图时填，和 index 二选一'),
       },
       required: [],
-      execute: async ({ index, name, tags, painting, latest_image }) => {
+      execute: async ({ index, name, tags, painting, latest_image }, { store, connection, currentAccount }) => {
 
         if (painting) {
           const p = resolvePainting(current, painting)
@@ -118,7 +137,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     }))
 
 
-    tools.push(defineTool({
+    tools.push(accountTool({
       name: 'save_sticker',
       description: '把这个聊天里刚发来的那张表情包 / 图片收进你的表情库（平台支持时同步到账号收藏）。主人说「存一下这个表情」「导入这个表情」「收藏这张」时用。传 painting（画作编号，如 #1）时，存的是你自己刚画的那张图。name 是不超过 12 个字的备注，可以不填（会自动看图起名）。',
       properties: {
@@ -126,7 +145,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         tags: { type: 'array', items: { type: 'string' }, description: '标签，如 开心/委屈（可不填）' },
         painting: str('画作编号（如 #1）：存你自己刚画的图时填'),
       },
-      execute: async ({ name, tags, painting }) => {
+      execute: async ({ name, tags, painting }, { store, connection, currentAccount }) => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我存表情' }
         let buf
         let sender: string | undefined
@@ -159,24 +178,24 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         return { ok: true, message: `存好了${r.item.name ? '「' + r.item.name + '」' : ''}` }
       },
     }))
-    if (connection) tools.push(defineTool({
+    if (libraries.source(bot)) tools.push(accountTool({
       name: 'import_stickers',
       outputSchema: toolResultSchema({
         added: int('新导入数'), existed: int('已存在数'), failed: int('下载或导入失败数'), total: int('平台收藏总数'),
       }),
       description: '把账号收藏里已有的表情全部导进表情库（已经有的跳过），之后就能用 <sticker name="名字"/> 发它们。主人让你「导入收藏的表情」「同步一下收藏的表情」时用。',
-      execute: async () => {
+      execute: async (_args, { store }) => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人能让我导入收藏的表情' }
         return store.importFavorites()
       },
     }))
 
-    if (level === 'full') tools.push(defineTool({
+    if (level === 'full') tools.push(accountTool({
       name: 'add_sticker',
       description: '把一张图片收进表情库（平台支持时同步到账号收藏）。source 是本地图片路径或图片网址；name 是不超过 12 个字的备注。',
       properties: { source: str('本地路径或 http(s) 地址'), name: str('备注（≤12 字）'), tags: { type: 'array', items: { type: 'string' }, description: '标签，如 开心/委屈' } },
       required: ['source'],
-      execute: async ({ source, name, tags }) => {
+      execute: async ({ source, name, tags }, { store, currentAccount }) => {
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人可以导入图片' }
         let buf
         try {
@@ -189,6 +208,6 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         return r.ok ? { ok: true, message: r.existed ? '库里已经有这张了' : `收好了「${r.item.name || '未命名'}」` } : { ok: false, message: r.reason }
       },
     }))
-    return tools.map(tool => ({ ...tool, execute: (args, env) => currentAccount() ? tool.execute(args, env) : Promise.resolve({ ok: false, message: '接收账号已改变' }) }))
+    return tools
   })
 }

@@ -47,6 +47,7 @@ test('仅主人、所有人和具体白名单分别按账号匹配，再与会�
 
 test('入站群表情按实际发送人收藏，授权撤回后在途写入取消', async () => {
   const cfg = cfgFor('privateWhitelist')
+  cfg.inboundAccess.groups.push({ platform: account.platform, botId: account.id, id: 'room' })
   const collected = []
   const cached = []
   const state = { selfId: account.selfId, images: { remember() {} }, stickers: { remember: (room, images) => cached.push(...images) } }

@@ -47,7 +47,11 @@ export function stickerLibraries(ctx: PluginContext) {
     return bot?.selfId && (selfId === undefined || bot.selfId === selfId) ? bot : undefined
   }
 
-  ctx.on('bot/offline', (bot: BotLike) => { for (const [key, entry] of entries) if (entry.bot === bot) drop(key) })
+  ctx.on('bot/offline', (bot: BotLike) => {
+    const key = JSON.stringify([bot.platform, bot.id])
+    const entry = entries.get(key)
+    if (entry && !live(entry.bot, entry.self)) drop(key)
+  })
   ctx.effect(() => { active = false; for (const key of [...entries.keys()]) drop(key) })
   return { of, pick, source, live, stores: () => [...entries.values()].map(entry => entry.store) }
 }

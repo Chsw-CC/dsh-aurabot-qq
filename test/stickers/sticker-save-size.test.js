@@ -36,7 +36,7 @@ function pngOf(bytes, salt = 0) {
 const segOf = (buf) => ({ type: 'image', attrs: { src: 'data:image/png;base64,' + buf.toString('base64') } })
 
 /** 只搭表情模块要用的那点 api：工具、路由、配置、日志。 */
-function fixture({ recent = [], uploadBytes = 0 } = {}) {
+function fixture({ recent = [], uploadBytes = 0, bots, source } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     stickers: { enabled: true, collect: true, collectWho: 'owner', fromPrivate: true, fromGroups: true, caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
@@ -46,6 +46,7 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
   const api = {
     ...stickerCtx(cfg),
     ...hostCtx({
+      bots,
       hub: {
         turnSendersAllOwner: () => true,
         recentImages: () => recent.map(entry => ({ ...entry, element: entry.seg, sticker: true })),
@@ -59,6 +60,7 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
         send: () => {},
       },
     }),
+    ...(source && { get: () => ({ capture: () => source }) }),
     root: { config: cfg, read: () => cfg },
     logger: { info() {}, warn() {}, debug() {} },
     harness: {},
@@ -73,8 +75,42 @@ function fixture({ recent = [], uploadBytes = 0 } = {}) {
   const tool = (name) => builders
     .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }; return b({ chat, target: stickerTarget(chat), level: 'full', sessionId: 'test' }) })
     .find((t) => t.name === name)
-  return { cfg, store: store.of(api.bots.list()[0]), routes, tool }
+  return { cfg, store: store.of(api.bots.list()[0]), routes, tool, libraryOf: store.of }
 }
+
+test('同一账号经过聊天层和插件视图后，已挂载的收藏工具仍可使用', async () => {
+  const bot = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '123', status: 'online', supports: () => true }
+  let registered = new Proxy(bot, {})
+  const bots = { get: () => registered, list: () => [registered] }
+  const image = pngOf(256, 9)
+  const f = fixture({ bots, recent: [{ userId: OWNER, seg: segOf(image) }] })
+  const save = f.tool('save_sticker')
+  f.libraryOf(bot) // The chat hub supplies the registry object, not the plugin-scoped proxy.
+  const saved = await save.execute({ name: '同一账号' })
+  assert.equal(saved.ok, true, saved.message)
+  assert.equal(f.libraryOf(bot), f.store)
+  registered = new Proxy({ ...bot }, {})
+  const again = await save.execute({ name: '同一账号' })
+  assert.equal(again.ok, true, again.message)
+  registered = new Proxy({ ...bot, selfId: '456' }, {})
+  assert.equal((await save.execute({})).ok, false)
+  assert.equal(f.libraryOf(registered).library().items.length, 0)
+})
+
+test('下载表情途中切换账号，收藏工具不能写入任何一个账号', async () => {
+  const bot = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: 'before', status: 'online', supports: () => true }
+  let registered = bot
+  const download = Promise.withResolvers()
+  const image = pngOf(256, 12)
+  const f = fixture({ bots: { get: () => registered, list: () => [registered] },
+    recent: [{ userId: OWNER, seg: segOf(image) }], source: { read: () => download.promise, active: () => true } })
+  const pending = f.tool('collect_sticker').execute({ name: '换号测试' })
+  registered = { ...bot, selfId: 'after' }
+  download.resolve(image)
+  assert.equal((await pending).ok, false)
+  assert.equal(f.store.library().items.length, 0)
+  assert.equal(f.libraryOf(registered).library().items.length, 0)
+})
 
 test('#332 超过 5MB 的表情也能存进库（以前卡在 5MB 硬上限）', async () => {
   const big = pngOf(7 * 1024 * 1024, 3) // 7MB > 旧的 5MB 上限
