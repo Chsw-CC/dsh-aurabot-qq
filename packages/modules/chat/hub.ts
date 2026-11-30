@@ -60,6 +60,8 @@ export function createHub({
   contextProviders,
   onActivity,
   memoryScore,
+  chatPace,
+  clearMute,
   isMuted,
   dislikes,
   random = Math.random,
@@ -488,6 +490,7 @@ export function createHub({
     hooks: turnHooks,
     release,
     startTyping,
+    refreshTools: key => { const rec = mounted.get(key); if (rec) mount(rec.agent, rec.chat, rec.level) },
     applyGroupGate,
     turnSendersAllOwner,
   })
@@ -590,6 +593,8 @@ export function createHub({
     groups,
     turnGuard,
     policy: {
+      chatPace,
+      clearMute,
       isMuted,
       dislikes,
       random,

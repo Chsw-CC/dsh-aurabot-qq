@@ -144,7 +144,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.files.dirs = (Array.isArray(c.files.dirs) ? c.files.dirs : String(c.files.dirs || '').split(/[\n,，;；]+/))
     .map((s) => String(s).trim()).filter((s) => /^([a-zA-Z]:[\\/]|\/)/.test(s)).slice(0, 20)
   const g = c.group
-  g.privateCommandsEnabled = bool(g.privateCommandsEnabled, true)
+  Reflect.deleteProperty(g, 'privateCommandsEnabled')
   g.disabledGroups = channelIdList(g.disabledGroups)
   g.moduleOnlyGroups = channelIdList(g.moduleOnlyGroups)
   const legacyGroup = isObj(raw?.group) ? raw.group : {}

@@ -20,6 +20,7 @@ import * as asr from './modules/asr/index.ts'
 import * as voice from './modules/voice/index.ts'
 import * as mood from './modules/mood/index.ts'
 import * as memory from './modules/memory/index.ts'
+import * as ownerCommands from './modules/owner-commands/index.ts'
 import * as chatTools from './modules/chat-tools/index.ts'
 import * as imagegen from './modules/imagegen/index.ts'
 import * as purpose from './modules/purpose/index.ts'
@@ -48,6 +49,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['mood', mood],
   ['memory', memory],
   ['chat-tools', chatTools],
+  ['owner-commands', ownerCommands],
   ['imagegen', imagegen],
   ['purpose', purpose],
   ['autotelic', autotelic],

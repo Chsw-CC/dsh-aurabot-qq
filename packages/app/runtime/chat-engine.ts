@@ -40,6 +40,8 @@ export function createChatHub({
     onActivity: (a) => modules().emit('activity', a),
     memoryScore: (text) => use('memory')?.topicScore?.(text) ?? 0,
     dislikes: (qq) => use('memory')?.dislikes?.(qq) ?? false,
+    chatPace: chatId => mutes()?.pace?.(chatId),
+    clearMute: chatId => mutes()?.clear(chatId),
     isMuted: (chatId) => Boolean(mutes()?.muted(chatId)),
     moodEffects: () => use('mood')?.effects?.() ?? null,
     availableModels: models,

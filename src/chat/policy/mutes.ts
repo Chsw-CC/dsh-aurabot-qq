@@ -1,6 +1,8 @@
 import { dataDir, readJson, writeJson } from '../../core/store/index.ts'
 
 export interface Mutes {
+  pace(room: string): 'quiet' | 'chatty' | undefined
+  setPace(room: string, mode: 'quiet' | 'chatty'): void
   muted(room: string, now?: number): boolean
   set(room: string, minutes: number): void
   clear(room: string): void
@@ -12,7 +14,10 @@ export function createMutes(): Mutes {
   const file = () => dataDir('mutes.json')
   const load = (): Record<string, number> => readJson(file(), {})
   const save = (map: Record<string, number>) => writeJson(file(), map)
+  const paces = new Map<string, 'quiet' | 'chatty'>()
   return {
+    pace: room => paces.get(room),
+    setPace(room, mode) { paces.set(room, mode) },
     muted(room, now = Date.now()) {
       const map = load()
       if (!(room in map)) return false
@@ -27,7 +32,9 @@ export function createMutes(): Mutes {
       save(map)
     },
     clear(room) {
+      paces.delete(room)
       const map = load()
+      if (!(room in map)) return
       delete map[room]
       save(map)
     },

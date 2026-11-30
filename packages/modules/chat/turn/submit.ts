@@ -25,6 +25,7 @@ export function createTurnSubmission({
   hooks,
   release,
   startTyping,
+  refreshTools,
   applyGroupGate,
   turnSendersAllOwner,
 }) {
@@ -247,7 +248,6 @@ export function createTurnSubmission({
     if (senderId) addSender(senderId)
     for (const s of opts.extraSenders || []) addSender(s)
 
-    if (chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(sessionId, st))
 
     if (!opts.steer) {
       if (queuedNextTurn) st.pendingDirectRequester = opts.directRequester || null
@@ -288,6 +288,8 @@ export function createTurnSubmission({
       }
     }
     turnState.set(key, st)
+    refreshTools?.(key)
+    if (chat.kind === 'group') applyGroupGate(key, turnSendersAllOwner(sessionId, st))
     outputSources.set(chat.chatId, sources)
     if (steer) {
       log.info(`${chat.chatId}：她还在忙，这句直接插进当前这一轮（steer）`)

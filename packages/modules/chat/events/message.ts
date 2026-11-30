@@ -168,7 +168,14 @@ export function createIncomingMessages({
       return
     }
 
-    if (isMuted?.(msg.chatId)) {
+    const muted = isMuted?.(msg.chatId)
+    let pace = policy.chatPace?.(msg.chatId)
+    if ((muted || pace === 'quiet') && (session.authority >= 4 || msg.mentioned && new Set(
+      (groupBuf.get(msg.chatId) || []).filter(row => row.at && now - row.t < 30000).map(row => row.uid)
+    ).size >= 3)) {
+      policy.clearMute?.(msg.chatId)
+      pace = undefined
+    } else if (muted) {
       log.debug(`${msg.chatId}：主人让她闭嘴中，不回`)
       logIncoming()
       return
@@ -239,8 +246,10 @@ export function createIncomingMessages({
     }
     let mode = 'must'
     if (msg.kind === 'group') {
-      const pol0 = policyFor({ ...cfg.group, wakeWords: cfg.wakeWords }, cfg.group.overrides, msg.groupId)
+      const basePolicy = policyFor({ ...cfg.group, wakeWords: cfg.wakeWords }, cfg.group.overrides, msg.groupId)
 
+      const pol0 = pace === 'quiet' ? {...basePolicy, interjectChance:0, proactiveEnabled:false, engagedEnabled:false}
+        : pace === 'chatty' ? {...basePolicy, interjectChance:0.4, minRelevance:0.1, proactiveEnabled:true, engagedEnabled:true} : basePolicy
       const wake = pol0.wakeWords?.some(word => word && msg.wakeText.includes(word)) && !(cfg.group?.ignoreAtOthers && msg.atOthers && !msg.mentioned)
       const called = msg.mentioned || quotedBot || wake
       const enabledCall = (msg.mentioned && triggers.mention !== false)

@@ -40,7 +40,7 @@ export function changePermissions(cfg, { id, kind = 'private', changes } : Chang
   for (const [key, enabled] of Object.entries(changes)) {
     const location = permissionLocation(key, kind)
     if (!location || typeof enabled !== 'boolean' || (enabled && !allowed.has(key))) {
-      return { ok: false, message: `无法${enabled ? '授予' : '修改'}权限 ${key}。发送 /权限 命令 查看可授权命令。` }
+      return { ok: false, message: `无法${enabled ? '授予' : '修改'}权限 ${key}。请在控制台查看可授权的功能。` }
     }
     const [section, listKey] = location
     const list = (next[section]?.[listKey] || []).map(String)

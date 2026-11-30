@@ -585,7 +585,6 @@ function ChatSettingsForm({ draft, setDraft }) {
     ]),
 
     more('群管理与本机工具', [
-      h(Row, { key: 'pc', label: '私聊里的 /群设置 指令', hint: '私聊发 /群设置 查看用法。直接执行，不经过模型；批量修改先预览，再确认。只控制 /群设置，不影响自然语言管理、/权限 或群内的 /quiet。' }, f.sw('group.privateCommandsEnabled', { title: '群设置指令总开关' })),
       h(Row, { key: 'ot', label: '群里的本机工具', hint: '选择谁可以在本群聊天时使用工具。' },
         f.choices('group.ownerTools', [{ value: 'off', label: '谁都不行' }, { value: 'owner', label: '只有主人' }, { value: 'members', label: '任何人', desc: '群成员可读取本群上传的文件。主人可使用本机命令和文件工具。' }])),
       // 条件显隐：ownerTools 非 off 才出现群列表（保持原有依赖语义）

@@ -117,7 +117,7 @@ export const DEFAULTS = {
   persona: { current: 'dafeiyu', bindings: [] as PersonaBinding[] },
   personaLook: { visionModel: { provider: '', model: '' } }, // 留空跟随聊天模型
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
-  group: { ...DEFAULT_GROUP_POLICY, privateCommandsEnabled: true, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
+  group: { ...DEFAULT_GROUP_POLICY, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
   inboundAccess: defaultInboundAccess,
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {
@@ -321,7 +321,7 @@ export const DEFAULTS = {
   tabs: {} as TabPrefs, // 面板记住的小偏好
   // 模块：内置的和数据目录 modules/ 里自己写的。{ 模块id: { enabled, useBuiltin } }，没写的算开着
   // useBuiltin：自己写了同名模块，但想先用回内置的
-  // 框架出厂不预设任何指令：内置命令表住在 commands 模块里，默认关着，要用自己在面板打开。
+  // 框架出厂不预设任何指令：四个查询指令由主人命令模块提供，默认关着，要用自己在面板打开。
   // 聊天沙盒会开一个本地端口，同样默认关着。
   modules: { autotelic: { enabled: false } } as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
