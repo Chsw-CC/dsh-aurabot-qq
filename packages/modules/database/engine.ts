@@ -38,6 +38,9 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
       this.db.prepare('ATTACH DATABASE ? AS directory').run(identityPath)
       this.db.function('effective_auth', (platform, botId, kind, id) => directory.level({ platform, botId, kind, id } as SubjectKey))
     }
+    async stop() {
+      if (this.db?.isOpen) this.db.close()
+    }
     model(table: any) {
       const name = typeof table === 'string' ? table.replace(/^_aurabot_profile_(user|channel)$/, '$1') : table
       return super.model(name)
@@ -199,7 +202,7 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
       }
     }
     await service.prepared()
-    return { service, driver: activeDriver as SQLiteDriver, close: async () => { await fiber.dispose(); await model.dispose() } }
+    return { service, driver: activeDriver as SQLiteDriver, close: async () => { await activeDriver.stop(); await fiber.dispose(); await model.dispose() } }
   } catch (error) {
     await fiber.dispose()
     await model.dispose()
