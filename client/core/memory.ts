@@ -53,7 +53,7 @@ const faceColor = (qq) => FACES[[...String(qq)].reduce((n, c) => n + c.charCodeA
 
 /** 头像，读不到就用名字的第一个字。 */
 
-function PersonFace({ p, big }) {
+function PersonFace({ p, big = false }) {
   const [broken, setBroken] = useState(false)
   useEffect(() => { setBroken(false) }, [p.qq, p.platforms?.join(',')])
   const name = personName(p)

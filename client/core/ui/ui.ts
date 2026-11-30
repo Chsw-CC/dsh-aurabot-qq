@@ -315,7 +315,7 @@ function useField(draft, setDraft): any {
     (path, ...args) => h(BoundField, { path, draft, setDraft }, Reflect.apply(render, undefined, [path, ...args]))]))
 }
 
-function Fold({ title, summary, icon, children, defaultOpen = true, right }) {
+function Fold({ title, summary = null, icon, children, defaultOpen = true, right = null }) {
   const [open, setOpen] = useState(!!defaultOpen)
   return h('div', { className: 'ab-card' },
     h(FoldHeading, { title, icon, summary, right, open, toggle: () => setOpen(v => !v) }),

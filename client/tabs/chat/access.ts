@@ -9,7 +9,7 @@ import { clone, get, post } from '../../core/api/api.ts'
 import { getPath, isChatId, ownerIds, pct, setPath } from '../../core/ui/format.ts'
 import { modOn, pluginTab } from '../../core/nav.ts'
 import { Btn, Card, Choices, Empty, ListArea, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
-import { PersonMemoryReset } from '../persona/persona-graph.ts'
+import { PersonMemoryReset } from '../../../packages/modules/memory/web/People.tsx'
 
 import { InboundAccessPage } from './inbound-access.ts'
 import { IdentityDirectoryPage } from './identity-directory.ts'

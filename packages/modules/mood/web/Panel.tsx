@@ -4,7 +4,7 @@ import { get } from '../../../../client/core/api/api.ts'
 import { setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import { ModOff, modOn } from '../../../../client/core/nav.ts'
 import { Btn, Card, Row, useField } from '../../../../client/core/ui/ui.ts'
-import { StyleEditor } from '../../../../client/tabs/memory/memory-parts.ts'
+import { StyleEditor } from '../../memory/web/MemoryCards.tsx'
 
 // 心情项默认十项（与 src/features/mood-emotions.js 的 DEFAULT_EMOTIONS 对齐）：
 // 只在草稿里还没有这个键时用来画「出厂长什么样」，真正的默认值由后端 normalize 补。
