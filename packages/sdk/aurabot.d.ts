@@ -295,6 +295,7 @@ export interface CommandBuilder {
 }
 
 export interface ToolContext {
+  readonly session?: { readonly authority: number }
   sessionId: string
   level: string
   target?: Target
@@ -591,6 +592,8 @@ export interface Ctx {
   readonly id: string
   readonly version: string
   readonly apiVersion: number
+  /** 注册控制台配色。ID 以 ext- 开头，插件停用时自动移除。 */
+  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string }): () => void
   readonly baseDir: string
   readonly pluginDir: string
   /** 本插件配置（活值；面板保存后立刻读到新值）。 */

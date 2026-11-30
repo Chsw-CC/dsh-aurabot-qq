@@ -344,6 +344,8 @@ export interface PluginContext extends ScopeFactory {
   readonly version: string
   readonly apiVersion: number
   /** 实例工作目录，data 子目录与 dataDir() 相同。 */
+  /** 注册控制台配色。ID 以 ext- 开头，插件停用时自动移除。 */
+  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string }): () => void
   readonly baseDir: string
   readonly pluginDir: string
   /** 本插件的配置对象（活值）。 */

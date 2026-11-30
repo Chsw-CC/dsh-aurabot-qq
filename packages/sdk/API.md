@@ -327,3 +327,13 @@ try {
 插件配置页默认继承控制台的主题与表单布局。自定义面板可用 `const ref = ui.usePanelStyle('.preview { padding: 1rem }')`，将 `ref` 传给该面板的根元素。规则仅作用于这个面板，卸载时自动移除。
 
 插件设置入口默认使用类别图标。可在 client.ts 导出 sidebarIcon（24 × 24 坐标系内的 SVG path d），再从插件入口重新导出。aurabot.sidebarIcon 清单字段可为停用的插件提供同一图标。注册的页面使用各自的 icon。
+
+### 控制台外观
+
+在 `apply(ctx)` 中调用 `ctx.theme(id, { name, mode, colors, dots })` 注册一个方案。ID 使用 `ext-` 前缀，mode 为 `light` 或 `dark`。colors 按以下顺序传 20 个空格分隔的六位十六进制颜色，dots 为三个预览色。
+
+```
+canvas panel surface sunk ink sub dim acc accFill accInk accWash eye ok okBg warn warnBg err errBg off offBg
+```
+
+框架在插件停止时注销方案；重新启用会恢复用户先前选定的配色。参见社区插件「新年配色方案」。

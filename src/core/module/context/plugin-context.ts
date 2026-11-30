@@ -1,3 +1,4 @@
+import { themeService } from '../../config/plugin-themes.ts'
 import { withCommandLifetime } from '../../pipeline/prompt.ts'
 import { listMembership } from '../../../chat/inbound/filter/global-access.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
@@ -129,6 +130,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     api.onDispose(off)
     return off
   })
+  value('theme', (id, theme) => ctx.provide(themeService(id, theme), structuredClone(theme)))
   value('require', (name: string) => {
     if (!services) throw new Error('宿主没有提供服务表')
     return services.require(name)
@@ -144,6 +146,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   })
   value('has', (id: string) => api.has(id))
   value('accessOf', (session: Parameters<PluginContext['accessOf']>[0]) => {
+    if (session.authority === 0) return 'blacklisted'
     const membership = listMembership(readRoot().inboundAccess, session.bot, session)
     return membership === 'blacklisted' ? membership : api.isOwner(session) ? 'owner' : membership
   })

@@ -1,3 +1,4 @@
+import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { cpus, freemem, totalmem } from 'node:os'
 import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
 import { configRevision, publicConfig } from '../../../../src/core/config/index.ts'
@@ -68,6 +69,7 @@ export function registerBootstrap({
       modulesReady: areModulesReady(),
       navigationRevision: nav.navigationRevision,
       modules: nav.modules,
+      themes: registeredThemes(mods?.services),
       pages: mods ? mods.pages() : [],
     }
   })

@@ -7,13 +7,13 @@ export function themeKey(scheme: string, dark: boolean) {
   return followsMode(id) ? id + (dark ? '-dark' : '-light') : id
 }
 const cssName = (key: string) => key.replace(/[A-Z]/g, c => '-' + c.toLowerCase())
-const palettes = Object.entries(themes).map(([id, theme]) => {
+export function paletteCss([id, theme]: [string, { colors: string; mode: string }]) {
   const values = theme.colors.split(' ')
   const vars = tokens.split(' ').map((key,i) => '--' + cssName(key) + ':' + values[i])
   const dark = theme.mode === 'dark'
   return `[data-scheme="${id}"]{${vars.join(';')};color-scheme:${theme.mode};--hair:color-mix(in srgb,var(--ink) ${dark?7:8}%,transparent);--hair2:color-mix(in srgb,var(--ink) ${dark?13:14}%,transparent);--switch-on:var(${dark?'--acc-fill':'--ink'})}`
-})
-export const appearanceCss = palettes.join('\n') + `
+}
+export const appearanceCss = Object.entries(themes).map(paletteCss).join('\n') + `
 [data-scheme]{--acc-soft:color-mix(in srgb,var(--acc) 16%,transparent)}
 [data-scheme="default-light"][data-accent=rose]{--acc:#C8326B;--acc-fill:#C8326B;--acc-wash:#f9e6ed}
 [data-scheme="default-dark"][data-accent=rose]{--acc:#F27BA5;--acc-fill:#F27BA5;--acc-wash:#39242e}
