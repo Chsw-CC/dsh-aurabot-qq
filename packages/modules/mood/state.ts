@@ -215,7 +215,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
     feel,
     importEmotions,
     emotions: () => emotions(),
-    /** 情绪强弱画像（桌宠气泡辉光、提示词措辞用）；未知键回中性偏弱。 */
+    /** 情绪强弱画像（提示词措辞用）；未知键回中性偏弱。 */
     emotionProfile: (key) => {
       const list = emotions()
       const item = list.find((x) => x.key === String(key || ''))

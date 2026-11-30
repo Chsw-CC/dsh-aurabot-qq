@@ -81,7 +81,7 @@ export function createChatLog(deps: ChatLogDeps) {
     }
   }
 
-  /** 她在 QQ 之外说的话（桌宠气泡）：记进这个聊天，对方在 QQ 回她时她知道在接哪句。 */
+  /** 她在 QQ 之外说的话：记进这个聊天，对方在 QQ 回她时她知道在接哪句。 */
   function noteSaid(chatId: string, text: string) {
     logChat(chatId, 'bot', text)
     saidElsewhere.set(chatId, [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: String(text).slice(0, 300) }].slice(-5))

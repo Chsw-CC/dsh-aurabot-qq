@@ -1428,18 +1428,8 @@ test('正向搭话：载具仍是 QQ 时照旧走 deliver + enginePolicy 记账�
   assert.equal(st.countToday, 1, '次数照旧记一次')
 })
 
-test('正向搭话：carrier=pet 且桌宠在线时保持原 system 会话路径（不往 QQ 多发一条）', async () => {
-  const s = forwardScene({ carrier: 'pet', petOnline: true })
-  await s.p.tick()
-  dueNow()
-  await s.p.tick()
-  assert.equal(s.hub.chatTurns.length, 0, '走气泡时不该进私聊会话生成')
-  assert.equal(s.hub.turns.filter((t) => t.name === 'purpose').length, 1, '保持原来的 system:purpose 路径')
-  assert.equal(s.hub.delivered.length, 0, '走气泡时不能再往 QQ 发一条')
-})
-
-test('正向搭话：carrier=pet 但桌宠离线且开回落 → 会走 QQ，所以进私聊会话', async () => {
-  const s = forwardScene({ carrier: 'pet', petOnline: false, petFallbackToChat: true })
+test('遗留桌宠配置也只走机器人私聊', async () => {
+  const s = forwardScene({ carrier: 'pet', petOnline: true, petFallbackToChat: false })
   await s.p.tick()
   dueNow()
   await s.p.tick()

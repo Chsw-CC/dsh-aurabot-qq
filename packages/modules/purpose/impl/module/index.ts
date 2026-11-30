@@ -28,7 +28,7 @@ import { createReminders } from './reminders.ts'
 
 import { createNudge } from './nudge.ts'
 import { createBroker } from './broker.ts'
-export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, memory, personaText, pet: petOf, use, channel = undefined as OwnerChannel | undefined }) {
+export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, personaText, use, channel = undefined as OwnerChannel | undefined }) {
   const moodOf = () => { try { return mood?.() || null } catch { return null } }
   // 心情项：用户配的情绪表（心情页可增删改名）。引擎只读，不自己存一份。
   const emotionItems = () => normalizeEmotions(getConfig().mood?.emotions)
@@ -253,56 +253,6 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     return [`你是「${selfName(cfg)}」。`, body, selected?.kind === 'memory-follow-up' ? followUpHint(ctx.followUp) : ''].filter(Boolean).join('\n')
   }
 
-  // ---------- 载体分发（互斥铁律：一轮只发一处，永不双发） ----------
-  // 配置真相：cfg.ext.purpose.carrier / petFallbackToChat（host.js /panel/purpose/config 聚合写入）。
-  // carrier=pet 只有在装了并开启「桌宠」模块后才会真正走气泡；桌宠模块是独立的 PR/模块，
-  // 没装时 petOf() 为 null，一律按离线回落处理（默认回 QQ，行为与从前一致）。
-  function carrierSettings() {
-    const ext = (getConfig().ext && getConfig().ext.purpose) || {}
-    return { carrier: ext.carrier === 'pet' ? 'pet' : 'chat', petFallbackToChat: ext.petFallbackToChat !== false }
-  }
-  function syncPetCarrierMirror(su) {
-    if (su.carrier !== 'pet' || typeof setConfig !== 'function') return
-    try {
-      const cfg = getConfig()
-      const cur = (cfg.ext && cfg.ext.pet) || {}
-      if (cur.carrier === su.carrier && (cur.petFallbackToChat !== false) === su.petFallbackToChat) return
-      setConfig({ ...cfg, ext: { ...(cfg.ext || {}), pet: { ...cur, carrier: su.carrier, petFallbackToChat: su.petFallbackToChat } } })
-    } catch {}
-  }
-  /**
-   * carrier=pet 时的投递决策。返回 'sent'（已投递）| 'chat'（调用方投递）| 'silent'（不发）| 'failed'（结果不确定，不重发）。
-   * 在线才调 pet.dispatch（避免它内部回落路径绕过 own/userText 心情链路）；离线由 purpose 自己决定回落或静默；
-   * dispatch 返回非 ok（如专注模式 focus：不发也不回落）按契约映射，绝不在一个回合里两头都发。
-   */
-  async function deliverByCarrier(text, purposeLabel, emotion = '', emotionProfile = null) {
-    const su = carrierSettings()
-    if (su.carrier !== 'pet') return 'chat'
-    const pet = typeof petOf === 'function' ? petOf() : null
-    let online = false
-    try { online = Boolean(pet?.online?.()?.online) } catch {}
-    if (online && typeof pet.dispatch === 'function') {
-      syncPetCarrierMirror(su)
-      let r = null
-      try {
-        // emotion/emotionProfile：桌宠气泡按情绪画像上辉光（冷暖随 valence、强弱随 arousal）
-        r = await pet.dispatch({ text, purpose: String(purposeLabel || '').slice(0, 40), emotion, emotionProfile })
-      } catch (error) {
-        // dispatch 可能已经发出后才抛错；结果不确定时不能再发一次。
-        log.warn?.('目的：桌宠气泡投递出错，结果不确定，不再重发：', error?.message)
-        return 'failed'
-      }
-      if (r && r.ok && r.via !== 'chat') hub.noteSaid?.(chatIdOf(getConfig()), text)
-      if (r && r.ok) return 'sent' // dispatch 内部竞态回落 QQ 时也已发出，调用方不能再发
-      if (r && r.reason === 'focus') return 'silent' // 专注模式开着：不发也不回落
-      if (r && r.reason === 'pet-offline') return su.petFallbackToChat ? 'chat' : 'silent' // 已确认尚未投递
-      log.warn?.('目的：桌宠投递未确认成功，不再重发')
-      return 'failed'
-    }
-    // pet 离线 / 模块没在跑：按回落开关决定 purpose 自己走 QQ（带 own/userText，保住心情与流水链路）或静默
-    return su.petFallbackToChat ? 'chat' : 'silent'
-  }
-
   // ---------- 生成 + 投递 + 回执（hub.deliver 内部吞错，成功判定看返回值） ----------
   async function runOnce({ reason = '定时', config, state, force = false, friend = '' } : RunOnceOptions = {}) {
     if (channel && !channel.available()) return { outcome: 'unavailable' }
@@ -358,10 +308,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
 
     let raw = ''
     let genError = null
-    const su = carrierSettings()
-    const petOnline = !channel && su.carrier === 'pet' && Boolean(petOf?.()?.online?.()?.online)
-    const inChat = !channel && (friend || su.carrier !== 'pet' || (!petOnline && su.petFallbackToChat)) &&
-      typeof hub.runTurnInChat === 'function'
+    const inChat = !channel && typeof hub.runTurnInChat === 'function'
     try {
       log.info?.(`目的（${reason}）：${picked.purpose.text}`)
       if (channel) {
@@ -409,14 +356,9 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
         saveState(state, friend)
         return { outcome: 'unavailable' }
       }
-      const where = channel ? (await channel.send(text).catch(error => { log.warn('主动投递失败', error.message); return false }) ? 'sent' : 'failed')
-        : friend ? 'chat' : await deliverByCarrier(text, picked.purpose.text, picked.purpose.emotion || '', emotionProfile(picked.purpose.emotion)) // 桌宠气泡只给主人看
-      if (where === 'sent') {
-        outcome = 'sent' // dispatch 已推气泡或回落 QQ：正常结算次数与心情
-      } else if (where === 'silent') {
-        outcome = 'silent' // carrier=pet 且关闭回落（或专注模式）：静默，不硬补
-      } else if (where === 'failed') {
-        outcome = 'delivery-failed' // dispatch 结果不确定：不补发，避免重复
+      if (channel) {
+        const sent = await channel.send(text).catch(error => { log.warn('主动投递失败', error.message); return false })
+        outcome = sent ? 'sent' : 'delivery-failed'
       } else {
         try {
           // 引擎自发发言走 §5.3 私有凭据（enginePolicy）：tickOne 已经用 evaluatePurposeTick

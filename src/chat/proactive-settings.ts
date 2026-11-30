@@ -57,5 +57,5 @@ export function normalizeProactiveAccounts(raw: unknown): Record<string, Record<
 
 export function accountPurposeConfig(root, account: Account) {
   const settings = accountSettings(root, account)
-  return { ...root, speakUp: settings, ext: { ...root.ext, purpose: { ...root.ext?.purpose, ...settings, carrier: 'chat' } } }
+  return { ...root, speakUp: settings, ext: { ...root.ext, purpose: { ...root.ext?.purpose, ...settings } } }
 }

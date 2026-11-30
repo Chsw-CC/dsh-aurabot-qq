@@ -15,13 +15,11 @@ export { config } from './config.ts'
 export function apply(ctx, config) {
   const purpose = createPurposeScheduler(ctx, {
     getConfig: () => ctx.root.config,
-    setConfig: ctx.root.update,
     hub: ctx.chat,
     log: ctx.logger,
     isMuted: (chatId) => ctx.chat.muted(chatId),
     mood: () => ctx.get('mood'),
     memory: () => ctx.get('memory'),
-    pet: () => ctx.get('pet'),
     use: (id) => ctx.get(id),
     personaText: () => ctx.chat.persona.current(),
   })
