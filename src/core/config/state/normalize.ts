@@ -433,7 +433,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.merge.checkCompleteness = bool(c.merge.checkCompleteness, true)
   c.merge.incompleteWaitSec = num(c.merge.incompleteWaitSec, 10, 1, 60)
   c.merge.waitSec = num(c.merge.waitSec, 2.5, 0, BIG)
-  c.merge.maxSec = Math.max(c.merge.waitSec, num(c.merge.maxSec, 18, 0, BIG))
+  c.merge.maxSec = Math.max(c.merge.waitSec, num(c.merge.maxSec, 30, 0, BIG))
   c.merge.groupWaitSec = num(c.merge.groupWaitSec, 5, 0, BIG)
   c.merge.groupMaxSec = Math.max(c.merge.groupWaitSec, num(c.merge.groupMaxSec, 15, 0, BIG))
   delete (c as RawConfig).forward

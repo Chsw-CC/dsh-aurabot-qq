@@ -78,7 +78,7 @@ export const DEFAULTS = {
   chatRooms: {} as Record<string, Record<string, unknown>>,
   chatEfforts: {}, // QQ 聊天单独选择的思考档位
   chatModels: { pendingBots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, bots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, privateDefault: { provider: '', model: '', reasoningEffort: '' }, groupDefault: { provider: '', model: '', reasoningEffort: '' }, privates: {}, groups: {} },
-  merge: { enabled: true, checkCompleteness: true, waitSec: 2.5, incompleteWaitSec: 10, maxSec: 18, groupWaitSec: 5, groupMaxSec: 15 }, // 连发合并：对方停顿 waitSec 秒再一起回，最多等 maxSec 秒；群里等得久一点，把一段话攒齐
+  merge: { enabled: true, checkCompleteness: true, waitSec: 2.5, incompleteWaitSec: 10, maxSec: 30, groupWaitSec: 5, groupMaxSec: 15 }, // 连发合并：对方停顿 waitSec 秒再一起回，最多等 maxSec 秒；群里等得久一点，把一段话攒齐
   imageGen: {
     enabled: false,
     provider: 'openai', // openai / custom / minimax；codex = 实验性订阅接法（需单独登录）

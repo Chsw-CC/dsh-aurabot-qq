@@ -37,6 +37,7 @@ export function createTurnQueue({
       chat,
       texts: [],
       decisionText: '',
+      shortRun: 0,
       images: [],
       senders: new Set(),
       messageIds: new Set<string>(),
@@ -68,12 +69,19 @@ export function createTurnQueue({
     const count = p.count
     const latest = extra.userText?.trim() || ''
     p.decisionText = (p.decisionText + '\n' + latest).slice(-240)
+    // 连续拆词发送时，“更新”这样的片段单看也像完整回答。等到句尾或用户真正停下来。
+    const shortFragment = /^\p{Script=Han}{1,4}$/u.test(latest)
+    const explicitEnding = /[。！？!?～~]$|[了啦吗呢吧呀嘛哦喔哟哈啊的]$/u.test(latest) || /^(好的?|收到|谢谢|明白|可以|没错|嗯嗯?)$/u.test(latest)
+    p.shortRun = shortFragment ? p.shortRun + 1 : 0
+    const fragmented = p.shortRun >= 3 && !explicitEnding
     p.waiting = false
     let submitted = false
     const current = () => !submitted && !isDisposed() && pending.get(chat.chatId) === p && p.count === count
     const submit = () => {
       if (!current()) return
       submitted = true
+      const elapsed = Date.now() - p.firstAt
+      log.debug?.(`连发合并 ${chat.chatId}：释放 ${count} 条，已等 ${elapsed}ms${Date.now() >= deadline ? '（达到整批上限）' : ''}`)
       return flush(chat.chatId)
     }
     const schedule = (at: number, action = submit) => {
@@ -86,21 +94,31 @@ export function createTurnQueue({
     if (!m.checkCompleteness || !latest || p.senders.size !== 1 || quietAt >= holdUntil) {
       schedule(quietAt)
     } else if (isConversationLeadIn(latest)) {
+      log.debug?.(`连发合并 ${chat.chatId}：第 ${count} 条是话头，等待续句`)
       schedule(holdUntil)
     } else {
       schedule(quietAt, async () => {
         if (!current()) return
         if (Date.now() >= holdUntil) return submit()
         // 模型首次下载或推理过慢时也要交付；后到的判定不能覆盖新消息的计时器。
-        schedule(Math.min(holdUntil, Date.now() + 1000))
+        // 即使模型不可用，已连续拆词的用户也应得到正常的续写时间。
+        if (fragmented) schedule(holdUntil)
+        else schedule(Math.min(holdUntil, Date.now() + 1000))
         let score: number | undefined
+        let tail: number | undefined
         try {
           score = await classify(p.decisionText)
+          if (!current()) return
+          if (count > 1 && shortFragment && !explicitEnding && !fragmented && score !== undefined && score >= 0.8) {
+            tail = await classify(latest)
+          }
         } catch (error) {
-          log.debug?.('完整性判断暂不可用，按基础停顿提交：' + error.message)
+          log.debug?.('完整性判断暂不可用：' + error.message)
         }
         if (!current()) return
-        if (score !== undefined && score < 0.8) schedule(holdUntil)
+        const waitForMore = fragmented || (score !== undefined && score < 0.8) || (tail !== undefined && tail < 0.8)
+        log.debug?.(`连发合并 ${chat.chatId}：第 ${count} 条，整句=${score?.toFixed(3) ?? '不可用'}，末段=${tail?.toFixed(3) ?? '未单测'}，${fragmented ? '连续短片段，' : ''}${waitForMore ? '继续等待' : '提交'}`)
+        if (waitForMore) schedule(holdUntil)
         else return submit()
       })
     }
@@ -123,6 +141,7 @@ export function createTurnQueue({
       p.images = [...p.images, ...next.images].slice(0, mediaLimits(getConfig().media).maxImages)
       for (const id of next.messageIds) p.messageIds.add(id)
       for (const sender of next.senders) p.senders.add(sender)
+      p.shortRun = next.shortRun === next.count ? p.shortRun + next.shortRun : next.shortRun
       p.count += next.count
       p.wantVoice ||= next.wantVoice
       if ((RANK[next.mode] || 3) > (RANK[p.mode] || 3)) p.mode = next.mode

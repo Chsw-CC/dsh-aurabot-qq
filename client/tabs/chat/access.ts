@@ -551,7 +551,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     // 折叠 C：合并与发送明细（7 项）
     more('合并与发送明细', [
       h(Row, { key: 'w', label: '私聊基础停顿' }, f.range('merge.waitSec', 0.5, 10, 0.5, (v) => v + ' 秒')),
-      h(Row, { key: 'complete', label: '判断用户是否说完', hint: '开启连发合并后，用本地模型判断同一人连续发送的文字。首次使用下载约 13 MB 模型和词表。' }, f.sw('merge.checkCompleteness')),
+      h(Row, { key: 'complete', label: '判断用户是否说完', hint: '结合整句话、末段和连续拆词的节奏判断是否继续等待。首次使用下载约 13 MB 模型和词表。' }, f.sw('merge.checkCompleteness')),
       h(Row, { key: 'unfinished', label: '话没说完时等多久', hint: '从最后一条消息算起，收到补充会重新判断。整批仍受私聊或群聊的最长等待时间限制。' }, f.range('merge.incompleteWaitSec', 1, 60, 1, v => v + ' 秒')),
       h(Row, { key: 'mx', label: '最多等多久', hint: '对方一直在发也最多等这么久' }, f.range('merge.maxSec', 2, 30, 1, (v) => v + ' 秒')),
       h(Row, { key: 'gw', label: '群里停顿多久算一段', hint: '群里大家你一句我一句，多等一会儿把一段话攒齐再回；ta回上一段的时候，新消息也会先攒着' }, f.range('merge.groupWaitSec', 1, 20, 1, (v) => v + ' 秒')),

@@ -71,3 +71,37 @@ test('分类器超时后仍提交一次', async t => {
   assert.equal(sent.length, 1)
 })
 
+
+test('截图里的拆词持续超过旧上限，结束时八段只提交一次', async t => {
+  const { say, tick, sent } = setup(t, async text => text.trim().endsWith('我发现') ? 0.1758 : 0.975)
+  const parts = ['哦对了', '我发现', '就是', '鸣潮', '好像', '要', '更新', '了']
+  for (const part of parts.slice(0, -1)) {
+    say(part)
+    await tick(3150)
+    assert.equal(sent.length, 0, part)
+  }
+  say('了')
+  await tick(2500)
+  assert.deepEqual(sent, [['sandbox:a', parts.join('\n')]])
+})
+
+test('整句高分但最新短片段不完整时等，单独的完整短答案按基础停顿回', async t => {
+  const { say, tick, sent } = setup(t, async text => text === '好像' ? 0.26 : 0.97)
+  say('刚才我看了那个视频')
+  say('好像')
+  say('收到', 'sandbox:b')
+  await tick(2500)
+  assert.deepEqual(sent, [['sandbox:b', '收到']])
+  await tick(7500)
+  assert.equal(sent.length, 2)
+})
+
+test('连续短片段在模型超时的情况下也能等到真正停顿', async t => {
+  const { say, tick, sent } = setup(t, () => new Promise(() => {}))
+  for (const part of ['说起', '那次', '旅行']) say(part)
+  await tick(2500)
+  await tick(1000)
+  assert.equal(sent.length, 0)
+  await tick(6500)
+  assert.deepEqual(sent, [['sandbox:a', '说起\n那次\n旅行']])
+})
