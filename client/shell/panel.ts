@@ -1,6 +1,8 @@
 import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
-import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
+import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
+import { schemeIds } from '../../src/core/config/appearance-css.ts'
+import { Appearance, initialAppearance, QuickTheme } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
@@ -30,7 +32,13 @@ import { VoiceTab } from '../tabs/chat/voice.ts'
 
 // ---------------- 面板主体 ----------------
 function PanelLayout({ navigation, children }) {
-  return h('div', { className: 'ab-wrap' },
+  return h('div', { className: 'ab-wrap',onPointerMove:event=>{
+    const tile=event.target.closest?.('.ab-account-card,[data-attention]')
+    if(!tile || window.matchMedia('(prefers-reduced-motion: reduce)').matches)return
+    const bounds=tile.getBoundingClientRect()
+    tile.style.setProperty('--pointer-x',event.clientX-bounds.left+'px')
+    tile.style.setProperty('--pointer-y',event.clientY-bounds.top+'px')
+  }},
     h('a', { className: 'ab-skip-content', href: '#aurabot-content', onClick: event => {
       event.preventDefault()
       event.currentTarget.closest('.ab-wrap')?.querySelector('main')?.focus()
@@ -72,14 +80,25 @@ function describeChanges(base, draft) {
 function AurabotPage() {
   useStyle()
   const [appearance, setAppearance] = useState(initialAppearance)
+  const [systemDark,setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches || false)
+  const [recent,setRecent] = useState(() => {
+    try { return [...new Set<string>([appearance.scheme,...JSON.parse(localStorage.getItem('aurabot.recentThemes') || '[]')])].filter(id=>schemeIds.includes(id)).slice(0,4) }
+    catch { return [appearance.scheme] }
+  })
   useEffect(() => {
-    const sync = event => { if (event.key === 'aurabot.appearance') setAppearance(initialAppearance()) }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [])
-  const changeAppearance = next => {
-    setAppearance(next)
-    try { localStorage.setItem('aurabot.appearance', JSON.stringify(next)) } catch {}
+    const media=window.matchMedia('(prefers-color-scheme: dark)')
+    const update=()=>setSystemDark(media.matches)
+    const sync=e=>{if(['aurabot.theme','aurabot.mode','aurabot.accent'].includes(e.key))setAppearance(initialAppearance())}
+    media.addEventListener('change',update);window.addEventListener('storage',sync)
+    return ()=>{media.removeEventListener('change',update);window.removeEventListener('storage',sync)}
+  },[])
+  const changeAppearance = (next,event?) => {
+    const apply=()=>{setAppearance(next);const list=[next.scheme,...recent.filter(id=>id!==next.scheme)].slice(0,4)
+      setRecent(list);try{writeAppearance(localStorage,next);localStorage.setItem('aurabot.recentThemes',JSON.stringify(list))}catch{}}
+    if(!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches){apply();return}
+    const x=event?.clientX || innerWidth/2,y=event?.clientY || innerHeight/2
+    const transition=document.startViewTransition(async()=>{apply();await new Promise<void>(done=>setTimeout(done,0))})
+    transition.ready.then(()=>document.documentElement.animate([{clipPath:'circle(0 at '+x+'px '+y+'px)'},{clipPath:'circle('+Math.hypot(innerWidth,innerHeight)+'px at '+x+'px '+y+'px)'}],{duration:450,pseudoElement:'::view-transition-new(root)'})).catch(()=>{})
   }
   const [st, setSt] = useState(null)
   const [err, setErr] = useState('')
@@ -334,7 +353,9 @@ function AurabotPage() {
       url.searchParams.delete('aurabotAccess')
       history.pushState({ ...history.state, aurabotRoute: { index: ++routeIndex.current, from: tab } }, '', url)
     }
-    setTab(id)
+    if(document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+      document.startViewTransition(async()=>{setTab(id);await new Promise<void>(done=>setTimeout(done,0))})
+    }else setTab(id)
     try { localStorage.setItem('aurabot.tab', id) } catch {}
     return true
   }
@@ -462,11 +483,13 @@ function AurabotPage() {
     // 不再立即 loadConfigDraft：它内部会用脱敏快照覆盖基线，再次把 dirty 钉死。
     return true
   }
+  const [savedAt,setSavedAt]=useState(0)
+  useEffect(()=>{if(savedAt){const timer=setTimeout(()=>setSavedAt(0),800);return ()=>clearTimeout(timer)}},[savedAt])
   const savingRef = useRef(false)
   const save = async (override?) => {
     if (savingRef.current) return false
     savingRef.current = true
-    try { return await saveImpl(override) }
+    try { const ok=await saveImpl(override);if(ok)setSavedAt(Date.now());return ok }
     catch (error) { toast('保存失败：' + (error && error.message ? error.message : error), 'err'); return false }
     finally { savingRef.current = false }
   }
@@ -509,7 +532,7 @@ function AurabotPage() {
     const canRetry = Boolean(bootErr && bootErr.code !== 'AUTH' && retryRef.current)
     const shellTabs = TABS
     const shellCur = shellTabs.find((t) => t.id === tab) || shellTabs[0]
-    return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
+    return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark), 'data-accent': appearance.accent },
       h(PanelLayout, { navigation: h(NavBar, { tabs: shellTabs, cur: shellCur, go, mark: () => null }) },
         h('div', { className: 'ab-hero' },
           h('div', { className: 'ab-avatar', style: { display: 'grid', placeItems: 'center', fontSize: 34 } }, '🐋'),
@@ -669,7 +692,7 @@ function AurabotPage() {
     if (id === 'imagegen' && JSON.stringify((draft.ext || {})['dsh-image']) !== JSON.stringify((base.ext || {})['dsh-image'])) return true
     return (TAB_KEYS[id] || []).some((k) => JSON.stringify(draft[k]) !== JSON.stringify(base[k]))
   }
-  return h('div', { className: 'ab-root', 'data-palette': appearance.palette, 'data-mode': appearance.mode },
+  return h('div', { className: 'ab-root', 'data-scheme': resolvedKey(appearance,systemDark), 'data-accent': appearance.accent },
     (guide === 'open' || (guide === 'auto' && !cfg.setupGuideDismissed)) && h(WelcomeGuide, { st, go, toast, reloadAccounts, close: closeGuide }),
     h(PanelLayout, { navigation: h(NavBar, {
         tabs: navTabs, cur: selected, go, mods, rename, toast,
@@ -715,6 +738,7 @@ function AurabotPage() {
       h('div', { className: 'ab-topbar' },
         h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '/')), h('b', { 'aria-current': 'page' }, curTab.label)),
         h('div', { className: 'ab-spacer' }),
+        h(QuickTheme,{appearance,changeAppearance,go,recent}),
         curTab.id !== 'global' ? null : h(Fragment, null,
           h('span', { className: 'ab-topbar-state' }, h('i', { className: cx('ab-dot', status.cls) }), status.text),
           h('label', { className: 'ab-switch-row' }, h('span', null, '机器人总开关'), h(Switch, { title: '机器人总开关', on: cfg.enabled, onChange: (v) => quickToggle('enabled', v) })))),
@@ -736,10 +760,10 @@ function AurabotPage() {
           h(CapabilityNotice, { title: '已注册指令', usage: '在聊天中发送', names: contributions?.commands, command: true }),
           h(CapabilityNotice, { title: '已提供工具', usage: '由 AI 调用', names: contributions?.tools })),
         h(FieldDefaults.Provider, { value: { ...defaultsRef.current, ext: Object.fromEntries(mods.map(m => [m.id, m.defaults])) } },
-          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
+          h(TabBoundary, { onHome: () => go('overview') }, h(body, { ...props, appearance, systemDark, changeAppearance, reloadAccounts, adapterId: newAdapter?.id, instance: curTab.instance, page: curTab.page, mod: curTab.ext, extensions: voiceExtensions })))),
       // dsh-image 已经嵌进「生图」页的「接口格式」里了，这里再渲染一次就是同一张卡出现两遍。
       curTab.ext || curTab.id === 'voice' ? null : mods.filter((m) => hasUi(m) && tabOf(m) === curTab.id && !(curTab.id === 'imagegen' && m.id === 'dsh-image')).map((m) => h('div', { key: 'embed-' + m.id, style: { marginTop: 14 } }, h(ExtPage, { ...props, mod: m.id, embedded: true }))),
-      dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
+      savedAt && !dirty ? h('div',{className:'v2-saved',role:'status','aria-label':'已保存'},'✓') : dirty ? h('div', { className: 'ab-savebar' }, h('span', { className: 'msg' }, '有改动还没保存'),
         h('span', { className: 'ab-muted ab-small' }, h('span', { className: 'ab-kbd' }, 'Ctrl'), ' + ', h('span', { className: 'ab-kbd' }, 'S')),
         h(Btn, { kind: 'ghost', onClick: discardDraft }, '撤销'),
         h(Btn, { kind: 'primary', onClick: () => save() }, '保存设置')) : null,

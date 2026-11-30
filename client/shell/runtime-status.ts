@@ -50,7 +50,7 @@ export function RuntimeStatus({ rows }) {
     onBlur: e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false) },
     onKeyDown: e => { if (e.key === 'Escape') setOpen(false) } },
     h('button', { type: 'button', title: online + ' 个机器人在线', 'aria-label': online + ' 个机器人在线，查看运行状态', 'aria-expanded': open,
-      onClick: event => setOpen(previous => event.detail && event.nativeEvent.pointerType === 'mouse' ? true : !previous) }, h('i', { className: cx('ab-dot', online && 'ok') }), h('b', null, online)),
+      onClick: event => setOpen(previous => event.detail && event.nativeEvent.pointerType === 'mouse' ? true : !previous) }, rows.filter(row=>row.stage==='connected').slice(0,3).map(row=>h('span',{className:'v2-avatar',key:row.instanceId+'-'+row.id,'aria-hidden':true},row.avatar?h('img',{src:row.avatar,alt:''}):Array.from(row.nickname||row.id||'机')[0])),h('i', { className: cx('ab-dot', online && 'ok') }), h('b', null, online)),
     open && h('section', { className: 'ab-runtime-pop', ref: pop, popover: 'manual', 'aria-label': '运行状态' },
       h('strong', null, '机器人'),
       rows.length ? rows.map(row => {

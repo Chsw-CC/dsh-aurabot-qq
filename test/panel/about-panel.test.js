@@ -10,9 +10,12 @@ const src = readClientSource()
 
 test('面板源码契约：「关于」在独立侧栏底部，全局设置固定，组件表与搜索索引都接上了', () => {
   assert.ok(src.includes("{ id: 'about', label: '关于' }"), '缺「关于」页签')
-  assert.ok(src.includes("const footer = ['logs', 'appearance', 'about']"), '底部入口按日志、设置、关于排列')
+  assert.ok(src.includes("const footer = ['appearance', 'about']"), '底部入口固定为外观、关于')
   assert.ok(src.includes("const PINNED = ['global', ...footer]"), '固定入口不能重复进入分组')
-  assert.match(src, /footer\.map\(id => tabs\.find[\s\S]*?'data-rail': t\.id/, '关于页需要接入独立侧栏')
+  assert.match(src, /v2-foot-actions.*item\('appearance'\),item\('about'\)/)
+  assert.ok(src.includes("workbench:['overview','page:/sandbox','page:/webqq','logs']"))
+  assert.ok(src.includes("h(BrandMark,{size:160,orbit:true})"))
+
   assert.ok(src.includes('about: About'), '组件表缺 about → About 的接线')
   assert.ok(src.includes("about: '关于 关于我们 版本 许可 鸣谢 开源'"), '搜索索引缺「关于」关键词')
   assert.ok(src.includes('function About({ st })'), '缺 About 组件')
@@ -37,9 +40,9 @@ test('面板源码契约：贡献者头像墙走 contrib.rocks 自动更新', ()
 })
 
 test('面板源码契约：仓库地址走 aureth-labs 组织，且带模块仓库入口', () => {
-  assert.ok(src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'"), '主仓库地址要指向组织 aureth-labs')
+  assert.ok(src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'"), '主仓库地址要指向组织 aureth-labs')
   assert.ok(src.includes("const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'"), '模块仓库应指向社区插件源码')
-  assert.ok(src.includes('href: mods'), '「关于」页要有模块仓库入口按钮或链接')
+  assert.ok(/href:\s*mods/.test(src), '「关于」页要有模块仓库入口按钮或链接')
   assert.ok(src.includes('aureth-labs 组织'), '要说明仓库已迁入组织')
 })
 

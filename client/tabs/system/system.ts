@@ -333,15 +333,18 @@ function DebugChat({ toast }) {
 }
 
 function Logs({ st }) {
+  const listRef=useRef(null)
   const [items, setItems] = useState(null)
-  const [level, setLevel] = useState('info')
+  const [level, setLevel] = useState('all')
+  const [needle,setNeedle]=useState('')
+  const [failure,setFailure]=useState('')
   const [area, setArea] = useState('')
   const [auto, setAuto] = useState(true)
   const [view, setView] = useState('live')
   const [files, setFiles] = useState([])
   const [file, setFile] = useState('')
   const [lines, setLines] = useState([])
-  const load = useCallback(() => get('/logs?limit=400&level=' + level + '&area=' + area).then((r) => setItems(r.entries || [])), [level, area])
+  const load = useCallback(() => get('/logs?limit=400&level=debug&area=' + encodeURIComponent(area)).then(r=>{setItems(r.entries || []);setFailure('')}).catch(()=>setFailure('日志读取失败，请重试。')), [area])
   useEffect(() => { load(); if (!auto) return; const t = setInterval(load, 3000); return () => clearInterval(t) }, [load, auto])
   const openFile = (name) => {
     setFile(name)
@@ -356,13 +359,17 @@ function Logs({ st }) {
       if (!file && list[0]) openFile(list[0].name)
     }).catch(() => setFiles([]))
   }, [view])
-  const debugOn = Boolean(st?.config?.debug)
-  return h(Card, { title: '日志', desc: '所有后台动作都在这里，令牌和密码已自动打码。完整日志按天写在数据目录的 logs\\ 下，默认保留 14 天。' + (debugOn ? '' : ' debug 级别只在打开「调试日志」后记录。') },
+  const latest=items?.[items.length-1]
+  useEffect(()=>{if(auto && listRef.current)listRef.current.scrollTop=0},[auto,latest?.time,latest?.text,view])
+  const visible=items?.filter(e=>(level==='all'||e.level===level)&&[e.text,e.area,e.time].join(' ').toLowerCase().includes(needle.trim().toLowerCase()))
+  return h('section', { className:'ab-card v2-log-page' },
     h('div', { className: 'ab-log-toolbar' },
       h(Seg, { value: view, onChange: setView, options: [{ value: 'live', label: '实时' }, { value: 'files', label: '文件' }] }),
-      h(Select, { value: level, onChange: setLevel, width: 110, options: [['debug', '调试'], ['info', '一般'], ['warn', '警告'], ['error', '错误']].map(([value, label]) => ({ value, label })) }),
+      view==='live' && h(Seg,{value:level,onChange:setLevel,options:['all','info','warn','error'].map(value=>({value,label:value==='all'?'全部':value.toUpperCase()}))}),
+      view==='live' && h('input',{type:'search',className:'ab-input',placeholder:'过滤关键字','aria-label':'过滤关键字',value:needle,onChange:e=>setNeedle(e.target.value)}),
       h(Select, { value: area, onChange: setArea, width: 130, options: [['', '所有模块'], ['core', '核心'], ['modules', '插件管理'], ['chat', '聊天'], ['adapter', '平台适配器'], ['sticker', '表情'], ['voice', '语音'], ['imagegen', '生图'], ['speakup', '搭话']].map(([value, label]) => ({ value, label })) }),
-      h('span', { className: 'ab-switch-row' }, h(Switch, { on: auto, onChange: setAuto }), h('span', { className: 'ab-muted ab-small' }, '自动刷新'))),
+      h('span', { className: 'ab-switch-row' }, h(Switch, { on: auto, onChange: setAuto }), h('span', { className: 'ab-muted ab-small' }, '跟随最新'))),
+    failure && h('p',{role:'alert'},failure,h(Btn,{onClick:load},'重试')),
     view === 'files'
       ? h('div', null,
           h('div', { className: 'ab-flex', style: { marginBottom: 8 } },
@@ -370,8 +377,8 @@ function Logs({ st }) {
             h(Btn, { small: true, kind: 'ghost', onClick: () => file && openFile(file) }, '刷新')),
           lines.length === 0 ? h(Empty, { text: '没有日志文件，或文件还是空的' }) :
             h('div', { className: 'ab-logs', style: { maxHeight: 480, overflow: 'auto' } }, lines.map((line, i) => h('div', { key: i, className: 'ab-log-raw' }, line))))
-      : items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : items.length === 0 ? h(Empty, { text: '没有符合条件的日志' }) :
-        h('div', { className: 'ab-logs' }, items.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
+      : items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : !visible.length ? h(Empty, { text: '没有符合条件的日志' }) :
+        h('div', { className: 'ab-logs',ref:listRef }, visible.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
 }
 
 export { Song, LocalApi, RemoteBackup, Backup, Browser, Security, DebugChat, Logs }

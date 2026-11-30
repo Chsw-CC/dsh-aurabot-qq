@@ -13,6 +13,7 @@ const block = src.slice(start, end)
 const wrapperStart = src.indexOf('const save = async (override', start)
 
 test('面板保存有异常兜底、重复点击保护和反馈', () => {
+  assert.ok(src.includes("className:'v2-saved',role:'status'"))
   assert.ok(wrapperStart > 0 && wrapperStart < end, '缺 save 包装器')
   assert.match(src.slice(wrapperStart, end), /savingRef\.current/)
   assert.match(src.slice(wrapperStart, end), /保存失败：/)

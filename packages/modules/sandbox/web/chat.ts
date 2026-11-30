@@ -1,16 +1,18 @@
 import type { SandboxMessage, SandboxSnapshot } from '../protocol.ts'
 
-function applyAppearance() {
-  let values = new URLSearchParams(location.hash.slice(1))
-  try {
-    if (values.has('mode')) localStorage.setItem('aurabot.sandbox.appearance', values.toString())
-    else values = new URLSearchParams(localStorage.getItem('aurabot.sandbox.appearance') || '')
-  } catch {}
-  document.documentElement.dataset.mode = values.get('mode') || 'auto'
-  document.documentElement.dataset.palette = values.get('palette') || 'ink'
+function applyAppearance(values: URLSearchParams) {
+  const scheme = values.get('scheme') || 'default'
+  const mode = values.get('mode') === 'dark' ? 'dark' : 'light'
+  document.documentElement.dataset.scheme = scheme === 'default' ? 'default-' + mode : scheme
+  document.documentElement.dataset.accent = values.get('accent') || 'ink'
 }
-applyAppearance()
-window.addEventListener('hashchange', applyAppearance)
+const applyHash = () => applyAppearance(new URLSearchParams(location.hash.slice(1)))
+applyHash()
+window.addEventListener('hashchange', applyHash)
+window.addEventListener('message', e => {
+  if (window.parent !== window && e.source === parent && e.data?.type === 'aurabot:theme')
+    applyAppearance(new URLSearchParams({ scheme:e.data.scheme, mode:e.data.mode, accent:e.data.accent }))
+})
 
 const log = document.querySelector<HTMLElement>('#log')!
 const form = document.querySelector<HTMLFormElement>('#send')!
