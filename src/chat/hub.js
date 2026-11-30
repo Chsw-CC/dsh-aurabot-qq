@@ -169,6 +169,14 @@ export function selfEchoEntry(msg, { sentIds, now = Date.now() } = {}) {
   }
 }
 
+export function looksLikeSystemCard(text) {
+  const s = String(text || '')
+  if (s.length < 40) return false
+  if (/You are running in|Safe Mode|Follow these rules|System Prompt|系统提示词/i.test(s)) return true
+  const dashLines = s.split(/\r?\n/).filter((x) => /^\s*[-*]\s+\S/.test(x) && /[a-zA-Z]/.test(x)).length
+  return dashLines >= 3
+}
+
 export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, buildTools, contextProviders, onActivity, memoryScore, onMemoryCommand, onCommand, isMuted, dislikes, random = Math.random, moodEffects, localApi, hooks, availableModels, toolsGeneration, capabilitiesOf, askModel, gateway: initialGateway = null, identity = null, handover = null, platformLabel: platformLabelInjected = null, routeOwner: routeOwnerInjected = null, resolveOwnerRoute: resolveOwnerRouteInjected = null, onOwnerAccountLinked = null, resolveSharedPrimary = null, isDefaultQqTransportPaused: isDefaultQqTransportPausedInjected = null }) {
   let gateway = initialGateway
   let legacyTransportGeneration = 0
@@ -6189,7 +6197,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (msg.kind === 'group') {
       const buf = groupBuf.get(groupKey) || []
       const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
-      groupEntry = { chatId: msg.chatId, t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: !backgroundOnly && msg.mentioned, backgroundOnly, records: msg.records, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
+      groupEntry = { chatId: msg.chatId, t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: !backgroundOnly && msg.mentioned, backgroundOnly, systemCard: looksLikeSystemCard(entryText), records: msg.records, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
       buf.push(groupEntry)
       while (buf.length > 40) buf.shift()
       groupBuf.set(groupKey, buf)
@@ -6689,7 +6697,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   async function groupPrompt(chat, mode, imageRoom = 0, refOffset = 0) {
     const name = await groupName(chat.chatId || chat.groupId)
     const groupKey = groupContextKey(chat.chatId)
-    const buf = (groupBuf.get(groupKey) || []).filter((x) => !x.inputRejected)
+    const buf = (groupBuf.get(groupKey) || []).filter((x) => !x.inputRejected && !x.systemCard)
     // 时间戳可能同一毫秒：直接取上一轮之后的消息，避免紧接着到达的消息丢失。
     const fresh = buf.filter((x) => !x.fed).slice(-20)
     const older = buf.filter((x) => x.fed).slice(-8)
@@ -8103,7 +8111,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (!chatId) return
     const sources = events.map((event) => event.data?.source).filter((source) => source?.kind === SOURCE_KIND)
     const entryIds = new Set(sources.flatMap((source) => Array.isArray(source.contextEntryIds) ? source.contextEntryIds : []))
-    for (const row of groupBuf.get(groupContextKey(chatId)) || []) {
+    for (const row of (groupBuf.get(groupContextKey(chatId)) || []).filter((x) => !x.systemCard)) {
       if (entryIds.has(row.contextEntryId)) row.inputRejected = true
     }
     const st = turnState.get(sessionKey(sessionId))
