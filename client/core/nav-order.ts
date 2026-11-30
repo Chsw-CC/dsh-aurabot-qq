@@ -23,7 +23,18 @@ export function readOrder():Order {
   try{
     const data=JSON.parse(localStorage.getItem('aurabot.navOrder')||'{}')
     const strings=value=>Array.isArray(value)?value.filter(id=>typeof id==='string'):[]
-    return {groups:strings(data.groups),workbench:strings(data.workbench).includes('global') ? strings(data.workbench) : [],items:Object.fromEntries(Object.entries(data.items||{}).map(([k,v])=>[k,strings(v)]))}
+    const groups = strings(data.groups)
+    const items = Object.fromEntries(Object.entries(data.items || {}).map(([key, value]) => [key, strings(value)]))
+    if ('人格与聊天' in items) {
+      items['内置插件'] ??= items['人格与聊天']
+      delete items['人格与聊天']
+    }
+    const workbench = strings(data.workbench)
+    return {
+      groups: groups.includes('人格与聊天') ? [] : groups,
+      workbench: workbench.includes('global') ? workbench : [],
+      items,
+    }
   }catch{return emptyOrder()}
 }
 export const collapsedFor = (wide:boolean,narrow:boolean,manual:boolean|null)=>!narrow && (manual??wide)

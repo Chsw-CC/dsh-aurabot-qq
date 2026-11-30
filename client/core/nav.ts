@@ -124,7 +124,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   }
   const menu=useNavMenu({select,rename,add,remove,toast})
   const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
-  const groups=['人格与聊天','插件','服务','平台','控制台']
+  const groups=['控制台','平台','服务','内置插件','插件']
   const pages = tabs.filter(t => t.page && t.id !== 'page:/sandbox').map(t => t.id)
   const workbench = ['overview', 'global', ...pages, 'page:/sandbox', 'database', 'logs'].filter(id => byId.has(id))
   const defaults:Record<string,string[]>={groups,workbench}
@@ -132,7 +132,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   for(const t of tabs){
     if(defaults.workbench.includes(t.id)||footer.includes(t.id))continue
     const id=navGroupOf(t)?.id
-    const group=({builtin:'人格与聊天',services:'服务',adapters:'平台',plugins:'插件',market:'插件'})[id]||'控制台'
+    const group=({builtin:'内置插件',services:'服务',adapters:'平台',plugins:'插件',market:'插件'})[id]||'控制台'
     defaults[group].push(t.id)
   }
   const sorting=useNavOrdering(root,defaults)
@@ -157,7 +157,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     }
     update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
-  const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
+  const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','内置插件':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
   const workbenchIcons = { overview:overviewIcon, global:settingsIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
@@ -181,13 +181,12 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
       h('section',{'data-region':'settings'},indicator('settings'),h('h3',null,'设置',!collapsed&&h('button',{onClick:()=>edit(!editing)},editing?'完成':'整理')),
         editing&&h('button',{onClick:()=>sorting.reset()},'全部恢复默认'),
         arrange('groups').map(g=>{
-          const key=({'人格与聊天':'builtin','插件':'plugins','平台':'adapters','控制台':'self','服务':'services'})[g]
+          const key=({'内置插件':'builtin','插件':'plugins','平台':'adapters','控制台':'self','服务':'services'})[g]
           const open=!collapsed&&!folded.includes(key)
           const ids=arrange(g)
-          const label = g === '人格与聊天' ? '内置插件' : g
           return h('section',{key:g,className:'v2-group','data-group':g,...sorting.bindings('groups',g)},
-            h('div',{className:'v2-group-head'},h('button',{type:'button',title:label,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
-              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},label),h('small',null,open?'⌃':'⌄')),grip,
+            h('div',{className:'v2-group-head'},h('button',{type:'button',title:g,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
+              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip,
               editing&&h('button',{'data-nosort':true,onClick:e=>toggleContext(e,g)},'⋯')),
             resetMenu(g),open&&ids.map(id=>item(id,g)))
         }))),
