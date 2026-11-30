@@ -7,7 +7,7 @@ import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
 const BOT = '20000002'
-const BASE = '/ext/adapter-qq-onebot-v11'
+const BASE = '/ext/adapter-onebot'
 let mock
 let fake
 
@@ -20,12 +20,14 @@ before(async () => {
     enabled: true,
     setupDone: true,
     owners: [{ platform: 'qq', userId: '10000001' }],
+    modules: { 'adapter-qq-onebot-v11': { enabled: true, instanceBotIds: ['adapter-qq-onebot-v11'] } },
     ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token, selfId: BOT } },
   }))
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../packages/app/index.ts')
   await host.apply(fake.ctx).ready
-  assert.equal((await fake.call('/bots/reconnect', {})).json().ok, true)
+  const result = (await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })).json()
+  assert.equal(result.ok, true, result.message)
 })
 
 after(async () => {
@@ -35,9 +37,13 @@ after(async () => {
 })
 
 test('宿主连接快照只有通用字段，OneBot 细节在适配器自己的接口里', async () => {
-  const { connections } = (await fake.call('/panel/pulse')).json()
+  const { adapters } = (await fake.call('/panel/adapters')).json()
+  assert.deepEqual(adapters.filter(adapter => adapter.id.includes('onebot')).map(adapter => adapter.id), ['adapter-onebot'])
+  const { connections } = (await fake.call('/panel/connections')).json()
   const row = connections.find((c) => c.platform === 'qq')
-  assert.equal(row.stage, 'connected')
+  assert.equal(row.status, 'online')
+  assert.equal(row.instance, 'adapter-onebot')
+  assert.equal(row.id, 'adapter-qq-onebot-v11')
   assert.equal(row.selfId, BOT)
   assert.equal(Object.hasOwn(row, 'login'), false)
   const status = (await fake.call(BASE + '/status')).json()

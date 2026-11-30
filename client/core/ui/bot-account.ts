@@ -8,7 +8,7 @@ export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapt
 }
 
 const protocolLabels: Record<string, string> = {
-  'adapter-qq-onebot-v11': 'OneBot v11',
+  'adapter-onebot': 'OneBot v11',
   'adapter-qq-official': 'QQ 官方开放平台',
   'adapter-satori': 'Satori 协议',
   'adapter-telegram': 'Telegram Bot API',
@@ -27,7 +27,7 @@ export function adapterAccountName(account: { nickname?: string; selfId?: string
 
 export function adapterSidebarLabel(id: string, account: { nickname?: string; selfId?: string } | undefined, configuredId: string | undefined, fallback: string) {
   const moduleName = id.split('/').pop() || id
-  const shortName = moduleName === 'adapter-qq-onebot-v11' ? 'onebot' : moduleName.replace(/^adapter-/, '')
+  const shortName = moduleName.replace(/^adapter-/, '')
   const bot = account?.nickname?.trim() || String(account?.selfId || '').trim() || String(configuredId || '').trim() || fallback
   return shortName + '· ' + bot
 }

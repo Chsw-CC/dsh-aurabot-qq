@@ -1,4 +1,5 @@
 import type { PluginContext } from '../../../../../src/types/plugin/ctx.ts'
+import { oneBotAccountId } from '../../../../../src/core/config/state/onebot.ts'
 import type { AdapterSpec } from '../../../../../src/types/adapter/adapter.ts'
 import { createOneBotConnection } from './connection.ts'
 import { faceService, stickerService } from '../../../../../src/core/message/media/sticker.ts'
@@ -40,6 +41,7 @@ export const config = Schema.object({
 export function apply(ctx: PluginContext, config: Config) {
   let connection: ReturnType<typeof createOneBotConnection> | undefined
   if (!config.httpEnabled) config = { ...config, httpUrl: '', httpToken: '' }
+  const botId = oneBotAccountId(ctx.instanceId, ctx.root.config.modules?.[name]?.legacyOneBotInstances)
   const warmup = createWarmup(() => config.wsUrl, ctx.logger)
   registerOneBotPanel(ctx, () => config, () => connection, warmup)
   if (!config.wsUrl) return
@@ -51,7 +53,7 @@ export function apply(ctx: PluginContext, config: Config) {
       let sn = 0
       const ready = Promise.withResolvers<OneBotBot>()
       const conn = createOneBotConnection({
-        id: ctx.instanceId,
+        id: botId,
         expandForwards: config.expandForwards,
         endpoint: () => config,
         expectedAccount: () => config.selfId || undefined,
@@ -85,13 +87,13 @@ export function apply(ctx: PluginContext, config: Config) {
       connection = conn
       const expand = conn.bot.expandForwards
       if (config.expandForwards !== false) ctx.on('before-parse', async draft => {
-        if (draft.platform !== 'qq' || draft.botId !== ctx.instanceId || !ctx.root.config.enabled ||
-            ctx.root.config.debug || !ctx.chat.canReadMedia(ctx.bots.get(ctx.instanceId, 'qq'), draft)) return
+        if (draft.platform !== 'qq' || draft.botId !== botId || !ctx.root.config.enabled ||
+            ctx.root.config.debug || !ctx.chat.canReadMedia(ctx.bots.get(botId, 'qq'), draft)) return
         draft.elements = await expand(draft.elements, draft.messageId)
       })
-      ctx.provide(stickerService('qq', ctx.instanceId), stickerSource(conn))
-      ctx.provide(faceService('qq', ctx.instanceId), createFaces({ bot: () => conn.bot, log: ctx.logger }))
-      ctx.provide('voice-source/' + JSON.stringify(['qq', ctx.instanceId]), { open: voiceSource(conn.bot) })
+      ctx.provide(stickerService('qq', botId), stickerSource(conn))
+      ctx.provide(faceService('qq', botId), createFaces({ bot: () => conn.bot, log: ctx.logger }))
+      ctx.provide('voice-source/' + JSON.stringify(['qq', botId]), { open: voiceSource(conn.bot) })
       const cancel = () => {
         conn.client.stop()
         ready.reject(new Error('OneBot 连接已停止'))

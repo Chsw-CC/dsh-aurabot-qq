@@ -60,7 +60,7 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', in
   const available = adapters.filter(a => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find(a => a.id === adapterId)
   const fields = adapter?.fields.filter(f => f.key !== 'platform' && fieldVisible(f, settings)) || []
-  const valid = [platformIds.includes(platform), Boolean(adapter), (adapterId !== 'adapter-qq-onebot-v11' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
+  const valid = [platformIds.includes(platform), Boolean(adapter), (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
       (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) && fields.every(f => !f.required || String(settings[f.key] ?? '').trim()),
     cards.some(card => card.id === persona), true]
   const changeAdapter = (id: string) => {

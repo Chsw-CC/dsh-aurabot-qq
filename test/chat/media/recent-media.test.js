@@ -218,7 +218,7 @@ test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文�
   const fake = createFakeDsh({ brain: async () => '' }), api = apply(fake.ctx)
   try {
     await api.ready
-    await api.modules.use('adapter-qq-onebot-v11').ready
+    await api.modules.use('adapter-onebot').ready
     const push = (seg) => gateway.push({ post_type: 'message', message_type: 'private', self_id: Number(BOT), user_id: Number(OWNER), message_id: 1, message: [seg], sender: { nickname: '测试' } })
     push(image('before-unload.png'))
     for (let i = 0; i < 100 && !existsSync(s.file); i++) await new Promise(r => setTimeout(r, 10))

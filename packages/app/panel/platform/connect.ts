@@ -1,3 +1,4 @@
+import { oneBotAccountId } from '../../../../src/core/config/state/onebot.ts'
 import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
@@ -120,7 +121,9 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     const settings = suffix ? { ...old, instances: remaining } : { instances: remaining }
     const baseDisabled = !suffix || Boolean(cfg.modules[id]?.baseDisabled)
     const modules = { ...cfg.modules, [id]: { ...cfg.modules[id], baseDisabled, instanceBotIds: cfg.modules[id]?.instanceBotIds?.filter(key => key !== instance), enabled: cfg.modules[id]?.enabled === true && (!baseDisabled || remaining.length > 0) } }
-    const botIds = new Set([instance, ...connections().filter(row => row.instance === instance).map(row => row.id)])
+    const priorBots = cfg.modules[id]?.legacyOneBotInstances
+    if (priorBots) modules[id].legacyOneBotInstances = priorBots.filter(key => key !== instance)
+    const botIds = new Set([instance, oneBotAccountId(instance, priorBots), ...connections().filter(row => row.instance === instance).map(row => row.id)])
     const platforms = new Set(connections().filter(row => row.instance === instance).map(row => row.platform))
     const removedScope = (scope: { botId?: string; platform: string }) => scope.botId && botIds.has(scope.botId) && (scope.botId === instance || platforms.has(scope.platform))
     const bots = { ...cfg.chatModels?.bots }
@@ -190,7 +193,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     )
       return fail('适配器配置应为对象')
     const input = { ...record(body.settings) }
-    if (body.newAccount === true && id === 'adapter-qq-onebot-v11' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
+    if (body.newAccount === true && id === 'adapter-onebot' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
     const keys = new Set(adapter.fields.map((f) => f.key))
     if (Object.keys(input).some((key) => !keys.has(key))) return fail('含有适配器未声明的配置项')
     if (keys.has('platform')) input.platform = platform
@@ -204,7 +207,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         : rows.some(row => row.id === 'bot-' + requestId) ? instanceKey(id, 'bot-' + requestId) : ''
       if (replay && !body.revise) return { ok: true, instance: replay, platform }
       if (replay) {
-        if (body.revise && cfg.owners.some(owner => owner.platform === platform && owner.botId === replay)) {
+        if (body.revise && cfg.owners.some(owner => owner.platform === platform && owner.botId === oneBotAccountId(replay, cfg.modules[id]?.legacyOneBotInstances))) {
           return fail('此实例已经绑定主人，请到机器人页面管理已绑定的账号')
         }
         revising = true
@@ -238,8 +241,9 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         else delete next.chatModels.pendingBots[key]
       }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
-      const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === key && !b.type))
-      next.persona = { ...next.persona, bindings: [...bindings, { platform, botId: key, persona: String(body.persona) }] }
+      const botId = oneBotAccountId(key, cfg.modules[id]?.legacyOneBotInstances)
+      const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === botId && !b.type))
+      next.persona = { ...next.persona, bindings: [...bindings, { platform, botId, persona: String(body.persona) }] }
     }
     if (!isDeepStrictEqual(cfg, next)) setConfig(next)
     else if (connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(id).catch(onReloadError)

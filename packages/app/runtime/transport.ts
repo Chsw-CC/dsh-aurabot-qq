@@ -1,3 +1,4 @@
+import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { OwnerPairing } from '../../../src/core/bot/owner-pairing.ts'
 import { acceptsInbound, listMembership } from '../../../src/chat/inbound/filter/global-access.ts'
@@ -159,7 +160,7 @@ export function createTransport({
     },
     wrapBot: (bot, _spec, instanceId) =>
       wrapAdapterBot(bot, {
-        instanceId,
+        instanceId: instanceId && oneBotAccountId(instanceId, getConfig().modules[oneBotModule]?.legacyOneBotInstances),
         events: sendEvents,
         allowed: () => allowed(bot),
         log: (message) => log.info(message),

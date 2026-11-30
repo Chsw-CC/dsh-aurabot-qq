@@ -240,7 +240,7 @@ test('同一会话连续重载两轮：工具、上下文、限制全部清理�
   for (let round = 0; round < 3; round++) {
     const api = apply(fake.ctx)
     await api.ready
-    await api.modules.use('adapter-qq-onebot-v11').ready
+    await api.modules.use('adapter-onebot').ready
     await api.hub.pushToSession(ownerChat, [{ type: 'text', text: '修改资料' }], OWNER)
     const agent = fake.agents.get(api.hub.sessions()[CHAT].sessionId)
     if (round === 0) {

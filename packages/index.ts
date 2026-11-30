@@ -70,7 +70,7 @@ function builtinAdapter(folder: string, mod: Record<string, unknown>, id?: strin
 }
 
 export const BUILTINS: ModuleDef[] = [
-  builtinAdapter('qq/onebot-v11', oneBot,'adapter-qq-onebot-v11'),
+  builtinAdapter('qq/onebot-v11', oneBot, oneBot.name),
   builtinAdapter('qq/qq-official', official,'adapter-qq-official'),
   builtinAdapter('satori', satoriPlugin,'adapter-satori'),
   builtinAdapter('telegram', telegramPlugin, 'shangxueink/adapter-telegram'),

@@ -829,7 +829,7 @@ test('头像：上传自定义头像、同步成 QQ 头像、恢复默认', asyn
   assert.deepEqual(Buffer.from((await fake.call('/avatar')).raw()), png)
   assert.equal((await fake.call('/avatar/upload', { data: Buffer.from('not an image at all').toString('base64') })).json().ok, false)
   const data = Buffer.from((await fake.call('/avatar')).raw()).toString('base64')
-  assert.equal((await fake.call('/ext/adapter-qq-onebot-v11/avatar', { data })).json().ok, true)
+  assert.equal((await fake.call('/ext/adapter-onebot/avatar', { data })).json().ok, true)
   assert.ok(mock.sent('set_qq_avatar')[0].params.file.startsWith('base64://'))
   await fake.call('/avatar/reset')
   assert.equal((await fake.call('/state')).json().avatar.custom, false)

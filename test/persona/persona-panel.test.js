@@ -390,7 +390,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     const { apply } = await import('../../packages/app/index.ts')
     const api = apply(fake.ctx)
     await api.ready
-    await api.modules.use('adapter-qq-onebot-v11').ready
+    await api.modules.use('adapter-onebot').ready
     const memory = api.modules.use('memory')
     const archive = createConversationArchive({ directory: join(dir, 'conversation-context'), namespace: api.getConfig().persona.current })
     archive.append(chatId, { role: 'user', speakerId: ALICE, text: '清理前归档的原话', at: s.now - 1000 })
