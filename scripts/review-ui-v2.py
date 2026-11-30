@@ -88,7 +88,7 @@ with sync_playwright() as playwright:
         bg=body.evaluate("e=>getComputedStyle(e).backgroundColor")
         return {"scheme":want,"token":actual,"body":bg}
     if args.section in ("themes","all"):
-        theme(1)  # Seed the recent menu so live switching can be tested on the first scheme.
+
         for i,scheme in enumerate(SCHEMES):
             theme(i)
             if i==1: shot("23-appearance")
@@ -120,17 +120,17 @@ with sync_playwright() as playwright:
             expected_mode="light" if scheme in ("default","latte","rosepine-dawn","everforest-light") else "dark"
             expect(frame.locator("body")).to_have_attribute("data-received",scheme+"/"+expected_mode)
             first_load=frame.locator("body").evaluate("()=>performance.timeOrigin")
-            quick=root.locator(".v2-quick")
-            quick.locator("summary").click()
-            other=quick.get_by_role("button").nth(1)
-            other.click()
-            page.wait_for_timeout(550)
-            live=frame.locator("body").get_attribute("data-received")
-            assert live and not live.startswith(scheme+"/"), (scheme,live)
+            # Appearance is now a dedicated page. A second same-origin tab can
+            # update the shared preference while the first keeps the embed mounted.
+            other_tab=page.context.new_page()
+            other_tab.goto(page.url,wait_until="domcontentloaded")
+            alternative="mocha" if scheme!="mocha" else "latte"
+            other_tab.evaluate("(s)=>localStorage.setItem('aurabot.theme',s)",alternative)
+            expect(frame.locator("body")).to_have_attribute("data-received",alternative+("/dark" if alternative=="mocha" else "/light"))
             assert first_load==frame.locator("body").evaluate("()=>performance.timeOrigin")
-            quick.locator("summary").click()
-            quick.get_by_role("button").nth(1).click()
+            other_tab.evaluate("(s)=>localStorage.setItem('aurabot.theme',s)",scheme)
             expect(frame.locator("body")).to_have_attribute("data-received",scheme+"/"+expected_mode)
+            other_tab.close()
             page.unroute(probe_url,receiver)
             row["thirdParty"]={"scheme":scheme,"mode":expected_mode}
             # Open a real confirmation dialog, then cancel; QQ Space stays disabled.

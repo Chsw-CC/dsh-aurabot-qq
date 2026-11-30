@@ -1,7 +1,6 @@
 import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
-import { schemeIds } from '../../src/core/config/appearance-css.ts'
 import { DatabasePage } from '../tabs/system/database.ts'
 import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
@@ -83,10 +82,6 @@ function AurabotPage() {
   const [startingAdapter, setStartingAdapter] = useState('')
   const [appearance, setAppearance] = useState(initialAppearance)
   const [systemDark,setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches || false)
-  const [recent,setRecent] = useState(() => {
-    try { return [...new Set<string>([appearance.scheme,...JSON.parse(localStorage.getItem('aurabot.recentThemes') || '[]')])].filter(id=>schemeIds.includes(id)).slice(0,4) }
-    catch { return [appearance.scheme] }
-  })
   useEffect(() => {
     const media=window.matchMedia('(prefers-color-scheme: dark)')
     const update=()=>setSystemDark(media.matches)
@@ -95,8 +90,7 @@ function AurabotPage() {
     return ()=>{media.removeEventListener('change',update);window.removeEventListener('storage',sync)}
   },[])
   const changeAppearance = (next,event?) => {
-    const apply=()=>{setAppearance(next);const list=[next.scheme,...recent.filter(id=>id!==next.scheme)].slice(0,4)
-      setRecent(list);try{writeAppearance(localStorage,next);localStorage.setItem('aurabot.recentThemes',JSON.stringify(list))}catch{}}
+    const apply=()=>{setAppearance(next);try{writeAppearance(localStorage,next)}catch{}}
     if(!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches){apply();return}
     const x=event?.clientX || innerWidth/2,y=event?.clientY || innerHeight/2
     const transition=document.startViewTransition(async()=>{apply();await new Promise<void>(done=>setTimeout(done,0))})
