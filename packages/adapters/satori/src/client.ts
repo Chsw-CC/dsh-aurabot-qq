@@ -145,7 +145,9 @@ export class SatoriClient {
     this.logins = []
     if (socket) {
       socket.onclose = null
-      socket.onerror = null
+      socket.onopen = null
+      // Closing a connecting Node ws socket emits an asynchronous error.
+      socket.onerror = () => {}
       socket.onmessage = null
       try {
         socket.close(1000, 'client closed')

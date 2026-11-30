@@ -1,3 +1,4 @@
+import LocalWebSocket from 'ws'
 import { registeredThemes } from '../../../src/core/config/plugin-themes.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { AdapterHandle } from '../../../src/types/adapter/adapter.ts'
@@ -36,7 +37,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
     if (disposed) return
     ctx.page({ path: '/sandbox', name, icon, order: 40, url: server.url })
     if (!settings.autoConnect) return
-    adapter = await ctx.adapter(satoriAdapter(server.prepareMedia), { endpoint: server.url, token: settings.token, platform })
+    adapter = await ctx.adapter(satoriAdapter(server.prepareMedia, LocalWebSocket as unknown as typeof WebSocket), { endpoint: server.url, token: settings.token, platform })
     if (disposed) await adapter.dispose()
   }
 

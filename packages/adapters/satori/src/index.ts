@@ -266,7 +266,7 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(prepareContent = (body: string) => body): AdapterSpec {
+export function satoriAdapter(prepareContent = (body: string) => body, webSocketImpl?: typeof WebSocket): AdapterSpec {
   return {
     platform: 'satori',
     // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
@@ -284,6 +284,7 @@ export function satoriAdapter(prepareContent = (body: string) => body): AdapterS
       let bound = false
       let bot: SatoriBot | null = null
       const client = new SatoriClient({
+        webSocketImpl,
         endpoint: cfg.endpoint,
         token: cfg.token,
         platform,
