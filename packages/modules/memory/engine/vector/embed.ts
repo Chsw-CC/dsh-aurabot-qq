@@ -1,3 +1,4 @@
+import { buildTokenizer } from '../../../../../src/core/llm/wordpiece.ts'
 // 本地向量化：bge-small-zh-v1.5（int8 ONNX）的分词 + 推理 + L2 归一化。
 // 从「记忆（向量版）」模块移植过来。onnxruntime-node 是**可选依赖**：
 // 没装就 throw，调用方 catch 后自动降级成关键词检索，不会把整个插件带崩。
@@ -7,69 +8,6 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
-
-/** bge 用 BERT 那套 WordPiece：中文基本一字一个 token，英文按词再拆子词。 */
-function buildTokenizer(vocabPath) {
-  const vocab = new Map()
-  readFileSync(vocabPath, 'utf8')
-    .split('\n')
-    .forEach((w, i) => {
-      const t = w.replace(/\r$/, '')
-      if (t || i === 0) vocab.set(t, i)
-    })
-  const cls = vocab.get('[CLS]') ?? 101
-  const sep = vocab.get('[SEP]') ?? 102
-  const unk = vocab.get('[UNK]') ?? 100
-
-  function clean(s) {
-    let out = ''
-    for (const ch of String(s ?? '').normalize('NFD')) {
-      if (/[\u0300-\u036f]/.test(ch)) continue
-      const c = ch.toLowerCase()
-      if (/\s/.test(c)) out += ' '
-      else if (/[\u4e00-\u9fff]/.test(c)) out += ` ${c} `
-      else if (/[\p{L}\p{N}]/u.test(c)) out += c
-      else out += ` ${c} `
-    }
-    return out.replace(/\s+/g, ' ').trim()
-  }
-
-  function pieces(tok) {
-    if (vocab.has(tok)) return [vocab.get(tok)]
-    const out = []
-    let start = 0
-    while (start < tok.length) {
-      let end = tok.length
-      let hit = null
-      while (start < end) {
-        const piece = (start > 0 ? '##' : '') + tok.slice(start, end)
-        if (vocab.has(piece)) {
-          hit = vocab.get(piece)
-          break
-        }
-        end -= 1
-      }
-      if (hit == null) return [unk]
-      out.push(hit)
-      start = end
-    }
-    return out
-  }
-
-  return function encode(text, maxLen = 256) {
-    const ids = [cls]
-    for (const tok of clean(text).split(' ')) {
-      if (!tok) continue
-      for (const id of pieces(tok)) {
-        ids.push(id)
-        if (ids.length >= maxLen - 1) break
-      }
-      if (ids.length >= maxLen - 1) break
-    }
-    ids.push(sep)
-    return ids
-  }
-}
 
 export function createEmbedder(assetsDir) {
   let tokenizer = null
@@ -97,7 +35,7 @@ export function createEmbedder(assetsDir) {
 
   function tokenizerOf() {
     if (tokenizer) return tokenizer
-    tokenizer = buildTokenizer(join(assetsDir, 'vocab.txt'))
+    tokenizer = buildTokenizer(readFileSync(join(assetsDir, 'vocab.txt'), 'utf8'))
     return tokenizer
   }
 
