@@ -1,3 +1,4 @@
+import type { PluginTheme } from '../../../src/core/config/plugin-themes.ts'
 import http from 'node:http'
 import { once } from 'node:events'
 import { validPortRange, portDefaults } from './ports.ts'
@@ -14,6 +15,7 @@ const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const MAX_MESSAGES = 300
 
 export interface SandboxServerOptions {
+  themes?: () => Record<string,PluginTheme>
   commands?: (actor: { userId: string; channelId: string; type: 'group' | 'private' }) => { name: string; description?: string }[]
   database?: string
   host?: string
@@ -368,7 +370,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       res.end(req.method === 'HEAD' ? undefined : history.bytes(path, start, end - start + 1))
       return
     }
-    if (req.method === 'GET' && await servePage(path, res)) return
+    if (req.method === 'GET' && await servePage(path, res, options.themes?.())) return
     if (req.method === 'POST' && path === '/_sandbox/delete') {
       const body = await readBody(req)
       const channel = selectedChannel(url)

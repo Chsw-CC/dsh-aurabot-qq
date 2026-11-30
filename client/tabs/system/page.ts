@@ -4,10 +4,10 @@ import { useEffect,useRef,useMemo } from '../../core/ui/react.ts'
 import { resolvedKey, type Appearance } from './theme-state.ts'
 import { themes,tokens } from '../../../src/core/config/themes.ts'
 
-export function PluginPageFrame({ page, appearance, systemDark }: {page:{name:string;path:string;url:string};appearance:Appearance;systemDark:boolean}) {
+export function PluginPageFrame({ page, appearance, systemDark, extraThemes = {} }: {page:{name:string;path:string;url:string};appearance:Appearance;systemDark:boolean;extraThemes?:Record<string,{mode:string}>}) {
   const frame=useRef(null as HTMLIFrameElement | null)
-  const key=resolvedKey(appearance,systemDark)
-  const mode=themes[key].mode
+  const key=resolvedKey(appearance,systemDark,extraThemes)
+  const mode=(extraThemes[key] || themes[key]).mode
   const params={scheme:appearance.scheme,mode,accent:appearance.accent}
   const url=useMemo(()=>{
     const value=pluginPageUrl(page.url)

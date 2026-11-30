@@ -10,7 +10,7 @@ export function readAppearance(storage: Storage): Appearance {
     return next
   }
   const mode = storage.getItem('aurabot.mode'), accent = storage.getItem('aurabot.accent')
-  return { scheme: schemeIds.includes(scheme) ? scheme : 'default', mode: ['light','dark'].includes(mode) ? mode : 'system', accent: ['mono','rose'].includes(accent) ? accent : 'ink' }
+  return { scheme: (schemeIds.includes(scheme) || /^ext-[a-z0-9-]{1,80}$/.test(scheme)) ? scheme : 'default', mode: ['light','dark'].includes(mode) ? mode : 'system', accent: ['mono','rose'].includes(accent) ? accent : 'ink' }
 }
 export function writeAppearance(storage: Storage, value: Appearance) {
   storage.setItem('aurabot.theme',value.scheme)
@@ -20,6 +20,7 @@ export function writeAppearance(storage: Storage, value: Appearance) {
 export function initialAppearance() {
   try { return readAppearance(localStorage) } catch { return {scheme:'default',mode:'system',accent:'ink'} }
 }
-export function resolvedKey(value: Appearance, systemDark: boolean) {
+export function resolvedKey(value: Appearance, systemDark: boolean, extra = {}) {
+  if (Object.hasOwn(extra, value.scheme)) return value.scheme
   return themeKey(value.scheme,value.mode==='dark' || (value.mode==='system' && systemDark))
 }

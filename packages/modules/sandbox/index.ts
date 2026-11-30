@@ -1,3 +1,4 @@
+import { registeredThemes } from '../../../src/core/config/plugin-themes.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { AdapterHandle } from '../../../src/types/adapter/adapter.ts'
 import { Session } from '../../../src/core/pipeline/session.ts'
@@ -16,7 +17,7 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = 'sandbox'
-  const server = createSandboxServer({ ...settings, database: ctx.dataDir('chat.sqlite'), platform, defaultUserId: 'admin', defaultUserName: 'Admin',
+  const server = createSandboxServer({ ...settings, themes: () => registeredThemes(ctx.services), database: ctx.dataDir('chat.sqlite'), platform, defaultUserId: 'admin', defaultUserName: 'Admin',
     commands(actor) {
       const bot = adapter?.bot
       if (!bot || !acceptsInbound(ctx.root.config.inboundAccess, bot, actor)) return []

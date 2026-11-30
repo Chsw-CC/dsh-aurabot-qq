@@ -683,6 +683,12 @@ ${appearanceCss}
 .ab-root .ab-path-settings .ab-row .ab-ctl .ab-flex input.ab-workspace-destination{flex:0 1 32rem;width:min(100%,32rem);max-width:32rem}
 
 .ab-database,.ab-database .ab-card{min-width:0}
+.ab-db-workspace{display:grid;grid-template-columns:minmax(9rem,14rem) minmax(0,1fr);gap:14px;align-items:start}
+.ab-db-nav{display:grid;gap:4px;background:var(--ab-card);border:1px solid var(--ab-hair);border-radius:14px;padding:12px;max-height:65vh;overflow:auto}
+.ab-db-nav>b{padding:6px 10px}.ab-db-nav button{padding:9px 10px;text-align:start;border:0;border-radius:7px;color:inherit;background:transparent;font:inherit;overflow-wrap:anywhere;cursor:pointer}
+.ab-db-nav button[aria-current]{background:var(--ab-foam);color:var(--ab-deep);font-weight:600}
+.ab-db-table th input.ab-input{display:block;width:100%;min-width:5rem;margin-top:5px}
+@media(max-width:760px){.ab-db-workspace{grid-template-columns:minmax(0,1fr)}.ab-db-nav{display:flex;align-items:center;overflow-x:auto}.ab-db-nav>*{flex:none}}
 .ab-db-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:4px 14px}
 .ab-db-toolbar>.ab-sel{width:min(100%,14rem)}
 .ab-root .ab-db-toolbar>.ab-input{width:min(100%,22rem)}
