@@ -17,6 +17,7 @@ import { normalizeEmotions } from '../../../persona/emotions.ts'
 import { allowNewOwnerChats, validInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
 import { DEFAULTS } from '../shape/defaults.ts'
 import { channelIdList, chatIdList } from '../../bot/id.ts'
+import { migrateOneBot } from './onebot.ts'
 import { deepMerge, isObj } from './shared.ts'
 import type { AurabotConfig, NoticeWorkspace } from '../shape/defaults.ts'
 import type { RawConfig } from './shared.ts'
@@ -74,6 +75,7 @@ function normalizeNotice (v: unknown): AurabotConfig['notice'] {
 
 export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
+  migrateOneBot(c)
   if (isObj(raw?.imageGen) && raw.imageGen.apiKey && !raw.imageGen.baseUrl) c.imageGen.baseUrl = ''
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
   const rawMemory = isObj(raw?.memory) ? raw.memory : {} as RawConfig

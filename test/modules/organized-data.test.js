@@ -91,3 +91,38 @@ test('迁移编码文件名，同名插件和同插件的两个实例独立落�
   assert.deepEqual(readSettings(),cfg)
   assert.deepEqual(JSON.parse(readFileSync(index)).map(e=>e.uuid).sort(),entries.map(e=>e.uuid).sort())
 })
+
+test('OneBot 更名保留主账号和额外实例的配置 UUID 与账号数据引用', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-onebot-upgrade-'))
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  t.after(() => {
+    if (previous) process.env.AURABOT_DATA_DIR = previous
+    else delete process.env.AURABOT_DATA_DIR
+    cleanupDir(root)
+  })
+  prepareStorage()
+  const old = 'adapter-qq-onebot-v11'
+  const id = 'adapter-onebot'
+  const owners = [{ platform: 'qq', botId: old, userId: '1001' }]
+  const settings = { selfId: '42', instances: [{ id: 'second', config: { selfId: '43' } }] }
+  const model = { provider: 'test', model: 'test' }
+  writeSettings({ modules: { [old]: { enabled: false, instanceBotIds: [old + '@second'] } },
+    ext: { [old]: settings }, owners, chatModels: { pendingBots: { [old]: model } } }, {})
+  const mapping = () => JSON.parse(readFileSync(join(root, 'mappings/plugin-instances.json'), 'utf8'))
+  const original = mapping().filter(row => row.id === old)
+  assert.equal(original.length, 2)
+  const cfg = readSettings()
+  assert.deepEqual(cfg.ext[id], settings)
+  assert.ok(!Object.hasOwn(cfg.ext, old))
+  assert.deepEqual(cfg.owners, owners)
+  assert.equal(cfg.modules[id].enabled, false)
+  assert.deepEqual(cfg.modules[id].instanceBotIds, [id + '@second'])
+  assert.deepEqual(cfg.modules[id].legacyOneBotInstances, [id, id + '@second'])
+  assert.deepEqual(cfg.chatModels.pendingBots, { [id]: model })
+  for (const row of original) {
+    assert.equal(mapping().find(r => r.id === id && r.instance === row.instance)?.uuid, row.uuid)
+    assert.ok(existsSync(join(root, 'config/@aurabot-plugin', id, row.uuid + '.json')))
+  }
+  assert.deepEqual(readSettings(), cfg)
+})

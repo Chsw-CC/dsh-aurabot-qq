@@ -27,6 +27,7 @@ export interface ModuleSwitch {
   baseDisabled?: boolean
   baseCreationId?: string
   instanceBotIds?: string[]
+  legacyOneBotInstances?: string[]
   useBuiltin?: boolean
   /** 替换内置模块时记下的内置版本：内置更新了就提醒一声。 */
   forkedFrom?: string

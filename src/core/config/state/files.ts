@@ -14,6 +14,7 @@ import { join, isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { pluginPackage } from '../../store/plugin-package.ts'
+import { legacyOneBot, migrateOneBot, oneBotModule } from './onebot.ts'
 import { sectionsByPlugin } from '../plugin-sections.ts'
 import { layoutPath, storageRoot } from '../../store/layout.ts'
 
@@ -191,6 +192,12 @@ function transaction<T>(
       if (!Object.keys(changes).length) return
       const imported = checked(preferred)
       const used = new Set([...entries.values()].map((e) => e.uuid))
+      // A renamed package keeps its UUID. The journal writes the new package directory
+      // before removing the old files, so interruption and replay are safe.
+      if (changes['plugin-' + legacyOneBot] === null) {
+        for (const entry of entries.values()) if (entry.id === legacyOneBot &&
+          imported.get(keyOf(oneBotModule, entry.instance))?.uuid === entry.uuid) used.delete(entry.uuid)
+      }
       const next = new Map(entries)
       const put: Parts = Object.create(null)
       const keep = (id: string, instance: string, value: any) => {
@@ -289,7 +296,7 @@ export function backupSettings() {
   return transaction((_dir, _apply, read, mapping) => ({ ...combine(read()), $pluginInstances: mapping() }))
 }
 export function readSettings() {
-  return transaction((dir, apply, read) => {
+  return transaction((dir, apply, read, mapping) => {
     let parts = read()
     const legacy = join(dir, 'import.json')
     if (existsSync(legacy)) {
@@ -299,7 +306,14 @@ export function readSettings() {
       unlinkSync(legacy)
       parts = next
     }
-    return combine(parts)
+    if (!Object.hasOwn(parts, 'plugin-' + legacyOneBot)) return combine(parts)
+    const config = combine(structuredClone(parts))
+    if (migrateOneBot(config)) {
+      const renamed = mapping().filter(entry => entry.id === legacyOneBot)
+        .map(entry => ({ ...entry, id: oneBotModule }))
+      apply(delta(parts, split(config)), renamed)
+    }
+    return config
   })
 }
 function mergeChanges(previous: any, desired: any, stored: any, observed: any): any {
