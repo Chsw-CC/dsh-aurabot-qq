@@ -1,3 +1,6 @@
+import { BrandMark } from './ui/brand-mark.ts'
+import { ordered,collapsedFor } from './nav-order.ts'
+import { useNavOrdering } from './nav-drag.ts'
 import React, { useState, useEffect, useRef } from './ui/react.ts'
 import { useNavMenu } from './nav-menu.ts'
 import { WhaleIcon, navIcon } from './ui/icons.ts'
@@ -31,7 +34,7 @@ const TABS: TabDef[] = [
   { id: 'market', label: '模块市场' },
   { id: 'modules', label: '已安装' },
   { id: 'backup', label: '备份' },
-  { id: 'appearance', label: '设置' },
+  { id: 'appearance', label: '外观' },
   { id: 'about', label: '关于' },
   { id: 'logs', label: '日志' },
 ]
@@ -67,14 +70,14 @@ const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
 // 固定入口不进入目录分组。
 export const internalFeatures = new Set(['chat-tools', 'image-recovery', 'sandbox'])
-const footer = ['logs', 'appearance', 'about']
+const footer = ['appearance', 'about']
 const PINNED = ['global', ...footer]
 const navGroupOf = (t) => PINNED.includes(t.id) ? undefined : NAV_GROUPS.find((g) => g.tabs.includes(t.id)) || navGroupById(t.navGroup) || navGroupById('market')
 
 const navOrder = (g, t) => { const i = g.tabs.indexOf(t.id); return i >= 0 ? i : g.tabs.length - (g.tabs.includes('logs') ? 1.5 : 0) }
 
 const NAV_ALIAS = {
-  global: '主人 唤醒词 称呼 全局设置', overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人', connect: '工作区 会话 文件夹 远端 桌宠直连', character: '人设 性格 设定 头像', access: '会话限制 主人 平台白名单 平台黑名单 权限 群管 改资料',
+  appearance:'外观 主题 配色', global: '主人 唤醒词 称呼 全局设置', overview: '首页 状态', manage: '管理功能 开关 启用 停用 可选功能', bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人', connect: '工作区 会话 文件夹 远端 桌宠直连', character: '人设 性格 设定 头像', access: '会话限制 主人 平台白名单 平台黑名单 权限 群管 改资料',
   group: '群聊 发言 白名单 仅模块 主动 窗口 插话 旁听 静默 合并 不回应 不理 屏蔽 黑名单 通用设置 继续回应 回复方式 权限与限制', model: 'ai 大模型 视觉 思考强度', voice: '语音 tts 说话 音色 edge 语音识别 听语音 转文字 asr 语音转文本', stickers: '表情 小黄脸 gif 商城表情',
   imagegen: '画图 图片', video: '视频 生视频 拍视频', speakup: '搭话 主动 目的引擎 目的 素材 立目标 小闹钟 追问', autotelic: '自驱 自主 后台 账本 审计 做梦 立项', mood: '心情', memory: '记忆 星图 联想 翻一翻 向量 重排 人物 画像 小档案 群印象 梗概 时间轴 相处经验 说话方式', song: '唱歌 翻唱 rvc 点歌',
   pet: '桌宠 宠物 悬浮窗 气泡 electron', local: '本地 接口 sd sovits', browser: '浏览器 侧边 侧边栏 ego 共享 独立窗口', security: '安全 防护 ssrf 内网 图片 下载', modules: '扩展 自己写 模板 安全模式', market: '模块 市场 插件 社区 下载 安装 桌宠 群管', logs: '日志 报错', about: '关于 关于我们 版本 许可 鸣谢 开源', backup: '备份 恢复 换电脑 迁移 导入 导出',
@@ -86,106 +89,110 @@ const readFolded = (): string[] => {
   catch { return defaults }
 }
 
-function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename = () => {}, add = () => {}, remove = () => {}, toast = () => {} }: any) {
-  const drawer = useRef(null)
-  const menuButton = useRef(null)
-  const search = useRef(null)
-  const [query, setQuery] = useState('')
-  const [folded, setFolded] = useState(readFolded)
-  const toggle = (id) => setFolded((list) => {
-    const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id]
-    try { localStorage.setItem('aurabot.nav-folded', JSON.stringify(next)) } catch {}
-    return next
+function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add, remove, toast }: any) {
+  const root=useRef(null), drawer=useRef(null), launcher=useRef(null), palette=useRef(null), search=useRef(null)
+  const [query,setQuery]=useState(''),[folded,setFolded]=useState(readFolded)
+  const [manual,setManual]=useState(null),[narrow,setNarrow]=useState(()=>window.matchMedia('(max-width:640px)').matches)
+  const [editing,edit]=useState(false),[context,setContext]=useState(''),[notice,setNotice]=useState('')
+  const wide=Boolean(cur.page)||cur.id==='logs',collapsed=collapsedFor(wide,narrow,manual)
+  const [openDrawer,setDrawer]=useState(false)
+  useEffect(()=>{
+    const media=window.matchMedia('(max-width:640px)')
+    const update=()=>{setNarrow(media.matches);drawer.current?.close();setDrawer(false)}
+    media.addEventListener('change',update);return ()=>media.removeEventListener('change',update)
+  },[])
+  useEffect(()=>{
+    if(manual!==null || !wide || narrow){setNotice('');return}
+    setNotice('已为『'+cur.label+'』腾出空间 · Ctrl \\ 展开导航')
+    const timer=setTimeout(()=>setNotice(''),3500);return ()=>clearTimeout(timer)
+  },[cur.id,narrow,manual,wide])
+  const toggle=id=>setFolded(prev=>{
+    const next=prev.includes(id)?prev.filter(x=>x!==id):[...prev,id]
+    try{localStorage.setItem('aurabot.nav-folded',JSON.stringify(next))}catch{}return next
   })
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 760px)').matches)
-  const [opened, setOpened] = useState(false)
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 760px)')
-    const resize = () => { drawer.current?.close(); setOpened(false); setMobile(media.matches) }
-    media.addEventListener('change', resize)
-    return () => media.removeEventListener('change', resize)
-  }, [])
-  const open = (focusSearch = false) => {
-    if (mobile && !drawer.current?.open) {
-      const group = navGroupOf(cur)
-      if (group) setFolded(list => list.filter(id => id !== group.id))
-      drawer.current?.showModal()
-      setOpened(true)
+  const select=t=>{go(t.id);drawer.current?.close();palette.current?.close();setQuery('');setContext('')}
+  const plugin=t=>{
+    const mod=mods.find(m=>m.id===(t.ext||t.page?.moduleId||pagePlugin(t.id)))
+    return mod && {...mod,instance:t.instance,tab:t.ext?t.id:pluginTab(mod.id)}
+  }
+  const menu=useNavMenu({select,rename,add,remove,toast})
+  const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
+  const groups=['人格与聊天','插件','服务','平台','控制台']
+  const defaults:Record<string,string[]>={groups,workbench:['overview','page:/sandbox','page:/webqq','logs'].filter(id=>byId.has(id))}
+  groups.forEach(g=>defaults[g]=[])
+  for(const t of tabs){
+    if(defaults.workbench.includes(t.id)||footer.includes(t.id))continue
+    if(t.page){defaults.workbench.push(t.id);continue}
+    const id=navGroupOf(t)?.id
+    const group=({builtin:'人格与聊天',services:'服务',adapters:'平台',plugins:'插件',market:'插件'})[id]||'控制台'
+    defaults[group].push(t.id)
+  }
+  const enabled=id=>{const m=plugin(byId.get(id));return !m || pluginEnabled(m)}
+  defaults['插件'].sort((a,b)=>Number(enabled(b))-Number(enabled(a)))
+  const sorting=useNavOrdering(root,defaults)
+  const openPalette=()=>{setQuery('');palette.current?.showModal();search.current?.focus()}
+  useEffect(()=>{
+    const key=e=>{
+      if((e.ctrlKey||e.metaKey||e.altKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette()}
+      if(e.ctrlKey && e.key==='\\'&&!narrow){e.preventDefault();setManual(!collapsed)}
     }
-    if (!mobile || focusSearch) search.current?.focus()
-  }
-  useEffect(() => {
-    if (opened) drawer.current?.querySelector('.ab-tree-item[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
-  }, [opened])
-  useEffect(() => {
-    const shortcut = (event) => {
-      if (event.altKey && event.key.toLowerCase() === 'k') { event.preventDefault(); open(true) }
+    window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key)
+  },[collapsed,narrow])
+  const [bars,setBars]=useState({})
+  React.useLayoutEffect(()=>{
+    const el=root.current;if(!el)return
+    const update=()=>{
+      const next={}
+      for(const region of ['workbench','settings']){
+        const area=el.querySelector('[data-region="'+region+'"]'),active=area?.querySelector('[aria-current=page]')
+        if(active && active.offsetHeight)next[region]={height:active.offsetHeight,transform:'translateY('+(active.getBoundingClientRect().top-area.getBoundingClientRect().top)+'px)',opacity:1}
+      }
+      setBars(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [mobile, cur.id])
-  const needle = query.trim().toLowerCase()
-  const matches = (page, group = '') => [page.label, page.navLabel, group, page.id, NAV_ALIAS[page.id]].join(' ').toLowerCase().includes(needle)
-  const pinned = PINNED.map(id => tabs.find(page => page.id === id)).filter(page => page && matches(page))
-  const routes = tabs.filter(page => page.page)
-  const groups = NAV_GROUPS.map(group => ({
-    ...group, pages: tabs.filter(page => !page.page && navGroupOf(page)?.id === group.id && matches(page, group.label))
-      .sort((first, second) => navOrder(group, first) - navOrder(group, second)),
-  })).filter(group => group.pages.length)
-  const select = page => { go(page.id); setQuery(''); drawer.current?.close() }
-  const plugin = t => {
-    if (internalFeatures.has(t.page?.moduleId)) return null
-    const m = mods.find(m => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
-    return m && { ...m, instance: t.instance, tab: t.id.startsWith('ext:') ? t.id : pluginTab(m.id) }
+    update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
+  },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
+  const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
+  const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
+  const item=(id,scope?)=>{
+    const t=byId.get(id) as any;if(!t)return null
+    const m=plugin(t),label=t.navLabel||t.label,community=m?.community||(!m?.builtin && m?.id?.includes('/'))
+    return h('div',{key:id,className:'v2-item',...(scope?sorting.bindings(scope,id):{})},
+      h('button',{type:'button','data-tab':id,title:label,'aria-label':label,'aria-current':cur.id===id?'page':undefined,
+        onContextMenu:menu.events(t,m,Boolean(t.page)).onContextMenu,onClick:()=>select(t)},
+        h('span',{className:'v2-symbol','aria-hidden':true},icons[id]||'·'),h('span',{className:'v2-label'},label),
+        community && h('small',{className:'v2-community'},'社区'),mark(t)),scope&&grip)
   }
-  const menu = useNavMenu({ select, rename, add, remove, toast })
-  const item = page => h('button', { key: page.id, type: 'button', className: 'ab-tree-item', 'data-tab': page.id, 'aria-current': page.id === cur.id ? 'page' : undefined,
-    ...menu.events(page, plugin(page)), onClick: () => select(page) }, h('span', null, page.navLabel || page.label), mark(page))
-  const mediaTabs = new Set(['voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'])
-  const serviceItems = pages => {
-    const media = pages.filter(page => mediaTabs.has(page.id))
-    return [pages.filter(page => !mediaTabs.has(page.id)).map(item), media.length > 0 &&
-      h('section', { key: 'media', className: 'ab-media-nav', 'aria-label': '多媒体功能' },
-        h('h3', null, '多媒体功能'), media.map(item))]
-  }
-  const navigation = h('nav', { className: 'ab-directory', 'aria-label': '功能导航' },
-    h('div', { className: 'ab-brand' }, h(WhaleIcon, { size: 25 }), 'AuraBot'),
-    h('input', { type: 'search', className: 'ab-input', ref: search, placeholder: '查找功能', 'aria-label': '查找功能', value: query,
-      onChange: event => setQuery(event.target.value), onKeyDown: event => {
-        const first = pinned.find(p => p.id === 'global') || groups[0]?.pages[0] || pinned[0]
-        if (event.key === 'Enter' && first) select(first)
-      } }),
-    h('div', { className: 'ab-pinned' }, pinned.filter(p => p.id === 'global').map(item)),
-    h('div', { className: 'ab-tree' },
-      groups.map(group => {
-        const active = group.pages.some((page) => page.id === cur.id)
-        const open = Boolean(needle) || !folded.includes(group.id)
-        return h('section', { key: group.id, 'data-group': group.id, className: cx(open && 'open', active && 'active') },
-          h('h2', null, h('button', { type: 'button', className: 'ab-tree-head', 'aria-expanded': open, onClick: () => toggle(group.id) },
-            navIcon(group.icon), h('span', null, group.label), h('svg', { className: 'chev', viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: 'm9 6 6 6-6 6' })))),
-          h('div', { className: 'ab-tree-body', inert: open ? undefined : '' },
-            h('div', { className: 'ab-tree-list' },
-              open && (group.id === 'services' ? serviceItems(group.pages) : group.pages.map(item)))))
-      }),
-      groups.length || pinned.some(p => p.id === 'global') ? null : h('p', { role: 'status' }, '没有匹配的页面')))
-  const rail = h('nav', { className: 'ab-route-rail', 'aria-label': '独立页面' },
-    h('button', { type: 'button', title: (tabs.find(t => t.id === 'overview')?.navLabel === '概览' ? '控制台' : tabs.find(t => t.id === 'overview')?.navLabel) || '控制台', 'aria-label': '控制台', 'aria-current': !cur.page && !footer.includes(cur.id) ? 'page' : undefined,
-      ...menu.events({ id: 'overview' }, null, true), onClick: () => select({ id: 'overview' }) }, navIcon('M3 4h18v16H3zM3 9h18M9 9v11')),
-    routes.map(t => h('button', { key: t.id, type: 'button', 'data-tab': t.id, title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label,
-      'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
-      t.page.icon === 'message' ? navIcon('M4 4h16v12H9l-5 4zM8 8h8M8 12h5') : t.page.icon ? h('span', null, t.page.icon) : navIcon('M3 5h18v14H3zM3 9h18M6 7h.01M8 7h.01'))),
-    runtimeStatus,
-    footer.map(id => tabs.find(t => t.id === id)).filter(Boolean).map(t => h('button', { key: t.id, type: 'button', 'data-tab': t.id, title: t.navLabel || t.label, 'aria-label': t.navLabel || t.label, 'data-rail': t.id,
-      'aria-current': t.id === cur.id ? 'page' : undefined, ...menu.events(t, plugin(t), true), onClick: () => select(t) },
-      navIcon(t.id === 'logs' ? 'M4 4h16v16H4zM8 9h8M8 13h6' : t.id === 'appearance' ? 'M3 7h5m5 0h8M3 17h9m5 0h4M8 4h5v6H8zM12 14h5v6h-5z' : 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 11v6M12 7h.01'))))
-  if (!mobile) return h('aside', { className: 'ab-sidebar' }, rail, navigation, menu.content)
-  return h('div', { className: 'ab-menu-bar' },
-    h('button', { type: 'button', ref: menuButton, 'aria-label': '打开菜单', 'aria-haspopup': 'dialog', 'aria-expanded': opened, onClick: () => open() }, navIcon('M4 6h16M4 12h11M4 18h16')),
-    h('span', null, navGroupOf(cur)?.label || 'AuraBot'),
-    h('dialog', { className: 'ab-drawer', ref: drawer, 'aria-label': '功能菜单',
-      onClose: () => { setOpened(false); setQuery(''); menuButton.current?.focus({ preventScroll: true }) },
-      onClick: event => { if (event.target === drawer.current && event.clientX >= drawer.current.getBoundingClientRect().right) drawer.current.close() } },
-      h('button', { type: 'button', className: 'ab-drawer-close', 'aria-label': '关闭菜单', onClick: () => drawer.current.close() }, navIcon('m7 7 10 10M17 7 7 17')), rail, navigation, menu.content))
+  const arrange=(scope)=>ordered(sorting.order,scope,defaults[scope])
+  const resetMenu=scope=>context===scope && h('button',{type:'button','data-nosort':true,className:'v2-reset',onClick:()=>{sorting.reset(scope);setContext('')}},'恢复本组默认顺序')
+  const toggleContext=(e,scope)=>{e.preventDefault();setContext(context===scope?'':scope)}
+  const indicator=region=>h('i',{className:'v2-indicator',style:bars[region]||{opacity:0},'aria-hidden':true})
+  const contents=h('nav',{className:'v2-nav','aria-label':'功能导航',ref:root,'data-collapsed':collapsed||undefined,'data-edit':editing||undefined,'data-invalid':sorting.drag?.valid===false||undefined},
+    h('header',null,h('button',{type:'button',title:collapsed?'展开导航':'收起导航','aria-label':collapsed?'展开导航':'收起导航',onClick:()=>narrow?drawer.current.close():setManual(!collapsed)},h(BrandMark,{size:30})),h('b',null,'AuraBot'),
+      h('button',{type:'button',title:'查找功能',onClick:openPalette},'⌕')),
+    h('div',{className:'v2-nav-scroll'},
+      h('section',{'data-region':'workbench'},indicator('workbench'),h('h3',{onContextMenu:e=>toggleContext(e,'workbench')},'工作台',editing&&h('button',{onClick:e=>toggleContext(e,'workbench')},'⋯')),resetMenu('workbench'),arrange('workbench').map(id=>item(id,'workbench'))),
+      h('section',{'data-region':'settings'},indicator('settings'),h('h3',null,'设置',!collapsed&&h('button',{onClick:()=>edit(!editing)},editing?'完成':'整理')),
+        editing&&h('button',{onClick:()=>sorting.reset()},'全部恢复默认'),
+        arrange('groups').map(g=>{
+          const key=({'人格与聊天':'builtin','插件':'plugins','平台':'adapters','控制台':'self','服务':'services'})[g]
+          const open=!collapsed&&!folded.includes(key)&&!(sorting.drag?.scope==='groups'&&sorting.drag.id===g)
+          const ids=arrange(g)
+          return h('section',{key:g,className:'v2-group','data-group':g,...sorting.bindings('groups',g)},
+            h('div',{className:'v2-group-head'},h('button',{type:'button',title:g,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
+              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip,
+              editing&&h('button',{'data-nosort':true,onClick:e=>toggleContext(e,g)},'⋯')),
+            resetMenu(g),open&&ids.map((id,i)=>h(React.Fragment,{key:id},g==='插件'&&!sorting.order.items[g]?.length && i>0&&enabled(ids[i-1])&&!enabled(id)&&h('hr'),item(id,g))))
+        }))),
+    h('footer',null,runtimeStatus,h('div',{className:'v2-foot-actions'},item('appearance'),item('about'))),menu.content)
+  const needle=query.trim().toLowerCase(),results=tabs.filter(t=>[t.label,t.navLabel,t.id,NAV_ALIAS[t.id]].join(' ').toLowerCase().includes(needle))
+  return h(React.Fragment,null,narrow?h(React.Fragment,null,h('button',{type:'button',ref:launcher,className:'v2-launch','aria-label':'打开导航',onClick:()=>{drawer.current.showModal();setDrawer(true)}},'☰'),
+    h('dialog',{ref:drawer,className:'v2-drawer','aria-label':'功能菜单',onClose:()=>{setDrawer(false);launcher.current?.focus()}},contents)):contents,
+    notice&&h('div',{className:'v2-space-note',role:'status'},notice),
+    h('span',{className:'v2-sr','aria-live':'polite'},sorting.announcement),
+    h('dialog',{ref:palette,className:'v2-palette','aria-label':'查找功能'},
+      h('input',{type:'search',ref:search,value:query,placeholder:'查找页面或操作',onChange:e=>setQuery(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&results[0])select(results[0])}}),
+      results.map(t=>h('button',{key:t.id,onClick:()=>select(t)},t.id==='about'?'关于 AuraBot':t.navLabel||t.label)),
+      '恢复侧栏默认顺序'.includes(needle)&&h('button',{onClick:()=>{sorting.reset();palette.current.close()}},'恢复侧栏默认顺序')))
 }
 
 function ModOff({ name }) {

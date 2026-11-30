@@ -1,3 +1,4 @@
+import { redesignCss } from './redesign-css.ts'
 import { appearanceCss } from '../../../src/core/config/appearance-css.ts'
 
 export const consoleTheme = `
@@ -672,4 +673,5 @@ ${appearanceCss}
 }
 .ab-palette-swatch{background:var(--ab-accent-wash)}.ab-palette-swatch b{background:var(--ab-sea)}.ab-palettes button[aria-pressed=true] .ab-palette-swatch{position:relative}.ab-palettes button[aria-pressed=true] .ab-palette-swatch::after{content:"✓";position:absolute;right:6px;color:var(--ab-sea);font-weight:700}
 .ab-root .ab-path-settings .ab-row .ab-ctl .ab-flex input.ab-workspace-destination{flex:0 1 32rem;width:min(100%,32rem);max-width:32rem}
+${redesignCss}
 `
