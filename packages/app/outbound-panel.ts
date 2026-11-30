@@ -104,6 +104,5 @@ export function registerOutboundPanelRoutes(deps: OutboundPanelDeps) {
       ledger,
     }
   }
-  // 桌宠页下方的设置项：碎碎念（桌宠自己的气泡流）+ 干活状态动画/结束提醒
   return { outboundPanelView }
 }

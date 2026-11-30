@@ -49,20 +49,20 @@ after(async () => {
 })
 
 test('面板闸：本机（无 socket / 回环 socket）照常放行——同机零退化', async () => {
-  const r = await fake.call('/panel/pet/behavior/status')
+  const r = await fake.call('/panel/connections')
   assert.equal(r.status, 200, '本机直调放行（无 socket = 进程内）')
-  const loop = await fake.call('/panel/pet/behavior/status', null, {}, '127.0.0.1')
+  const loop = await fake.call('/panel/connections', null, {}, '127.0.0.1')
   assert.equal(loop.status, 200, '回环 socket 直接放行')
 })
 
 test('面板闸：外网来源被 403 拦下（P1-2 回归：看 socket 不看 XFF）', async () => {
   // 直连外网：socket 就是外网地址
-  const far = await fake.call('/panel/pet/behavior/status', null, {}, '203.0.113.7')
+  const far = await fake.call('/panel/connections', null, {}, '203.0.113.7')
   assert.equal(far.status, 403, '外网直连面板接口必须拒绝')
   assert.match(String(far.raw() || ''), /只允许本机/, '错误信息要说明「只允许本机」与开启方式')
 
   // 【核心回归】直连时伪造 X-Forwarded-For: 127.0.0.1 不能绕过（旧实现就是这么被打穿的）
-  const spoofed = await fake.call('/panel/pet/behavior/status', null, { 'x-forwarded-for': '127.0.0.1' }, '203.0.113.7')
+  const spoofed = await fake.call('/panel/connections', null, { 'x-forwarded-for': '127.0.0.1' }, '203.0.113.7')
   assert.equal(spoofed.status, 403, '直连伪造 XFF 本机地址不能绕过面板闸')
 })
 
@@ -77,7 +77,7 @@ test('面板闸：覆盖所有管理面，不只是 /panel/*（P1-1 回归）', 
 
 test('面板闸：/ext 与 /asset 不受限制（客户端跨机直连的正当通道）', async () => {
   // /ext/<模块>/* 走模块路由，自带各自的 token 校验，不该被面板闸拦
-  const ext = await fake.call('/ext/pet/status', null, {}, '203.0.113.7')
+  const ext = await fake.call('/ext/example/status', null, {}, '203.0.113.7')
   assert.notEqual(ext.status, 403, '/ext 不该被面板闸 403（它是令牌鉴权的通道）')
   assert.ok(!/只允许本机/.test(String(ext.raw() || '')), '/ext 的拒绝理由不能是面板闸')
 })

@@ -107,7 +107,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   /** CSRF 闸：所有改状态的方法都要过同源校验。
    *  背景：恶意网页可以从攻击者页面 `fetch('http://127.0.0.1:<port>/save', {method:'POST'})`——
    *  请求 socket 是本机回环（面板闸放行）、方法 POST、跨站。没有 CSRF 校验的话
-   *  `/save`、`/panel/pet/public-base`、rotate、client-package 全都能被恶意页面打穿，无需暴露端口。
+   *  `/save` 等写接口 全都能被恶意页面打穿，无需暴露端口。
    *  口径：
    *    ① 只管写方法（GET/HEAD/OPTIONS 不管——它们不该有副作用）；
    *    ② 浏览器一定带 `Sec-Fetch-Site`：值不在 {same-origin, same-site, none} → 跨站，拒；
@@ -156,7 +156,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
       try { path = new URL(req.url, 'http://x').pathname } catch (error) {}
       // 模块 prefix 路由也过 CSRF：实测本机 socket + 恶意 Origin 能跨站打
       // POST /aurabot/api/heybox/run、/ext/phone/run 等无 token 的模块路由（真实触发逛/ADB）。
-      // 模块路由有自己的 Host 闸与鉴权，但同样缺跨站防护；桌宠 native 客户端不带 Origin，
+      // 模块路由有自己的 Host 闸与鉴权，但同样缺跨站防护；原生客户端不带 Origin，
       // 不受影响；桌面面板的 fetch 是同源，也不受影响。
       if (csrfBlocked(req, res)) return undefined
       const admin = getMods().routeAccess(path, req.method) === 'panel'

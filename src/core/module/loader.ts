@@ -90,8 +90,6 @@ export const TYPES = 'aurabot.d.ts'
 // 文档与类型声明放在 sdk/ 下：内置模块目录只留实现，用户目录仍拿平铺文件名。
 export const DOC_SRC = 'sdk/API.md'
 export const TYPES_SRC = 'sdk/aurabot.d.ts'
-// 从内置搬到社区库的模块：接口路径不变，面板页照常能用
-export const STABLE_ROUTES = new Set(['pet'])
 
 export const userDir = () => dataDir('modules')
 /** id → 安装目录：平铺的在 modules/<id>，带 scope 的在 modules/<owner>/<name>。 */

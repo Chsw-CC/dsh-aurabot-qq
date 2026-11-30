@@ -6,7 +6,6 @@ import { normalizeWorkspace } from '../../../../src/chat/reply/notices/relay.ts'
 export function registerActivityRoutes({
   http,
   purposeOverview,
-  petStatus,
   getModels,
   use,
   redactTokens,
@@ -18,8 +17,6 @@ export function registerActivityRoutes({
 }) {
   const { route, readBody } = http
 
-  // ---------- 面板代理：主动私聊 / 桌宠 ----------
-  // 统一走 /panel/* 前缀，避免和模块自注册的 /purpose/*、/pet/* 路由撞名；模块缺新接口时降级返回 available:false。
   const selectedTarget = (target?: Target) => {
     if (target !== undefined) assertTarget(target)
     return target
@@ -27,7 +24,6 @@ export function registerActivityRoutes({
   route('/panel/purpose/status', async req => ({
     ok: true,
     purpose: purposeOverview(http.query(req).target ? selectedTarget(JSON.parse(http.query(req).target)) : undefined),
-    pet: petStatus(),
     // 「素材打分模型」下拉的选项：DSH 里现有的全部模型（provider/model/name）。
     models: (getModels() || []).map((m) => ({
       provider: m.provider,
@@ -128,5 +124,4 @@ export function registerActivityRoutes({
     setConfig(mergeFromPanel(cfg, { speakUp: { accounts: { [key]: { ...current, ...patch } } } }, mods?.fields))
     return { ok: true, purpose: purposeOverview(target) }
   })
-  route('/panel/pet/status', async () => ({ ok: true, pet: petStatus() }))
 }

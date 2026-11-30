@@ -30,7 +30,7 @@ export * from '../loader.ts'
 import { createImporter } from '../importer.ts'
 import { createPlugin } from '../scaffold.ts'
 export * from '../governance.ts'
-import { INSTANCE_RE, STABLE_ROUTES, BUILTIN_DIR, API_VERSION, instanceKey, stampOfTarget, SNAP, scanUser, userDir, ID_RE, idDir } from '../loader.ts'
+import { INSTANCE_RE, BUILTIN_DIR, API_VERSION, instanceKey, stampOfTarget, SNAP, scanUser, userDir, ID_RE, idDir } from '../loader.ts'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 export * from './util.ts'
@@ -125,7 +125,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   }
   // 接口挂在哪：内置模块（以及从内置搬到社区库的那几个）沿用原来的根路径，别的模块挂在自己的 /ext/<id>/ 下。
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
-  const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter') || STABLE_ROUTES.has(id)
+  const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter')
 
   const probes = serviceHealth(live, getConfig, bumpNavigation)
   const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)

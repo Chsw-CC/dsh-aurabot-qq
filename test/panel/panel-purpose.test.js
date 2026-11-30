@@ -1,4 +1,4 @@
-// 面板集成：目的引擎 / 桌宠的 /panel/* 代理与 /state 聚合。
+// 面板集成：目的引擎的 /panel/* 代理与 /state 聚合。
 // fake-dsh 模式；AURABOT_DATA_DIR 隔离；不引入新依赖。
 // P1/Q1 拍板起 purpose 默认开：这里验证「默认开时的面板聚合」与「显式关掉后的降级语义」。
 import { test, before, after } from 'node:test'
@@ -40,7 +40,6 @@ before(async () => {
     bridge: { dshTools: false, http: true, token: 'a'.repeat(32) },
   }))
   fake = createFakeDsh({ brain })
-  // DSH 的 webServer 服务带真实端口（真机同理）：host.js 靠它给 pet 模块注入端口、破「host.json 写 :0」的自举死锁
   fake.ctx.webServer.port = 5099
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
@@ -71,17 +70,17 @@ test('/state 聚合 purpose 字段（独立模块，默认关也不炸）', asyn
   assert.equal(st.purpose.dailyMax, 20, 'dailyMax 取自 speakUp.maxPerDay 默认值')
   assert.equal(st.purpose.quietStart, '23:00', '安静时段由醒着窗口 8~23 推算')
   assert.equal(st.purpose.quietEnd, '08:00')
-  assert.equal(st.pet, null, '桌宠没装：/state 里是 null')
+  assert.ok(!Object.hasOwn(st, 'pet'))
   // token 脱敏：32 位 bridge token 不出现在任何返回里
   assert.ok(!JSON.stringify(st).includes('a'.repeat(32)), 'state 返回不得出现 32 位令牌明文')
 })
 
-test('面板代理 /panel/purpose/status：聚合 purpose + pet，token 已脱敏', async () => {
+test('面板代理 /panel/purpose/status：聚合 purpose，token 已脱敏', async () => {
   const r = await call('/panel/purpose/status')
   assert.equal(r.ok, true)
   assert.equal(r.purpose.available, true)
   assert.equal(r.purpose.enabled, true, 'P1 默认开')
-  assert.equal(r.pet, null, '桌宠没装：不影响目的引擎')
+  assert.ok(!Object.hasOwn(r, 'pet'))
   assert.ok(!JSON.stringify(r).includes('a'.repeat(32)))
 })
 
@@ -145,5 +144,3 @@ test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并�
   // 写回默认作息，不污染后面的用例
   await save({ enabled: false, awakeFrom: 8, awakeTo: 23 })
 })
-
-// ---------- 桌宠（pet 模块与面板代理） ----------

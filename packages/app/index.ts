@@ -16,8 +16,6 @@ import { registerConnectionRoutes } from './panel/platform/connect.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
-import { registerPetControls } from './panel/pet/controls.ts'
-import { registerPetBehavior } from './panel/pet/behavior.ts'
 import { registerActivityRoutes } from './panel/agent/activity.ts'
 import { registerOutboundPolicyRoutes } from './panel/agent/outbound.ts'
 import { registerConfigRoutes } from './panel/system/config.ts'
@@ -89,14 +87,6 @@ const PKG = (() => {
 const VERSION = PKG.version
 const STARTED_AT = Date.now()
 const PREFIX = '/aurabot/api'
-
-/**
- * 这个 DSH 会话是不是 Aurabot 的 QQ 聊天会话（私聊/群聊各对应一个 DSH 会话）。
- * 桌宠的干活状态只该跟 DSH 自己发起的活儿走，聊天回合不算。
- */
-export function isChatSession(hub, session) {
-  try { return Boolean(session?.id && hub?.chatOfSession?.(session.id)) } catch (error) { return false }
-}
 
 export function apply(ctx) {
   let previousData: string | undefined
@@ -431,41 +421,11 @@ export function apply(ctx) {
   }, 'aurabot: 自驱审计（工具意图）')
   ctx.effect(() => { try { core.autotelicAudit = autotelicAudit } catch {} return () => { autotelicAudit.dispose().catch(() => {}) } }, 'aurabot: 自驱审计（卸载冲账）')
 
-  // ---------- 桌宠端口注入（破「端口自举死锁」） ----------
-  // pet 模块写 host.json 的 baseUrl 需要真实 Web 端口，而它自己监听不到（端口未知时只能写 null，
-  // 客户端连不上 → 学不到 Host 头 → 死锁）。DSH 的 webServer 服务知道端口（ctx.webServer.port，
-  // 取不到再退 DSH_WEB_URL）。注入时机：pet 每次启动/重载（module/start）+ boot 完成兜底各试一次；
-  // Host 头学习仍保留，作端口漂移纠正。
-  function webPortOf() {
-    let port = Number(ctx?.webServer?.port)
-    if (!Number.isInteger(port) || port <= 0 || port >= 65536) {
-      try { port = Number(new URL(String(process.env.DSH_WEB_URL || '')).port) } catch { port = 0 }
-    }
-    return Number.isInteger(port) && port > 0 && port < 65536 ? port : 0
-  }
-  // ---------- 桌宠远端直连（publicBaseUrl，2026-11-02）----------
-  // 单一真相：ext.pet.publicBaseUrl（pet 模块 api.settings() 读同一键；面板写入通道见 /panel/pet/config 与
-  // /panel/pet/public-base）。合法 http(s) URL 才生效；配置后 pet 的 host.json 写远端地址、guard 放行远端
-  // Host/Origin、面板把 Electron 三键换成「下载客户端包」。未配置时 pet 一切行为与旧版一致（同机零退化）。
-  function publicBaseUrlOf() {
-    const raw = String(getConfig().ext?.pet?.publicBaseUrl || '').trim().replace(/\/+$/, '')
-    if (!/^https?:\/\//i.test(raw)) return ''
-    try { const u = new URL(raw); if (!u.hostname) return '' } catch { return '' }
-    return raw
-  }
-  function injectPetPort() {
-    const port = webPortOf()
-    if (!port) return false
-    try { return Boolean(use('pet')?.setWebPort?.(port)) } catch { return false }
-  }
-  mods.listen('module/start', (id) => { if (id === 'pet') injectPetPort() })
-
   let unloaded = false
   const community = createCommunity({ mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION })
   mods.listen('bot/online', () => flushOutbox())
   const booted = mods.boot()
   booted.then(() => { modsReady = true /* 模块目录就绪：bootstrap 的 modulesReady 转 true */ }).catch(() => {})
-  booted.then(() => injectPetPort()).catch(() => {})
   booted.then(() => { if (getConfig().debug) hub.ensureDebugSession().catch((error) => log.warn('建调试会话失败：', error.message)) }).catch(() => {})
   // 模块起来之后再把策略源接上（此时 use('speakup') / use('purpose') 才拿得到实例）
   booted.then(() => wirePolicySources()).catch((error) => logger.child('出站策略').warn('策略源接线上失败：', error && error.message))
@@ -492,11 +452,6 @@ export function apply(ctx) {
       }
       // 自驱审计补记「结果」（pre-execute 只拿得到意图；tool/* 事件来了就记一条 outcome，失败静默）
       try { autotelicAudit.onSessionEvent(session, event) } catch (error) { log.debug?.('自驱审计补记失败：', error.message) }
-      // 桌宠的「干活状态」动画 / 结束提醒：把同一条事件顺手转给 pet 模块（模块没开就是 null，纯旁路）
-      // QQ 聊天会话不转：聊天每句都有 turn/start→turn/end，桌宠会每句话弹一次「完工」气泡/动作
-      try {
-        if (!isChatSession(hub, session)) use('pet')?.onSessionEvent?.(session, event)
-      } catch (error) { log.debug?.('桌宠状态联动出错：', error.message) }
       // 审批请求顺手通知到主人私聊（只通知，不代答）
       if (event && event.type === 'approval/asked') notifyApproval(session, event)
       // 主人已经点过了：把还在缓冲里的那条撤掉，别等人点完才提醒
@@ -547,7 +502,6 @@ export function apply(ctx) {
       // 今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
       speakUp: use('purpose')?.state?.() ?? { count: 0 },
       purpose: purposeOverview(),
-      ...(includeDiagnostics && { pet: petStatus() }),
       memory: { lastConsolidate: memory?.lastConsolidate?.() ?? 0 },
       avatar: avatarInfo(),
       voice: { edgeInstalled: use('voice')?.edgeInstalled?.() ?? false },
@@ -563,8 +517,8 @@ export function apply(ctx) {
     }
   }
 
-  // ---------- 面板：目的机制 / 桌宠 聚合 ----------
-  // 面板令牌脱敏：任何 32 位以上的十六进制串（pet host-token、bridge token 等）只留尾 4 位。
+  // ---------- 面板：目的机制聚合 ----------
+  // 面板令牌脱敏：任何 32 位以上的十六进制串（如 bridge token）只留尾 4 位。
   const HEX_RE = /[0-9a-f]{32,}/gi
   function redactTokens(value) {
     const walk = (v) => typeof v === 'string' ? v.replace(HEX_RE, (m) => '（已脱敏…' + m.slice(-4) + '）')
@@ -593,8 +547,6 @@ export function apply(ctx) {
       status: pu?.status?.(target) ?? null,
       count: state?.count ?? 0,
       reminders: state?.reminders ?? [],
-      carrier: ext.carrier === 'pet' ? 'pet' : 'chat',
-      petFallbackToChat: ext.petFallbackToChat !== false,
       pacing: ['conservative', 'default', 'active'].includes(ext.pacing) ? ext.pacing : 'default',
       scoringModel: ext.scoringModel && ext.scoringModel.provider && ext.scoringModel.model
         ? { provider: ext.scoringModel.provider, model: ext.scoringModel.model, reasoningEffort: ext.scoringModel.reasoningEffort || '' }
@@ -606,7 +558,6 @@ export function apply(ctx) {
       awakeTo,
     }
   }
-  const petStatus = () => redactTokens(use('pet')?.status?.() ?? null)
 
   route('/state', async () => overview())
   route('/panel/state', () => overview(false))
@@ -637,10 +588,8 @@ export function apply(ctx) {
   })
 
   registerDebugRoutes(http, pipeline, adapterRegistry, dispatchInbound, () => getConfig().inboundAccess)
-  registerActivityRoutes({ http, purposeOverview, petStatus, getModels: () => modelCache, use, redactTokens, workspaceList, setConfig, getConfig, mods, log })
+  registerActivityRoutes({ http, purposeOverview, getModels: () => modelCache, use, redactTokens, workspaceList, setConfig, getConfig, mods, log })
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
-  registerPetControls({ http, setConfig, getConfig, log, petStatus, use, redactTokens, publicBaseUrlOf, ctx, PREFIX })
-  registerPetBehavior({ http, use, redactTokens, getConfig, setConfig, log })
   registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({ http, getConfig, connections: () => adapterRegistry.connections(), mods, hub })
