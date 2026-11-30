@@ -1,3 +1,4 @@
+import { describe, type RecordBackend, type NativeBackend } from './records.ts'
 import { snapshot } from './migration.ts'
 import * as Cordis from 'cordis'
 import { Database, executeUpdate, type Tables } from 'minato'
@@ -7,9 +8,10 @@ import type { SQLInputValue } from 'node:sqlite'
 import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/identity.ts'
 
 type Statement = [string, SQLInputValue[]]
-export interface DatabaseBackend {
+export type DatabaseBackend = SQLiteBackend | RecordBackend | NativeBackend
+export interface SQLiteBackend {
   path: string
-  replaceSnapshot?(rows: Iterable<Statement>, verify: (restore: NonNullable<DatabaseBackend['restore']>) => void): void
+  replaceSnapshot?(rows: Iterable<Statement>, verify: (restore: NonNullable<SQLiteBackend['restore']>) => void): void
   restore?(run: (sql: string, params: SQLInputValue[]) => void): void
   commit?(batch: Statement[], snapshot: () => Iterable<Statement>): void
 }
@@ -22,7 +24,7 @@ const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"'
 
 /** Drivers share Minato's model, query builder and transaction semantics. A journal backend
  * uses a transient query engine and persists only committed writes in its own format. */
-export async function startDatabase(backend: DatabaseBackend, identityPath: string, directory: IdentityDirectory) {
+export async function startDatabase(backend: SQLiteBackend, identityPath: string, directory: IdentityDirectory, importOld=true) {
   // Cordis rc.3 exposes Context at runtime, but its NodeNext declarations omit that export.
   interface Fiber extends PromiseLike<unknown> { dispose(): Promise<void> }
   const { Context } = Cordis as unknown as { Context: new () => {
@@ -48,7 +50,11 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
       return super.model(name)
     }
     async prepare(table: string, drop?: string[]) {
-      if (!Object.hasOwn(identities, table)) return super.prepare(table, drop)
+      if (!Object.hasOwn(identities, table)) {
+        await super.prepare(table,drop)
+        if (!backend.commit) this.saveModel(table)
+        return
+      }
       const backing = '_aurabot_profile_' + table
       await super.prepare(backing, drop)
       const extra = Object.keys(this.model(table).availableFields()).filter(k => !Object.hasOwn(identityFields, k))
@@ -59,6 +65,16 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
         'entry.name,entry.nickname,effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,entry.seen' +
         (columns.length ? ',' + columns.join(',') : '') + ' FROM directory.' + identities[table] +
         ' entry LEFT JOIN main.' + backing + ' profile ON ' + join)
+      if (!backend.commit) this.saveModel(table)
+    }
+    private saveModel(name:string) {
+      this.db.exec('CREATE TABLE IF NOT EXISTS _aurabot_models (name TEXT PRIMARY KEY, definition TEXT NOT NULL)')
+      const next = describe(name,this.model(name))
+      const old = this.db.prepare('SELECT definition FROM _aurabot_models WHERE name=?').get(name)
+      // A service can start before all extensions of user/channel have registered.
+      if(old)next.fields={...JSON.parse(String(old.definition)).fields,...next.fields}
+      const definition=JSON.stringify(next)
+      if(old?.definition!==definition)this.db.prepare('INSERT OR REPLACE INTO _aurabot_models VALUES (?,?)').run(name,definition)
     }
     _update(sel: any, keys: string[], fields: string[], update: any, row: any) {
       if (!Object.hasOwn(identities, sel.table)) return super._update(sel, keys, fields, update, row)
@@ -166,7 +182,7 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
     }
     // Adopt tables from the first SQLite workbench without deleting the old copy.
     const sql = activeDriver.db
-    if (backend.path !== ':memory:' && sql.prepare("SELECT 1 FROM directory.sqlite_schema WHERE name='plugin_models'").get()) {
+    if (importOld && backend.path !== ':memory:' && sql.prepare("SELECT 1 FROM directory.sqlite_schema WHERE name='plugin_models'").get()) {
       sql.exec('CREATE TABLE IF NOT EXISTS _aurabot_imports (name TEXT PRIMARY KEY)')
       for (const old of sql.prepare('SELECT name,model FROM directory.plugin_models').all()) {
         const name = String(old.name)

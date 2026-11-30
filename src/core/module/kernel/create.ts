@@ -790,7 +790,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         setConfig({ ...cfg, modules: { ...cfg.modules, [a]: { ...cfg.modules?.[a], enabled:false },
           [b]: { ...cfg.modules?.[b], enabled:true } } })
       }
-      const unlock = manager.migrate(backend)
+      const unlock = await manager.migrate(backend)
       try {
         select(from, to)
         await sync()

@@ -1,8 +1,8 @@
-import { migrateBackend } from './migration.ts'
+import { openDatabase } from './transfer.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
-import { startDatabase, type DatabaseBackend } from './engine.ts'
+import type { DatabaseBackend } from './engine.ts'
 import { openIdentityGroups } from './store.ts'
 import { roomOf } from '../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
@@ -17,7 +17,7 @@ export async function apply(ctx:PluginContext) {
   directory.initialize()
   const database = openIdentityGroups(dataDir('identity.sqlite'))
   ctx.effect(()=>database.close())
-  const {service, driver, close} = await startDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
+  const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
   ctx.effect(close)
   ctx.provide('database', service)
   const panel = {access:'panel' as const}
@@ -34,27 +34,27 @@ export async function apply(ctx:PluginContext) {
     const table=q.get('table')||'user'
     const offset=Math.max(0,Math.trunc(Number(q.get('offset')))||0)
     const info=tableInfo(table)
-    const ident=(value:string)=>'"'+value.replaceAll('"','""')+'"'
     const filter=q.get('q')||''
-    const where=Object.keys(info.fields).map(k=>'instr(CAST('+ident(k)+' AS TEXT),?)>0').join(' OR ')
-    const conditions: string[] = []
-    const params: string[] = []
-    if (filter) {
-      conditions.push('('+where+')')
-      params.push(...Object.keys(info.fields).map(()=>filter))
+    const fields=Object.keys(info.fields)
+    const match=(value:any,text:string)=>String(value == null ? '' : typeof value==='object'?JSON.stringify(value,(_k,v)=>typeof v==='bigint'?String(v):v):value).includes(text)
+    const filters=fields.map(k=>[k,q.get('field.'+k)]).filter(([,v])=>v)
+    const sort=Object.fromEntries(info.primary.map(k=>[k,'asc']))
+    let rows:any[]=[]
+    if(!filter&&!filters.length)rows=await service.get(table as never,{}, {sort,offset,limit:31} as never)
+    else {
+      let skip=offset
+      for(let start=0;rows.length<31;start+=256){
+        const batch=await service.get(table as never,{}, {sort,offset:start,limit:256} as never)
+        for(const row of batch){
+          if(filter&&!fields.some(k=>match(row[k],filter))||!filters.every(([k,v])=>match(row[k],v)))continue
+          if(skip){skip--;continue}
+          rows.push(row)
+          if(rows.length===31)break
+        }
+        if(batch.length<256)break
+      }
     }
-    for (const field of Object.keys(info.fields)) {
-      const value = q.get('field.'+field)
-      if (!value) continue
-      conditions.push('instr(CAST('+ident(field)+' AS TEXT),?)>0')
-      params.push(value)
-    }
-    await service.prepared()
-    const keys=driver.db.prepare('SELECT '+info.primary.map(ident).join(',')+' FROM '+ident(table)+
-      (conditions.length?' WHERE '+conditions.join(' AND '):'')+' ORDER BY '+info.primary.map(ident).join(',')+' LIMIT 31 OFFSET ?')
-      .all(...params, offset)
-    const rows=keys.length?await service.get(table as never,{$or:keys.slice(0,30)} as never,{sort:Object.fromEntries(info.primary.map(k=>[k,'asc']))} as never):[]
-    return {ok:true,...info, rows,more:keys.length>30}
+    return {ok:true,...info,rows:rows.slice(0,30),more:rows.length>30}
   },panel)
   ctx.server.post('/database/edit',async req=>{
     const {table,key,patch}=await ctx.server.body(req)
@@ -97,11 +97,7 @@ export async function apply(ctx:PluginContext) {
       }}))
     return tools
   })
-  return { migrate(target: DatabaseBackend) {
-    migrateBackend(driver.db, target)
-    driver.db.exec('PRAGMA query_only=ON')
-    return () => { if (driver.db.isOpen) driver.db.exec('PRAGMA query_only=OFF') }
-  }, async testService() {
+  return { migrate, async testService() {
     await service.get('user' as never, {}, { limit:1 })
     return { ok:true, message:'身份表查询成功' }
   } }

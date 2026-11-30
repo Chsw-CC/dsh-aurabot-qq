@@ -1,6 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import type { DatabaseBackend } from './engine.ts'
+import type { SQLiteBackend } from './engine.ts'
 
 type Statement = [string, SQLInputValue[]]
 const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"'
@@ -40,7 +40,7 @@ function digest(db: DatabaseSync) {
   return hash.digest('hex')
 }
 
-export function migrateBackend(source: DatabaseSync, target: DatabaseBackend) {
+export function migrateBackend(source: DatabaseSync, target: SQLiteBackend) {
   if (source.isTransaction) throw Error('有数据库事务正在执行，请稍后重试。')
   source.exec('BEGIN IMMEDIATE')
   try {

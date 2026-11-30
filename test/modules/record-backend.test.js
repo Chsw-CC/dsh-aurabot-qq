@@ -1,0 +1,128 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { $ } from 'minato'
+import { createIdentityDirectory } from '../../src/core/store/identity.ts'
+import { openDatabase } from '../../packages/modules/database/transfer.ts'
+import { cleanupDir } from '../helpers/cleanup.js'
+
+async function setup(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'aura-records-'))
+  const identity = join(dir, 'identity.sqlite')
+  const directory = createIdentityDirectory(
+    () => identity,
+    () => ({}),
+  )
+  directory.initialize()
+  const state = new Map()
+  let records = {
+    kind: 'records',
+    legacyJournal: join(dir, 'database.jsonl'),
+    initialized: () => state.size > 0,
+    load: () => structuredClone([...state.values()]),
+    commit(put, drop) {
+      for (const k of drop) state.delete(k)
+      for (const row of put) state.set(row.name, structuredClone(row))
+    },
+    replace(tables) {
+      state.clear()
+      this.commit(tables, [])
+    },
+  }
+  if (process.env.AURA_TEST_JSONL_MODULE) {
+    const plugin = await import(process.env.AURA_TEST_JSONL_MODULE)
+    records = plugin.openDatabaseBackend({ dataDir: (file) => join(dir, file) })
+  }
+  t.after(() => {
+    directory.close()
+    cleanupDir(dir)
+  })
+  return {
+    dir,
+    directory,
+    records,
+    sqlite: { path: join(dir, 'plugin.sqlite') },
+    open: (b) => openDatabase(b, identity, directory),
+  }
+}
+test('SQLite → records → restart → SQLite preserves typed rows, identities, queries and transaction isolation', async (t) => {
+  const { directory, records, sqlite, open } = await setup(t)
+  directory.observe(
+    { platform: 'qq', botId: 'bot' },
+    { type: 'private', channelId: 'u', userId: 'u', userName: '名字' },
+  )
+  let engine = await open(sqlite)
+  try {
+    let db = engine.service
+    db.extend('items', { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' }, { autoInc: true })
+    db.extend('user', { color: 'string' })
+    const date = new Date(123456789)
+    const info = { $aura: ['literal'], example: { bytes: 'b' } }
+    await db.create('items', { n: 1, date, info })
+    await db.set('user', { id: 'u' }, { color: 'red' })
+    await engine.migrate(records)
+    await engine.close()
+    engine = await open(records)
+    db = engine.service
+    assert.deepEqual((await db.get('items'))[0], { id: 1, n: 1, date, info })
+    assert.equal((await db.get('user', { id: 'u' }))[0].color, 'red')
+    await db.set('user', { id: 'u' }, { auth: 2, nickname: '昵称' })
+    assert.equal(directory.level({ platform: 'qq', botId: 'bot', kind: 'user', id: 'u' }), 2)
+    await assert.rejects(db.set('user', { id: 'u' }, { auth: 5 }))
+    await assert.rejects(
+      db.withTransaction(async (tx) => {
+        await tx.create('items', { n: 2 })
+        throw Error('cancel')
+      }),
+      /cancel/,
+    )
+    await Promise.all(Array.from({ length: 6 }, (_, i) => db.create('items', { n: i + 2, date, info })))
+    assert.equal(await db.eval('items', (r) => $.sum(r.n)), 28)
+    assert.deepEqual(
+      await db
+        .select('items', { n: { $gte: 5 } })
+        .orderBy('n', 'desc')
+        .limit(2)
+        .project(['n'])
+        .execute(),
+      [{ n: 7 }, { n: 6 }],
+    )
+    await db.withTransaction(async (tx) => {
+      await tx.upsert('items', [{ id: 2, n: 10 }])
+      await tx.remove('items', { id: 7 })
+    })
+    await engine.close()
+    engine = await open(records)
+    assert.equal((await engine.service.get('items', { id: 2 }))[0].n, 10)
+    await engine.migrate(sqlite)
+    await engine.close()
+    engine = await open(sqlite)
+    engine.service.extend(
+      'items',
+      { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' },
+      { autoInc: true },
+    )
+    assert.deepEqual((await engine.service.get('items', { id: 1 }))[0], { id: 1, n: 1, date, info })
+    assert.equal((await engine.service.create('items', { n: 9 })).id, 8)
+  } finally {
+    await engine.close()
+  }
+})
+test('legacy SQL journal is imported once and incomplete trailing bytes are ignored', async (t) => {
+  const { records, dir, open } = await setup(t)
+  writeFileSync(
+    join(dir, 'database.jsonl'),
+    JSON.stringify([
+      ['CREATE TABLE inventory(id INTEGER PRIMARY KEY,name TEXT)', []],
+      ['INSERT INTO inventory VALUES(?,?)', [7, '原数据']],
+    ]) + '\n[broken',
+  )
+  const e = await open(records)
+  try {
+    assert.deepEqual(await e.service.get('inventory'), [{ id: 7, name: '原数据' }])
+  } finally {
+    await e.close()
+  }
+})
