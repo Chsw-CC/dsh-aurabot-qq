@@ -60,7 +60,10 @@ with sync_playwright() as playwright:
         expect(root.locator('[data-page="'+tab+'"]')).to_be_visible()
         page.wait_for_timeout(580)
     def shot(name):
-        page.screenshot(path=args.output / (name + ".png"), timeout=15000, animations="allow")
+        # Published evidence comes from the isolated host. Mask local profile paths only.
+        paths=root.locator(".ab-log .m,.ab-kv>span").filter(has_text=os.environ.get("USERPROFILE") or str(Path.home()))
+        page.screenshot(path=args.output / (name + ".png"), timeout=15000, animations="allow",
+                        mask=[paths],mask_color="#808080")
     def theme(index):
         go("外观","appearance")
         root.locator(".v2-themes button").nth(index).click()
