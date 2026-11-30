@@ -204,6 +204,7 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
     await service.prepared()
     return { service, driver: activeDriver as SQLiteDriver, close: async () => { await activeDriver.stop(); await fiber.dispose(); await model.dispose() } }
   } catch (error) {
+    await activeDriver?.stop()
     await fiber.dispose()
     await model.dispose()
     throw error
