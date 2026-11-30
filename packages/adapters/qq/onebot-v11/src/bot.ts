@@ -16,7 +16,7 @@ import type {
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { createForwardExpansion, forwardBudget } from './message/project.ts'
 import { messageSource } from './message/source.ts'
-import { planPokes } from './message/poke.ts'
+import { planPokes, sendPoke } from './message/poke.ts'
 import { toOneBot, fromOneBot } from './element.ts'
 import { isElement, normalize, degrade, toText, type ElementSource } from '../../../../../src/core/message/element/element.ts'
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
@@ -290,8 +290,9 @@ export class OneBotBot extends Bot {
       if (segments.some(seg => seg.type === 'poke')) {
         const receipts: unknown[] = []
         for (const step of planPokes(action, target, segments)) {
-          const result = await call(step.action, step.params, 0)
-          receipts.push(step.action === 'send_poke' ? { ok: true } : result)
+          receipts.push(step.action === 'send_poke'
+            ? await sendPoke(step.params, call)
+            : await call(step.action, step.params, 0))
         }
         return receipts.length === 1 ? receipts[0] : receipts
       }

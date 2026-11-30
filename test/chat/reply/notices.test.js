@@ -40,5 +40,7 @@ test('表情回应：is_add 与 sub_type 两种写法', () => {
 test('戳一戳与群文件翻成标准通知', () => {
   assert.deepEqual(chatNotice({ post_type: 'notice', notice_type: 'notify', sub_type: 'poke', sender_id: 5, user_id: 5, target_id: 1 }),
     { type: 'private', channelId: '5', userId: '5', action: 'poke', targetId: '1', value: '' })
+  assert.deepEqual(chatNotice({ post_type:'notice', notice_type:'notify', sub_type:'poke', group_id:0, self_id:1, sender_id:1, target_id:5 }),
+    { type:'private', channelId:'5', userId:'1', action:'poke', targetId:'5', value:'' })
   assert.equal(chatNotice({ post_type: 'notice', notice_type: 'group_upload', group_id: 9, user_id: 2, file: { name: 'a.txt', size: 3 } }).file.name, 'a.txt')
 })

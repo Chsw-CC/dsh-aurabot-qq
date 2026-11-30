@@ -273,7 +273,7 @@ export function createOutbound(deps: OutboundDeps) {
       recordDeliveryTypes(chatId, [{ type: 'poke' }])
       log.info(`${chatId}：她戳了戳 ${target}`)
     } catch (error) {
-      log.debug('戳一戳失败：', error.message)
+      log.warn('戳一戳失败：', error.message)
     }
   }
 

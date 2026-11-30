@@ -20,7 +20,7 @@ export function chatNotice(payload: unknown): ChatNotice | undefined {
   if (!payload || typeof payload !== 'object') return
   const ev = payload as Record<string, any>
   if (ev.post_type !== 'notice') return
-  const groupId = str(ev.group_id)
+  const groupId = ev.group_id && String(ev.group_id) !== '0' ? String(ev.group_id) : undefined
   const userId = str(ev.user_id) ?? ''
   const base = groupId ? { type: 'group' as const, channelId: groupId, userId } : { type: 'private' as const, channelId: userId, userId }
   const operatorId = str(ev.operator_id)
@@ -44,7 +44,10 @@ export function chatNotice(payload: unknown): ChatNotice | undefined {
     case 'notify':
       if (sub === 'poke') {
         const poker = groupId ? userId : str(ev.sender_id) ?? userId
-        return { ...base, userId: poker, channelId: groupId || poker, action: 'poke', targetId: str(ev.target_id), value: ev.action ? String(ev.action) + String(ev.suffix || '') : '' }
+        const targetId = str(ev.target_id)
+        const peer = poker === str(ev.self_id) ? targetId : poker
+        if (!poker || !targetId || !peer) return
+        return { ...base, userId: poker, channelId: groupId || peer, action: 'poke', targetId, value: ev.action ? String(ev.action) + String(ev.suffix || '') : '' }
       }
       if (sub === 'title') return { ...base, action: 'title', value: String(ev.title || '') }
       if (sub === 'group_name') return { ...base, action: 'group-name', value: String(ev.name_new || '') }

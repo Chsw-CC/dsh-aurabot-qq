@@ -1,3 +1,4 @@
+import { OneBotError } from '../client.ts'
 import type { OneBotSegment } from '../cq.ts'
 
 interface Step {
@@ -25,4 +26,17 @@ export function planPokes(action: string, target: { user_id?: string; group_id?:
   }
   flush()
   return steps
+}
+
+export async function sendPoke(params: Step['params'], call: (action: string, params: Step['params'], retries: number) => Promise<unknown>) {
+  try {
+    await call('send_poke', params, 0)
+  } catch (error) {
+    if (!(error instanceof OneBotError) || error.uncertain || error.transport) throw error
+    const reason = [error.data.message, error.data.wording].filter(Boolean).join(' ')
+    const missingAction = Number(error.data.retcode) === 1404 || /(?:unknown|unsupported|not supported|not found) (?:api|action)|(?:api|action|send_poke).*?(?:not (?:supported|found)|不存在|不支持)|不支持(?:的)?(?:\s*API|操作|动作|接口)/i.test(reason)
+    if (!missingAction) throw error
+    await call(params.group_id ? 'group_poke' : 'friend_poke', params, 0)
+  }
+  return { ok: true }
 }

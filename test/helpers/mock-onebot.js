@@ -104,7 +104,11 @@ export async function startMockOneBot({ selfId = '20000002', token = 'mock-token
       case 'get_qzone_feeds': return { feeds: state.feeds || [], has_more: false }
       case 'comment_qzone': case 'like_qzone': return null
       case 'get_forward_msg': return { messages: (state.forwards || {})[params.id] || [] }
-      case 'send_poke': return null
+      case 'send_poke':
+        if (state.pokeError) throw Error(state.pokeError)
+        return null
+      case 'group_poke':
+      case 'friend_poke': return null
       case 'get_stranger_info': return String(params.user_id) === String(selfId)
         ? { user_id: Number(selfId), ...state.selfProfile }
         : { user_id: params.user_id, nickname: '路人' + params.user_id }

@@ -115,7 +115,11 @@ before(async () => {
     enabled: true,
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: ['555', '556', '557', '558', '559'] },
+    inboundAccess: {
+      limitGroups: true, limitPrivate: true, blockedUsers: [],
+      groups: ['555', '556', '557', '558', '559'].map(id => ({ platform: 'qq', botId: 'adapter-qq-onebot-v11', id })),
+      privateUsers: [{ platform: 'qq', botId: 'adapter-qq-onebot-v11', id: OWNER }],
+    },
     ext: { 'adapter-qq-onebot-v11': { httpEnabled:true, selfId:BOT, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0, collectMode: 'auto' },
@@ -356,6 +360,24 @@ test('戳一戳：主人戳她，她会回话，还会戳回去；20 秒内重�
   mock.push({ ...poke, target_id: 12345 })
   await sleep(800)
   assert.equal(fake.turns.length, turns + 1)
+})
+
+test('戳一戳：缺少通用接口时使用私聊或群聊接口，业务拒绝时只发一次', async () => {
+  const bot = api.bots.list().find(bot => bot.selfId === BOT)
+  try {
+    mock.state.pokeError = 'unknown action send_poke'
+    await bot.sendPrivateMessage(OWNER, '<poke/>')
+    assert.deepEqual(mock.sent('friend_poke').at(-1).params, { user_id: Number(OWNER) })
+    await bot.sendMessage('555', '<poke id="' + OWNER + '"/>')
+    assert.equal(mock.sent('group_poke').at(-1).params.group_id, '555')
+    assert.equal(mock.sent('group_poke').at(-1).params.user_id, Number(OWNER))
+    const count = mock.calls.length
+    mock.state.pokeError = 'permission denied'
+    await assert.rejects(bot.sendMessage('555', '<poke id="' + OWNER + '"/>'), /permission denied/)
+    assert.deepEqual(mock.calls.slice(count).map(c => c.action), ['send_poke'])
+  } finally {
+    delete mock.state.pokeError
+  }
 })
 
 test('合并转发：她能看到转发里的聊天记录', async () => {
