@@ -1,5 +1,5 @@
 {
-  "name": "adapter-qq-official",
+  "name": "@aurabot-plugin/adapter-qq-official",
   "version": "0.1.0",
   "private": true,
   "type": "module",

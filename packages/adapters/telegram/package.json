@@ -1,5 +1,5 @@
 {
-  "name": "adapter-telegram",
+  "name": "@aurabot-plugin/adapter-telegram",
   "version": "2.0.0-beta.2",
   "description": "使用 Telegram Bot API 长轮询连接群聊和私聊",
   "type": "module",

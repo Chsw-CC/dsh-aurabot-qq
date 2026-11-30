@@ -70,15 +70,15 @@ function builtinAdapter(folder: string, mod: Record<string, unknown>, id?: strin
 }
 
 export const BUILTINS: ModuleDef[] = [
-  builtinAdapter('qq/onebot-v11', oneBot),
-  builtinAdapter('qq/qq-official', official),
-  builtinAdapter('satori', satoriPlugin),
+  builtinAdapter('qq/onebot-v11', oneBot,'adapter-qq-onebot-v11'),
+  builtinAdapter('qq/qq-official', official,'adapter-qq-official'),
+  builtinAdapter('satori', satoriPlugin,'adapter-satori'),
   builtinAdapter('telegram', telegramPlugin, 'shangxueink/adapter-telegram'),
   ...entries.map(([id, mod]) => {
   const def = namedModuleDef(mod)
   if (!def) throw new Error(`内置插件 ${id} 没有 apply`)
   const packageDir = fileURLToPath(new URL('./modules/' + id + '/', import.meta.url))
-  const { manifest, error } = readManifest(packageDir)
+  const { manifest, error } = readManifest(packageDir, {id})
   if (!manifest || error || manifest.id !== id) throw new Error('内置包清单无效 ' + id + ' ' + error)
   return { ...def, id, packageDir, inject: def.inject ?? manifest.inject, version: manifest.version, platforms: manifest.platforms, capabilities: manifest.capabilities }
 })]
