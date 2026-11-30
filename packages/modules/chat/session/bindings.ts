@@ -15,6 +15,7 @@ export function createSessionBindings({
   assertActive,
   buildTools,
   hooks,
+  botSelfId,
   toolsGeneration,
   turnState,
   turnGuard,
@@ -167,7 +168,9 @@ export function createSessionBindings({
       '|' +
       denied.join(',') +
       '|gen:' +
-      gen
+      gen +
+      '|account:' +
+      (botSelfId() || '')
     const prev = mounted.get(sid)
 
     if (prev && prev.agent === agent && prev.chatId === chat.chatId && prev.toolsKey === toolsKey) return

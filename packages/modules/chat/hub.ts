@@ -291,6 +291,7 @@ export function createHub({
     assertActive,
     buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
     hooks: turnHooks,
+    botSelfId: () => botOf()?.selfId,
     toolsGeneration,
     turnState,
     turnGuard,
