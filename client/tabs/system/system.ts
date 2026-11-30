@@ -223,47 +223,6 @@ function Backup({ toast, st }) {
       h('div', { className: 'ab-small ab-muted' }, 'DSH 自己的设置和模型密钥、各平台协议端的登录、聊天工作区以外的 DSH 会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境 要重新安装；数据目录以外的路径（比如 ffmpeg、本地图片文件夹）在新电脑上要重新填。')))
 }
 
-/** 浏览器：需要浏览器的功能（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）走哪个浏览器。 */
-
-function Browser({ draft, setDraft, st }) {
-  const f = useField(draft, setDraft)
-  const plugin = st.modules?.find(m => m.id === 'browser')
-  const on = (draft.browser && draft.browser.useDshSidebar) === true
-  const [found, setFound] = useState(null)
-  const [scan, rescan] = useState(0)
-  useEffect(() => {
-    let active = true
-    setFound(null)
-    get('/panel/browser' + (scan ? '?refresh=1' : '')).then(status => { if (active) setFound(status) })
-      .catch(() => { if (active) setFound({ found: false, candidates: [], message: '读取失败' }) })
-    return () => { active = false }
-  }, [plugin?.running, plugin?.serviceState, st.config.browser?.executablePath, scan])
-  const list = (found && found.candidates) || []
-  return h('div', { className: 'ab-grid' },
-    h(Card, { title: '浏览器配置引导' },
-      h('ol', { className: 'ab-tool-guide' },
-        h('li', null, h('strong', null, '检测本机浏览器'),
-          h('div', { role: 'status' }, found == null ? '正在检测…' : found.found ? '已找到浏览器' : found.message || '未找到浏览器'),
-          found?.path && h('code', { className: 'ab-code' }, found.path)),
-        h('li', null, h('strong', null, '选择浏览器'),
-          h('p', null, '默认自动寻找本机 Chrome 或 Edge。也可以安装浏览器，或在下方指定程序路径。'),
-          h('div', { className: 'ab-flex', style: { flexWrap: 'wrap' } },
-            h('a', { className: 'ab-btn', href: 'https://www.google.com/chrome/', target: '_blank', rel: 'noreferrer' }, '下载 Chrome'),
-            h('a', { className: 'ab-btn', href: 'https://www.microsoft.com/edge/download', target: '_blank', rel: 'noreferrer' }, '下载 Edge')),
-          h('label', { className: 'ab-guide-path' }, '浏览器路径',
-            f.text('browser.executablePath', { size: 'wide', placeholder: '自动检测' }))),
-        h('li', null, h('strong', null, '确认配置'),
-          h('p', null, plugin?.running ? '安装浏览器或保存路径后，重新查找可执行文件。页首的服务测试会实际验证浏览器能否启动。' : '启用后可检测本机浏览器。'),
-          plugin?.running && h(Btn, { disabled: !found, onClick: () => rescan(n => n + 1) }, '重新查找可执行文件')))),
-    h(Card, { title: '运行设置' },
-      h(Row, { label: '闲置页面回收（分钟）', hint: '插件打开的页面在此期间没有导航或操作时会自动关闭。' },
-        f.num('browser.idleMinutes', { min: 1, max: 1440 })),
-      list.length > 1 ? h(Row, { label: '其他候选' }, h('div', { className: 'ab-small ab-muted' }, list.slice(1).map((c) => h('div', { key: c.path }, c.path + '（' + c.source + '）')))) : null),
-    h(Card, { title: '使用 DSH 侧边浏览器（不推荐）', right: h(Switch, { on, onChange: (v) => setDraft(setPath(draft, 'browser.useDshSidebar', v)) }),
-      desc: '改用 DSH 的共享侧边浏览器。它的登录资料和你电脑上的浏览器不共享，各平台都要在里面重新登录；一般保持关闭即可。' }),
-  )
-}
-
 /** 安全防护：SSRF 这类内置防护的强度。 */
 
 function Security({ draft, setDraft }) {
@@ -376,4 +335,4 @@ function Logs({ st }) {
         h('div', { className: 'ab-logs',ref:listRef }, visible.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
 }
 
-export { Song, LocalApi, RemoteBackup, Backup, Browser, Security, DebugChat, Logs }
+export { Song, LocalApi, RemoteBackup, Backup, Security, DebugChat, Logs }
