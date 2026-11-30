@@ -116,7 +116,7 @@ before(async () => {
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: ['555', '556', '557', '558', '559'] },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-qq-onebot-v11': { httpEnabled:true, selfId:BOT, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0, collectMode: 'auto' },
     // 大多数用例要的是「每次都回」，刹车放宽；558/559 专门测一段一回和刹车
@@ -124,13 +124,14 @@ before(async () => {
     merge: { waitSec: 0.4, maxSec: 3, groupWaitSec: 0.4, groupMaxSec: 3 },
     files: { enabled: true, maxMB: 1, dirs: [] },
     // 内置命令表默认关（框架出厂零指令），这组用例要测 /silent、/active，显式打开
-    modules: { commands: { enabled: true } },
+    modules: { commands: { enabled: true }, 'adapter-qq-onebot-v11': { enabled:true } },
   }))
   fake = createFakeDsh({ brain })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
+  await api.ready
   await fake.call('/bots/reconnect', {})
-  await until(() => mock.connected() > 0)
+  await until(() => api.bots.list().some(bot => bot.platform === 'qq' && bot.selfId === BOT && bot.status === 'online'))
 })
 
 after(async () => {
@@ -1057,7 +1058,7 @@ test('每日整理：往日的临时流水整理后清空，今天的保留', as
 test('表情包只在控制台修改名称、标签和删除', async () => {
   const query = '?platform=qq&botId=adapter-qq-onebot-v11&selfId=' + BOT
   const up = (await fake.call('/sticker/upload'+query, { data: fakePng(200,200,9).toString('base64'), name:'测试猫猫' })).json()
-  assert.equal(up.ok,true)
+  assert.equal(up.ok,true,up.message)
   const items = async () => (await fake.call('/stickers'+query)).json().items
   const target = (await items()).find(item => item.name === '测试猫猫')
   assert.ok(target)
