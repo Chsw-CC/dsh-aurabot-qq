@@ -8,7 +8,7 @@ import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { normalize, ownerAuthorizationRevision, saveConfig } from '../../src/core/config/index.ts'
 import { OneBotError } from '../../packages/adapters/qq/onebot-v11/src/client.ts'
-import { stickerBot, stickerHome } from '../helpers/stickers.js'
+import { cleanupDir } from '../helpers/cleanup.js'
 
 const root = mkdtempSync(join(tmpdir(), 'aurabot-lifecycle-'))
 process.env.AURABOT_WORKSPACE = join(root, 'workspace')
@@ -218,72 +218,113 @@ function setup(t, { cfg = config(), brain = async () => '', hooks, buildTools, s
   return { hub, fake, calls }
 }
 
-test('同一会话连续重载两轮：工具、上下文、限制全部清理，并读取新主人状态和新表情', { timeout: 5000 }, async (t) => {
+test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收藏表情，普通成员不能改名单', { timeout: 180000 }, async t => {
   const data = mkdtempSync(join(root, 'host-'))
+  const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = data
   const gateway = await startMockOneBot({ selfId: BOT })
-  t.after(() => gateway.close())
-  const onebot = { wsUrl: gateway.wsUrl, httpUrl: gateway.httpUrl, wsToken: gateway.token, httpToken: gateway.token }
-  writeFileSync(join(data, 'config.json'), JSON.stringify(config({ bridge: { dshTools: true }, onebot })))
+  const groupId = '555'
+  const botId = 'adapter-onebot'
+  const groupChat = `group:${groupId}#qq/${botId}`
+  saveConfig({
+    enabled: true, setupDone: true,
+    owners: [{ platform: 'qq', botId, userId: OWNER, role: 5 }],
+    modules: { [botId]: { enabled: true }, sandbox: { enabled: false } },
+    ext: { [botId]: {
+      selfId: BOT, wsUrl: gateway.wsUrl, wsToken: gateway.token,
+      httpEnabled: true, httpUrl: gateway.httpUrl, httpToken: gateway.token,
+    } },
+    inboundAccess: { groups: [{ platform: 'qq', botId, id: groupId }] },
+    bridge: { dshTools: true },
+    stickers: { enabled: true, collect: true, fromGroups: true, collectWho: 'owner', autoChance: 0, caption: false },
+  })
   const fake = createFakeDsh({ brain: async ({ text, callTool }) => {
-    if (text.includes('collect')) await callTool('collect_sticker', { index: 1, name: '新表情' })
-    else {
-      await callTool('qq_set_nickname', { name: '大肥鱼' })
-      await callTool('qq_set_signature', { text: '新签名' })
-      await callTool('chat_whitelist', { action: 'add', kind: 'private', id: '30000003' })
-    }
-    return ''
+    const request = [...text.matchAll(/(放行|移除)联系人(\d+)/g)].at(-1)
+    assert.ok(request, '当前群消息应包含名单请求')
+    const result = await callTool('chat_whitelist', {
+      action: request[1] === '移除' ? 'remove' : 'add', kind: 'private', id: request[2],
+    })
+    if (result?.ok) await callTool('collect_sticker', { index: 1, name: '新表情' })
+    return result?.ok ? '名单已更新' : '无权修改'
   } })
-  t.after(() => fake.dispose())
+  t.after(async () => {
+    fake.dispose()
+    await gateway.close()
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+    cleanupDir(data)
+  })
+  let mid = 0
+  async function ask(userId, request, extra = []) {
+    const before = fake.turns.length
+    const sent = gateway.sent('send_group_msg').length
+    gateway.push({
+      message_type: 'group', sub_type: 'normal', group_id: Number(groupId),
+      message_id: ++mid, user_id: Number(userId),
+      sender: { user_id: Number(userId), nickname: userId === OWNER ? '主人' : '群友' },
+      message: [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: request } }, ...extra],
+    })
+    const expectedReply = userId === OWNER ? '名单已更新' : '无权修改'
+    await t.waitFor(() => assert.ok(gateway.sent('send_group_msg').slice(sent).some(call =>
+      String(call.params.group_id) === groupId && call.params.message.some(part => part.data.text?.trim() === expectedReply)
+    ), '网关应收到本轮名单操作的回复'), { timeout: 35000 })
+    assert.equal(fake.turns.length, before + 1)
+    return fake.turns[before]
+  }
+
   let originalAgent
   let previousTool
   for (let round = 0; round < 3; round++) {
     const api = apply(fake.ctx)
     await api.ready
-    await api.modules.use('adapter-onebot').ready
-    await api.hub.pushToSession(ownerChat, [{ type: 'text', text: '修改资料' }], OWNER)
-    const agent = fake.agents.get(api.hub.sessions()[CHAT].sessionId)
+    await t.waitFor(() => assert.equal(api.bots.get(botId, 'qq')?.status, 'online'), { timeout: 10000 })
+    const listed = id => api.getConfig().inboundAccess.privateUsers.some(row => row.platform === 'qq' && row.botId === botId && row.id === id)
+    const contact = '30000003'
+    const adding = round !== 1
+    assert.equal(listed(contact), !adding, '重载应保留上一轮的名单状态')
+    const turn = await ask(OWNER, `${adding ? '放行' : '移除'}联系人${contact}。`, [image(round + 1)])
+    for (const call of turn.toolCalls) assert.equal(call.result.ok, true, `${call.name}: ${call.result.message}`)
+    assert.deepEqual(turn.toolCalls.map(call => call.name), ['chat_whitelist', 'collect_sticker'])
+    assert.equal(listed(contact), adding, '主人工具必须写入当前实例的名单')
+    const agent = fake.agents.get(turn.sessionId)
     if (round === 0) {
       originalAgent = agent
       agent.ctx.tools.register({ name: 'external-tool' })
       agent.ctx.systemPrompt.context({ name: 'external-context', text: () => '' })
       agent.ctx.tools.restrict({ deny: ['external-restriction'] })
     }
-    assert.equal(agent, originalAgent, '重载应复用原来的 agent')
+    assert.equal(agent, originalAgent, '两次重载都应复用同一群会话')
     assert.ok(agent.contexts.has('aurabot-context'))
-    assert.ok(agent.denied.has('aurabot_qq_send'), '联动全局工具应在 QQ 会话中被屏蔽')
-    assert.notEqual(agent.tools.get('qq_set_nickname'), previousTool, '每次加载应绑定新工具')
-    previousTool = agent.tools.get('qq_set_nickname')
-    for (const call of fake.turns.at(-1).toolCalls) assert.equal(call.result.ok, true, `${call.name}: ${call.result.message}`)
-
-    // 从新中枢接收图片，再实际调用收表情工具，不能只检查暂存文件存在。
-    const turnCount = fake.turns.length
-    gateway.push(event('collect', [image(round + 1)]))
-    for (let i = 0; fake.turns.length === turnCount && i < 100; i++) await new Promise((r) => setTimeout(r, 10))
-    assert.ok(fake.turns.length > turnCount)
-    const collected = fake.turns.at(-1).toolCalls.find((c) => c.name === 'collect_sticker')
-    assert.equal(collected?.result.ok, true, collected?.result.message)
-    const library = JSON.parse(readFileSync(join(stickerHome(data, stickerBot('20000002')), 'index.json'), 'utf8'))
-    assert.equal(library.items.length, round + 1, '应收下本轮的新图片，而非旧缓存图片')
+    assert.ok(agent.denied.has('aurabot_qq_send'))
+    const currentTool = agent.tools.get('chat_whitelist')
+    assert.ok(currentTool)
+    assert.notEqual(currentTool, previousTool, '必须绑定本次加载的工具')
+    previousTool = currentTool
+    assert.ok(api.hub.stickerOf(groupChat, 1), '当前群应能读取刚收到的表情')
+    const library = (await fake.call(`/stickers?platform=qq&botId=${botId}&selfId=${BOT}`)).json()
+    assert.equal(library.total, round + 1, '每次重载都应收藏本轮的新图片')
     const now = Date.now
     try {
       Date.now = () => now() + 31 * 60_000
-      assert.equal(api.hub.stickerOf(CHAT, 1), null, '原有过期规则仍有效')
+      assert.equal(api.hub.stickerOf(groupChat, 1), null)
     } finally { Date.now = now }
 
-    await api.hub.pushToSession(ownerChat, [{ type: 'text', text: '非主人尝试修改' }], OTHER)
-    for (const call of fake.turns.at(-1).toolCalls) {
-      assert.equal(call.result.ok, false)
-      assert.match(call.result.message, /只有主人/)
-    }
+    const deniedContact = '40000004'
+    const guest = await ask(OTHER, `放行联系人${deniedContact}。`)
+    assert.equal(guest.sessionId, turn.sessionId)
+    assert.deepEqual(guest.toolCalls.map(call => call.name), ['chat_whitelist'])
+    assert.equal(guest.toolCalls[0].args.id, deniedContact)
+    assert.equal(guest.toolCalls[0].result.ok, false)
+    assert.ok(!agent.tools.has('chat_whitelist'), '切回普通成员时应撤下主人的工具')
+    assert.ok(!listed(deniedContact))
     fake.dispose()
-    assert.deepEqual([...agent.tools.keys()], ['external-tool'], '卸载后仅保留外部工具')
+    assert.deepEqual([...agent.tools.keys()], ['external-tool'])
     assert.deepEqual([...agent.contexts.keys()], ['external-context'])
     assert.deepEqual([...agent.denied], ['external-restriction'])
-    assert.equal(fake.ctx.globalTools.size, 0, '插件的全局联动工具也应撤销')
+    assert.equal(fake.ctx.globalTools.size, 0)
     assert.doesNotThrow(() => api.hub.dispose(), '重复卸载应安全')
   }
-  assert.equal(fake.logs.filter((line) => /already registered|dup aurabot_/.test(line)).length, 0)
+  assert.ok(!fake.logs.some(line => /already registered|dup aurabot_/.test(line)))
 })
 
 test('会话恢复等待中卸载，恢复结果不能重新挂载工具或启动轮次', { timeout: 5000 }, async (t) => {
