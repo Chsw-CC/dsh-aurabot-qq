@@ -495,7 +495,7 @@ function Group({ draft, setDraft, st }) {
       h('strong', null, label(editing)), h('div', { className: 'ab-spacer' }), h(Btn, { small: true, disabled: !profiles[editing], onClick: remove }, '恢复共用配置')),
     h(ChatSettingsForm, { draft: roomSettings(draft, editing), setDraft: update }))
   return h('div', { className: 'ab-grid ab-chat-settings' },
-    h(Seg, { value: section, onChange: setSection, options: [{ value: 'all', label: '所有群默认' }, { value: 'single', label: '单个会话' }] }),
+    h(Seg, { value: section, onChange: setSection, options: [{ value: 'all', label: '共用设置' }, { value: 'single', label: '单个会话' }] }),
     section === 'all' ? h(ChatSettingsForm, { draft, setDraft }) : h(Card, { title: '单独配置会话', desc: '选择平台并填写群号或频道 ID。可用 group:、channel: 或 private: 指定类型。未改动的配置跟随共用设置。' },
       h('form', { className: 'ab-binding-form', onSubmit: event => { event.preventDefault(); if (!key) return
         if (!Object.hasOwn(profiles, key)) setDraft({ ...draft, chatRooms: { ...profiles, [key]: {} } })
@@ -525,8 +525,10 @@ function ChatSettingsForm({ draft, setDraft }) {
     // 其余通用设置按用途分组。
 
     // 组行 ① 被叫到时怎么回：6 项流式排一行
-    h(Card, { title: '被叫到时怎么回', desc: '群模式为「允许 AI 聊天」时，被 @、引用回复或叫名字会触发回复，仍受总开关、暂停和次数限制。' },
+    h(Card, { title: '哪些消息会触发 AI 回复', desc: '只在允许聊天的会话生效。关闭戳一戳后，适配器仍可接收通知。' },
       h('div', { className: 'ab-grp-row' },
+        ...[['private', '私聊消息'], ['mention', '群里 @ 机器人'], ['quote', '群里引用机器人'], ['name', '群里叫机器人名字'], ['poke', '戳一戳机器人']].map(([key, label]) =>
+          h(Row, { key, label }, f.sw('chat.triggers.' + key, { on: draft.chat?.triggers?.[key] !== false, title: label }))),
         h(Row, { label: '@ 了别人时忽略名字唤醒', hint: '同时提到机器人名字并 @ 别人时，按普通群消息处理。' }, f.sw('group.ignoreAtOthers')),
         h(Row, { label: '每小时必回上限', hint: '一个群里一小时内因被 @、引用、叫名字而必回的次数最多这么多，超过就不回（主人说话不受限，也不计入）；小时一过自动恢复。0 = 不限' }, f.range('group.mustMaxPerHour', 0, 100, 5, (v) => (v === 0 ? '不限' : v + ' 次'))),
         h(Row, { label: '免打扰', hint: '开启时段内，群里只有主人的消息能触发回复。' },
@@ -542,16 +544,15 @@ function ChatSettingsForm({ draft, setDraft }) {
       )),
 
     // 组行 ② 一条消息怎么变成回复：3 个总开关排一行
-    h(Card, { title: '一条消息怎么变成回复', desc: '连发合并、合并转发、发送节奏与超时。' },
+    h(Card, { title: '一条消息怎么变成回复', desc: '本地小模型判断对方是否说完。群里只判断准备接话的发言者。' },
       h('div', { className: 'ab-grp-row' },
-        h(Row, { label: '连发合并', hint: '人常常一口气发好几句。打开后ta会等对方说完再一起回，而不是一句一回。' }, f.sw('merge.enabled')),
-        h(Row, { label: '每段都发', hint: '控制模型多个生成步骤的投递时机。最终回复中，每个 <message> 单独发送，内部用 <br/> 换行。' },
+        h(Row, { label: '多步骤回复', hint: '选择何时发送各生成步骤的正文。每个 <message> 仍是单独一条消息，<br/> 在消息内换行。显式标记的工具前回复会先发。' },
           f.select('chat.everyStep', [
-            { value: false, label: '只发最后一段' },
-            { value: 'auto', label: '自动（推荐）' },
-            { value: true, label: '每段都发' },
+            { value: false, label: '结束时一起发' },
+            { value: 'auto', label: '自动（工具步骤合并）' },
+            { value: true, label: '按步骤发送' },
           ])),
-        h(Row, { label: '近似去重阈值', hint: '分条时，若这一段和上一段字面重合超过这个比例，就按「同一件事说两遍」处理：后一段顶掉前一段，只发一条。0.45 是实测的中间线（真重复 0.49 / 真补充 0.03）；设 1 等于关掉' },
+        h(Row, { label: '相邻步骤去重阈值', hint: '按步骤发送时比较前后两步正文的字面相似度。达到阈值就保留后一步。默认 0.45，越高越少合并，设为 1 仅去掉完全重复的内容。' },
           f.num('chat.dupSimilarity', { min: 0, max: 1, step: 0.05 })),
       )),
 
@@ -577,13 +578,7 @@ function ChatSettingsForm({ draft, setDraft }) {
     ]),
 
     // 折叠 C：合并与发送明细（7 项）
-    more('合并与发送明细', [
-      h(Row, { key: 'w', label: '私聊基础停顿' }, f.range('merge.waitSec', 0.5, 10, 0.5, (v) => v + ' 秒')),
-      h(Row, { key: 'complete', label: '判断用户是否说完', hint: '结合整句话、末段和连续拆词的节奏判断是否继续等待。首次使用下载约 13 MB 模型和词表。' }, f.sw('merge.checkCompleteness')),
-      h(Row, { key: 'unfinished', label: '话没说完时等多久', hint: '从最后一条消息算起，收到补充会重新判断。整批仍受私聊或群聊的最长等待时间限制。' }, f.range('merge.incompleteWaitSec', 1, 60, 1, v => v + ' 秒')),
-      h(Row, { key: 'mx', label: '最多等多久', hint: '对方一直在发也最多等这么久' }, f.range('merge.maxSec', 2, 30, 1, (v) => v + ' 秒')),
-      h(Row, { key: 'gw', label: '群里停顿多久算一段', hint: '群里大家你一句我一句，多等一会儿把一段话攒齐再回；ta回上一段的时候，新消息也会先攒着' }, f.range('merge.groupWaitSec', 1, 20, 1, (v) => v + ' 秒')),
-      h(Row, { key: 'gm', label: '群里最多等多久' }, f.range('merge.groupMaxSec', 3, 60, 1, (v) => v + ' 秒')),
+    more('回复与发送明细', [
       h(Row, { key: 'sh', label: '新会话先补看聊天记录', hint: '新会话第一次回复前，先读取这个聊天的近期记录。默认开启。' }, f.sw('chat.seedHistory')),
       h(Row, { key: 'rt', label: '话写在思考里也捞出来', hint: '她偶尔把要说的话全写在思考里，正文是空的，这一轮就什么都发不出去。打开后从思考里找她自己定稿的那段，找不到就不发。默认关' }, f.sw('chat.rescueFromThinking')),
       h(Row, { key: 'tt', label: '一轮最多等多久（分钟）', hint: '模型或工具卡住时，超过这么多分钟就强制放开，后面的消息正常开新一轮；不然会一直哑着。填 0 不兜底。默认 30' }, f.num('chat.turnTimeoutMinutes', { min: 0, max: 180 })),

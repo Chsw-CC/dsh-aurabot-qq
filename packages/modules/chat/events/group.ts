@@ -1,4 +1,5 @@
 import { acceptsInbound } from '../../../../src/chat/inbound/filter/global-access.ts'
+import { roomSettings, chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { roomKey } from '../../../../src/core/bot/room.ts'
 
 export interface GroupEventDeps {
@@ -51,6 +52,8 @@ export function createGroupEvents (deps: GroupEventDeps) {
     }
     if (deps.isDisposed()) return
     if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return
+    const target = { platform: account().platform, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
+    if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke === false) return
     const poker = chat.userId
     if (!poker || poker === self) return
     deps.lastPoker.set(chat.chatId, poker)
@@ -63,7 +66,7 @@ export function createGroupEvents (deps: GroupEventDeps) {
     if (deps.isDisposed()) return
     deps.log.info(`${chat.chatId}：${nickname} 戳了戳她`)
     await deps.onMessage({
-      bot: account(), type: ev.type, channelId: ev.channelId, userId: poker, userName: nickname, messageId: '0',
+      trigger: 'poke', target, bot: account(), type: ev.type, channelId: ev.channelId, userId: poker, userName: nickname, messageId: '0',
       elements: [{ type: 'at', attrs: { id: self } }, { type: 'text', attrs: { content: ev.value ? ' [' + ev.value + '（这是戳一戳的动作）]' : ' [戳了戳你]' } }],
     })
   }

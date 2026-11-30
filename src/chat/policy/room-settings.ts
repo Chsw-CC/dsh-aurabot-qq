@@ -1,7 +1,7 @@
 import type { Target } from '../../types/core/target.ts'
 
 type Settings = Record<string, any>
-const sections = ['group', 'chat', 'merge', 'files', 'media'] as const
+const sections = ['group', 'chat', 'files', 'media'] as const
 
 export function chatSettingsKey(target: Pick<Target, 'platform' | 'type' | 'id'>) {
   return JSON.stringify([target.platform, target.type, target.id])
@@ -30,6 +30,9 @@ export function normalizeRoomSettings(value: unknown) {
       return Array.isArray(scope) && scope.length === 3 && ['group', 'private', 'channel'].includes(scope[1]) &&
         [scope[0], scope[2]].every(id => typeof id === 'string' && id.trim()) && JSON.stringify(scope) === key
     } catch { return false }
+  }).flatMap(([key, patch]) => {
+    const { merge: retired, ...settings } = patch
+    return Object.keys(settings).length ? [[key, settings]] : []
   }))
 }
 

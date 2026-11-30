@@ -134,3 +134,23 @@ test('单独 @ 仍唤醒，正文不伪称有图片；真实图片按原样呈�
   await s.hub.onMessage({ ...event('（没有文字）', H, [at]), message_id: 3 }); await settle()
   assert.match(s.fake.turns[2].userText, /^\[1\].*@了你：（没有文字）(?: \{"messageId":"\d+"\})?$/m)
 })
+
+test('会话触发来源独立，关掉群戳一戳后仍收到 @，其他群可单独放行戳一戳', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const s = setup(t, { patch: {
+    group: { interjectChance: 0 },
+    chat: { triggers: { private: false, name: false, mention: true, poke: false } },
+    chatRooms: { [JSON.stringify(['qq','group',H])]: { chat: { triggers: { poke: true } } } },
+    inboundAccess: { limitGroups:true, limitPrivate:true, groups:[G,H].map(id => ({platform:'qq',id})), privateUsers:[{platform:'qq',id:OWNER}], blockedUsers:[] },
+  } })
+  const poke = group_id => s.hub.onPoke({ group_id, user_id:OWNER, target_id:BOT })
+  const finish = async () => { t.mock.timers.tick(2500); await settle() }
+  await s.hub.onMessage(event('请回复', ''))
+  await poke(G); await finish()
+  assert.equal(s.fake.turns.length, 0)
+  await s.hub.onMessage(event('请回复', G, [at])); await finish()
+  assert.equal(s.fake.turns.length, 1)
+  await poke(H); await finish()
+  assert.equal(s.fake.turns.length, 2)
+  assert.match(s.fake.turns[1].userText, /戳了戳你/)
+})

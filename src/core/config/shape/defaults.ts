@@ -78,7 +78,6 @@ export const DEFAULTS = {
   chatRooms: {} as Record<string, Record<string, unknown>>,
   chatEfforts: {}, // QQ 聊天单独选择的思考档位
   chatModels: { pendingBots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, bots: {} as Record<string, { provider: string; model: string; reasoningEffort?: string }>, privateDefault: { provider: '', model: '', reasoningEffort: '' }, groupDefault: { provider: '', model: '', reasoningEffort: '' }, privates: {}, groups: {} },
-  merge: { enabled: true, checkCompleteness: true, waitSec: 2.5, incompleteWaitSec: 10, maxSec: 30, groupWaitSec: 5, groupMaxSec: 15 }, // 连发合并：对方停顿 waitSec 秒再一起回，最多等 maxSec 秒；群里等得久一点，把一段话攒齐
   imageGen: {
     enabled: false,
     provider: 'openai', // openai / custom / minimax；codex = 实验性订阅接法（需单独登录）
@@ -219,8 +218,7 @@ export const DEFAULTS = {
   // 「对她说的」（群成员互相表白也会让她心情上涨），关掉会明显不准。base：心情基线（0~100 里算「平常」的值）。
   mood: { enabled: true, halfLifeHours: 3, judge: true, base: 60, emotions: defaultEmotions() },
   // seedHistory：新会话第一次说话时先补最近几条历史（默认开）
-  // everyStep：一轮里她分几段说就发几条（默认关 = 只发最后一段）。私聊多是闲聊，连着说的几句可能是不同话题，
-  //   只发最后一段会让人以为她只回了一个话题；干活时前面多是工具调用前后的过程话，开着会显得啰嗦
+  // everyStep 决定各生成步骤的正文分步投递还是轮末一起投递。
   // rescueFromThinking：整轮一段正文都没写时，从思考里捞出她自己定稿的那段（默认关，捞不到就不发）
   // turnTimeoutMinutes：一轮跑超过这么多分钟就强制放开（模型/工具卡死时 turn/end 永远不来，
   // 私聊新消息会被一直当成 steer 塞进那一轮，看上去就是「不理人」）。填 0 关掉兜底。
@@ -232,7 +230,7 @@ export const DEFAULTS = {
   //   enabled：正则剥离，默认开——纯字符串处理，零延迟零成本，必须默认生效；
   //   modelFallback：正则剥完仍像有标签残渣时，再问一次模型兜底改写（要花 token 与延迟，默认关）；
   //   modelMaxChars / modelTimeoutMs：兜底的文本长度上限与单次超时；超时或失败一律退回正则结果。
-  chat: { seedHistory: true, seedHistoryCount: 20, everyStep: false, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
+  chat: { triggers: { private: true, mention: true, quote: true, name: true, poke: true }, seedHistory: true, seedHistoryCount: 20, everyStep: false, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
   // 原话档案独立于摘要记忆；默认关闭，由使用者明确开启并管理保留期限。
   conversationContext: { enabled: false },
   memory: {

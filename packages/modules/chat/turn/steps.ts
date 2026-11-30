@@ -3,13 +3,8 @@
 type AdoptInterimOptions = Partial<Record<'turn' | 'step', any>>/**
  * 一轮里的多段正文。
  *
- * 上游现在的做法是「一轮只发最后一段」：模型一次回答被拆成多个 step 时（调了工具、或者人插话进来），
- * 前面的正文被后一段覆盖，永远发不出去。这在干活时是对的——前面多半是工具调用前后的过程话；
- * 但私聊里大多数时间是闲聊，连着说的几句可能各说各的，只发最后一段会让人以为「她只回了一个话题」。
- *
- * 这里两个补法，都默认关，由 chat.everyStep / chat.rescueFromThinking 控制：
- *   - takeInterim：每收到一段正文，就把「上一段」先发出去，最后一段照旧交给 turn/end。
- *     发的是上一段而不是当前段，是为了在不知道后面还有没有话的时候，不把最后一句提前发掉。
+ * chat.everyStep 控制中间步骤的正文何时投递。分步发送时先保留当前步骤，
+ * 下一步到来后发送前一步；合并模式则把不同正文保留到轮末。
  *   - rescueFromThinking：整轮一段正文都没有时，从思考里捞出她自己写定的那段。
  */
 
@@ -67,7 +62,7 @@ export function rescueFromThinking(thinking) {
 /**
  * chat.everyStep 的取值判定：
  *   true    每段都发
- *   false   只发最后一段
+ *   false   汇总到轮末发送
  *   'auto'  这一轮出现过工具调用就并成一条，纯对话轮才分条
  * 判据只看结构（本轮有没有 tool-call 块），不猜语义，所以不会因为措辞变化抖。
  */

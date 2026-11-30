@@ -4,17 +4,16 @@ import type { SettingsField } from '../../../../src/core/config/shape/schema.ts'
 
 type Field = Pick<SettingsField, 'type' | 'min' | 'max' | 'options' | 'step' | 'item' | 'fields'> & { path: string[]; label: string; current?: unknown }
 const core: Array<[string, string, number?, number?]> = [
-  ['merge.enabled','聊天 · 合并连发'], ['merge.checkCompleteness','聊天 · 判断用户是否说完'],
-  ['merge.waitSec','聊天 · 私聊基础停顿（秒）',0.5,10], ['merge.maxSec','聊天 · 私聊最多等多久（秒）',2,30],
-  ['merge.incompleteWaitSec','聊天 · 话没说完时等待（秒）',1,60], ['merge.groupWaitSec','聊天 · 群聊停顿（秒）',1,20],
-  ['merge.groupMaxSec','聊天 · 群聊最长等待（秒）',3,60], ['chat.seedHistory','聊天 · 新会话补看聊天记录'],
+  ['chat.triggers.private','聊天 · 私聊消息'], ['chat.triggers.mention','聊天 · 群里 @ 机器人'],
+  ['chat.triggers.quote','聊天 · 群里引用机器人'], ['chat.triggers.name','聊天 · 群里叫名字'],
+  ['chat.triggers.poke','聊天 · 戳一戳'], ['chat.seedHistory','聊天 · 新会话补看聊天记录'],
   ['chat.turnTimeoutMinutes','聊天 · 一轮最多等多久（分钟）',0,180],
   ['stickers.autoChance','表情包 · 自动配表情概率（0 到 1）',0,1], ['stickers.faces','表情包 · 平台小黄脸'],
   ['stickers.collect','表情包 · 收藏表情'], ['voice.autoChance','语音 · 短回复转语音概率（0 到 1）',0,1],
   ['imageGen.fallbackEnabled','生图 · 失败后自动切换'], ['notice.enabled','全局 · 待办通知'],
   ['notice.windowSec','全局 · 通知合并等待（秒）',0,300],
 ]
-const sections = {group:'聊天',chat:'聊天',merge:'聊天',stickers:'表情包',voice:'语音',video:'视频',song:'翻唱',imageGen:'生图',mood:'心情',memory:'记忆',notice:'待办通知',local:'自定义服务',browser:'浏览器',speakUp:'主动私聊'}
+const sections = {group:'聊天',chat:'聊天',stickers:'表情包',voice:'语音',video:'视频',song:'翻唱',imageGen:'生图',mood:'心情',memory:'记忆',notice:'待办通知',local:'自定义服务',browser:'浏览器',speakUp:'主动私聊'}
 const forbidden = new Set(['__proto__','constructor','prototype'])
 function editable(field) {
   if (!field || field.hidden || field.deprecated || sensitive.test((field.key || '') + ' ' + (field.label || ''))) return false

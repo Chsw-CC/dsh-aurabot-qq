@@ -302,9 +302,11 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.memory.consolidateTimes = [...new Set((Array.isArray(c.memory.consolidateTimes) ? c.memory.consolidateTimes : String(c.memory.consolidateTimes || '').split(/[\s,，]+/)).map((t) => hhmm(t, '')).filter(Boolean).map((t) => t.padStart(5, '0')))].sort().slice(0, 4)
   if (!c.memory.consolidateTimes.length) c.memory.consolidateTimes = ['04:00', '16:00']
   if (!isObj(c.chat)) c.chat = structuredClone(DEFAULTS.chat)
+  c.chat.triggers = { ...DEFAULTS.chat.triggers, ...c.chat.triggers }
+  for (const key of Object.keys(DEFAULTS.chat.triggers)) c.chat.triggers[key] = bool(c.chat.triggers[key], true)
   c.chat.seedHistory = bool(c.chat.seedHistory, true)
   c.chat.seedHistoryCount = num(c.chat.seedHistoryCount, 20, 1, BIG)
-  // 'auto' = 按本轮有无工具调用来决定（纯对话轮分条发、带工具的轮只发最后一段）
+  // 'auto' = 按本轮有无工具调用来决定（纯对话轮分条发、带工具的轮合并正文）
   c.chat.everyStep = c.chat.everyStep === 'auto' ? 'auto' : bool(c.chat.everyStep, false)
   // 近似去重阈值：面板给的是 0–1，配置被手改出界（负数 / >1）时会让「相似度 ≥ 阈值」恒真或恒假，这里收一下。
   const dupRaw = c.chat.dupSimilarity as unknown
@@ -432,13 +434,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   g.ignoreAtOthers = bool(g.ignoreAtOthers, DEFAULT_GROUP_POLICY.ignoreAtOthers)
   // 看白名单里别的群：off 关 / private 主人和私聊里的群成员（默认）/ group 群里的成员也行
   g.crossRead = ['off', 'group'].includes(g.crossRead) ? g.crossRead : 'private'
-  c.merge.enabled = bool(c.merge.enabled, true)
-  c.merge.checkCompleteness = bool(c.merge.checkCompleteness, true)
-  c.merge.incompleteWaitSec = num(c.merge.incompleteWaitSec, 10, 1, 60)
-  c.merge.waitSec = num(c.merge.waitSec, 2.5, 0, BIG)
-  c.merge.maxSec = Math.max(c.merge.waitSec, num(c.merge.maxSec, 30, 0, BIG))
-  c.merge.groupWaitSec = num(c.merge.groupWaitSec, 5, 0, BIG)
-  c.merge.groupMaxSec = Math.max(c.merge.groupWaitSec, num(c.merge.groupMaxSec, 15, 0, BIG))
+  delete (c as RawConfig).merge
   delete (c as RawConfig).forward
   // 旧版用户黑名单始终生效；升级时保留明确配置过的拦截。
   if (isObj(raw?.inboundAccess) && !Object.hasOwn(raw.inboundAccess, 'blacklistEnabled') &&

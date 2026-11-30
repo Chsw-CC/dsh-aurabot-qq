@@ -73,7 +73,7 @@ export function SettingsAssistant({ st, toast, refresh }) {
         h(Btn,{small:true,disabled:busy,onClick:apply},'应用这些修改')),
       connection && h(ConnectGuide,{key:connection.id,initialId:connection.id,initialPlatform:connection.platform,initialSettings:connection.initialSettings,assisted:true,autoCreate:connection.autoCreate,adapters:connection.adapters,st,toast,onDone:async()=>{setConnection(null);await refresh()}}),
       h('form',{className:'ab-grid',onSubmit:e=>{e.preventDefault();ask(e.nativeEvent.submitter?.value==='execute')}},
-        h('input',{className:'ab-input',value:input,maxLength:2000,'aria-label':'向配置助手提问',placeholder:'例如：把私聊基础停顿改为 4 秒',onChange:e=>setInput(e.target.value)}),
+        h('input',{className:'ab-input',value:input,maxLength:2000,'aria-label':'向配置助手提问',placeholder:'例如：关闭戳一戳触发的 AI 回复',onChange:e=>setInput(e.target.value)}),
         h('details',null,h('summary',null,'本地连接参数（可选）'),
           h('label',null,'每行填写“字段名=值”，例如 endpoint 或 token。只提交给本机适配器。',
             h('textarea',{className:'ab-input',rows:3,autoComplete:'off',spellCheck:false,value:parameters,onChange:e=>setParameters(e.target.value)}))),
