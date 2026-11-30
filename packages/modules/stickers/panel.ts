@@ -55,6 +55,6 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
 
 
     if (buf.length > PANEL_UPLOAD_MAX_BYTES) return { ok: false, message: `图片太大：${formatBytes(buf.length)}，面板上传最多 ${formatBytes(PANEL_UPLOAD_MAX_BYTES)}` }
-    return select(req).addFromBuffer(buf, { name: b.name || '', tags: b.tags || [], from: 'panel' })
+    return select(req).addFromBuffer(buf, { name: b.name || '', tags: b.tags || [], from: 'panel', upload: b.syncFavorites !== false })
   })
 }

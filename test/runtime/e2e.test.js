@@ -47,8 +47,6 @@ async function brain({ preset, text, images, callTool }) {
   if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
   if (text.includes('排队权限测试1')) { await sleep(1200); return '第一轮好了' }
   if (/【(私聊|群聊)/.test(text) && text.includes('戳了戳你')) return '干嘛戳我<poke>'
-  if (/【私聊/.test(text) && text.includes('表情改名测试')) { const m = text.match(/把「(.+?)」/); const r = await callTool('edit_sticker', { sticker: m[1], new_name: '改过的名字', tags: ['开心'] }); return r.message }
-  if (/【私聊/.test(text) && text.includes('表情删除测试')) { const r = await callTool('edit_sticker', { sticker: '改过的名字', delete: true }); return r.message }
   if (/【私聊/.test(text) && text.includes('翻聊天记录')) { const r = await callTool('chat_history', { count: 5 }); return r.message.split('\n')[0] }
   if (text.includes('收画作表情测试')) { const r = await callTool('collect_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
   if (text.includes('存画作表情测试')) { const r = await callTool('save_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
@@ -1056,23 +1054,19 @@ test('每日整理：往日的临时流水整理后清空，今天的保留', as
   assert.equal(store.days().includes(key), true, '今天的流水保留')
 })
 
-test('表情包她自己整理：改名、改标签（同步到 QQ 收藏备注）、删掉', async () => {
-  const up = (await fake.call('/sticker/upload', { data: fakePng(200, 200, 9).toString('base64'), name: '测试猫猫' })).json()
-  assert.equal(up.ok, true)
-  const target = (await fake.call('/stickers')).json().items.find((i) => i.name === '测试猫猫')
+test('表情包只在控制台修改名称、标签和删除', async () => {
+  const query = '?platform=qq&botId=adapter-qq-onebot-v11&selfId=' + BOT
+  const up = (await fake.call('/sticker/upload'+query, { data: fakePng(200,200,9).toString('base64'), name:'测试猫猫' })).json()
+  assert.equal(up.ok,true)
+  const items = async () => (await fake.call('/stickers'+query)).json().items
+  const target = (await items()).find(item => item.name === '测试猫猫')
   assert.ok(target)
-  const mods = mock.sent('modify_custom_face').length
-  mock.push(priv(OWNER, text(`表情改名测试 把「${target.name}」改个名`)))
-  await until(() => fake.turns.at(-1)?.userText.includes('表情改名测试') && fake.turns.at(-1).toolCalls.length)
-  assert.match(fake.turns.at(-1).toolCalls[0].result.message, /改好了/)
-  const after = (await fake.call('/stickers')).json().items.find((i) => i.md5 === target.md5)
-  assert.equal(after.name, '改过的名字')
-  assert.deepEqual(after.tags, ['开心'])
-  if (target.emojiId) await until(() => mock.sent('modify_custom_face').length > mods)
-  mock.push(priv(OWNER, text('表情删除测试')))
-  await until(() => fake.turns.at(-1)?.userText.includes('表情删除测试') && fake.turns.at(-1).toolCalls.length)
-  assert.match(fake.turns.at(-1).toolCalls[0].result.message, /删掉了/)
-  assert.equal((await fake.call('/stickers')).json().items.some((i) => i.md5 === target.md5), false)
+  assert.equal((await fake.call('/sticker/rename'+query,{md5:target.md5,name:'改过的名字',tags:['开心']})).json().ok,true)
+  const renamed = (await items()).find(item => item.md5 === target.md5)
+  assert.equal(renamed.name,'改过的名字')
+  assert.deepEqual(renamed.tags,['开心'])
+  assert.equal((await fake.call('/sticker/delete'+query,{md5:target.md5,remote:false})).json().ok,true)
+  assert.ok(!(await items()).some(item => item.md5 === target.md5))
 })
 
 test('翻聊天记录：读当前聊天更早的消息', async () => {

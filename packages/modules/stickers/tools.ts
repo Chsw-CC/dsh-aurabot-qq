@@ -49,31 +49,6 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
           return { ok: true, count: items.length, message: hit.length ? hit.map((i) => `${i.name || '未命名'}${i.tags?.length ? '（' + i.tags.join('/') + '）' : ''}`).join('、') : '没有符合的表情', items: hit.map((i) => ({ name: i.name, tags: i.tags })) }
         },
       }),
-      defineTool({
-        name: 'edit_sticker',
-        description: '整理表情库：给一张表情改名字、改标签，或者删掉。名字不贴切、别人建议改名、标签不对的时候用；不喜欢、重复、发不出去的表情可以删。sticker 写现在的名字或标签（模糊匹配）。',
-        properties: {
-          sticker: str('要改的那张表情现在的名字或标签'),
-          new_name: str('新名字（12 字以内，不改就不填）'),
-          tags: { type: 'array', items: { type: 'string' }, description: '新标签（情绪 / 用途，比如 开心、委屈、嘲讽；不改就不填）' },
-          delete: { type: 'boolean', description: 'true = 删掉这张表情' },
-        },
-        required: ['sticker'],
-        execute: async ({ sticker, new_name, tags, delete: del }) => {
-          const item = store.match(String(sticker || ''))
-          if (!item) return { ok: false, message: '表情库里没找到这张' }
-          const label = item.name || item.md5.slice(0, 8)
-          if (del) {
-
-            if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '删表情要主人发话' }
-            const r = await store.remove(item.md5)
-            return r.ok ? { ok: true, message: `删掉了「${label}」` } : { ok: false, message: r.reason || '没删成' }
-          }
-          if (!new_name && !(Array.isArray(tags) && tags.length)) return { ok: false, message: '要说改成什么' }
-          const r = store.rename(item.md5, new_name ? String(new_name).trim().slice(0, 12) : undefined, Array.isArray(tags) && tags.length ? tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 5) : undefined)
-          return r.ok ? { ok: true, message: `改好了：「${label}」→「${r.item.name}」${r.item.tags?.length ? '（' + r.item.tags.join('/') + '）' : ''}` } : { ok: false, message: '没改成' }
-        },
-      }),
     ]
 
 

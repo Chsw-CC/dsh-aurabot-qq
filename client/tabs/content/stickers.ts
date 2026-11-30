@@ -98,7 +98,7 @@ function AccountLibrary({ st, toast }) {
     label: row.platform + ' · ' + accountName(row, accounts) }))
   const scope = options.some(o => o.value === selected) ? selected : !selected && options.length === 1 ? options[0].value : ''
   return h(Card, { title: '账号表情库' },
-    options.length ? h('label', { className: 'ab-flex' }, '机器人账号', h(Select, {
+    options.length ? h('div', { className: 'ab-flex' }, h('span', null, '机器人账号'), h(Select, {
       ariaLabel: '表情库所属机器人', value: scope, placeholder: '请选择机器人', options, onChange: setSelected,
     })) : h('p', { className: 'ab-muted' }, '接入机器人后即可管理它的表情。'),
     scope && h(Library, { key: scope, scope, toast }))
