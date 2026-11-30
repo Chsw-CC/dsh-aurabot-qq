@@ -41,15 +41,14 @@ export interface CommandEnv {
 
 export interface BuiltinCommand {
   name: string
-  aliases: string[]
   description: string
 }
 
 export const BUILTIN: BuiltinCommand[] = [
-  { name: 'help', aliases: ['帮助', '命令', 'h'], description: '看这份命令列表' },
-  { name: 'inspect', aliases: [], description: '查看当前消息、频道、群组及账号标识' },
-  { name: 'state', aliases: ['状态'], description: '看她现在的状态' },
-  { name: 'mood', aliases: ['心情'], description: '看她现在的心情' },
+  { name: 'help', description: '看这份命令列表' },
+  { name: 'inspect', description: '查看当前消息、频道、群组及账号标识' },
+  { name: 'state', description: '看她现在的状态' },
+  { name: 'mood', description: '看她现在的心情' },
 ]
 
 

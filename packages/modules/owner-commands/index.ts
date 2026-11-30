@@ -24,6 +24,17 @@ function chatOf(session: SessionLike): ChatRef {
   }
 }
 
+const controls = [
+  ['set_chat_activity','根据管理员当前要求调整此聊天的发言。silent 暂停，active 恢复，quiet 仅被叫时回复，chatty 增加插话，normal 恢复默认群策略。',
+    {mode:{type:'string',enum:['silent','active','quiet','chatty','normal']},minutes:{type:'integer',minimum:0,maximum:10080}}, ['mode'],
+    args => [args.mode, String(args.minutes || 0)]],
+  ['set_chat_effort','查询或切换当前聊天的模型思考档位。',{effort:{type:'string'}},[],args => ['effort',args.effort || '']],
+  ['manage_proactive_contacts','管理主动私聊名单，新增账号必须已在私聊白名单内。',{action:{type:'string',enum:['list','add','del']},user_id:{type:'string'}},['action'],
+    args => ['speak',args.action === 'list' ? '' : args.action + ' ' + (args.user_id || '')]],
+  ['reset_current_chat','仅在管理员明确要求重新开始当前聊天时归档当前会话。',{},[],() => ['reset','']],
+  ['remember_for_owner','按管理员明确要求保存关于本人的记忆。',{text:{type:'string'}},['text'],args => ['remember',args.text]],
+] as const
+
 export function apply(ctx) {
   const mutes = createMutes()
   ctx.provide('mutes', mutes)
@@ -36,7 +47,7 @@ export function apply(ctx) {
   })
   for (const item of BUILTIN) {
     if (ctx.config[item.name] !== true) continue
-    ctx.command(item.name).alias(...item.aliases).description(item.description).authority(4).action(async ({session}) => {
+    ctx.command(item.name).description(item.description).authority(4).action(async ({session}) => {
       if (!(session.authority >= 4)) return
       const reply = await runBuiltin(item.name, '', chatOf(session), environment(session.bot, () => session.authority >= 4, () => ctx.commands(session)))
       if (reply) await session.send(reply)
@@ -49,16 +60,6 @@ export function apply(ctx) {
     if (!bot) return []
     const ref: ChatRef = {...chat, userId:chat.userId || actors?.()[0], platform:target.platform, botId:target.botId,
       groupId:target.type === 'group' ? target.id : ''}
-    const controls = [
-      ['set_chat_activity','根据管理员当前要求调整此聊天的发言。silent 暂停，active 恢复，quiet 仅被叫时回复，chatty 增加插话，normal 恢复默认群策略。',
-        {mode:{type:'string',enum:['silent','active','quiet','chatty','normal']},minutes:{type:'integer',minimum:0,maximum:10080}}, ['mode'],
-        args => [args.mode, String(args.minutes || 0)]],
-      ['set_chat_effort','查询或切换当前聊天的模型思考档位。',{effort:{type:'string'}},[],args => ['effort',args.effort || '']],
-      ['manage_proactive_contacts','管理主动私聊名单，新增账号必须已在私聊白名单内。',{action:{type:'string',enum:['list','add','del']},user_id:{type:'string'}},['action'],
-        args => ['speak',args.action === 'list' ? '' : args.action + ' ' + (args.user_id || '')]],
-      ['reset_current_chat','仅在管理员明确要求重新开始当前聊天时归档当前会话。',{},[],() => ['reset','']],
-      ['remember_for_owner','按管理员明确要求保存关于本人的记忆。',{text:{type:'string'}},['text'],args => ['remember',args.text]],
-    ] as const
     return controls.map(([name,description,properties,required,action]) => ctx.defineTool({name,description,properties,required,
       execute: async args => {
         if (!permitted()) return {ok:false,message:'当前发言人需要管理员权限。'}
@@ -68,5 +69,5 @@ export function apply(ctx) {
         const [op,arg] = action(args)
         return {message:await runBuiltin(op,arg,{...ref, userId:senders[0]},environment(bot,permitted))}
       }}))
-  })
+  }, controls.map(([name]) => name))
 }
