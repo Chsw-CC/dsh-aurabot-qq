@@ -330,6 +330,7 @@ function AurabotPage() {
     if (target) document.getElementById(target)?.focus()
   }, [tab])
   const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
+  const pageTransition = useRef(null)
   const go = async (id, focusId = '', fromHistory = false) => {
     if (id === tab) return true
     if (navigating.current) return false
@@ -351,7 +352,18 @@ function AurabotPage() {
       history.pushState({ ...history.state, aurabotRoute: { index: ++routeIndex.current, from: tab } }, '', url)
     }
     if(document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
-      document.startViewTransition(async()=>{setTab(id);await new Promise<void>(done=>setTimeout(done,0))})
+      const content = document.getElementById('aurabot-content')
+      content?.setAttribute('data-route-transition','')
+      const transition = document.startViewTransition(async () => {
+        setTab(id)
+        await new Promise<void>(done => setTimeout(done,0))
+      })
+      pageTransition.current = transition
+      void transition.finished.finally(() => {
+        if (pageTransition.current !== transition) return
+        content?.removeAttribute('data-route-transition')
+        pageTransition.current = null
+      })
     }else setTab(id)
     try { localStorage.setItem('aurabot.tab', id) } catch {}
     return true
@@ -676,7 +688,7 @@ function AurabotPage() {
     return { ...t, navLabel: alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label) }
   })
   const selected = navTabs.find(t => t.id === curTab.id) || curTab
-  const group = navGroupOf(selected)
+  const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
