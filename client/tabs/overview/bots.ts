@@ -34,7 +34,7 @@ const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
 const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' }[id] || id)
 
-export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', initialSettings = {}, assisted = false, onDone, onBusy = (_busy: boolean) => {}, toast }) {
+export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', initialSettings = {}, assisted = false, autoCreate = false, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
   const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 3 : 0)
@@ -91,6 +91,14 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', in
       toast(st.config.enabled ? '机器人与人格已保存，正在连接' : '已保存，开启机器人总开关后连接', 'ok')
     } finally { pending.current = false; setBusy(false); onBusy(false) }
   }
+  const submitted = useRef(false)
+  useEffect(() => {
+    // A single explicit Execute in the assistant can finish setup. Missing
+    // fields stay in the regular guide for review and manual submission.
+    if (!autoCreate || submitted.current || step !== 3 || !valid.every(Boolean)) return
+    submitted.current = true
+    void advance()
+  }, [])
   const option = (id, title, selected, choose) => h('label', { key: id, className: 'ab-guide-option' },
     h('input', { type: 'radio', name: 'ab-guide-' + step, value: id, checked: selected === id, onChange: () => choose(id) }), title)
   return h('div', { className: 'ab-connect ab-guide' },
