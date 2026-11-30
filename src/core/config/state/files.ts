@@ -31,7 +31,7 @@ function migrateLocalPath(_key: string, value: unknown) {
   const path = relative(storageRoot(), value)
   if (isAbsolute(path)) return value
   const rel = path.split(sep)
-  if (rel[0] === 'data' && rel[1] === 'plugins' && rel[2] && !rel[2].startsWith('@'))
+  if (rel[0] === 'data' && rel[1] === 'plugins' && rel[2])
     return join(storageRoot(), layoutPath(['modules-data', ...rel.slice(2)].join('/')))
   if (
     !rel[0] ||

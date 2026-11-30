@@ -73,6 +73,11 @@ test('迁移编码文件名，同名插件和同插件的两个实例独立落�
     const settings={instances:[{id:'first',config:{n:1}},{id:'second',config:{n:2}}]}
     writeFileSync(join(root,'config/plugin-'+encodeURIComponent(id)+'.json'),JSON.stringify({id,settings,sections:{}}))
   }
+  const legacyData=join(root,'data/plugins/@shangxueink/commands')
+  mkdirSync(legacyData,{recursive:true})
+  writeFileSync(join(legacyData,'state.json'),'{}')
+  prepareStorage()
+  assert.equal(readFileSync(join(root,'data/plugins/@aurabot-plugin/commands/state.json'),'utf8'),'{}')
   const cfg=readSettings()
   const index=join(root,'mappings/plugin-instances.json')
   const entries=JSON.parse(readFileSync(index))

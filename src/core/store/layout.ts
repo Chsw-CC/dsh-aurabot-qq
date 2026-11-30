@@ -39,7 +39,10 @@ const paths: Record<string, string> = {
 export function layoutPath(logical: string) {
   const [name, ...tail] = logical.split('/')
   if (!name) return 'data/framework'
-  if (name === 'modules-data' && tail.length && !tail[0].startsWith('@')) {
+  if (name === 'modules-data' && tail[0]?.startsWith('@')) {
+    return ['data/plugins', publisherScope(tail[0].slice(1)), ...tail.slice(1)].join('/')
+  }
+  if (name === 'modules-data' && tail.length) {
     const owner = tail[0]
     const installed = join(storageRoot(), 'data/modules', owner)
     const scope =
@@ -103,9 +106,11 @@ function migratePluginData(root: string) {
         owners.add(entry.name)
     }
   for (const item of readdirSync(plugins, { withFileTypes: true })) {
-    if (!item.isDirectory() || !/^[a-z0-9]/i.test(item.name)) continue
+    if (!item.isDirectory()) continue
+    const owner = item.name.replace(/^@/, '')
+    if (!/^[a-z0-9]/i.test(owner) || item.name === publisherScope(owner)) continue
     const source = join(plugins, item.name)
-    if (!owners.has(item.name)) {
+    if (!owners.has(owner) && !item.name.startsWith('@')) {
       move(source, item.name)
       continue
     }
