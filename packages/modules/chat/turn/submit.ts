@@ -1,6 +1,6 @@
 import { sessionKey, SOURCE_KIND } from '../context/context.ts'
 import { requestIdentity } from '../context/identity.ts'
-import { flatHistory } from '../history.ts'
+import { flatHistory, historyBeforeTurn } from '../history.ts'
 import { clockLabel } from '../../../../src/chat/reply/index.ts'
 import { type PushToSessionOptions } from './options.ts'
 import { packEvidence } from '../recall.ts'
@@ -55,7 +55,7 @@ export function createTurnSubmission({
 
   const historySeeded = new Set()
 
-  async function seedHistoryOnce(sessionId, chat, content) {
+  async function seedHistoryOnce(sessionId, chat, content, currentIds: Set<string>) {
     const key = sessionKey(sessionId)
     if (historySeeded.has(key)) return content
     historySeeded.add(key)
@@ -68,8 +68,9 @@ export function createTurnSubmission({
       if (!tgt) return content
       const bot = botOf()
       if (!bot) return content
-      const list = await bot.getMessageList(tgt.id, { address: tgt.kind === 'private' ? 'user' : 'channel', channelType: tgt.kind, limit: count })
-      const lines = flatHistory(filterHistory(chat.chatId, list), bot.selfId, {
+      const list = await bot.getMessageList(tgt.id, { address: tgt.kind === 'private' ? 'user' : 'channel', channelType: tgt.kind, limit: Math.min(100, count + currentIds.size) })
+      const previous = historyBeforeTurn(list, currentIds)
+      const lines = flatHistory(filterHistory(chat.chatId, previous), bot.selfId, { channelType: tgt.kind,
         clockLabel,
       }).slice(-count)
       if (!lines.length) return content
@@ -198,7 +199,7 @@ export function createTurnSubmission({
       content = [...content, { type: 'text', text: requestSource.note }]
     if (getConfig().ext?.chat?.timeContext !== false) content.push({ type: 'text', text: currentTimeLine() })
     content = cleanContent(content)
-    content = await seedHistoryOnce(sessionId, chat, content)
+    content = await seedHistoryOnce(sessionId, chat, content, new Set(opts.quoteIds || []))
     const admitted = await admit(agent, content)
     for (const block of admitted.filter((c) => c.type === 'text')) {
       for (const r of memoryPromptRanges(block.text, { toEndOfText: true }))

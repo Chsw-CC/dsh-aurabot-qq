@@ -156,7 +156,7 @@ export function apply(ctx, config) {
       if (!info || !info.chat || info.chat.kind === 'system' || !Array.isArray(content)) return content
       const memory = memoryOf(info.sessionId)
       const hits = memory.shouldAutoRecall(info.queryText || '') ? await memory.vectorHits(info.queryText || '', { respectForget: true }) : []
-      const hint = await memory.recallHintAsync(info.chat, info.queryText || '', info.prevText || '', info.sessionId, info.speakers || [], hits)
+      const hint = await memory.recallHintAsync(info.chat, info.queryText || '', info.prevText || '', info.sessionId, info.speakers || [], hits, true, info.quoteIds || [])
       return hint ? [{ type: 'text', text: hint }, ...content] : content
     } catch (error) { return content }
   })

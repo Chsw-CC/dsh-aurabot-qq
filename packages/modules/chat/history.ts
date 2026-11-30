@@ -21,7 +21,14 @@ function describe(elements: Element[], mentions: Set<string>): string {
   }).join('')
 }
 
-export function flatHistory(messages: Message[], selfId: string, options: {clockLabel?: (at: number) => string} = {}) {
+/** Platform histories may arrive newest-first. Keep older messages even when their text is identical. */
+export function historyBeforeTurn(messages: Message[], currentIds: ReadonlySet<string>) {
+  const ordered = [...messages].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+  const firstCurrent = ordered.findIndex(message => currentIds.has(String(message.id)))
+  return firstCurrent < 0 ? ordered : ordered.slice(0, firstCurrent)
+}
+
+export function flatHistory(messages: Message[], selfId: string, options: {channelType?: string; clockLabel?: (at: number) => string} = {}) {
   return messages.flatMap(message => {
     if (!message) return []
     const mentions = new Set<string>()
@@ -30,7 +37,7 @@ export function flatHistory(messages: Message[], selfId: string, options: {clock
     if (!text) return []
     const id = message.userId
     const stamp = message.createdAt && options.clockLabel ? options.clockLabel(message.createdAt) + ' ' : ''
-    const role = id && id === selfId ? '机器人本人' : message.channelType === 'private' ? '用户' : '群友'
+    const role = id && id === selfId ? '机器人本人' : (message.channelType || options.channelType) === 'private' ? '用户' : '群友'
     return [`${stamp}${role}·${message.userName || id}(${id || '账号未知'})${mentions.has(selfId) ? '@了机器人' : ''}：${text}`]
   })
 }
