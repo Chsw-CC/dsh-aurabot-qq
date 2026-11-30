@@ -165,7 +165,9 @@ test('仅配置备份：只带配置/人格，排除画作、表情、截图、�
   try {
     process.env.AURABOT_DATA_DIR = dir
     const w = (rel, text) => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
-    w('config.json', '{"ownerQQ":"1"}')
+    const config = {security:{downloadMaxMB:12}, modules:{sample:{enabled:true}}, ext:{sample:{mode:'quiet',instances:{second:{volume:8}}}}}
+    w('config.json', JSON.stringify(config))
+    w('module-homes/chat/models/debouncer-small/model.onnx', 'local model')
     w('personas/鱼.md', '人设')
     w('imagegen/a.png', 'p')
     w('stickers/a.png', 'p')
@@ -175,6 +177,10 @@ test('仅配置备份：只带配置/人格，排除画作、表情、截图、�
     assert.match(b.name, /^aurabot-config-\d{8}-\d{4}\.zip$/)
     assert.equal(b.configOnly, true)
     assert.equal(b.files, 3, '只打包 config、人格和轻量聊天流水')
+    w('config.json', '{}')
+    assert.equal((await api.stageRestore(b.file)).ok,true)
+    api.applyPendingRestore()
+    assert.deepEqual(JSON.parse(readFileSync(join(dir,'config.json'),'utf8')),config)
   } finally {
     process.env.AURABOT_DATA_DIR = prev
     cleanupDir(dir)

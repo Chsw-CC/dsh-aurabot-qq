@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cacheDirectory } from '../../../../src/core/store/temp.ts'
+import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
+import { tempRoot } from '../../../../src/core/store/temp.ts'
 import { buildTokenizer } from '../../../../src/core/llm/wordpiece.ts'
 
 // 句子完整性判断使用 AstrBot 消息防抖插件的 Small 模型：https://github.com/advent259141/astrbot_plugin_debounce
@@ -9,13 +10,19 @@ const repo = 'https://modelscope.cn/models/advent259141/astrbot_debouncer_small/
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 async function modelAsset(path: string, sha: string) {
-  const dest = join(cacheDirectory('debouncer-small'), sha)
+  const directory = ensureDir(dataDir('module-homes', 'chat', 'models', 'debouncer-small'))
+  const dest = join(directory, path.split('/').at(-1)!)
   const cached = await readFile(dest).catch(() => null)
   if (cached && hash(cached) === sha) return cached
-  const response = await fetch(repo + path, { signal: AbortSignal.timeout(30_000) })
-  if (!response.ok) throw new Error('模型下载失败 HTTP ' + response.status)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  if (hash(bytes) !== sha) throw new Error('模型文件校验失败')
+  // Reuse verified assets from installations that cached this model in the OS temp directory.
+  const old = await readFile(join(tempRoot(), 'debouncer-small', sha)).catch(() => null)
+  let bytes = old
+  if (!old || hash(old) !== sha) {
+    const response = await fetch(repo + path, { signal: AbortSignal.timeout(30_000) })
+    if (!response.ok) throw new Error('模型下载失败 HTTP ' + response.status)
+    bytes = Buffer.from(await response.arrayBuffer())
+  }
+  if (!bytes || hash(bytes) !== sha) throw new Error('模型文件校验失败')
   const temp = dest + '.' + randomUUID()
   try {
     await writeFile(temp, bytes)
