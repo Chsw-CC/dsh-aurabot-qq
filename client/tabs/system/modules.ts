@@ -1,3 +1,4 @@
+import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
@@ -416,7 +417,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
         if (!m.running) return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
         return body === undefined ? get(base + p) : post(base + p, body)
       }
-      const ui = { usePanelStyle, Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
+      const ui = { ...(m.id === 'ffmpeg' && { FfmpegPanel: createFfmpegView(call) }), usePanelStyle, Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
       const C = new Function('React', 'h', 'ui', 'call', src)(React, h, ui, call)
       if (typeof C !== 'function') throw new Error('panel.js 最后要 return 一个组件（函数）')
       if (alive) setComp(() => C)
