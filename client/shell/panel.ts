@@ -1,3 +1,4 @@
+import { logPages } from '../../packages/modules/logger/web/client.ts'
 import { settingsEqual } from '../core/ui/settings-equal.ts'
 import { paletteCss } from '../../src/core/config/appearance-css.ts'
 import { describeChanges } from '../core/ui/change-summary.ts'
@@ -33,7 +34,7 @@ import { About, Manage, Overview } from '../tabs/overview/overview.ts'
 import { personaPages } from '../../packages/modules/persona/web/client.ts'
 import { stickerPages } from '../../packages/modules/stickers/web/client.ts'
 import { songPages } from '../../packages/modules/song/web/client.ts'
-import { Backup, LocalApi, Logs, Security } from '../tabs/system/system.ts'
+import { Backup, LocalApi, Security } from '../tabs/system/system.ts'
 import { voicePages } from '../../packages/modules/voice/web/client.ts'
 
 // ---------------- 面板主体 ----------------
@@ -713,7 +714,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, ...personaPages, access: Access, ...chatPages, ...modelPages, ...voicePages,
-    ...stickerPages, ...imagePages, ...videoPages, ...purposePages, ...autotelicPages, ...moodPages, ...memoryPages, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
+    ...stickerPages, ...imagePages, ...videoPages, ...purposePages, ...autotelicPages, ...moodPages, ...memoryPages, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, ...logPages, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
