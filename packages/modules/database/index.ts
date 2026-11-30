@@ -78,4 +78,9 @@ export async function apply(ctx:PluginContext) {
       }}))
     return tools
   })
+  return { async testService() {
+    await service.get('user' as never, {}, { limit:1 })
+    return { ok:true, message:'身份表查询成功' }
+  } }
+
 }
