@@ -41,8 +41,9 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
 
 export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   const settings: InboundAccess = draft.inboundAccess || defaultInboundAccess
-  const accounts: Account[] = (st.connections || []).filter(row => isAccountEnabled(row) && row.platform && row.id)
-  const [platform, setPlatform] = useState('*')
+  const accounts: Account[] = (st.connections || []).filter(row => isAccountEnabled(row) && row.platform && row.id && (blacklist || row.platform !== 'sandbox'))
+  const [scope, setPlatform] = useState('*')
+  const platform = blacklist ? scope : '*'
   const declared = (st.modules || []).filter(m => m.kind === 'adapter').flatMap(m => m.platforms || [])
   const limits = settings.platformLimits || []
   const platforms = [...new Set(['sandbox', ...declared, ...accounts.map(a => a.platform), ...limits.map(r => r.platform),
@@ -56,7 +57,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   for (const row of st.connections || []) if (row.platform && row.id) {
     botScopes.set(JSON.stringify([row.platform, row.id]), { platform: row.platform, botId: row.id, name: row.nickname || row.id, selfId: row.selfId })
   }
-  const displayedBots = [...botScopes.values()].filter(row => platform === '*' || row.platform === platform)
+  const displayedBots = [...botScopes.values()].filter(row => (blacklist || row.platform !== 'sandbox') && (platform === '*' || row.platform === platform))
   const local = limits.find(row => row.platform === platform)
   const change = (patch: Partial<InboundAccess>) => setDraft({ ...draft, inboundAccess: { ...settings, ...patch } })
   const enabled = (row: Partial<InboundAccess> = {}) => blacklist ? !!row.blacklistEnabled : !!(row.limitGroups || row.limitPrivate)
@@ -70,9 +71,9 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   }
   const title = blacklist ? '平台黑名单' : '平台白名单'
   return h('div', { className: 'ab-grid' },
-    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '仅响应名单中的群、频道和私聊。绑定主人的私聊会自动加入名单。',
+    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '沙盒的所有会话均在白名单内。其他机器人需先私聊验证码绑定主人，再按名单接收消息。',
       right: blacklist && h(Switch, { title: '启用' + title, on: inherited || enabled(platform === '*' ? settings : local), disabled: inherited, onChange: setLimit }) },
-      h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
+      blacklist && h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
         h('option', { value: '*' }, '所有平台'), platforms.map(p => h('option', { key: p, value: p }, p === 'sandbox' ? '沙盒' : p))))),
     !blacklist && h(Card, { title: '允许机器人的所有会话', desc: '允许该机器人接收所有群、频道和私聊。启用的黑名单仍然优先。' },
       displayedBots.length ? displayedBots.map(({ platform: p, botId, name, selfId }) => {

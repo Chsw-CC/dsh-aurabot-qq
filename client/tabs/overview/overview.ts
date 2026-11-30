@@ -77,7 +77,7 @@ function Overview({ st, toast, go, openGuide }) {
     finally { setSending(false) }
   }
   return h('div', { className: 'ab-grid' },
-    (!modelReady || !accounts.length || !cfg.owners?.length) && h(Card, { title: '开始使用', desc: '选择聊天模型、配置平台登录，再绑定人格和主人账号。',
+    (!modelReady || !accounts.length || !cfg.owners?.length) && h(Card, { title: '开始使用', desc: '配置平台登录，再绑定人格和主人账号。',
       right: h(Btn, { kind: 'primary', onClick: () => accounts.length ? go('bots') : openGuide() }, accounts.length ? '添加或管理机器人' : '添加第一个机器人') }),
     h(UpdateNotes, { st, toast }),
     h(ClaimBanner, { st, toast }),

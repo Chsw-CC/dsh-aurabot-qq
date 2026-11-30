@@ -31,24 +31,22 @@ function useAdapters() {
 }
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
-const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
+const steps = ['选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
 const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' }[id] || id)
 
 export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', initialSettings = {}, assisted = false, autoCreate = false, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
-  const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 3 : 0)
-  const [model, setModel] = useState('')
-  const [models, setModels] = useState([])
-  useEffect(() => { let live = true; get('/models').then(r => { if (live) setModels(r.list || []) }); return () => { live = false } }, [])
-  const modelOptions = models.map(m => ({ value: JSON.stringify([m.provider, m.model]), label: m.name || m.model }))
-  if (model && !modelOptions.some(m => m.value === model)) modelOptions.push({ value: model, label: JSON.parse(model)[1] })
+  const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 2 : 0)
   const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [created, setCreated] = useState('')
   const [settings, setSettings] = useState(first ? { ...defaults(first.fields), ...initialSettings } : {})
   const cards = st.personas || []
-  const [persona, setPersona] = useState(st.config.persona.current || cards[0]?.id || '')
+  const visibleSteps = cards.length === 1 ? [0, 1, 2, 4] : [0, 1, 2, 3, 4]
+  const progress = visibleSteps.indexOf(step) + 1
+  const [search, setSearch] = useState('')
+  const [persona, setPersona] = useState(cards.find(card => card.id === st.config.persona.current)?.id || cards[0]?.id || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const heading = useRef(null)
@@ -62,19 +60,20 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', in
   const available = adapters.filter(a => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find(a => a.id === adapterId)
   const fields = adapter?.fields.filter(f => f.key !== 'platform' && fieldVisible(f, settings)) || []
-  const valid = [true, platformIds.includes(platform), Boolean(adapter), (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) && fields.every(f => !f.required || String(settings[f.key] ?? '').trim()),
+  const valid = [platformIds.includes(platform), Boolean(adapter), (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) && fields.every(f => !f.required || String(settings[f.key] ?? '').trim()),
     cards.some(card => card.id === persona), true]
   const changeAdapter = (id: string) => {
     if (id !== adapterId) {
       setAdapterId(id)
+      setCreated('')
       setSettings(defaults(adapters.find(a => a.id === id)?.fields || []))
     }
   }
   const advance = async () => {
     if (pending.current || !valid[step]) return
     setError('')
-    if (step < steps.length - 2 && !(assisted && step === 3 && valid[4])) {
-      if (step === 1 && !adapter) changeAdapter(available[0]?.id || '')
+    if (step < 2 || (step === 2 && cards.length !== 1)) {
+      if (step === 0 && !adapter) changeAdapter(available[0]?.id || '')
       setStep(step + 1)
       return
     }
@@ -83,11 +82,9 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', in
     setBusy(true)
     onBusy(true)
     try {
-      const [provider, selectedModel] = model ? JSON.parse(model) : ['', '']
-      const setupModel = model ? { provider, model: selectedModel } : undefined
-      const r = await post('/panel/connect', { setupModel, adapterId, platform, persona, requestId, newAccount: true, settings })
+      const r = await post('/panel/connect', { adapterId, platform, persona, requestId, newAccount: true, revise: Boolean(created), settings })
       if (!r.ok) { setError(r.message || '无法添加机器人'); return }
-      setCreated(r.instance); setStep(5)
+      setCreated(r.instance); setStep(4)
       toast(st.config.enabled ? '机器人与人格已保存，正在连接' : '已保存，开启机器人总开关后连接', 'ok')
     } finally { pending.current = false; setBusy(false); onBusy(false) }
   }
@@ -95,54 +92,57 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', in
   useEffect(() => {
     // A single explicit Execute in the assistant can finish setup. Missing
     // fields stay in the regular guide for review and manual submission.
-    if (!autoCreate || submitted.current || step !== 3 || !valid.every(Boolean)) return
+    if (!autoCreate || submitted.current || step !== 2 || !valid.every(Boolean)) return
     submitted.current = true
     void advance()
   }, [])
   const option = (id, title, selected, choose) => h('label', { key: id, className: 'ab-guide-option' },
     h('input', { type: 'radio', name: 'ab-guide-' + step, value: id, checked: selected === id, onChange: () => choose(id) }), title)
   return h('div', { className: 'ab-connect ab-guide' },
-    h('div', { className: 'ab-guide-progress', 'aria-label': '第 ' + (step + 1) + ' 步，共 ' + steps.length + ' 步' }, steps.map((label, i) => h('i', { key: label, className: i <= step ? 'filled' : '' }))),
-    h('h3', { ref: heading, tabIndex: -1 }, h('small', null, (step + 1) + ' / ' + steps.length), steps[step]),
-    step === 0 && h('div', { className: 'ab-guide-fields' }, '此机器人的聊天模型',
-      h(Select, { value: model, onChange: setModel, options: [{ value: '', label: '跟随全局模型' }, ...modelOptions] })),
-    step === 1 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), platform, setPlatform)),
+    h('div', { className: 'ab-guide-progress', 'aria-label': '第 ' + progress + ' 步，共 ' + visibleSteps.length + ' 步' }, visibleSteps.map(i => h('i', { key: i, className: i <= step ? 'filled' : '' }))),
+    h('h3', { ref: heading, tabIndex: -1 }, h('small', null, progress + ' / ' + visibleSteps.length), steps[step]),
+    step === 0 && h('div', { className: 'ab-guide-fields' }, platformIds.map(id => option(id, platformLabel(id), platform, setPlatform)),
       !platformIds.length && h('p', { className: 'ab-muted' }, '请先在模块市场安装声明了平台的适配器。')),
-    step === 2 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, adapterLabel(a), adapterId, changeAdapter))),
-    step === 5 && h(PairNewBot, { instance: created, toast }),
-    step === 3 && h('div', { className: 'ab-schema-form' }, fields.map(f => h(Row, { key: f.key, label: f.label || f.key,
+    step === 1 && h('div', { className: 'ab-guide-fields' }, available.map(a => option(a.id, adapterLabel(a), adapterId, changeAdapter))),
+    step === 4 && h(PairNewBot, { instance: created, selfId: settings.selfId || '', toast }),
+    step === 2 && h('div', { className: 'ab-schema-form' }, fields.map(f => h(Row, { key: f.key, label: f.label || f.key,
       hint: f.hint !== f.label ? f.hint : undefined }, h(SchemaField, { field: f, value: settings[f.key], saved: false,
         onChange: v => setSettings(prev => ({ ...prev, ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }), [f.key]: v })) }))),
       adapterId === 'adapter-satori' && h(SatoriAccount, { settings, platform, change: patch => setSettings(prev => ({ ...prev, ...patch })) })),
-    step === 4 && h('div', { className: 'ab-guide-fields' }, cards.map(card => option(card.id, card.name, persona, setPersona)),
+    step === 3 && h('div', { className: 'ab-guide-fields' }, cards.length > 6 && h('input',{className:'ab-input',type:'search',placeholder:'搜索人格名称或 ID',value:search,onChange:e=>setSearch(e.target.value)}),
+      h('div',{style:{maxHeight:'min(42vh,24rem)',overflowY:'auto'}},cards.filter(card=>(card.name+' '+card.id).toLowerCase().includes(search.trim().toLowerCase())).map(card => option(card.id, card.name, persona, setPersona))),
       h('small', { className: 'ab-muted' }, platformLabel(platform) + ' · ' + adapter?.name)),
     error && h('p', { role: 'alert', className: 'ab-note err' }, error),
     h('div', { className: 'ab-guide-actions' }, h('a', { href: docsUrl, target: '_blank', rel: 'noreferrer' }, '接入文档 ↗'),
-      step > 0 && !created && h(Btn, { small: true, disabled: busy, onClick: () => { setError(''); setStep(step - 1) } }, '上一步'),
-      h(Btn, { kind: 'primary', disabled: busy || !valid[step], onClick: created ? () => onDone(created) : advance }, busy ? '正在保存…' : created ? '完成（可稍后绑定）' : step === 4 || (assisted && step === 3 && valid[4]) ? '创建机器人' : '下一步')))
+      step > 0 && h(Btn, { small: true, disabled: busy, onClick: () => { setError(''); setStep(step === 4 && cards.length === 1 ? 2 : step - 1) } }, '上一步'),
+      h(Btn, { kind: 'primary', disabled: busy || !valid[step], onClick: step === 4 ? () => onDone(created) : advance }, busy ? '正在保存…' : step === 4 ? '完成（可稍后绑定）' : step === 3 || (step === 2 && cards.length === 1) ? (created ? '保存并连接' : '创建机器人') : '下一步')))
 }
 
-function PairNewBot({ instance, toast }) {
+function PairNewBot({ instance, selfId, toast }) {
   const { data, error, load } = useAdapters()
   const row = data?.connections.find(bot => bot.instance === instance)
-  if (!row || row.status !== 'online') return h('p',{role:'status'},error || row?.reason || '正在连接机器人，上线后即可生成验证码。')
-  return h(BindOwner,{ row, owners:data.owners, toast, reload:load })
+  if (row?.status === 'online' && selfId && String(selfId) !== row.selfId) return h('p', { role: 'alert' }, `实际登录的是 ${row.selfId}，与填写的 ${selfId} 不符。请返回修改账号或网关地址。`)
+  if (!row || row.status !== 'online') return h('p',{role:'status'},error || row?.reason || '正在核对登录账号。可以返回修改连接参数，或稍后绑定。')
+  return h(BindOwner,{ key:row.selfId, auto:true, row, owners:data.owners, toast, reload:load })
 }
 
-function BindOwner({ row, owners, toast, reload }) {
+function BindOwner({ row, owners, toast, reload, auto = false }) {
   const [ticket, setTicket] = useState(null)
   const [busy, setBusy] = useState(false)
-  const current = owners.filter(o => o.platform === row.platform && (!o.botId || o.botId === row.id))
+  const current = owners.filter(o => o.platform === row.platform && (o.botId === row.id || (!auto && !o.botId)))
   const bind = async () => {
     setBusy(true)
     try {
-      const result = await post('/panel/connect/owner', { instance:row.instance, platform:row.platform, botId:row.id })
+      const result = await post('/panel/connect/owner', { instance:row.instance, platform:row.platform, botId:row.id, selfId:row.selfId })
       if (!result.ok) { toast(result.message,'err'); return }
       setTicket({ ...result, count:current.length })
       await reload()
     } finally { setBusy(false) }
   }
+  const issued = useRef(false)
+  useEffect(()=>{if(auto && !issued.current && !current.length){issued.current=true;void bind()}},[auto,current.length])
   return h('div',{className:'ab-grid'},
+    h('b',null,row.platform+' · '+(row.nickname || row.selfId)+'（'+row.selfId+'）'),
     current.map(o=>h('small',{key:o.userId},(o.role === 4 ? '管理员' : '拥有者')+' · '+o.userId)),
     ticket && ticket.count === current.length && ticket.expires > Date.now() && h('div',{className:'ab-note',role:'status'},
       '机器人已上线，请将此验证码私聊发送给机器人以绑定主人（五分钟有效）', h('code',{style:{display:'block',userSelect:'all'}},ticket.code)),
@@ -204,7 +204,7 @@ function AddBotDialog({ data, st, go, toast, reload, close, welcome = false, err
     onClick: e => { if (!busy && e.target === dialog.current) { const r = dialog.current.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.current.close() } } },
     h('header', null, h('h2', { id: 'ab-add-bot-title' }, welcome ? '欢迎使用 AuraBot' : '添加机器人'), h(Btn, { small: true, kind: 'ghost', disabled: busy, onClick: () => dialog.current.close() }, welcome ? '跳过引导' : '关闭')),
     !started ? h('div', { className: 'ab-guide-intro' },
-      h('p', null, '接入引导会带你选择聊天模型、连接平台账号，并为机器人绑定人格和主人。'),
+      h('p', null, '接入引导会带你连接平台账号，并为机器人绑定人格和主人。'),
       h(Btn, { kind: 'primary', onClick: () => setStarted(true) }, '开始引导'))
     : !data ? h('p', { role: error ? 'alert' : 'status' }, error || '正在读取适配器配置…')
     : h(ConnectGuide, { adapters: data.adapters, st, toast, onBusy: setBusy, onDone: async instance => {

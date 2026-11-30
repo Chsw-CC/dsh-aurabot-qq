@@ -17,7 +17,7 @@ export function createOwnerPairing(get: () => AurabotConfig, save: (next: Aurabo
       const entry = pending.get(key)
       if (!entry || entry.expires <= Date.now() || entry.code !== code || self === userId || !userId) return false
       const cfg = get()
-      const sameBot = cfg.owners.filter(row => row.platform === platform && (!row.botId || row.botId === botId))
+      const sameBot = cfg.owners.filter(row => row.platform === platform && row.botId === botId)
       if (!sameBot.some(row => row.userId === userId)) {
         const role = sameBot.some(row => (row.role ?? 5) === 5) ? 4 : 5
         const owner = { platform, botId, userId, role } as const

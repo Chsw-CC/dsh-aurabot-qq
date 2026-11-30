@@ -55,6 +55,7 @@ export function listMembership(gate: InboundAccess | undefined, bot: Actor, mess
   const local = gate.platformLimits?.find(r => r.platform === bot.platform)
   if ((gate.blacklistEnabled || local?.blacklistEnabled) &&
       (listed(gate.blockedUsers, message.userId) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId)))) return 'blacklisted'
+  if (includeWholeBot && bot.platform === 'sandbox') return 'whitelisted'
   if (includeWholeBot && gate.allBots?.some(row => row.platform === bot.platform && row.botId === bot.id)) return 'whitelisted'
   const listedHere = message.type === 'private' ? listed(gate.privateUsers, message.userId) : listed(gate.groups, message.channelId)
   return listedHere ? 'whitelisted' : 'ordinary'

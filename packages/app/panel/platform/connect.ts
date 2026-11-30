@@ -144,10 +144,11 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
   })
   http.route('/panel/connect/owner', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
-    const { instance, platform, botId, ownerId } = record(await http.readBody(req))
+    const { instance, platform, botId, ownerId, selfId } = record(await http.readBody(req))
     const bot = connections().find(row => row.instance === instance && row.platform === platform && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
     if (!bot) return fail('请等待机器人上线后再绑定主人')
     if (ownerId !== undefined) return fail('请通过私聊验证码绑定主人')
+    if (selfId && bot.selfId !== selfId) return fail('登录账号已变化，请重新核对账号')
     if (!pairing || !bot.selfId) return fail('请等待机器人上线')
     return { ok: true, ...pairing.issue(bot.platform, bot.id, bot.selfId) }
   })
@@ -196,16 +197,18 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     const rows = Array.isArray(old.instances) ? old.instances.map(record) : []
     const baseTaken = !cfg.modules[id]?.baseDisabled && (adapterRegistry.connections().some(r => r.instance === id) ||
       adapter.fields.some(f => Object.hasOwn(old, f.key)) || cfg.modules[id]?.enabled === true)
+    let revising = false
     if (body.newAccount === true && typeof requestId === 'string') {
       const replay = cfg.modules[id]?.baseCreationId === requestId && !cfg.modules[id]?.baseDisabled ? id
         : rows.some(row => row.id === 'bot-' + requestId) ? instanceKey(id, 'bot-' + requestId) : ''
-      if (replay) return { ok: true, instance: replay, platform }
+      if (replay && !body.revise) return { ok: true, instance: replay, platform }
+      if (replay) { revising = true; instance = replay === id ? '' : 'bot-' + requestId }
     }
-    if (body.newAccount === true && (baseTaken || rows.length > 0)) {
+    if (body.newAccount === true && !revising && (baseTaken || rows.length > 0)) {
       if (!adapter.reusable) return fail('此适配器只支持一个账号')
       if (!instance) instance = 'bot-' + (requestId || randomUUID().slice(0, 8))
     }
-    if (body.newAccount === true && instance && rows.some(row => row.id === instance)) return fail('实例名已被使用')
+    if (body.newAccount === true && !revising && instance && rows.some(row => row.id === instance)) return fail('实例名已被使用')
     const row = rows.find((r) => (r.id ?? r.name) === instance)
     const changes = { ...row, id: instance, enabled: true, config: { ...record(row?.config), ...input } }
     const settings = instance

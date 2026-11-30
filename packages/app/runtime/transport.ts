@@ -55,6 +55,15 @@ export function createTransport({
   const allowed = (bot: BotLike): boolean => !closed &&
     (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === 'sandbox')
 
+  function hasOwner(bot: BotLike) {
+    const instance = adapterRegistry.instanceOf(bot.platform, bot.id)
+    if (instance === 'sandbox') return true
+    const cfg = getConfig()
+    const managed = Object.values(cfg.modules).some(module => module.instanceBotIds?.includes(instance || bot.id))
+    return cfg.owners.some(owner => owner.platform === bot.platform &&
+      (owner.botId === bot.id || (!managed && !owner.botId)))
+  }
+
   async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {
     try {
       if (!allowed(bot)) return
@@ -70,6 +79,7 @@ export function createTransport({
         }
         return
       }
+      if (!hasOwner(bot)) return
       const scope = { platform: bot.platform, botId: bot.id }
       if (!acceptsInbound(gate, bot, message)) {
         if (listMembership(gate, bot, message) === 'blacklisted') directory.observe(scope,message)
@@ -126,7 +136,7 @@ export function createTransport({
     onMessage: (bot,message) => dispatchInbound(bot,message,true),
     onEvent(platform, event, payload, bot) {
       try {
-        if (!allowed(bot)) return
+        if (!allowed(bot) || !hasOwner(bot)) return
         const notice = platformNotice(event, payload, bot)
         if (event === 'chat-notice' && payload && typeof payload === 'object' && 'action' in payload &&
             (payload.action === 'poke' || payload.action === 'file')) {
