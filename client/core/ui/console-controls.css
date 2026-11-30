@@ -310,10 +310,9 @@
   list-style: none;
 }
 .ab-tool-entry > summary::-webkit-details-marker { display: none; }
-.ab-tool-entry > summary::before { grid-area: 1 / 1; content: '▸'; color: var(--ab-sub); }
+.ab-tool-entry > summary::after { grid-area: 1 / 1; }
 .ab-tool-entry > summary > strong { grid-area: 1 / 2; }
-.ab-tool-entry[open] > summary::before { content: '▾'; }
-.ab-tool-description { grid-area: 1 / 3; color: var(--ab-sub); line-height: 1.55; }
+.ab-tool-description { grid-area: 1 / 3; font-weight: 400; color: var(--ab-sub); line-height: 1.55; }
 @container ab-content (max-width: 600px) {
   .ab-root .ab-tool-entry > summary { grid-template-columns: .75rem minmax(0, 1fr); row-gap: .25rem; }
   .ab-tool-description { grid-area: 2 / 2; }
