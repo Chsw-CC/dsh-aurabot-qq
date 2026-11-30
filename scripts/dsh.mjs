@@ -13,7 +13,7 @@ import { homedir, tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
 const mode = process.argv[2] === 'start' ? 'start' : 'dev'
-const network = await readConsoleNetwork(process.env)
+let network = await readConsoleNetwork(process.env)
 const dev = mode === 'dev'
 
 function resolveBin() {
@@ -55,8 +55,12 @@ async function startConsole(firstPort, lastPort = network.portEnd) {
     throw error
   }
   const child = spawn(process.execPath, [...args, '--no-open', '--host', network.host, '--port', String(port)],
-    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, AURABOT_CONSOLE_PORT: String(port) } })
+    { stdio: ['inherit', 'pipe', 'pipe', 'ipc'], env: { ...env, AURABOT_MANAGED_HOST: network.host, AURABOT_CONSOLE_PORT: String(port) } })
   children.push(child)
+  let rebind = false
+  child.on('message', message => {
+    if (message === 'aurabot:rebind-console' && !rebind) { rebind = true; child.kill() }
+  })
   let conflict = false
   for (const [source, output] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
     let tail = ''
@@ -69,6 +73,11 @@ async function startConsole(firstPort, lastPort = network.portEnd) {
   }
   console.log(`[dsh] ${dev ? '开发' : '生产'}模式，监听 ${network.host}，端口 ${port || '自动分配'}`)
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+  children.splice(children.indexOf(child), 1)
+  if (rebind) {
+    network = await readConsoleNetwork(process.env)
+    return startConsole(port || network.preferredPort)
+  }
   if (code && conflict && port && port <= lastPort) return startConsole(port + 1, lastPort)
   return code ?? 0
 }

@@ -9,6 +9,9 @@ export async function readConsoleNetwork(env) {
   let settings
   try { settings = JSON.parse(await readFile(join(data, 'config.json'), 'utf8')).consoleNetwork }
   catch (error) { if (error.code !== 'ENOENT') throw error }
+  // Older panels offered a wildcard which DSH cannot bind. Keep the console
+  // reachable locally until its operator chooses a specific interface.
+  if (settings?.host === '0.0.0.0') settings = { ...settings, host: '127.0.0.1' }
   const port = Number(env.DSH_PORT ?? 8787)
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('DSH_PORT 无效')
   return { ...consoleNetwork(settings, port || 8787), preferredPort: port }

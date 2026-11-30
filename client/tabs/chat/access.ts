@@ -267,13 +267,15 @@ function ResetData({ toast }) {
 }
 
 function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
+  const [network, setNetwork] = useState(null)
+  useEffect(() => { get('/panel/console-addresses').then(setNetwork) }, [])
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
-    h(Card, { title: '监听地址与端口', desc: '使用本项目的 dev 或 start 命令启动时生效。DSH 桌面端管理自己启动的控制台。' },
+    h(Card, { title: '监听地址与端口', desc: network?.managed ? '保存后控制台会重新监听。请用新地址打开，并通过宿主启动链接登录。' : '保存后需使用新地址重新启动宿主。' },
         h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),
-        h(Row, { label: '控制台监听地址' }, h(Seg, { value: draft.consoleNetwork?.host === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1',
-          options: [{ value:'127.0.0.1', label:'Localhost' }, { value:'0.0.0.0', label:'0.0.0.0' }],
+        h(Row, { label: '控制台监听地址' }, h(Select, { value: draft.consoleNetwork?.host || '127.0.0.1',
+          options: network?.options || [{ value: '127.0.0.1', label: '仅本机 · 127.0.0.1' }],
           onChange: host => setDraft(setPath(draft, 'consoleNetwork.host', host)) }))),
     h(Card, { title: '主人', desc: '绑定平台机器人与主人账号。' },
       h(Row, { label: '主人' }, h(OwnersField, { draft, setDraft, go })),

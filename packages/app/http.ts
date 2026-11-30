@@ -69,15 +69,22 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     const sock = normAddr(req?.socket?.remoteAddress || req?.connection?.remoteAddress || '')
     return !sock || isLoopbackAddr(sock)
   }
+  // DSH validates the host-bound login cookie and the browser's Origin.
+  const lanOwner = req => {
+    const address = getConfig()?.consoleNetwork?.host
+    if (!address || isLoopbackAddr(address) || address !== normAddr(req?.socket?.localAddress)) return false
+    if (stripHostPort(req.headers?.host) !== address) return false
+    return ctx.get?.('connection')?.admit(req)?.peer?.principal?.kind === 'owner'
+  }
   const ADMIN_EXEMPT_PREFIXES = [prefix + '/ext/', prefix + '/asset/', prefix + '/open/']
   const panelBlocked = (req, res, force = false) => {
     let path = ''
     try { path = new URL(req.url, 'http://x').pathname } catch { return false }
     if (!path.startsWith(prefix + '/') && path !== prefix) return false
     if (!force && ADMIN_EXEMPT_PREFIXES.some((p) => path.startsWith(p))) return false
-    if (requestIsLocal(req)) return false
+    if (requestIsLocal(req) || lanOwner(req)) return false
     log.warn(`管理接口拒绝远端访问：${path}`)
-    send(res, 403, { ok: false, message: '管理接口只允许本机访问' })
+    send(res, 403, { ok: false, message: '内网管理需要使用已登录的 DSH 控制台' })
     return true
   }
   const normalizeHost = (raw) => String(raw || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
@@ -92,7 +99,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   /** Host 校验 + 失败响应。只用于管理面（模块路由的 Host 另有 Host 闸策略）。 */
   const adminHostBlocked = (req, res) => {
     const hostHeader = String(req.headers?.host || '')
-    if (hostAllowedForAdmin(hostHeader)) return false
+    if (hostAllowedForAdmin(hostHeader) || lanOwner(req)) return false
     log.warn(`管理接口拒绝异常 Host：${hostHeader}`)
     send(res, 403, { ok: false, message: '管理接口只接受本机回环或 localhost' })
     return true
@@ -120,7 +127,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     if (origin) {
       let host = ''
       try { host = new URL(origin).hostname } catch {}
-      if (!originAllowed(host)) {
+      if (!originAllowed(host) && !lanOwner(req)) {
         log.warn(`CSRF 拒绝（Origin=${origin}）：${req.method} ${req.url}`)
         send(res, 403, { ok: false, message: '跨站请求被拒绝（Origin 不在同源白名单）' })
         return true
@@ -152,7 +159,8 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
       // 模块路由有自己的 Host 闸与鉴权，但同样缺跨站防护；桌宠 native 客户端不带 Origin，
       // 不受影响；桌面面板的 fetch 是同源，也不受影响。
       if (csrfBlocked(req, res)) return undefined
-      if (getMods().routeAccess(path, req.method) === 'panel' && (panelBlocked(req, res, true) || adminHostBlocked(req, res))) return undefined
+      const admin = getMods().routeAccess(path, req.method) === 'panel'
+      if (panelBlocked(req, res, admin) || (admin && adminHostBlocked(req, res))) return undefined
       return getMods().handle(path, req, res)
     }),
   }), 'aurabot: 模块接口')

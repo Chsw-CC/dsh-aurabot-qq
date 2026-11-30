@@ -1,5 +1,6 @@
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
+import { consoleAddresses } from '../../../../src/core/config/console-addresses.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
@@ -71,7 +72,8 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
     ...body,
   })
 
-  route('/save', async (req) => {
+  route('/panel/console-addresses', () => ({ options: consoleAddresses(), managed: Boolean(process.env.AURABOT_MANAGED_HOST && process.send) }))
+  route('/save', async (req, res) => {
     const body = await readBody(req)
     if (Array.isArray(body?.owners)) {
       const known = getConfig().owners
@@ -83,6 +85,7 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
         row.role = bound.role
       }
     }
+    if (body?.consoleNetwork?.host && body.consoleNetwork.host !== getConfig().consoleNetwork.host && !consoleAddresses().some(ip => ip.value === body.consoleNetwork.host)) return saveEnvelope({ ok: false, message: '请选择当前网卡上的具体 IPv4 地址' })
     if (body?.consoleNetwork) {
       try { consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork }) }
       catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
@@ -182,6 +185,10 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
     await waitPlugins()
     await mods.sync().catch(() => {})
     if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork)) {
+      const host = getConfig().consoleNetwork.host
+      if (process.send && process.env.AURABOT_MANAGED_HOST && process.env.AURABOT_MANAGED_HOST !== host) {
+        res.once('finish', () => process.send?.('aurabot:rebind-console'))
+      }
       const listeners = new Set<string>(mods.pages().filter(page => page.followConsoleNetwork).map(page => page.id))
       if (getConfig().modules.sandbox?.enabled !== false) listeners.add('sandbox')
       for (const id of listeners) await mods.reload(id)
