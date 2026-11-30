@@ -249,3 +249,23 @@ test('tick：日记失败不吞档，先重试、成功后才记 done', async ()
   assert.equal(saved.plan.retry[0], undefined)
   assert.equal(calls, 2)
 })
+
+test('tick：定时写完的日记要留在 history 里，不被旧快照覆盖', async () => {
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  writeJson(dataDir('diary.json'), { plan: { day, times: [0], done: [] }, history: [] })
+  const hub = {
+    chatLogOf: () => [],
+    async runSystemTurn() { return '今天风很好，出去走了走，还买了杯热豆浆。' },
+  }
+  const cfg = { enabled: true, dryRun: false, diary: { enabled: true, visibility: 'all', minChars: 8, maxChars: 60, attachImage: false } }
+  const onebot = mockOnebot([{ tid: 't-tick' }])
+  const qzone = createQzone({ getConfig: () => cfg, onebot, hub, log: noopLog })
+
+  await qzone.tick()
+
+  const saved = readJson(dataDir('diary.json'), () => ({}))
+  assert.deepEqual(saved.plan.done, [0], '这一档标记为已完成')
+  assert.equal(saved.history.length, 1, '定时写的日记不能被 tick 的旧快照覆盖掉')
+  assert.equal(saved.history[0].tid, 't-tick')
+})

@@ -262,24 +262,27 @@ export function createQzone({ getConfig, onebot: rawOnebot, hub, log, onDiary, p
     if (retry && retry.at > Date.now()) return
     log.info(retry ? `写日记没成功，再试一次（第 ${retry.count + 1} 次）` : '到点了，写一篇空间日记')
     const r = await writeDiary()
+    // writeDiary() 自己会读改写 diary.json（发布成功后把这一篇 unshift 进 history），
+    // 这里必须重新读一次再写；否则会拿写日记之前那份旧快照整份覆盖，新记录就没了。
+    const latest = state()
     if (r && (r.ok || r.preview)) {
-      s.plan.done.push(due)
-      if (s.plan.retry) delete s.plan.retry[due]
-      save(s)
+      latest.plan.done.push(due)
+      if (latest.plan.retry) delete latest.plan.retry[due]
+      save(latest)
       return
     }
     // writeDiary 内部已经记过 warn；这里只负责重试节奏
     const count = (retry && retry.count || 0) + 1
     const delayMin = RETRY_DELAY_MIN[count - 1]
     if (!delayMin) {
-      s.plan.done.push(due)
-      if (s.plan.retry) delete s.plan.retry[due]
-      save(s)
+      latest.plan.done.push(due)
+      if (latest.plan.retry) delete latest.plan.retry[due]
+      save(latest)
       log.warn(`写日记连续失败 ${count} 次，今天这一篇先跳过`)
       return
     }
-    s.plan.retry = { ...(s.plan.retry || {}), [due]: { at: Date.now() + delayMin * 60_000, count } }
-    save(s)
+    latest.plan.retry = { ...(latest.plan.retry || {}), [due]: { at: Date.now() + delayMin * 60_000, count } }
+    save(latest)
     log.warn(`写日记失败，${delayMin} 分钟后再试（${r && r.message ? r.message : '未知错误'}）`)
   }
 
