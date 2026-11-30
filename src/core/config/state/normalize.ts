@@ -430,8 +430,10 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   // 看白名单里别的群：off 关 / private 主人和私聊里的群成员（默认）/ group 群里的成员也行
   g.crossRead = ['off', 'group'].includes(g.crossRead) ? g.crossRead : 'private'
   c.merge.enabled = bool(c.merge.enabled, true)
+  c.merge.checkCompleteness = bool(c.merge.checkCompleteness, true)
+  c.merge.incompleteWaitSec = num(c.merge.incompleteWaitSec, 10, 1, 60)
   c.merge.waitSec = num(c.merge.waitSec, 2.5, 0, BIG)
-  c.merge.maxSec = Math.max(c.merge.waitSec, num(c.merge.maxSec, 8, 0, BIG))
+  c.merge.maxSec = Math.max(c.merge.waitSec, num(c.merge.maxSec, 18, 0, BIG))
   c.merge.groupWaitSec = num(c.merge.groupWaitSec, 5, 0, BIG)
   c.merge.groupMaxSec = Math.max(c.merge.groupWaitSec, num(c.merge.groupMaxSec, 15, 0, BIG))
   delete (c as RawConfig).forward

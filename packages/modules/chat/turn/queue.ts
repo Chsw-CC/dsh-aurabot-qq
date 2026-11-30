@@ -1,3 +1,4 @@
+import { completionScore, isConversationLeadIn } from './completeness.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { type ContentBlock } from '../context/context.ts'
 import { isSessionBackoff } from '../../../../src/chat/session-backoff.ts'
@@ -10,6 +11,7 @@ export function createTurnQueue({
   turnGuard,
   groups,
   stats,
+  classify = completionScore,
   groupPrompt,
   lastSpeaker,
   pushToSession,
@@ -28,12 +30,13 @@ export function createTurnQueue({
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
 
-  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string } = {}) {
+  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string } = {}) {
     if (!groupChatAllowed(chat.chatId)) return
     const m = getConfig().merge
     const p = pending.get(chat.chatId) || {
       chat,
       texts: [],
+      decisionText: '',
       images: [],
       senders: new Set(),
       messageIds: new Set<string>(),
@@ -60,9 +63,47 @@ export function createTurnQueue({
     const group = chat.kind === 'group'
     const wait = (group ? m.groupWaitSec : m.waitSec) * 1000
     const max = (group ? m.groupMaxSec : m.maxSec) * 1000
-    const left = Math.max(0, max - (Date.now() - p.firstAt))
-    p.timer = setTimeout(() => flush(chat.chatId), Math.min(wait, left))
-    p.timer.unref?.()
+    const deadline = p.firstAt + max
+    const received = Date.now()
+    const count = p.count
+    const latest = extra.userText?.trim() || ''
+    p.decisionText = (p.decisionText + '\n' + latest).slice(-240)
+    p.waiting = false
+    let submitted = false
+    const current = () => !submitted && !isDisposed() && pending.get(chat.chatId) === p && p.count === count
+    const submit = () => {
+      if (!current()) return
+      submitted = true
+      return flush(chat.chatId)
+    }
+    const schedule = (at: number, action = submit) => {
+      clearTimeout(p.timer)
+      p.timer = setTimeout(action, Math.max(0, Math.min(deadline, at) - Date.now()))
+      p.timer.unref?.()
+    }
+    const quietAt = received + wait
+    const holdUntil = Math.min(deadline, received + Math.max(wait, m.incompleteWaitSec * 1000))
+    if (!m.checkCompleteness || !latest || p.senders.size !== 1 || quietAt >= holdUntil) {
+      schedule(quietAt)
+    } else if (isConversationLeadIn(latest)) {
+      schedule(holdUntil)
+    } else {
+      schedule(quietAt, async () => {
+        if (!current()) return
+        if (Date.now() >= holdUntil) return submit()
+        // 模型首次下载或推理过慢时也要交付；后到的判定不能覆盖新消息的计时器。
+        schedule(Math.min(holdUntil, Date.now() + 1000))
+        let score: number | undefined
+        try {
+          score = await classify(p.decisionText)
+        } catch (error) {
+          log.debug?.('完整性判断暂不可用，按基础停顿提交：' + error.message)
+        }
+        if (!current()) return
+        if (score !== undefined && score < 0.8) schedule(holdUntil)
+        else return submit()
+      })
+    }
   }
 
   function retainSessionMessages(chatId, p, content) {
@@ -78,6 +119,7 @@ export function createTurnQueue({
     if (next) {
       clearTimeout(next.timer)
       p.texts.push(...next.texts)
+      p.decisionText = [p.decisionText, next.decisionText].filter(Boolean).join('\n').slice(-240)
       p.images = [...p.images, ...next.images].slice(0, mediaLimits(getConfig().media).maxImages)
       for (const id of next.messageIds) p.messageIds.add(id)
       for (const sender of next.senders) p.senders.add(sender)

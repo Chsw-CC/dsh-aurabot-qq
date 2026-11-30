@@ -380,7 +380,7 @@ export function createIncomingMessages({
       msg.userId,
       wantsVoice(msg.text),
       mode,
-      { messageId: msg.messageId },
+      { messageId: msg.messageId, userText: text },
     )
   }
 

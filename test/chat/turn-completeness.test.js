@@ -1,0 +1,73 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createTurnQueue } from '../../packages/modules/chat/turn/queue.ts'
+import { normalize } from '../../src/core/config/index.ts'
+
+function setup(t, classify, overrides = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
+  const config = normalize({ merge: overrides })
+  const sent = []
+  const turnGuard = {
+    groupChatAllowed: () => true, isBusy: () => false, clearRunning() {},
+    turnSignature: () => '', pending: new Map(), RANK: {}, busyTurns: new Map(), busySessions: new Map(), busy: new Map(),
+  }
+  const queue = createTurnQueue({ getConfig: () => config, isDisposed: () => false,
+    turnGuard, groups: {}, classify, log: { info() {} },
+    pushToSession: async (chat, content) => sent.push([chat.chatId, content[0].text]),
+  })
+  const say = (text, id = 'sandbox:a') => queue.enqueue({ kind: 'private', chatId: id }, [{ type: 'text', text }], 'admin', false, 'must', { userText: text })
+  const tick = async ms => { t.mock.timers.tick(ms); await Promise.resolve(); await Promise.resolve() }
+  return { say, tick, sent }
+}
+
+test('连发三个引子先等待，补完整句后按原顺序只提交一次', async t => {
+  const inputs = []
+  const {say, tick, sent} = setup(t, async text => { inputs.push(text.trim()); return 0.99 })
+  for (const part of ['哦对了','我想起来了','就是']) { say(part); await tick(3200); assert.equal(sent.length, 0) }
+  say('活动改到周六下午三点了，你能来吗？')
+  await tick(2500)
+  const all = '哦对了\n我想起来了\n就是\n活动改到周六下午三点了，你能来吗？'
+  assert.deepEqual(inputs, [all])
+  assert.deepEqual(sent, [['sandbox:a', all]])
+})
+
+test('分类器判断未完时继续等待；并行会话的完整问句正常提交', async t => {
+  const {say, tick, sent} = setup(t, async text => text.includes('回去拿') ? 0.1 : 0.99)
+  say('我打算回去拿'); say('几点集合？', 'sandbox:b')
+  await tick(2500)
+  assert.deepEqual(sent, [['sandbox:b','几点集合？']])
+  await tick(7500)
+  assert.deepEqual(sent[1], ['sandbox:a', '我打算回去拿'])
+})
+
+test('迟到的分类结果不能抢在新分句前提交，整批到时只提交一次', async t => {
+  let resolve
+  const {say, tick, sent} = setup(t, () => new Promise(r => { resolve = r }), {maxSec: 8})
+  say('我今天'); await tick(2500)
+  say('就是'); resolve(1); await tick(0)
+  await tick(5400); assert.equal(sent.length, 0)
+  await tick(100); await tick(30000)
+  assert.deepEqual(sent, [['sandbox:a', '我今天\n就是']])
+})
+
+test('关闭判断时按基础停顿提交', async t => {
+  let calls = 0
+  const {say, tick, sent} = setup(t, async () => { calls++; throw Error('离线') }, {checkCompleteness: false})
+  say('就是'); await tick(2500)
+  assert.deepEqual(sent, [['sandbox:a','就是']]); assert.equal(calls, 0)
+})
+
+test('模型不可用时按基础停顿提交', async t => {
+  const {say, tick, sent} = setup(t, async () => { throw Error('离线') })
+  say('明天几点集合？'); await tick(2500)
+  assert.equal(sent.length, 1)
+})
+
+test('分类器超时后仍提交一次', async t => {
+  let resolve
+  const {say, tick, sent} = setup(t, () => new Promise(r => { resolve = r }))
+  say('明天几点集合？'); await tick(2500); await tick(1000)
+  resolve(0); await tick(10000)
+  assert.equal(sent.length, 1)
+})
+
