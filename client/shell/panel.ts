@@ -79,7 +79,8 @@ function describeChanges(base, draft) {
 
 function AurabotPage() {
   useStyle()
-  const [startingAdapter, setStartingAdapter] = useState('')
+  const [transition, setTransition] = useState(null)
+  const startingAdapter = transition?.enabled && transition.kind === 'adapter' ? transition.id : ''
   const [appearance, setAppearance] = useState(initialAppearance)
   const [systemDark,setSystemDark] = useState(() => window.matchMedia?.('(prefers-color-scheme: dark)').matches || false)
   useEffect(() => {
@@ -595,7 +596,7 @@ function AurabotPage() {
           accept: '按已保存配置启用' })
         if (decision.action !== 'accept') return null
       }
-      if (enabled && mod.kind === 'adapter') setStartingAdapter(mod.id)
+      setTransition({id:mod.id, instance:mod.instance, kind:mod.kind, enabled})
       bustPanelGet('/panel/config')
       const result = await post('/save', change.patch)
       if (!result.ok) throw Error(result.message || '未能修改插件状态')
@@ -619,7 +620,7 @@ function AurabotPage() {
         throw Error(changed.error)
       }
       return result
-    } finally { setStartingAdapter(''); savingRef.current = false }
+    } finally { setTransition(null); savingRef.current = false }
   }
   const props = { st, boot, probeService, changePlugin, openGuide: () => setGuide('open'), onModuleChange, draft, setDraft: setD, toast, reload, go, save, voiceView, setVoiceView: pickVoiceView, memoryView, setMemoryView: pickMemoryView }
   // 标签页：内置的按模块在不在跑决定显示；自己写的模块有设置或面板的各占一页
@@ -642,13 +643,13 @@ function AurabotPage() {
     id: 'ext:' + m.id,
     label: m.kind === 'adapter' ? adapterLabel(m) : m.name,
     ext: m.id,
-    navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+    navGroup: m.kind === 'adapter' ? 'adapters' : m.kind === 'service' ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
     flagDefault: getPath(m.defaults || {}, m.flag || ''),
   }))
   const instanceTabs = mods.flatMap(m => (draft.ext?.[m.id]?.instances || []).map(item => ({
     id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
-    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.serviceState ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
+    label: (m.kind === 'adapter' ? adapterLabel(m) : m.name) + ' · ' + item.id, navGroup: m.kind === 'adapter' ? 'adapters' : m.kind === 'service' ? 'services' : m.navGroup || (m.builtin ? 'builtin' : 'plugins'),
   })))
   const tabs = TABS.filter(t => t.id !== 'database' || mods.some(m=>m.id==='database' && m.running)).filter(t => !pagePlugin(t.id) || mods.some(m => m.id === pagePlugin(t.id)))
   tabs.splice(tabs.findIndex((t) => t.id === 'logs'), 0, ...extTabs, ...instanceTabs)
@@ -709,27 +710,32 @@ function AurabotPage() {
           await reload(); await loadConfigDraft(); go('ext:' + m.id + '@' + result.instance)
         },
         mark: (t) => {
-          if (tabDirty(t.id)) return h('i', { className: 'dirty', title: '有没保存的改动' })
           const mod = mods.find(m => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
-          if (mod?.kind === 'adapter') {
-            const account = st.connections?.find(row => row.instanceId === t.id.slice(4))
-            return h('i', { className: cx('ab-dot', account?.status === 'online' ? 'ok' : account?.status === 'error' ? 'err' : ''),
-              title: account?.status === 'online' ? '已连接' : account?.reason || '未连接' })
+          const instance = mod?.instances?.find(row => row.id === t.instance)
+          const saved = t.instance && cfg.ext?.[mod?.id]?.instances?.find(row => row.id === t.instance)
+          const account = mod?.kind === 'adapter' && st.connections?.find(row => row.instanceId === t.id.slice(4))
+          const changing = transition?.id === mod?.id && transition && (!transition.instance || transition.instance === t.instance)
+          const dot = (status, label) => h('i', {className:'ab-dot v2-status', 'data-status':status, role:'img', 'aria-label':label, title:label})
+          const status = () => {
+            if (changing) return dot('pending', transition.enabled ? '正在启动' : '正在停用')
+            if (mod) {
+              if (!pluginEnabled(mod) || saved?.enabled === false || account?.stage === 'disabled') return dot('off', '已停用')
+              const item = instance || mod
+              if (item.error) return dot('error', item.error)
+              if (account) {
+                if (account.status === 'online') return dot('ready', '已连接')
+                if (account.stage === 'connecting') return dot('pending', '正在连接')
+                return dot('error', account.reason || '未连接')
+              }
+              if (item.serviceState === 'testing') return dot('pending', '正在检测服务')
+              if (item.serviceState && item.serviceState !== 'ready') return dot('error','服务未就绪')
+              return item.running ? dot('ready','运行中') : dot('error','已启用，尚未运行')
+            }
+            if (!t.flag && !t.flagFn) return null
+            const active = t.flagFn ? t.flagFn(cfg) : getPath(cfg, t.flag) ?? t.flagDefault
+            return active ? dot('ready','已启用') : dot('off','已停用')
           }
-          if (mod && t.instance) {
-            const instance = mod.instances?.find(row => row.id === t.instance)
-            const saved = cfg.ext?.[mod.id]?.instances?.find(row => row.id === t.instance)
-            const pending = mod.serviceState && pluginEnabled(mod) && saved?.enabled !== false && instance?.serviceState !== 'ready'
-            return h('i', { className: cx('ab-dot', pending ? 'warn' : instance?.running && 'ok'), title: pending ? '服务尚未通过测试' : instance?.running ? '实例运行中' : '实例已停用' })
-          }
-          if (mod) {
-            const on = pluginEnabled(mod) && (mod.serviceState || mod.running)
-            const pending = mod.serviceState && mod.serviceState !== 'ready'
-            return h('i', { className: cx('ab-dot', on && (pending ? 'warn' : 'ok')), title: !on ? '已停用' : mod.serviceState === 'testing' ? '正在检测服务' : pending ? '服务尚未通过测试' : mod.serviceState ? '服务测试通过' : '运行中' })
-          }
-          if (!t.flag && !t.flagFn) return null
-          const flag = t.flagFn ? t.flagFn(cfg) : t.flag === 'group' ? cfg.allow.groups.length > 0 : getPath(cfg, t.flag) ?? t.flagDefault
-          return h('i', { className: cx('ab-dot', flag && 'ok'), title: flag ? '开着' : '关着' })
+          return h(Fragment,null,tabDirty(t.id) && h('i',{className:'dirty',title:'有未保存的改动'}),status())
         },
       }) },
       h('div', { className: 'ab-topbar' },
