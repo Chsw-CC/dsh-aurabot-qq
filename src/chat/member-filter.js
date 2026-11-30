@@ -6,7 +6,8 @@ export function validMemberFilter(value) {
     Array.isArray(value.rules) && value.rules.length <= 100 &&
     new Set(value.rules.map(r => r?.userId)).size === value.rules.length &&
     value.rules.every(r => r && typeof r === 'object' && !Array.isArray(r) &&
-      Object.keys(r).every(k => ['userId', 'scope', 'groups'].includes(k)) && id(r.userId) &&
+      Object.keys(r).every(k => ['userId', 'scope', 'groups', 'mode'].includes(k)) && id(r.userId) &&
+      (!Object.hasOwn(r, 'mode') || ['ignore', 'observe'].includes(r.mode)) &&
       ['all', 'groups'].includes(r.scope) && Array.isArray(r.groups) && r.groups.length <= 100 && r.groups.every(id))
 }
 export function normalizeMemberFilter(value) {
@@ -16,15 +17,24 @@ export function normalizeMemberFilter(value) {
   for (const r of Array.isArray(value?.rules) ? value.rules : []) {
     if (!r || !id(r.userId) || seen.has(r.userId) || !['all', 'groups'].includes(r.scope) || !Array.isArray(r.groups) || !r.groups.every(id)) continue
     seen.add(r.userId)
-    rules.push({ userId: r.userId, scope: r.scope, groups: [...new Set(r.groups)].slice(0, 100) })
+    rules.push({ userId: r.userId, scope: r.scope, groups: [...new Set(r.groups)].slice(0, 100),
+      ...(Object.hasOwn(r, 'mode') ? { mode: r.mode === 'observe' ? 'observe' : 'ignore' } : {}) })
     if (rules.length === 100) break
   }
   return { enabled: value?.enabled !== false, rules }
 }
-export function ignoredGroupMember(cfg, msg) {
-  if (msg?.kind !== 'group' || cfg.memberFilter?.enabled !== true) return false
+export function groupMemberRestriction(cfg, msg) {
+  if (msg?.kind !== 'group' || cfg.memberFilter?.enabled !== true) return null
   const user = String(msg.userId || ''), group = String(msg.groupId || '')
-  if (!id(user) || !id(group) || user === String(cfg.ownerQQ || '')) return false
-  return (cfg.memberFilter.rules || []).some(r => r.userId === user &&
+  if (!id(user) || !id(group) || user === String(cfg.ownerQQ || '')) return null
+  const rule = (cfg.memberFilter.rules || []).find(r => r.userId === user &&
     (r.scope === 'all' || (r.scope === 'groups' && r.groups.includes(group))))
+  // 旧名单未指定模式时保持完全忽略，不能在升级时静默放入上下文。
+  return rule ? rule.mode === 'observe' ? 'observe' : 'ignore' : null
+}
+export function ignoredGroupMember(cfg, msg) {
+  return groupMemberRestriction(cfg, msg) === 'ignore'
+}
+export function blockedGroupTrigger(cfg, msg) {
+  return groupMemberRestriction(cfg, msg) !== null
 }

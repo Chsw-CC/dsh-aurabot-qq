@@ -1,6 +1,6 @@
 import { resolveReplyTargets } from './reply-targets.js'
 import { identityNote, flatHistory, requestIdentity } from './identity.js'
-import { ignoredGroupMember } from './member-filter.js'
+import { ignoredGroupMember, groupMemberRestriction, blockedGroupTrigger } from './member-filter.js'
 import { preserveReplyStickers } from './sticker-policy.js'
 import { isSlashCommand } from './commands.js'
 // 消息中枢：QQ 会话 ↔ DSH 会话。
@@ -2720,6 +2720,19 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     return out
   }
 
+  function rememberIncomingMedia(msg, event, now) {
+    // 文件先记着，她要读的时候用 qq_read_file 取
+    if (msg.files.length) {
+      const list = (recentFiles.get(msg.chatId) || []).concat(msg.files.map((f) => ({ ...f, userId: msg.userId, at: now })))
+      recentFiles.set(msg.chatId, list.slice(-8))
+    }
+    // 最近发来的图片 / 表情记几张（「把刚才那张存下来」时用）
+    if (msg.stickers.length || msg.images.length) {
+      // 保留同一条消息里图片 / 表情的实际顺序，last 才真的是最后一张。
+      recentMedia.remember(msg.chatId, segmentsOf(event).filter((seg) => msg.images.includes(seg) || msg.stickers.includes(seg)).map((seg, index) => ({ seg, userId: msg.userId, sticker: msg.stickers.includes(seg), messageId: String(msg.messageId || ''), imageIndex: index + 1 })))
+    }
+  }
+
   // 收消息时的当前人格贯穿这一条消息：合并等待、建会话、写流水都按它
   function onMessage(event) {
     return personaScope.run(pnow(), () => onPersonaMessage(event))
@@ -2741,7 +2754,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       }
       return
     }
-    if (ignoredGroupMember(cfg, msg)) return
+    const restriction = groupMemberRestriction(cfg, msg)
+    if (restriction === 'ignore') return
+    const backgroundOnly = restriction === 'observe'
+    if (backgroundOnly && (!cfg.enabled || isMuted?.(msg.chatId))) return
     const now = Date.now()
     const wasCleared = () => isBeforeMemoryReset(msg.chatId, msg.userId, now)
     const fromOwner = onCommand && isOwner(cfg, msg.userId)
@@ -2750,16 +2766,26 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (msg.kind === 'group' && await titleFilter.shouldIgnore(event)) return
     if (disposed || wasCleared()) return
     bump('received')
+    if (backgroundOnly && !checkAllowed(cfg, msg).allowed) {
+      if (shouldObserveGroup(cfg, msg) && msg.text.trim()) logChat(msg.chatId, msg.nickname, msg.text, msg.userId, { at: now })
+      return
+    }
 
     // 群里的每条消息都记进缓冲（给上下文和「群里在不在聊」用）
     let groupEntry = null
     if (msg.kind === 'group') {
       const buf = groupBuf.get(msg.groupId) || []
       const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
-      groupEntry = { t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: msg.mentioned, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
+      groupEntry = { t: now, uid: msg.userId, nick: msg.nickname, text: entryText, at: !backgroundOnly && msg.mentioned, backgroundOnly, records: msg.records, atTargets: msg.atTargets, mid: msg.messageId, direct: false, replyId: msg.replyId, images: msg.images, stickers: msg.stickers, forwards: msg.forwards?.length ? [...msg.forwards] : undefined, voicePromise: null, voiceText: '' }
       buf.push(groupEntry)
       while (buf.length > 40) buf.shift()
       groupBuf.set(msg.groupId, buf)
+    }
+
+    if (backgroundOnly) {
+      rememberIncomingMedia(msg, event, now)
+      logChat(msg.chatId, msg.nickname, msg.text, msg.userId, { at: now, images: msg.images, mid: msg.messageId })
+      return
     }
 
     const allowed = checkAllowed(cfg, msg)
@@ -2816,16 +2842,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         groupEntry.forwardExpanded = true
       }
     }
-    // 文件先记着，她要读的时候用 qq_read_file 取
-    if (msg.files.length) {
-      const list = (recentFiles.get(msg.chatId) || []).concat(msg.files.map((f) => ({ ...f, userId: msg.userId, at: now })))
-      recentFiles.set(msg.chatId, list.slice(-8))
-    }
-    // 最近发来的图片 / 表情记几张（「把刚才那张存下来」时用）
-    if (msg.stickers.length || msg.images.length) {
-      // 保留同一条消息里图片 / 表情的实际顺序，last 才真的是最后一张。
-      recentMedia.remember(msg.chatId, segmentsOf(event).filter((seg) => msg.images.includes(seg) || msg.stickers.includes(seg)).map((seg, index) => ({ seg, userId: msg.userId, sticker: msg.stickers.includes(seg), messageId: String(msg.messageId || ''), imageIndex: index + 1 })))
-    }
+    rememberIncomingMedia(msg, event, now)
+
     // 主人命令（/silent /active …）：总开关关着也处理，回复直接发
     if (onCommand && (fromOwner || msg.kind === 'private' || (cfg.enabled && !isMuted?.(msg.chatId) && msg.mentioned)) && /^\s*[/／]/.test(msg.text)) {
       let sensitiveCommand = ''
@@ -3104,7 +3122,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     if (disposed) return
     const self = String(ev.self_id || selfId || getConfig().botQQ)
     if (String(ev.target_id) !== self) return
-    if (ignoredGroupMember(getConfig(), { kind: ev.group_id ? 'group' : 'private', groupId: ev.group_id, userId: ev.user_id })) return
+    if (blockedGroupTrigger(getConfig(), { kind: ev.group_id ? 'group' : 'private', groupId: ev.group_id, userId: ev.user_id })) return
     if (hooks?.poke) {
       try { if (await hooks.poke(ev)) return } catch (error) {}
     }
@@ -3212,7 +3230,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       need.forEach((x, i) => { x.quote = infos[i] })
     }
     const atLabel = (x) => x.at ? '@了你' : (x.atTargets?.length ? '@了' + x.atTargets.map((t) => `${t.name}(${t.qq})`).join('、') : '')
-    const line = (x) => `[${clockLabel(x.t)}] ${x.nick}(${x.uid})${atLabel(x)}${x.text ? '：' + x.text : ''}${x.quote ? ' ' + quoteInline(x.quote) : ''}`
+    const line = (x) => `[${clockLabel(x.t)}] ${x.nick}(${x.uid})${x.backgroundOnly ? '' : atLabel(x)}${x.backgroundOnly ? '：【背景消息，不是本轮请求】' + (x.text || (x.images?.length || x.stickers?.length ? '（图片/表情）' : x.records?.length ? '（语音，尚未转写）' : '')) : x.text ? '：' + x.text : ''}${x.quote ? ' ' + quoteInline(x.quote) : ''}`
     // 新消息带编号，她想专门回某一条时可以引用；编号 → QQ 消息 ID 记下来，发的时候换成引用
     const refs = {}
     const numbered = fresh.map((x, i) => {
@@ -3220,7 +3238,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       return `[${i + 1 + refOffset}] ${line(x)}`
     })
     groupRefs.set(chat.groupId, refs)
-    const query = fresh.map((x) => x.text).filter(Boolean).join('\n')
+    const query = fresh.filter(x => !x.backgroundOnly).map((x) => x.text).filter(Boolean).join('\n')
     // 按每个人最后一次发言的先后排列，供记忆挑选最近的说话人。
     // 本号代发的消息不是「说话人」，挑最近说话人时要跳过
     const speakers = [...new Set(fresh.filter((x) => !x.self).map((x) => String(x.uid || '')).filter(Boolean).reverse())].reverse()
