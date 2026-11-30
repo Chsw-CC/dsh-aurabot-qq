@@ -5,7 +5,7 @@ import { ProxyAgent } from 'undici'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
-export const name = 'HTTP 请求'
+export const name = 'http'
 export const description = '为插件发送 HTTP 请求。按插件 ID 配置代理，未匹配时直连。'
 export const kind = 'service'
 export const Config = Schema.object({
