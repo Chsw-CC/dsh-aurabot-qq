@@ -34,16 +34,16 @@ const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
 const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' }[id] || id)
 
-function ConnectGuide({ adapters, st, initialId, onDone, onBusy = (_busy: boolean) => {}, toast }) {
+export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 3 : 0)
   const [model, setModel] = useState('')
   const [models, setModels] = useState([])
   useEffect(() => { let live = true; get('/models').then(r => { if (live) setModels(r.list || []) }); return () => { live = false } }, [])
   const modelOptions = models.map(m => ({ value: JSON.stringify([m.provider, m.model]), label: m.name || m.model }))
   if (model && !modelOptions.some(m => m.value === model)) modelOptions.push({ value: model, label: JSON.parse(model)[1] })
-  const [platform, setPlatform] = useState(firstPlatform)
+  const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [created, setCreated] = useState('')
   const [settings, setSettings] = useState(first ? defaults(first.fields) : {})

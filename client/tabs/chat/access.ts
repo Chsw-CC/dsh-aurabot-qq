@@ -2,6 +2,7 @@ import { isChannelId } from '../../../src/core/bot/id.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { accountName } from '../../core/ui/bot-account.ts'
 import { SchemaField } from '../system/schema-field.ts'
+import { SettingsAssistant } from './settings-assistant.ts'
 import { GlobalModel } from './model.ts'
 import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { clone, get, post } from '../../core/api/api.ts'
@@ -266,11 +267,12 @@ function ResetData({ toast }) {
       : h(Btn, { kind: 'danger', onClick: () => setConfirming(true) }, '重置全部数据'))
 }
 
-function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
+function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
   const [network, setNetwork] = useState(null)
   useEffect(() => { get('/panel/console-addresses').then(setNetwork) }, [])
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
+    h(SettingsAssistant, { st, toast, refresh:reloadAccounts }),
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
     h(Card, { title: '监听地址与端口', desc: network?.managed ? '保存后控制台会重新监听。请用新地址打开，并通过宿主启动链接登录。' : '保存后需使用新地址重新启动宿主。' },
         h(Row, { label: '控制台运行端口' }, String(window.location.port || (window.location.protocol === 'https:' ? 443 : 80))),

@@ -26,6 +26,7 @@ import { registerPersonaRoutes } from './panel/agent/personas.ts'
 import { registerModuleRoutes } from './panel/system/modules.ts'
 import { registerContributors } from './panel/system/contributors.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
+import { registerSettingsAssistant } from './panel/agent/settings-assistant.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -661,6 +662,7 @@ export function apply(ctx) {
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
   registerBridgeRoutes({ http, getConfig, bridge })
+  registerSettingsAssistant({ http, getConfig, mods, generate })
   registerModelRoutes({ http, listModels, generate, getConfig })
   const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log })
 

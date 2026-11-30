@@ -75,6 +75,10 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
   route('/panel/console-addresses', () => ({ options: consoleAddresses(), managed: Boolean(process.env.AURABOT_MANAGED_HOST && process.send) }))
   route('/save', async (req, res) => {
     const body = await readBody(req)
+    if (Object.hasOwn(body, '_assistantRevision')) {
+      if (body._assistantRevision !== configRevision()) return saveEnvelope({ ok:false, message:'配置已变更，请重新询问以取得当前设置。' })
+      delete body._assistantRevision
+    }
     if (Array.isArray(body?.owners)) {
       const known = getConfig().owners
       for (const row of body.owners) {
