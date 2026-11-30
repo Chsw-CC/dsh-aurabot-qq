@@ -163,6 +163,41 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
     'notice 已发过时兜底不能把当轮正文再发一遍')
 })
 
+test('Satori 正文先分两条发送，再执行图片工具，最后发送结语', async t => {
+  const last = deferred()
+  const order = []
+  const s = setup(t, {
+    brain: async ({ callTool }) => {
+      const agent = [...s.fake.agents.values()][0]
+      const content = [
+        { type: 'reasoning', text: '内部思考' },
+        { type: 'text', text: '过程备注<message>就是问你还想不想看图喵</message><message>顺便给你看一张</message>' },
+        { type: 'tool-call', id: 'photo-1', name: 'send_file' },
+      ]
+      const event = { type: 'assistant/message', data: { turn: 1, step: 1, message: { content } } }
+      s.fake.emit('session/event', agent.session, event)
+      s.fake.emit('session/event', agent.session, event)
+      await callTool('send_file', {})
+      return '<message>看 这张</message>'
+    },
+    buildTools: () => [{ name: 'send_file', execute: () => s.hub.sendImage(CHAT, 'base64://' + png(1).toString('base64')) }],
+    onebot: { connected: true, async call(action, params) {
+      if (action === 'send_private_msg') {
+        const text = params.message.map(segment => segment.type === 'image' ? '图片' : segment.data.text || '').join('')
+        order.push(text)
+        if (text === '看 这张') last.resolve()
+      }
+      return { message_id: order.length }
+    } },
+  })
+  await s.hub.onMessage(event())
+  await Promise.race([last.promise, new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(Error(JSON.stringify(order))), 5000)
+    t.after(() => clearTimeout(timer))
+  })])
+  assert.deepEqual(order, ['就是问你还想不想看图喵', '顺便给你看一张', '图片', '看 这张'])
+})
+
 function config(patch = {}) {
   return normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OTHER], groups: [] }, voice: { enabled: false }, merge: { enabled: false },

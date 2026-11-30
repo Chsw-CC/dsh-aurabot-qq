@@ -87,7 +87,8 @@ export function createTurnEvents({
       const hasToolCall = Boolean(
         d.message?.content?.some((b) => b && (b.type === 'tool-call' || b.type === 'tool_use')),
       )
-      const raw = assistantReplyText(d.message)
+      const requireMarker = markerApplies(getConfig(), chatId)
+      const raw = assistantReplyText(d.message, !requireMarker)
       const toolText = hasToolCall
         ? (d.message?.content || [])
             .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
@@ -96,9 +97,23 @@ export function createTurnEvents({
             .trim()
         : ''
 
-      st.toolText = toolText
+      st.toolText = requireMarker ? extractMarkedReply(toolText).text : toolText
 
       if (hasToolCall) st.sawToolCall = true
+
+      const framedToolReply = hasToolCall && raw.startsWith('<message>') && !extractMarkedReply(raw).found
+      if (framedToolReply && !requireMarker && !st.system && !st.suppressDelivery && !chatId.startsWith('system:')) {
+        const calls = d.message.content.filter(block => block.type === 'tool-call' || block.type === 'tool_use')
+        const stepKey = JSON.stringify([d.turn, d.step, calls.map(call => call.id), raw])
+        if (st.toolPreface?.key === stepKey) return
+        const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
+        const options = { own: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken) }
+        const delivery = chainSend(chatId, () => deliver(chatId, text, options), '工具前回复发送出错：')
+        st.toolPreface = { key: stepKey, turn: d.turn, delivery, text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text) }
+        st.lastTurn = d.turn
+        st.text = st.mergedText = st.interimText = st.toolText = ''
+        return
+      }
 
       st.lastTurn = d.turn
 
@@ -144,10 +159,12 @@ export function createTurnEvents({
       const completed = d.reason && d.reason.kind === 'completed'
       let text = st.lastTurn === d.turn ? st.text : ''
       st.mergedText = '' // 本轮攒下的段落已交给 text，清掉免得带进下一轮
+      const preface = st.toolPreface?.turn === d.turn ? st.toolPreface : null
+      st.toolPreface = null
       let fromThinking = false
 
       if (
-        !text &&
+        !text && !preface &&
         completed &&
         getConfig().chat?.rescueFromThinking &&
         st.thinking &&
@@ -214,7 +231,7 @@ export function createTurnEvents({
 
       if (
         completed &&
-        text &&
+        (text || preface) &&
         st.archiveNamespace &&
         !st.suppressDelivery &&
         !chatId.startsWith('system:') &&
@@ -223,7 +240,7 @@ export function createTurnEvents({
         try {
           conversationArchive(st.archiveNamespace).append(chatId, {
             role: 'assistant',
-            text,
+            text: mergeStepText(preface?.text, text),
             id: key + ':turn:' + d.turn,
             contextAt: st.archiveContextAt,
             speakerId: selfId() || '',
@@ -286,6 +303,11 @@ export function createTurnEvents({
         return
       }
       if (chatId.startsWith('system:')) return // 已超时的后台轮次不能误发到 QQ
+      if (!text && preface) {
+        return preface.delivery.then(result => {
+          onTurnEnd?.({ ok: Boolean(result?.sent && !result.failed), silent: !result?.sent, result, error: result?.errors?.[0] || '' })
+        }).catch(error => log.warn('工具前回复回执出错：', error.message)).finally(() => release(chatId, turnToken))
+      }
       if (!text) {
         try {
           onTurnEnd?.({ ok: true, silent: true, text: '' })

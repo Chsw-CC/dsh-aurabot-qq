@@ -35,3 +35,13 @@ test('带工具调用、只有半个标记：仍然不放行', () => {
   assert.equal(assistantReplyText(msg([{ type: 'text', text: '⟦REPLY⟧只有开头' }, { type: 'tool-call', name: 'x' }])), '⟦REPLY⟧只有开头')
   assert.equal(assistantReplyText(msg([{ type: 'text', text: '没有标记的过程话' }, { type: 'tool-call', name: 'x' }])), '')
 })
+
+test('工具步骤只取完整的 Satori 正文，严格标记模式保留原有限制', () => {
+  const call = { type: 'tool_use', name: 'send_file' }
+  const frame = '<message>第一条</message><message>第二条</message>'
+  const message = msg([{ type: 'text', text: '注释' + frame + '备注' }, call])
+  assert.equal(assistantReplyText(message), frame)
+  assert.equal(assistantReplyText(message, false), '')
+  assert.equal(assistantReplyText(msg([{ type: 'text', text: '`<message>示例</message>`' }, call])), '')
+  assert.equal(assistantReplyText(msg([{ type: 'text', text: '<message>未完成' }, call])), '')
+})

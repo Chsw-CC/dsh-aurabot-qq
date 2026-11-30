@@ -235,7 +235,17 @@ export function createSessionBindings({
             } catch (error) {}
             toolDisposers.delete(dkey)
           }
-          const off = agent.ctx.tools.register(reg)
+          const off = agent.ctx.tools.register({
+            ...reg,
+            async execute(args, exec) {
+              const pending = turnState.get(sid)?.toolPreface?.delivery
+              if (pending) {
+                await pending
+                assertActive()
+              }
+              return reg.execute(args, exec)
+            },
+          })
           toolDisposers.set(dkey, off)
           offs.push(() => {
             toolDisposers.delete(dkey)

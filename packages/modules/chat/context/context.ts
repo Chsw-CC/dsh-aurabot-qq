@@ -1,3 +1,4 @@
+import { splitReplyMessages } from '../../../../src/chat/reply/format/messages.ts'
 // 聊天中枢的公共上下文：工作区常量、出站消息类型、模拟测试用的 AsyncLocalStorage、
 // 以及几个不依赖 hub 实例的纯辅助。index.ts 负责装配，这里只放「谁都能用」的东西。
 
@@ -98,18 +99,18 @@ export const activeCapture = (): CapturedList | null => {
 export const simulationStore = new AsyncLocalStorage<boolean>()
 export const failStore = new AsyncLocalStorage<string[]>() // deliver 这一次里发失败的原因，好让调用方如实告诉她
 /**
- * 一轮结束时该发到 QQ 的文字：只认「这一轮最后一条 assistant 消息」里的 text 块。
- *
- * 带工具调用的 assistant 消息默认是过程性发言（模型在调工具前写的计划/心里话），不是给用户看的回复，
- * 一律丢弃——否则会出现「模型把自己的思考发出来」。
- * 但有一个例外：模型明确用 ⟦REPLY⟧ 标记包住的文本是它特意要发的话（正文标记由代码注入提示），
- * 这种情况放行，交给 turn/end 的标记剥离再发出去；没标记的照旧丢弃。
+ * 工具步骤里只接收明确标记的聊天正文，保留分条边界交给出站解析器。
+ * 无工具的普通回复继续兼容纯文本。
  */
-export function assistantReplyText (message) {
+export function assistantReplyText (message, allowMessageFrames = true) {
   if (!message || !Array.isArray(message.content)) return ''
   const text = message.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim()
   const hasToolCall = message.content.some((b) => b && (b.type === 'tool-call' || b.type === 'tool_use'))
-  if (hasToolCall) return extractMarkedReply(text).found ? text : ''
+  if (hasToolCall && !extractMarkedReply(text).found) {
+    if (!allowMessageFrames || !/<message\b/i.test(text)) return ''
+    return splitReplyMessages(text).filter(part => part.framed)
+      .map(part => '<message>' + part.body + '</message>').join('')
+  }
   return text
 }
 
