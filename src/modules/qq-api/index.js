@@ -8,6 +8,7 @@ import { cleanOutboundText } from '../../chat/reply.js'
 import { isOwnerPrivateChat } from '../../chat/access.js'
 
 const RESULT_CHARS = 3000
+const PAGED_ACTIONS = new Set(['get_group_member_list', 'get_group_list'])
 
 // 会把内容/动作发到「目标」的接口：主人开口也不许发给白名单外的人/群，
 // 否则模型被诱导就能把消息/转发/拍一拍/点赞发到任意 QQ（qq_send_message 的白名单在这里也得有）。
@@ -104,8 +105,45 @@ export function cleanOutboundParams (action, params, cleanText) {
 /** 只留表里写的参数，模型多写的不传给网关。 */
 export function pickParams(action, params) {
   const out = {}
-  for (const p of paramsOf(action)) if (params[p.name] !== undefined) out[p.name] = params[p.name]
+  for (const p of paramsOf(action)) {
+    if (PAGED_ACTIONS.has(action) && p.name === 'offset') continue
+    if (params[p.name] !== undefined) out[p.name] = params[p.name]
+  }
   return out
+}
+
+/** Keep complete member records within the tool budget; never cut JSON mid-member. */
+export function memberPage(data, offset = 0) {
+  if (!Array.isArray(data)) throw new Error('群成员接口未返回列表')
+  const members = []
+  const page = () => ({ total: data.length, offset, next_offset: offset + members.length < data.length ? offset + members.length : null, members })
+  for (const row of data.slice(offset)) {
+    members.push({
+      user_id: String(row.user_id),
+      nickname: String(row.nickname || '').slice(0, 100),
+      card: String(row.card || '').slice(0, 100),
+      role: String(row.role || 'unknown').slice(0, 20),
+      ...(['ready', 'loading', 'missing', 'unavailable'].includes(row.nickname_status)
+        ? { nickname_status: row.nickname_status } : {}),
+    })
+    if (JSON.stringify(page()).length > RESULT_CHARS) { members.pop(); break }
+  }
+  return JSON.stringify(page())
+}
+
+/** Group discovery is read-only: return names and IDs without exposing gateway-specific fields. */
+export function groupPage(data, offset = 0) {
+  if (!Array.isArray(data)) throw new Error('群列表接口未返回列表')
+  const groups = []
+  const page = () => ({ total: data.length, offset, next_offset: offset + groups.length < data.length ? offset + groups.length : null, groups })
+  for (const row of data.slice(offset)) {
+    groups.push({
+      group_id: String(row.group_id),
+      group_name: String(row.group_name || '').slice(0, 200),
+    })
+    if (JSON.stringify(page()).length > RESULT_CHARS) { groups.pop(); break }
+  }
+  return JSON.stringify(page())
 }
 
 export default {
@@ -124,7 +162,7 @@ export default {
       return [
         defineTool({
           name: 'qq_api_find',
-          description: '检索本轮权限范围内可用的 QQ 接口（比如 精华、公告、撤回、荣誉、群文件），返回接口名、参数和说明。无匹配不代表 QQ 账号没有该功能，也不代表已查询好友关系或账号状态。',
+          description: '检索本轮权限范围内可用的 QQ 接口（比如 群列表、群成员、精华、公告、撤回、荣誉、群文件），返回接口名、参数和说明。无匹配不代表 QQ 账号没有该功能，也不代表已查询好友关系或账号状态。',
           properties: { keyword: str('关键词，中文或接口名的一部分') },
           required: ['keyword'],
           execute: async ({ keyword }) => {
@@ -145,6 +183,8 @@ export default {
             try { params = JSON.parse(param || '{}') } catch (error) { return { ok: false, message: 'param 不是合法的 JSON' } }
             if (!params || typeof params !== 'object' || Array.isArray(params)) return { ok: false, message: 'param 要是 JSON 对象' }
             const name = String(action || '')
+            if (PAGED_ACTIONS.has(name) && params.offset !== undefined &&
+                (!Number.isSafeInteger(params.offset) || params.offset < 0)) return { ok: false, message: 'offset 要填非负整数' }
             const no = refusal({ action: name, params, cfg: api.config(), owner: isOwner(), chat })
             if (no) return { ok: false, message: no }
             // 原始动作里的文本/转发/卡片参数也过出站清洗（和 QQ 投递同一套），别让工具文字走旁路露出。
@@ -157,7 +197,10 @@ export default {
             api.log.info(`qq_api：${chat.chatId} 调用 ${name}`)
             try {
               const data = await qqCall(name, cleaned.params, { timeoutMs: 15000, retries: 0 })
-              return { ok: true, message: clipText(JSON.stringify(data ?? null), RESULT_CHARS) }
+              return { ok: true, message: name === 'get_group_member_list'
+                ? memberPage(data, params.offset ?? 0)
+                : name === 'get_group_list' ? groupPage(data, params.offset ?? 0)
+                : clipText(JSON.stringify(data ?? null), RESULT_CHARS) }
             } catch (error) {
               if (error?.code === 'unsupported-action') return { ok: false, message: `当前网关不支持 QQ 接口「${name}」` }
               throw error
