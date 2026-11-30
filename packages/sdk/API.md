@@ -1,6 +1,6 @@
 # AuraBot 插件接口（v2）
 
-插件是一个 ES 模块：具名导出 `name`、可选的 `config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `modules/`，不要手改。
+插件是一个 ES 模块：具名导出 `name`、可选的 `config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `data/modules/`，不要手改。
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
@@ -302,7 +302,7 @@ export async function apply(ctx, config) {
 
 - 入口写 `.ts`，同目录的 `aurabot.d.ts` 提供 `ctx`、`session`、`h` 的补全。
 - 保存即热重载（监听整个插件文件夹）。
-- 日志在 `<数据目录>/data/logs/`。
+- 日志在 `<数据目录>/logs/`。
 
 交互式指令可调用 `await session.prompt(30000)` 等待同一机器人、会话、发送者的下一条文字。传入 `{ question: "请发送动图", elements: true }` 可先登记等待，再发送提示并取得原始消息元素，交给 `h.select(reply, "image")` 选图。`ctx.ffmpeg.run` 启动的进程也会在调用方或 FFmpeg 插件停用时取消。指令和中间件的等待会随插件实例停用或重载而结束。需要中断插件发起的下载或子进程时，将框架提供的 `ctx.signal` 传给对应 API。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
 

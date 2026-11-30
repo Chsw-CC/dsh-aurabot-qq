@@ -64,9 +64,22 @@ lib/  dist/          构建产物，不进仓库
 index.mjs            插件入口，只加载 lib/packages/app/index.js
 ```
 
+### 本机数据目录
+
+AuraBot 默认把持久数据保存在 `~/.dsh/plugins-data/aurabot/`。升级时会迁移旧布局。
+
+| 目录 | 内容 |
+| --- | --- |
+| `config/` | 全局设置在 `global.json`，插件的配置和启停状态在各自的 `plugin-*.json`。保存时只替换有变化的文件。 |
+| `data/` | `framework/` 存框架数据，`plugins/` 存插件实例数据，`modules/` 存已安装的插件，`homes/` 是插件工作目录。 |
+| `logs/` | 根目录放运行日志，`chat/` 和 `personas/<人格>/chat/` 放聊天流水，`audit/` 放审计日志。 |
+| `mappings/` | `sessions.json` 及 `personas/<人格>/sessions.json` 保存平台会话与 Harness 会话的对应关系。 |
+
+备份功能会把同一时刻的配置合成为归档中的 `data/config.json`，也可以恢复旧版备份。
+
 ## 自己写插件
 
-在数据目录的 `modules/hello/index.ts` 写一个插件。用户在当前会话输入 `/hello`，就能收到 Schema 配置的问候语。
+在数据目录的 `data/modules/hello/index.ts` 写一个插件。用户在当前会话输入 `/hello`，就能收到 Schema 配置的问候语。
 
 ```ts
 import { Schema, type Ctx } from '@aurabot/plugin-api'
@@ -79,7 +92,7 @@ export function apply(ctx: Ctx) {
 }
 ```
 
-保存同包的 TypeScript 源文件时，宿主会释放旧实例并重新加载。单文件 ESM 小工具可以放在 `modules/<id>.mjs`。市场发行包带有 `package.json`、JS 入口和平台声明。开发接口与示例见 [插件 SDK](packages/sdk/API.md)。
+保存同包的 TypeScript 源文件时，宿主会释放旧实例并重新加载。单文件 ESM 小工具可以放在 `data/modules/<id>.mjs`。市场发行包带有 `package.json`、JS 入口和平台声明。开发接口与示例见 [插件 SDK](packages/sdk/API.md)。
 
 ## 开发
 
