@@ -104,7 +104,7 @@ export function decideGroupReply(p) {
   const shortAsk = Boolean(burst > 0 && p.lastIsBot && !atOther && !p.atOthersAny && String(text).trim().length <= 12 &&
     /[？?]|不说话了|人呢|跑了|去哪|怎么了|在吗|说话/.test(text))
   // 明确被叫到（@、引用、叫名字、被追问）不算她主动接话，刹车不拦；刹车只拦她自己想插话
-  const calling = Boolean(p.mentioned || p.repliedToBot || hit || shortAsk)
+  const calling = Boolean(p.mentioned || p.repliedToBot || hit || shortAsk || p.continuation)
   // 对外静默：落在窗口内时，非主人的消息一律不起轮次。要排在 must 分支之前，
   // 否则被 @、被引用、叫了名字、被追问这四条会把窗口整个绕过去。
   if (!p.fromOwner && guestQuietActive(p.now, pol.guestQuietFrom, pol.guestQuietTo)) {
@@ -122,6 +122,7 @@ export function decideGroupReply(p) {
   if (p.mentioned) return { reply: true, mode: 'must', reason: '被 @' }
   if (p.repliedToBot) return { reply: true, mode: 'must', reason: '引用了她的消息' }
   if (hit) return { reply: true, mode: 'must', reason: `叫到了「${hit}」` }
+  if (p.continuation) return { reply: true, mode: 'engaged', reason: '接着说同一轮的话' }
   if (shortAsk) return { reply: true, mode: 'must', reason: '刚说完被追问' }
   const rel = typeof p.relevance === 'number' ? p.relevance : 1
 

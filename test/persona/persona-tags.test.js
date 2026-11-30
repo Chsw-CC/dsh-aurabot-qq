@@ -73,23 +73,26 @@ test('模型形成喜恶并替换原来的喜恶，其他标签保留', async (t
 test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
   const { cfg } = fixture(t)
   cfg.enabled = true
-  cfg.allow.private = [a]
-  cfg.merge.enabled = false
+  cfg.inboundAccess.privateUsers.push({ platform: 'qq', id: a })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   cfg.memory.dislikeSilence = 1
   const fake = createFakeDsh({ brain: async () => '好' })
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, selfId: bot, onebot: { connected: true, call: async () => ({}) }, dislikes: () => true, random: () => 0 })
   t.after(() => { hub.dispose(); fake.dispose() })
   const event = (uid) => ({ post_type: 'message', message_type: 'private', sub_type: 'friend', self_id: Number(bot), user_id: Number(uid), message_id: 1, sender: { user_id: Number(uid), nickname: uid }, message: [{ type: 'text', data: { text: '你好' } }] })
   await hub.onMessage(event(a))
+  t.mock.timers.tick(2500)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.equal(fake.turns.length, 0)
   assert.ok(hub.chatLogOf(day()).some((x) => x.uid === a && x.text === '你好'))
   cfg.memory.dislikeSilence = 0
   await hub.onMessage(event(a))
+  t.mock.timers.tick(2500)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.ok(fake.turns.length > 0)
   cfg.memory.dislikeSilence = 1
   await hub.onMessage(event(owner))
+  t.mock.timers.tick(2500)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.ok(fake.turns.length > 1)
 })

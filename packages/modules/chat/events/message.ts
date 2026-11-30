@@ -8,7 +8,8 @@ import { isOwner, checkAllowed, shouldObserveGroup, groupResponseMode } from '..
 import { chatMessageOrigin } from '../../../../src/chat/receipts.ts'
 import { policyFor, decideGroupReply, topicRelevance } from '../../../../src/chat/policy/rules/group.ts'
 import { sleep, type ContentBlock } from '../context/context.ts'
-import { clockLabel, wantsVoice } from '../../../../src/chat/reply/index.ts'
+import { promptMessage, promptQuote, textElements } from '../format/prompt-message.ts'
+import { wantsVoice } from '../../../../src/chat/reply/index.ts'
 
 export function createIncomingMessages({
   getConfig,
@@ -46,7 +47,7 @@ export function createIncomingMessages({
     animatedNote,
     quotes,
   } = media
-  const { info: quotedInfo, inline: quoteInline, images: quoteImages } = quotes
+  const { info: quotedInfo, images: quoteImages } = quotes
   const { stats, logChat, refreshFriends, repliedToBot, sendSegments } = conversation
 
   function onMessage(session, quoteDeleted = false) {
@@ -74,12 +75,15 @@ export function createIncomingMessages({
     if (isDisposed() || wasCleared()) return
     stats.bump('received')
 
+    const allowed = checkAllowed(cfg, msg)
     let groupEntry = null
-    if (msg.kind === 'group') {
+    if (allowed.allowed && msg.kind === 'group') {
       const buf = groupBuf.get(msg.chatId) || []
       const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
       groupEntry = {
         t: now,
+        sentAt: session.timestamp || now,
+        body: msg.body,
         uid: msg.userId,
         nick: msg.nickname,
         text: entryText,
@@ -88,7 +92,8 @@ export function createIncomingMessages({
         mid: msg.messageId,
         direct: false,
         replyId: msg.replyId,
-        ...(quoteDeleted ? { quote: null } : {}),
+        quoteRecord: msg.quote,
+        ...(quoteDeleted ? { quote: null, quoteDeleted: true } : {}),
         images: msg.images,
         stickers: msg.stickers,
         voicePromise: null,
@@ -98,8 +103,6 @@ export function createIncomingMessages({
       while (buf.length > 40) buf.shift()
       groupBuf.set(msg.chatId, buf)
     }
-
-    const allowed = checkAllowed(cfg, msg)
 
     if (allowed.allowed && msg.stickers.length && canCollectSticker(cfg, msg)) {
       const stillEligible = () => currentMedia() === account && !wasCleared() && canCollectSticker(getConfig(), msg)
@@ -228,14 +231,25 @@ export function createIncomingMessages({
       return
     }
 
-    void maybeReact(msg)
-    if (isDisposed() || wasCleared()) return
-
+    const triggers = cfg.chat?.triggers || {}
+    const poke = session.trigger === 'poke' || (session.elements?.length && session.elements.every(el => el.type === 'poke'))
+    if (poke ? triggers.poke === false : msg.kind === 'private' && triggers.private === false) {
+      logIncoming()
+      return
+    }
     let mode = 'must'
     if (msg.kind === 'group') {
       const pol0 = policyFor({ ...cfg.group, wakeWords: cfg.wakeWords }, cfg.group.overrides, msg.groupId)
 
-      const pol = { ...pol0, interjectChance: Math.min(1, pol0.interjectChance * mood().chatty) }
+      const wake = pol0.wakeWords?.some(word => word && msg.wakeText.includes(word)) && !(cfg.group?.ignoreAtOthers && msg.atOthers && !msg.mentioned)
+      const called = msg.mentioned || quotedBot || wake
+      const enabledCall = (msg.mentioned && triggers.mention !== false)
+        || (quotedBot && triggers.quote !== false) || (wake && triggers.name !== false)
+      if (!poke && called && !enabledCall) {
+        logIncoming()
+        return
+      }
+      const pol = { ...pol0, wakeWords: triggers.name === false ? [] : pol0.wakeWords, interjectChance: Math.min(1, pol0.interjectChance * mood().chatty) }
 
       if (groupEntry?.voicePromise) {
         await Promise.race([groupEntry.voicePromise, sleep(2000)])
@@ -259,10 +273,11 @@ export function createIncomingMessages({
         relevance: topicRelevance(recentTexts, pol.interests, memScore),
         engagedUntil: groupEngaged.get(msg.chatId) || 0,
         engagedRun: groupEngagedRun.get(msg.chatId) || 0,
-        mentioned: msg.mentioned,
+        continuation: pending.get(msg.chatId)?.utterances.has(msg.userId),
+        mentioned: poke || (msg.mentioned && triggers.mention !== false),
         atOthers: cfg.group?.ignoreAtOthers ? msg.atOthers : false,
         atOthersAny: msg.atOthers,
-        repliedToBot: quotedBot,
+        repliedToBot: quotedBot && triggers.quote !== false,
         lastIsBot: Boolean(lastBotAt && (!priorMsg || lastBotAt > priorMsg.t)),
         fromOwner: isOwner(cfg, msg.userId, msg),
         text: msg.wakeText,
@@ -282,6 +297,7 @@ export function createIncomingMessages({
         }
       }
       if (isDisposed() || wasCleared()) return
+      void maybeReact(msg)
       if (!decision.reply) {
         log.debug(`群 ${msg.groupId}：不回（${decision.reason}）`)
         logIncoming()
@@ -290,12 +306,13 @@ export function createIncomingMessages({
         return
       }
       groupEntry.direct = Boolean(
-        msg.messageId && msg.messageId !== '0' && msg.userId && (msg.mentioned || quotedBot),
+        msg.messageId && msg.messageId !== '0' && msg.userId && ((msg.mentioned && triggers.mention !== false) || (quotedBot && triggers.quote !== false)),
       )
       mode = decision.mode
       log.info(`群 ${msg.groupId}：${decision.reason} → 交给她`)
     }
 
+    if (msg.kind === 'private') void maybeReact(msg)
     let text = msg.text
     const voiceText =
       cfg.voice.asr && msg.records.length
@@ -308,8 +325,7 @@ export function createIncomingMessages({
     if (isDisposed() || wasCleared()) return
     if (voiceText) text = (text ? text + ' ' : '') + voiceText
     if (voiceText && msg.kind === 'group') {
-      const last = (groupBuf.get(msg.chatId) || []).findLast?.((x) => x.uid === msg.userId)
-      if (last) last.text = text
+      if (groupEntry) groupEntry.text = text
     }
 
     const quoted = msg.kind === 'private' && msg.replyId && !quoteDeleted ? await quotedInfo(msg.replyId, msg) : null
@@ -321,11 +337,9 @@ export function createIncomingMessages({
         : [
             {
               type: 'text',
-              text:
-                `【私聊】[${clockLabel(now)}] ${msg.nickname}(${msg.userId})：` +
-                (text || '（没有文字）') +
-                (msg.messageId && msg.messageId !== '0' ? '\n' + JSON.stringify({ messageId: msg.messageId }) : '') +
-                (quoted ? '\n' + quoteInline(quoted) : ''),
+              text: promptMessage({ mid: msg.messageId, uid: msg.userId, nick: msg.nickname, t: session.timestamp || now },
+                [...msg.body, ...textElements(voiceText || '')],
+                msg.replyId && !quoteDeleted ? promptQuote(msg.replyId, quoted) : undefined),
             },
           ]
     const imgs = await imagesOf(msg)
@@ -380,7 +394,7 @@ export function createIncomingMessages({
       msg.userId,
       wantsVoice(msg.text),
       mode,
-      { messageId: msg.messageId, userText: text },
+      { messageId: msg.messageId, userText: text, groupEntry },
     )
   }
 

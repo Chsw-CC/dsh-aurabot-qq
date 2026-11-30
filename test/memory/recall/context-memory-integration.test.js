@@ -124,16 +124,14 @@ test('运行中排队的下一人格不会改变上一轮回复的归属', async
 test('真实群聊批次保存每条新消息的实际发送者', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const s = setup(t)
-  s.cfg.merge.enabled = true
-  s.cfg.merge.groupWaitSec = 0.1
-  s.cfg.merge.groupMaxSec = 1
+  s.cfg.inboundAccess.groups.push({ platform: 'qq', id: '30000003' })
   for (const [who, text] of [[OWNER, 'Coffee方案'], [OTHER, '盆栽方案']]) {
     await s.hub.onMessage({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
       group_id: 30000003, user_id: Number(who), message_id: Number(who),
       sender: { user_id: Number(who), nickname: '虚构群友' },
       message: [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text } }] })
   }
-  t.mock.timers.tick(1500)
+  t.mock.timers.tick(2500)
   await settle()
   const rows = s.hub.recentMessagesOf('group:30000003#qq/adapter-qq-onebot-v11')
   assert.ok(rows.some(m => m.role === 'user' && m.speakerId === OWNER && m.text.includes('Coffee方案')))

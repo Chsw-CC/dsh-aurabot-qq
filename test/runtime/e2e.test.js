@@ -46,7 +46,7 @@ async function brain({ preset, text, images, callTool }) {
   if (text.includes('慢工具测试')) { const r = await callTool('slow74', {}); return r ? '慢工具好了' : '没有慢工具' }
   if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
   if (text.includes('排队权限测试1')) { await sleep(1200); return '第一轮好了' }
-  if (/【(私聊|群聊)/.test(text) && text.includes('戳了戳你')) return '干嘛戳我<poke>'
+  if (/<message\b/.test(text) && text.includes('戳了戳你')) return '干嘛戳我<poke>'
   if (/【私聊/.test(text) && text.includes('翻聊天记录')) { const r = await callTool('chat_history', { count: 5 }); return r.message.split('\n')[0] }
   if (text.includes('收画作表情测试')) { const r = await callTool('collect_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
   if (text.includes('存画作表情测试')) { const r = await callTool('save_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
@@ -164,7 +164,7 @@ test('主人私聊「在吗」：建会话（完整权限 preset）、按 ||| �
   const turn = fake.turns.at(-1)
   assert.equal(turn.preset, 'aurabot-private-long')
   assert.ok(mock.sent('set_input_status').some((c) => c.params.user_id === Number(OWNER) && c.params.event_type === 1), '等回复时显示正在输入')
-  assert.match(turn.userText, /^【私聊】(\[\d{2}:\d{2}\] |昨天 \d{2}:\d{2} |\d{2}-\d{2} \d{2}:\d{2} )?xiaoming\(10000001\)：在吗/)
+  assert.match(turn.userText, /<message\b[^>]*><author id="10000001" name="xiaoming"\/>在吗/)
   const ws = fake.workspaces[0]
   assert.ok(ws && ws.sessionIds.length === 1, '会话放进了 Aurabot 工作区')
   // 主人私聊的会话里有完整工具
@@ -540,20 +540,20 @@ test('群语音：没 @ 也先转写，后面 @ 时上下文能看到（#197）'
 test('引用消息：私聊能看到被引用的内容；引用她自己时标「你」', async () => {
   mock.state.messages = {
     7001: { message_id: 7001, sender: { user_id: OWNER, nickname: '主人' }, message: [{ type: 'text', data: { text: '上周说的那件事' } }] },
-    7002: { message_id: 7002, sender: { user_id: BOT, nickname: '大肥鱼' }, message: [{ type: 'text', data: { text: '我说过的晚安' } }] },
+    7002: { message_id: 7002, target_id: OWNER, sender: { user_id: BOT, nickname: '大肥鱼' }, message: [{ type: 'text', data: { text: '我说过的晚安' } }] },
   }
   try {
     let before = fake.turns.length
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7001' } }, ...text('这个你看到了吗')]))
     await until(() => fake.turns.slice(before).some((t) => /上周说的那件事/.test(String(t.userText))), 15000)
     const t1 = fake.turns.slice(before).find((t) => /上周说的那件事/.test(String(t.userText)))
-    assert.match(String(t1.userText), /引用 主人\(10000001\) 的消息/)
+    assert.match(String(t1.userText), /<quote id="7001"[^>]*><author id="10000001"/)
 
     before = fake.turns.length
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7002' } }, ...text('你还记得吗')]))
     await until(() => fake.turns.slice(before).some((t) => /我说过的晚安/.test(String(t.userText))), 15000)
     const t2 = fake.turns.slice(before).find((t) => /我说过的晚安/.test(String(t.userText)))
-    assert.match(String(t2.userText), /引用 你 的消息/, '引用的是她自己，要标成「你」')
+    assert.match(String(t2.userText), /<quote[^>]*><author[^>]*aura:self="true"/, '引用的是她自己，要标成「你」')
   } finally {
     delete mock.state.messages
   }
@@ -561,14 +561,14 @@ test('引用消息：私聊能看到被引用的内容；引用她自己时标�
 
 test('引用消息：群聊里也能看到被引用的内容', async () => {
   mock.state.messages = {
-    7101: { message_id: 7101, sender: { user_id: '999', nickname: '小明' }, message: [{ type: 'text', data: { text: '昨晚那把打得好' } }] },
+    7101: { message_id: 7101, group_id: 557, sender: { user_id: '999', nickname: '小明' }, message: [{ type: 'text', data: { text: '昨晚那把打得好' } }] },
   }
   try {
     const before = fake.turns.length
     mock.push(grp('557', OWNER, [{ type: 'reply', data: { id: '7101' } }, ...text('你看这个')], '主人'))
     await until(() => fake.turns.slice(before).some((t) => /昨晚那把打得好/.test(String(t.userText))), 20000)
     const t = fake.turns.slice(before).find((t) => /昨晚那把打得好/.test(String(t.userText)))
-    assert.match(String(t.userText), /引用 小明\(999\) 的消息/, '群提示词里要带引用说明')
+    assert.match(String(t.userText), /<quote id="7101"[^>]*><author id="999" name="小明"/, '群提示词里要带引用说明')
   } finally {
     delete mock.state.messages
   }
@@ -610,10 +610,10 @@ test('引用消息：引用里的表情包也作为附件给她看', async () =>
 test('引用消息：get_msg 只回空 url + 裸文件名时，从消息历史补图片地址', async () => {
   const png = fakePng(120, 120, 9)
   mock.state.messages = {
-    7501: { message_id: 7501, sender: { user_id: BOT, nickname: '大肥鱼' }, message: [{ type: 'image', data: { url: '', file: 'abc.png', sub_type: 1, summary: '[确认眼神]' } }] },
+    7501: { message_id: 7501, target_id: OWNER, sender: { user_id: BOT, nickname: '大肥鱼' }, message: [{ type: 'image', data: { url: '', file: 'abc.png', sub_type: 1, summary: '[确认眼神]' } }] },
   }
   mock.state.history = [
-    { message_id: 7501, real_id: 7501, sender: { user_id: BOT }, message: [{ type: 'image', data: { url: 'base64://' + png.toString('base64'), file: 'abc.gif', sub_type: 1, summary: '[确认眼神]' } }] },
+    { message_id: 7501, real_id: 7501, target_id: OWNER, sender: { user_id: BOT }, message: [{ type: 'image', data: { url: 'base64://' + png.toString('base64'), file: 'abc.gif', sub_type: 1, summary: '[确认眼神]' } }] },
   ]
   try {
     const before = fake.turns.length
@@ -621,7 +621,7 @@ test('引用消息：get_msg 只回空 url + 裸文件名时，从消息历史�
     await until(() => fake.turns.slice(before).some((t) => t.images >= 1), 20000)
     const t = fake.turns.slice(before).find((x) => x.images >= 1)
     assert.ok(t.images >= 1, '历史里的图片地址要补上，表情包才算真的看到')
-    assert.match(String(t.userText), /引用 你 的消息/, '她自己的表情包标成「你」')
+    assert.match(String(t.userText), /<quote[^>]*><author[^>]*aura:self="true"/, '她自己的表情包标成「你」')
   } finally {
     delete mock.state.messages
     delete mock.state.history
@@ -633,9 +633,9 @@ test('引用消息：拉不到内容时明确告诉她没读到（不装看见�
   try {
     const before = fake.turns.length
     mock.push(priv(OWNER, [{ type: 'reply', data: { id: '7301' } }, ...text('这个呢')]))
-    await until(() => fake.turns.slice(before).some((t) => /没读到/.test(String(t.userText))), 15000)
-    const t = fake.turns.slice(before).find((t) => /没读到/.test(String(t.userText)))
-    assert.match(String(t.userText), /如实说没看到/, '要让她知道可以如实说没看到')
+    await until(() => fake.turns.slice(before).some((t) => /<quote id="7301"\/>/.test(String(t.userText))), 15000)
+    const t = fake.turns.slice(before).find((t) => /<quote id="7301"\/>/.test(String(t.userText)))
+    assert.match(String(t.userText), /<quote id="7301"\/>/, '只有引用 ID，不编造原文')
   } finally {
     mock.state.failGetMsg = false
   }

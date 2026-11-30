@@ -54,14 +54,20 @@ async function loadClassifier() {
 let loading: ReturnType<typeof loadClassifier> | undefined
 let retryAfter = 0
 
-export async function completionScore(text: string) {
+let inference = Promise.resolve()
+
+export async function completionScore(text: string, current = () => true) {
   if (Date.now() < retryAfter) return undefined
   loading ??= loadClassifier().catch(error => {
     loading = undefined
     retryAfter = Date.now() + 60_000
     throw error
   })
-  return (await loading)(text)
+  const predict = await loading
+  // ONNX WASM uses one shared session. Drop superseded fragments before taking its slot.
+  const result = inference.then(() => current() ? predict(text) : undefined)
+  inference = result.then(() => {}, () => {})
+  return result
 }
 
 // 短引子在口语里常是语法完整的一句，但说话人明确预告了下文。
