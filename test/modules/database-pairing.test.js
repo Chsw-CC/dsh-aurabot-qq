@@ -16,21 +16,24 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   const pair=createOwnerPairing(()=>cfg,next=>{cfg=normalize(next)})
   const issue=()=>pair.issue('qq','bot','account').code
   const redeem=(id,code)=>pair.redeem('qq','bot','account',id,code)
+  const expired=issue()
+  t.mock.timers.tick(300001)
+  assert.equal(redeem('other',expired),false)
   const first=issue()
   assert.equal(pair.redeem('qq','bot','other','boss',first),false)
   assert.equal(pair.redeem('tg','bot','account','boss',first),false)
   assert.equal(redeem('boss',first),true)
   assert.equal(redeem('other',first),false)
-  const expired=issue()
-  t.mock.timers.tick(300001)
-  assert.equal(redeem('other',expired),false)
-  assert.equal(redeem('admin',issue()),true)
-  assert.deepEqual(cfg.owners.map(row=>row.role),[5,4])
-  assert.deepEqual(cfg.inboundAccess.privateUsers.map(row=>row.id),['boss','admin'])
+  assert.throws(issue,/已绑定主人/)
+  assert.deepEqual(cfg.owners.map(row=>row.role),[5])
+  assert.deepEqual(cfg.inboundAccess.privateUsers.map(row=>row.id),['boss'])
   const identities=createIdentityDirectory(()=>':memory:',()=>cfg,owners=>{cfg=normalize({...cfg,owners})})
   t.after(()=>identities.close())
   const scope={platform:'qq',botId:'bot'}
   const actor={type:'private',channelId:'admin',userId:'admin'}
+  identities.authorize(scope,{...actor,userId:'boss',channelId:'boss'},'admin',4)
+  assert.deepEqual(cfg.inboundAccess.privateUsers.map(row=>row.id),['boss'])
+  assert.throws(()=>identities.authorize(scope,actor,'member',0),/5 级/)
   identities.authorize(scope,actor,'member',3)
   assert.equal(identities.level({...scope,kind:'user',id:'member'}),3)
   for(const level of [-1,1.5,4,5,6])assert.throws(()=>identities.authorize(scope,actor,'member',level))
@@ -44,6 +47,7 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   const bots=[bot,{platform:'telegram',id:'second'},{platform:'telegram',id:'third'}]
   applyChatTools({tool:builder=>{buildTools=builder},bots:{get:()=>bot,list:()=>bots},chat:{available:true},
     root:{config:cfg},require:()=>identities})
+  cfg.inboundAccess.groups.push({...scope,id:'room'})
   const session={authority:5}
   const context={chat:{kind:'group',chatId:'group:room#qq/bot'},target:{...scope,type:'group',id:'room'},session,actors:()=>actors}
   const grant=buildTools(context).find(tool=>tool.name==='grant_user_authority')

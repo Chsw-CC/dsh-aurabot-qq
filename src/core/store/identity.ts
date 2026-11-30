@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { TargetType } from '../../types/core/target.ts'
 import { listMembership, type InboundAccess } from '../../chat/inbound/filter/global-access.ts'
-import { isOwnerOf, type Owner } from '../config/owners.ts'
+import { accountOwners, isOwnerOf, type Owner } from '../config/owners.ts'
 
 export type SubjectKind = 'user' | TargetType
 export interface SubjectKey { platform: string; botId: string; kind: SubjectKind; id: string }
@@ -61,7 +61,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       {type:key.kind==='user'?'private':key.kind,userId:key.kind==='user'?key.id:'',channelId:key.id})
     if (membership === 'blacklisted') return 0
     if (owner(key)) {
-      const binding = config().owners?.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))
+      const binding = accountOwners(config(), key.platform, key.botId).find(row => row.userId === key.id)
       return binding?.role ?? 5
     }
     const table = key.kind === 'user' ? store().users : store().channels
@@ -92,7 +92,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   function writeGrant(key: SubjectKey, value: number) {
     checkRange(value)
     const owners = config().owners || []
-    const binding = owners.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))
+    const binding = accountOwners(config(), key.platform, key.botId).find(row => row.userId === key.id)
     if (owner(key)) {
       if ((binding?.role ?? 5) === value) return
       if (!binding?.botId || !updateOwners || owners.some(row => row.platform === key.platform && row.userId === key.id && !row.botId))
@@ -164,11 +164,17 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       try {
         const rank = authority(scope, actor)
         const previous = users.levels.all(key.platform,key.botId,key.kind,key.id)
-        const boundRank = owner(key) ? config().owners?.find(row => row.platform === key.platform && row.userId === key.id && (!row.botId || row.botId === key.botId))?.role ?? 5 : 0
+        const boundRank = owner(key) ? accountOwners(config(), key.platform, key.botId).find(row => row.userId === key.id)?.role ?? 5 : 0
+        if (rank !== 5 && (value === 0 || previous.some(row => row.level === 0))) throw Error('只有 5 级主人可以管理黑名单')
         if (rank < 4 || boundRank >= rank || previous.some(row => Number(row.level) >= rank) || level(key) >= rank || value >= rank) throw new Error('管理员仅可为比自己权限低的账号授予低于自己的等级')
         writeGrant(key,value)
         db.exec('COMMIT')
       } catch (error) { db.exec('ROLLBACK'); throw error }
+    },
+    unblockUser(scope: Scope, actor: Incoming, userId: string) {
+      if (authority(scope, actor) !== 5) throw Error('只有 5 级主人可以解除用户封禁')
+      return store().db.prepare("UPDATE users SET level=NULL WHERE platform=? AND botId=? AND kind='user' AND id=? AND level=0")
+        .run(scope.platform, scope.botId, userId).changes > 0
     },
     observe(scope: Scope, message: Incoming) {
       const { db, users, channels } = store()

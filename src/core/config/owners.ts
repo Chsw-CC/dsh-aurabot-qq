@@ -1,3 +1,4 @@
+import { oneBotAccountId, oneBotModule } from './state/onebot.ts'
 import { isObj } from './state/shared.ts'
 import { roomKey, roomOf } from '../bot/room.ts'
 
@@ -38,13 +39,24 @@ export function ownersOf(input: OwnerInput): Owner[] {
   return readOwners(input.owners)
 }
 
-export function isOwnerOf(cfg: { owners?: Owner[] }, source: OwnerSession | string | number, platform?: string, botId?: string): boolean {
+type AccountConfig = { owners?: Owner[]; modules?: Record<string, { instanceBotIds?: string[]; legacyOneBotInstances?: string[] }> }
+
+export function accountOwners(cfg: AccountConfig, platform: string, botId: string) {
+  const owners = (cfg.owners ?? []).filter(row => row.platform === platform)
+  if (!owners.some(row => !row.botId)) return owners.filter(row => row.botId === botId)
+  const legacy = cfg.modules?.[oneBotModule]?.legacyOneBotInstances
+  const managed = Object.values(cfg.modules ?? {}).some(module =>
+    module.instanceBotIds?.some(id => oneBotAccountId(id, legacy) === botId))
+  return owners.filter(row => row.botId === botId || (!managed && !row.botId))
+}
+
+export function isOwnerOf(cfg: AccountConfig, source: OwnerSession | string | number, platform?: string, botId?: string): boolean {
   const session = source && typeof source === 'object' ? source : undefined
   const origin = session?.platform ?? platform
   const user = identifier(session?.userId ?? source)
   const bot = session?.bot?.id ?? botId
   if (!origin || !user) return false
-  return Boolean((user === 'admin' && bot && sandboxAccount(origin, bot)) || cfg.owners?.some(row => row.platform === origin && row.userId === user && (!row.botId || row.botId === bot)))
+  return Boolean((user === 'admin' && bot && sandboxAccount(origin, bot)) || accountOwners(cfg, origin, bot).some(row => row.userId === user))
 }
 
 type OwnerBot = { platform: string; id: string; status?: string }

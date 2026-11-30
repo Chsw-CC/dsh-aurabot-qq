@@ -1,3 +1,4 @@
+import { accountOwners } from '../../../src/core/config/owners.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { OwnerPairing } from '../../../src/core/bot/owner-pairing.ts'
@@ -59,10 +60,7 @@ export function createTransport({
   function hasOwner(bot: BotLike) {
     const instance = adapterRegistry.instanceOf(bot.platform, bot.id)
     if (instance === 'sandbox') return true
-    const cfg = getConfig()
-    const managed = Object.values(cfg.modules).some(module => module.instanceBotIds?.includes(instance || bot.id))
-    return cfg.owners.some(owner => owner.platform === bot.platform &&
-      (owner.botId === bot.id || (!managed && !owner.botId)))
+    return accountOwners(getConfig(), bot.platform, bot.id).some(owner => (owner.role ?? 5) === 5)
   }
 
   async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {

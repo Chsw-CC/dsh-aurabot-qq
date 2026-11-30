@@ -62,7 +62,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
       }
     }
-    return rows.map(row => ({ ...row, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }))
+    return rows.map(row => ({ ...row, instanceScoped: cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }))
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
   http.route('/panel/adapters', () => {
@@ -153,7 +153,8 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     if (ownerId !== undefined) return fail('请通过私聊验证码绑定主人')
     if (selfId && bot.selfId !== selfId) return fail('登录账号已变化，请重新核对账号')
     if (!pairing || !bot.selfId) return fail('请等待机器人上线')
-    return { ok: true, ...pairing.issue(bot.platform, bot.id, bot.selfId) }
+    try { return { ok: true, ...pairing.issue(bot.platform, bot.id, bot.selfId) } }
+    catch (error) { return fail(error.message) }
   })
   http.route('/panel/connect', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')

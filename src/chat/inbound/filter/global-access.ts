@@ -2,6 +2,7 @@ export interface InboundRule {
   platform: string
   botId?: string
   id: string
+  enforced?: true
   channels?: '*' | string[]
 }
 
@@ -39,6 +40,7 @@ export function validInboundAccess(value: unknown): value is InboundAccess {
       new Set(gate.platformLimits.map(r => r.platform)).size === gate.platformLimits.length)) &&
     [gate.groups, gate.privateUsers, gate.blockedUsers, gate.blockedGroups === undefined ? [] : gate.blockedGroups].every(list => Array.isArray(list) && list.every(rule =>
       rule && identifier(rule.platform) && identifier(rule.id) &&
+      (rule.enforced === undefined || (rule.enforced === true && !!rule.botId && (list === gate.blockedUsers || list === gate.blockedGroups))) &&
       (rule.channels === undefined || (list === gate.blockedUsers && (rule.channels === '*' || (Array.isArray(rule.channels) && rule.channels.length && rule.channels.every(identifier))))) &&
       (rule.botId === undefined || (rule.platform !== '*' && identifier(rule.botId)))))
 }
@@ -49,24 +51,25 @@ export function acceptsInbound(gate: InboundAccess | undefined, bot: Actor, mess
 
 export function listMembership(gate: InboundAccess | undefined, bot: Actor, message: Incoming, includeWholeBot = true): 'blacklisted' | 'whitelisted' | 'ordinary' {
   if (!gate) return 'ordinary'
-  const listed = (list: InboundRule[], id: string) => list.some(rule => rule.id === id &&
+  const local = gate.platformLimits?.find(r => r.platform === bot.platform)
+  const listed = (list: InboundRule[], id: string, blocked = false) => list.some(rule => rule.id === id &&
+    (!blocked || rule.enforced || gate.blacklistEnabled || local?.blacklistEnabled) &&
     (rule.platform === '*' || rule.platform === bot.platform) && (!rule.botId || rule.botId === bot.id) &&
     (rule.channels === undefined || (message.type !== 'private' && (rule.channels === '*' || rule.channels.includes(message.channelId)))))
-  const local = gate.platformLimits?.find(r => r.platform === bot.platform)
-  if ((gate.blacklistEnabled || local?.blacklistEnabled) &&
-      (listed(gate.blockedUsers, message.userId) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId)))) return 'blacklisted'
+  if (listed(gate.blockedUsers, message.userId, true) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId, true))) return 'blacklisted'
   if (includeWholeBot && bot.platform === 'sandbox') return 'whitelisted'
   if (includeWholeBot && gate.allBots?.some(row => row.platform === bot.platform && row.botId === bot.id)) return 'whitelisted'
   const listedHere = message.type === 'private' ? listed(gate.privateUsers, message.userId) : listed(gate.groups, message.channelId)
   return listedHere ? 'whitelisted' : 'ordinary'
 }
 
-type Owner = { platform: string; botId?: string; userId: string }
+type Owner = { platform: string; botId?: string; userId: string; role?: 4 | 5 }
 export function allowNewOwnerChats(gate: InboundAccess, owners: Owner[], previous: Owner[] = []): InboundAccess {
   const key = (platform: string, botId: string | undefined, id: string) => JSON.stringify([platform, botId || '', id])
-  const keys = new Set([...gate.privateUsers.map(row => key(row.platform, row.botId, row.id)), ...previous.map(row => key(row.platform, row.botId, row.userId))])
+  const keys = new Set([...gate.privateUsers.map(row => key(row.platform, row.botId, row.id)), ...previous.filter(row => row.role !== 4).map(row => key(row.platform, row.botId, row.userId))])
   const privateUsers = [...gate.privateUsers]
-  for (const { platform, botId, userId } of owners) {
+  for (const { platform, botId, userId, role } of owners) {
+    if (role === 4) continue
     const scope = key(platform, botId, userId)
     if (keys.has(scope)) continue
     privateUsers.push({ platform, ...(botId && { botId }), id: userId })

@@ -130,7 +130,8 @@ function PairNewBot({ instance, selfId, toast }) {
 function BindOwner({ row, owners, toast, reload, auto = false }) {
   const [ticket, setTicket] = useState(null)
   const [busy, setBusy] = useState(false)
-  const current = owners.filter(o => o.platform === row.platform && (o.botId === row.id || (!auto && !o.botId)))
+  const current = owners.filter(o => o.platform === row.platform && (o.botId === row.id || (!row.instanceScoped && !o.botId)))
+  const hasOwner = current.some(o => (o.role ?? 5) === 5)
   const bind = async () => {
     setBusy(true)
     try {
@@ -141,13 +142,13 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
     } finally { setBusy(false) }
   }
   const issued = useRef(false)
-  useEffect(()=>{if(auto && !issued.current && !current.length){issued.current=true;void bind()}},[auto,current.length])
+  useEffect(()=>{if(auto && !issued.current && !hasOwner){issued.current=true;void bind()}},[auto,hasOwner])
   return h('div',{className:'ab-grid'},
     h('b',null,row.platform+' · '+(row.nickname || row.selfId)+'（'+row.selfId+'）'),
     current.map(o=>h('small',{key:o.userId},(o.role === 4 ? '管理员' : '拥有者')+' · '+o.userId)),
     ticket && ticket.count === current.length && ticket.expires > Date.now() && h('div',{className:'ab-note',role:'status'},
       '机器人已上线，请将此验证码私聊发送给机器人以绑定主人（五分钟有效）', h('code',{style:{display:'block',userSelect:'all'}},ticket.code)),
-    h(Btn,{small:true,disabled:busy,onClick:bind},'生成绑定验证码'))
+    hasOwner ? h('small', null, '主人可以在已放行的会话中授权管理员、管理名单。') : h(Btn,{small:true,disabled:busy,onClick:bind},'生成绑定验证码'))
 }
 
 export function AccountCards({ rows, go, right, toast, reload }) {

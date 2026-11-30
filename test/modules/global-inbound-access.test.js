@@ -92,10 +92,10 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   const policy = { ...defaultInboundAccess, allBots: [], blacklistEnabled: true, limitGroups: true, limitPrivate: true,
     privateUsers: [{ platform: 'alpha', id: 'friend' }], blockedUsers: [{ platform: 'alpha', id: 'boss' }] }
   assert.equal((await call('/save', { inboundAccess: policy })).ok, true)
-  assert.deepEqual(await commands('admin'), [])
+  assert.ok((await commands('admin')).includes('probe-admin'))
   await send('alpha', 'group', 'friend', 'hello')
   await send('alpha', 'private', 'boss')
-  await send('sandbox', 'private', 'owner-1')
+  await send('alpha', 'private', 'owner-1')
   await send('beta', 'private', 'friend')
   assert.deepEqual(await read(), [])
   await send('alpha', 'private', 'friend')
