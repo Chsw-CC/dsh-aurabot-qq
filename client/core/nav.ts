@@ -6,6 +6,7 @@ import { icon as logIcon } from '../../packages/modules/logger/client.ts'
 import { configIcons } from './ui/config-icons.ts'
 import { BrandMark } from './ui/brand-mark.ts'
 import { ordered,collapsedFor } from './nav-order.ts'
+import { MoreApps } from './nav-more.ts'
 import { useNavOrdering } from './nav-drag.ts'
 import React, { useState, useEffect, useRef } from './ui/react.ts'
 import { useNavMenu } from './nav-menu.ts'
@@ -100,7 +101,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const root=useRef(null), drawer=useRef(null), launcher=useRef(null), palette=useRef(null), search=useRef(null)
   const [query,setQuery]=useState(''),[folded,setFolded]=useState(readFolded)
   const [manual,setManual]=useState(null),[narrow,setNarrow]=useState(()=>window.matchMedia('(max-width:640px)').matches)
-  const [editing,edit]=useState(false),[context,setContext]=useState(''),[notice,setNotice]=useState('')
+  const [context,setContext]=useState(''),[notice,setNotice]=useState('')
   const wide=Boolean(cur.page)||(cur.id==='logs'||cur.id==='database'),collapsed=collapsedFor(wide,narrow,manual)
   const [openDrawer,setDrawer]=useState(false)
   useEffect(()=>{
@@ -127,7 +128,8 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
   const groups=['控制台','平台','服务','内置插件','插件']
   const pages = tabs.filter(t => t.page && t.id !== 'page:/sandbox').map(t => t.id)
-  const workbench = ['overview', 'global', ...pages, 'page:/sandbox', 'database', 'logs'].filter(id => byId.has(id))
+  const pinned = ['overview', 'global', 'page:/sandbox', 'database', 'logs']
+  const workbench = [...pinned, ...pages].filter(id => byId.has(id))
   const defaults:Record<string,string[]>={groups,workbench}
   groups.forEach(g=>defaults[g]=[])
   for(const t of tabs){
@@ -151,18 +153,16 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     const update=()=>{
       const next={}
       for(const region of ['workbench','settings']){
-        const area=el.querySelector('[data-region="'+region+'"]'),active=area?.querySelector('[aria-current=page]')
-        if(active && active.offsetHeight)next[region]={height:active.offsetHeight,transform:'translateY('+(active.getBoundingClientRect().top-area.getBoundingClientRect().top)+'px)',opacity:1}
+        const area=el.querySelector('[data-region="'+region+'"]'),active=area?.querySelector('[data-active-more]') || area?.querySelector('[aria-current=page]')
+        if(active && !active.closest('[inert]') && active.offsetHeight)next[region]={height:active.offsetHeight,transform:'translateY('+(active.getBoundingClientRect().top-area.getBoundingClientRect().top)+'px)',opacity:1}
       }
       setBars(previous=>JSON.stringify(previous)===JSON.stringify(next)?previous:next)
     }
-    update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
-  },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
+    update();const observer=new ResizeObserver(update);observer.observe(el);el.querySelectorAll('.v2-group').forEach(group=>observer.observe(group));return ()=>observer.disconnect()
+  },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,tabs])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','内置插件':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
   const workbenchIcons = { overview:overviewIcon, global:settingsIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
   const isEntry = id => Boolean(byId.get(id)?.page) || ['database','logs'].includes(id)
-  const entries = workbench.filter(isEntry)
-  const entriesOpen = editing || !folded.includes('workbench-pages')
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
@@ -175,33 +175,36 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
         community && h('small',{className:'v2-community'},'社区'),!isEntry(id) && mark(t)),scope&&grip)
   }
   const arrange=(scope)=>ordered(sorting.order,scope,defaults[scope])
+  const orderedApps=arrange('workbench')
+  const apps=[...orderedApps.filter(id=>pinned.includes(id)),...orderedApps.filter(id=>!pinned.includes(id))]
+  const overflow=apps.slice(5)
   const resetMenu=scope=>context===scope && h('button',{type:'button','data-nosort':true,className:'v2-reset',onClick:()=>{sorting.reset(scope);setContext('')}},'恢复本组默认顺序')
   const toggleContext=(e,scope)=>{e.preventDefault();setContext(context===scope?'':scope)}
   const indicator=region=>h('i',{className:'v2-indicator',style:bars[region]||{opacity:0},'aria-hidden':true})
-  const contents=h('nav',{className:'v2-nav','aria-label':'功能导航',ref:root,'data-collapsed':collapsed||undefined,'data-edit':editing||undefined,'data-invalid':sorting.drag?.valid===false||undefined},
+  const contents=h('nav',{className:'v2-nav','aria-label':'功能导航',ref:root,'data-collapsed':collapsed||undefined,'data-invalid':sorting.drag?.valid===false||undefined},
     h('header',null,h('button',{type:'button',title:collapsed?'展开导航':'收起导航','aria-label':collapsed?'展开导航':'收起导航',onClick:()=>narrow?drawer.current.close():setManual(!collapsed)},h(BrandMark,{size:30})),h('b',null,'AuraBot'),
       h('button',{type:'button',title:'查找功能',onClick:openPalette},'⌕')),
     h('div',{className:'v2-nav-scroll'},
-      h('section',{'data-region':'workbench'},indicator('workbench'),h('h3',{onContextMenu:e=>toggleContext(e,'workbench')},'工作台',editing&&h('button',{onClick:e=>toggleContext(e,'workbench')},'⋯')),resetMenu('workbench'),arrange('workbench').filter(id=>entriesOpen || !isEntry(id) || id===cur.id).map(id=>item(id,'workbench')),
-        entries.length>0 && !editing && h('div',{className:'v2-item'},h('button',{type:'button',title:entriesOpen?'收起应用入口':'展开应用入口','aria-label':entriesOpen?'收起应用入口':'展开应用入口','aria-expanded':entriesOpen,onClick:()=>toggle('workbench-pages')},h('span',{className:'v2-symbol','aria-hidden':true},entriesOpen?'⌃':'⌄'),h('span',{className:'v2-label'},entriesOpen?'收起应用入口':'应用入口（'+entries.length+'）')))),
-      h('section',{'data-region':'settings'},indicator('settings'),h('h3',null,'设置',!collapsed&&h('button',{onClick:()=>edit(!editing)},editing?'完成':'整理')),
-        editing&&h('button',{onClick:()=>sorting.reset()},'全部恢复默认'),
+      h('section',{'data-region':'workbench'},indicator('workbench'),h('h3',{onContextMenu:e=>toggleContext(e,'workbench')},'工作台'),resetMenu('workbench'),
+        apps.slice(0,5).map(id=>item(id,'workbench')),
+        overflow.length>0 && h(MoreApps,{active:overflow.includes(cur.id),route:cur.id},overflow.map(id=>item(id,'workbench')))),
+      h('section',{'data-region':'settings'},indicator('settings'),h('h3',null,'设置'),
         arrange('groups').map(g=>{
           const key=({'内置插件':'builtin','插件':'plugins','平台':'adapters','控制台':'self','服务':'services'})[g]
           const open=!collapsed&&!folded.includes(key)
           const ids=arrange(g)
           return h('section',{key:g,className:'v2-group','data-group':g,...sorting.bindings('groups',g)},
             h('div',{className:'v2-group-head'},h('button',{type:'button',title:g,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
-              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip,
-              editing&&h('button',{'data-nosort':true,onClick:e=>toggleContext(e,g)},'⋯')),
-            resetMenu(g),open&&ids.map(id=>item(id,g)))
+              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip),
+            resetMenu(g),h('div',{className:'v2-group-body','data-open':open||undefined,ref:el=>{if(el)el.inert=!open}},
+              h('div',null,ids.map(id=>item(id,g)))))
         }))),
     h('footer',null,runtimeStatus,h('div',{className:'v2-foot-actions'},item('appearance'),item('about'))),menu.content)
   const needle=query.trim().toLowerCase(),results=tabs.filter(t=>[t.id==='about'?'关于 AuraBot':t.label,t.navLabel,t.id,NAV_ALIAS[t.id],...(plugin(t)?.settings||[]).map(field=>field.label||field.title)].join(' ').toLowerCase().includes(needle))
   return h(React.Fragment,null,narrow?h(React.Fragment,null,h('button',{type:'button',ref:launcher,className:'v2-launch','aria-label':'打开导航',onClick:()=>{drawer.current.showModal();setDrawer(true)}},'☰'),
     h('dialog',{ref:drawer,className:'v2-drawer','aria-label':'功能菜单',onKeyDown:e=>{
       if(e.key!=='Tab')return
-      const focusable=Array.from(e.currentTarget.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]')).filter((el:HTMLElement)=>el.getClientRects().length) as HTMLElement[]
+      const focusable=Array.from(e.currentTarget.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]')).filter((el:HTMLElement)=>el.getClientRects().length && !el.closest('[inert]')) as HTMLElement[]
       const first=focusable[0],last=focusable[focusable.length-1]
       if(e.shiftKey && document.activeElement===first){e.preventDefault();last?.focus()}
       else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first?.focus()}

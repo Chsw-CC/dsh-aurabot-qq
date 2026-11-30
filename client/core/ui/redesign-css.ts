@@ -22,9 +22,8 @@ export const redesignCss = `
 .v2-group .v2-item{margin-left:12px;border-left:1px solid var(--hair2)}.v2-group hr{border:0;border-top:1px solid var(--hair2);margin:6px 10px}
 .v2-item [aria-current=page]{color:var(--acc);font-weight:650}.v2-indicator{position:absolute;top:0;left:0;right:0;border-radius:8px;background:var(--acc-wash);pointer-events:none;transition:transform 260ms cubic-bezier(.25,1.25,.42,1),height .2s,opacity .2s}
 .v2-grip{visibility:hidden;position:absolute;right:2px;top:50%;transform:translateY(-50%);touch-action:none;cursor:grab;background:var(--panel);line-height:24px;border-radius:4px;padding:0 3px;z-index:1}
-.v2-item:hover>.v2-grip,.v2-group-head:hover>.v2-grip,.v2-nav[data-edit] .v2-grip{visibility:visible}.v2-nav[data-edit] .v2-item,.v2-nav[data-edit] .v2-group-head{animation:v2-wiggle .25s ease-out}
-@keyframes v2-wiggle{30%{transform:translateX(2px)}70%{transform:translateX(-2px)}}
-.v2-nav[data-edit] button{padding-right:20px}.v2-nav [data-lifted]{outline:1px dashed var(--acc);outline-offset:-2px;opacity:.5}.v2-nav [data-insert]:before{content:"";position:absolute;height:6px;top:-3px;left:0;right:0;background:radial-gradient(circle at 3px 50%,var(--acc) 3px,transparent 3px),radial-gradient(circle at calc(100% - 3px) 50%,var(--acc) 3px,transparent 3px),linear-gradient(var(--acc),var(--acc)) center / 100% 2px no-repeat;z-index:2;pointer-events:none}
+.v2-item:hover>.v2-grip,.v2-group-head:hover>.v2-grip{visibility:visible}
+.v2-nav [data-lifted]{outline:1px dashed var(--acc);outline-offset:-2px;opacity:.5}.v2-nav [data-insert]:before{content:"";position:absolute;height:6px;top:-3px;left:0;right:0;background:radial-gradient(circle at 3px 50%,var(--acc) 3px,transparent 3px),radial-gradient(circle at calc(100% - 3px) 50%,var(--acc) 3px,transparent 3px),linear-gradient(var(--acc),var(--acc)) center / 100% 2px no-repeat;z-index:2;pointer-events:none}
 .v2-nav[data-invalid],.v2-nav[data-invalid] *{cursor:not-allowed!important}
 .v2-nav [data-insert="after"]:before{top:auto;bottom:-3px}
 .v2-drag-ghost{position:absolute;box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:9999;pointer-events:none;background:var(--surface);border:1px solid var(--hair2);border-radius:9px;padding:7px 12px;box-shadow:0 8px 24px #0003}
@@ -35,6 +34,9 @@ export const redesignCss = `
 .ab-root .v2-nav .v2-item .v2-status[data-status=error]{background:var(--err)}
 .ab-root .v2-nav .v2-item .v2-status[data-status=pending]{background:var(--warn);animation:v2-pending 1s ease-in-out infinite alternate}
 @keyframes v2-pending{to{opacity:.32}}
+.v2-group-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms ease}.v2-group-body[data-open]{grid-template-rows:1fr}.v2-group-body>div{min-height:0;overflow:hidden}
+.v2-more-menu{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(14rem,calc(100vw - 16px));max-height:min(14rem,65dvh);overflow:auto;border:1px solid var(--hair2);border-radius:12px;padding:4px;color:var(--ink);background:var(--panel);box-shadow:0 8px 24px #0002}
+.v2-nav[data-collapsed] .v2-more-menu .v2-label{display:inline}.v2-nav[data-collapsed] .v2-more-menu .v2-item>button{justify-content:flex-start;width:100%}
 @media(prefers-reduced-motion:reduce){.ab-root .v2-nav .v2-item .v2-status[data-status=pending]{animation:none;outline:1px dotted var(--warn);outline-offset:2px}}
 .v2-nav[data-collapsed] .v2-item .v2-status{position:absolute;right:2px;bottom:4px}
 .v2-nav footer .ab-runtime{position:relative;inset:auto;width:100%}.v2-nav footer .ab-runtime>button{width:100%;justify-content:center}.v2-avatar{display:inline-grid;place-items:center;width:22px;height:22px;background:var(--acc-wash);color:var(--acc);border:1px solid var(--panel);border-radius:50%;overflow:hidden;margin-right:-5px;font-size:11px}.v2-avatar img{width:100%;height:100%;object-fit:cover}
