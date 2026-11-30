@@ -1,4 +1,4 @@
-import { NoticeWorkspaces } from '../persona/persona.ts'
+import { NoticeWorkspaces } from '../../../packages/modules/persona/web/Panel.tsx'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useState } from '../../core/ui/react.ts'
 import { API, post } from '../../core/api/api.ts'

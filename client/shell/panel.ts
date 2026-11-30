@@ -30,7 +30,7 @@ import { PluginPageFrame } from '../tabs/system/page.ts'
 import { moodPages } from '../../packages/modules/mood/web/client.ts'
 import { browserPages } from '../../packages/modules/browser/web/client.ts'
 import { About, Manage, Overview } from '../tabs/overview/overview.ts'
-import { Persona } from '../tabs/persona/persona.ts'
+import { personaPages } from '../../packages/modules/persona/web/client.ts'
 import { stickerPages } from '../../packages/modules/stickers/web/client.ts'
 import { songPages } from '../../packages/modules/song/web/client.ts'
 import { Backup, LocalApi, Logs, Security } from '../tabs/system/system.ts'
@@ -712,7 +712,7 @@ function AurabotPage() {
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, ...chatPages, ...modelPages, ...voicePages,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, ...personaPages, access: Access, ...chatPages, ...modelPages, ...voicePages,
     ...stickerPages, ...imagePages, ...videoPages, ...purposePages, ...autotelicPages, ...moodPages, ...memoryPages, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
