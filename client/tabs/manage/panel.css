@@ -1,0 +1,9 @@
+.ab-tool-entry {
+  border-top: 1px solid var(--ab-line);
+  padding: 12px 0;
+  min-width: 0;
+}
+.ab-tool-entry > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
