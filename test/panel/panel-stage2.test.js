@@ -4,7 +4,7 @@
 //   1. TABS 新增 manage 删 asr；TAB_MODS / NAV_GROUPS / NAV_ALIAS 同步。
 //   2. 旧页签迁移：aurabot.tab==='asr' → 'voice' + voice-view='listen'；navlast 里 asr 同映射；哨兵只跑一次。
 //   3. VoiceTab 子视图：send=Voice、listen=Asr；send 视图不挂载 AsrStatus（ASR 请求与 5 秒轮询为 0）。
-//   4. Manage 管理功能页：四类状态分组（ok/blocked/off/absent），启用走 /save，失败就地提示。
+//   4. Manage 管理功能页：命令和工具标签页，工具摘要与参数结构。
 //   5. 语音页「更多设置」折叠 Card：defaultOpen=false，折叠不渲染 children。
 //
 // 手法：persona-claim-panel.test.js 同款——vm 跑真 client.js，注入 panelTest 导出内部组件，
@@ -27,6 +27,8 @@ function makeReact() {
   return {
     reset() { hook = 0 },
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    createContext: value => ({ value }),
+    useContext: context => context.value,
     Fragment: 'fragment',
     Component: class {},
     useState(initial) {
@@ -46,7 +48,7 @@ function makeReact() {
 function loadPanel() {
   const source = BUNDLE()
   const script = new Script(
-    injectExports(source, '{ panelTest: { TABS, TAB_MODS, NAV_GROUPS, NAV_ALIAS, MANAGE_FEATURES, Manage, VoiceTab, Voice, VoiceServices, VoiceServiceFields, Asr, AsrStatus, Card } }'),
+    injectExports(source, '{ panelTest: { TABS, TAB_MODS, NAV_GROUPS, NAV_ALIAS, Manage, VoiceTab, Voice, VoiceServices, VoiceServiceFields, Asr, AsrStatus, Card } }'),
     { filename: 'dist/client.js' },
   )
   const store = new Map()
@@ -114,7 +116,6 @@ const findAll = (node, pred, out = []) => {
   return out
 }
 const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
-const featureCard = (tree, label) => find(tree, (n) => typeof n.type === 'string' && n.props && String(n.props.className || '').includes('ab-manage-card') && text(n).includes(label))
 
 // ================= 1. 导航常量契约 =================
 
@@ -243,101 +244,22 @@ test('VoiceTab：语音子视图页签；点「听语音」切 listen；子视�
 
 // ================= 4. Manage 管理功能页 =================
 
-const mkMod = (id, patch = {}) => ({ id, name: id, running: null, enabled: true, availability: 'stopped', platforms: [], error: '', ...patch })
-
-test('Manage：四类状态分组（ready / blocked / off / absent）各归其位，文案正确', () => {
+test('Manage：保留命令和工具两个标签，工具折叠摘要包含名称和描述', async () => {
   const p = loadPanel()
-  const boot = {
-    modules: [
-      mkMod('voice', { running: 'builtin', availability: 'ready' }),
-      mkMod('autotelic', { enabled: true, availability: 'error', error: '启动炸了：boom' }),
-      mkMod('stickers', { enabled: false, availability: 'disabled' }),
-      mkMod('song', { enabled: true, availability: 'unloaded' }),
-    ],
-    connections: [{ platform: 'qq' }],
-  }
-  const st = { modules: [], config: { voice: { enabled: true }, stickers: { enabled: true }, song: {}, speakUp: { enabled: true }, diary: { enabled: true } } }
-  const { tree } = p.render('Manage', { st, boot, draft: { modules: {} }, toast() {}, go() {}, reload() {} })
-  const t = text(tree)
-  assert.match(t, /正常可用/, '要有「正常可用」分组')
-  assert.match(t, /需要处理/, '要有「需要处理」分组')
-  assert.match(t, /已停用/, '要有「已停用」分组')
-  assert.match(t, /未安装/, '要有「未安装」分组')
-  // ready：语音 → 可用徽标 + 去设置
-  const voiceCard = featureCard(tree, '让她用语音条说话')
-  assert.ok(voiceCard, '语音卡片要渲染')
-  assert.match(text(voiceCard), /可用/)
-  assert.match(text(voiceCard), /去设置/)
-  // blocked（error）：自驱 → 受限 + 原因 + 排障按钮
-  const autoCard = featureCard(tree, 'v5 重写，实验性功能')
-  assert.ok(autoCard, '自驱卡片要渲染')
-  assert.match(text(autoCard), /受限/)
-  assert.match(text(autoCard), /启动炸了：boom/, 'error 原因要就地显示')
-  assert.match(text(autoCard), /看日志排障/)
-  // off：表情包 → 已停用徽标
-  const stickerCard = featureCard(tree, '会挑合适的表情')
-  assert.ok(stickerCard, '表情包卡片要渲染')
-  assert.match(text(stickerCard), /已停用/)
-  assert.match(t, /去安装/)
-  const petCard = featureCard(tree, '桌面上的悬浮窗形象')
-  assert.ok(!petCard, '控制台没有桌宠卡片')
-})
-
-test('Manage：平台受限（模块声明 platforms 但连接里没有）→ blocked 并说明需要什么平台', () => {
-  const p = loadPanel()
-  const boot = {
-    modules: [mkMod('douyin', { running: 'builtin', availability: 'ready', platforms: ['douyin'] })],
-    connections: [{ platform: 'qq' }],
-  }
-  const { tree } = p.render('Manage', { st: { modules: [], config: {} }, boot, draft: { modules: {} }, toast() {}, go() {}, reload() {} })
-  const card = featureCard(tree, '逛 B站 / 抖音 / 小黑盒')
-  assert.ok(card, '内容平台卡要渲染')
-  assert.match(text(card), /受限/)
-  assert.match(text(card), /已启用，但当前连接的平台不支持（需要 douyin）/)
-  assert.match(text(card), /看日志排障/)
-})
-
-test('Manage：开关走 /save 保存 modules.enabled；失败就地 toast，不刷新；草稿设置要带上', async () => {
-  const p = loadPanel()
-  const toasts = []
-  const reloads = []
-  const boot = { modules: [mkMod('stickers', { enabled: false, availability: 'disabled' })], connections: [] }
-  const props = { st: { modules: [], config: { stickers: {} } }, boot, draft: { modules: {} }, toast: (msg, kind) => toasts.push({ msg, kind }), go() {}, reload: () => reloads.push(1) }
-  let { raw, tree } = p.render('Manage', props)
-  const sw = find(raw, (n) => n.type?.name === 'Switch')
-  assert.ok(sw, '已停用卡片要有开关')
-  assert.equal(sw.props.on, false, '开关初始是关')
-  // 成功路径
-  await sw.props.onChange(true)
-  assert.equal(p.calls.length, 1)
-  assert.equal(p.calls[0].method, 'POST')
-  assert.match(p.calls[0].url, /\/save$/)
-  assert.deepEqual(p.calls[0].body, { modules: { stickers: { enabled: true } } }, '启用要走 /save 的 modules.enabled')
-  assert.equal(toasts.length, 0, '成功不弹 toast，卡片显示「启用中…」直到归类')
-  assert.equal(reloads.length, 1, '成功后要刷新导航')
-  // 失败路径：错误就地提示（toast err），不 reload
-  p.setReply({ ok: false, message: '保存失败：磁盘只读' })
-  await sw.props.onChange(true)
-  assert.deepEqual(toasts.at(-1), { msg: '保存失败：磁盘只读', kind: 'err' }, '失败原因要就地提示')
-  assert.equal(reloads.length, 1, '失败不许刷新')
-  // 草稿里已有的模块设置要带上（不丢用户的草稿）
-  const props2 = { ...props, draft: { modules: { stickers: { autoChance: 0.5 } } } }
-  p.setReply({ ok: true })
-  ;({ raw } = p.render('Manage', props2))
-  const sw2 = find(raw, (n) => n.type?.name === 'Switch')
-  await sw2.props.onChange(true)
-  assert.deepEqual(p.calls.at(-1).body, { modules: { stickers: { autoChance: 0.5, enabled: true } } }, '启用要合并草稿里已有的模块设置')
-  // 展开
-  void tree
-})
-
-test('Manage：清单固定 9 项且 key 不重复（MANAGE_FEATURES 契约）', () => {
-  const { panelTest } = loadPanel()
-  const list = panelTest.MANAGE_FEATURES
-  assert.equal(list.length, 9, `管理功能清单应是 9 项，实际 ${list.length}`)
-  const keys = list.map((f) => f.key)
-  assert.equal(new Set(keys).size, keys.length, 'key 不能重复：' + keys.join(','))
-  for (const f of list) assert.ok(f.label && f.desc && f.tab && f.cli, `清单项 ${f.key} 缺 label/desc/tab/cli`)
+  const props = { st: { modules: [] }, go() {} }
+  const { tree } = p.render('Manage', props)
+  const tabs = findAll(tree, n => n.props?.role === 'tab')
+  assert.deepEqual(tabs.map(text), ['聊天命令', 'AI 工具'])
+  p.setReply({ ok: true, tools: [{ instance: 'demo', name: 'lookup', description: '查询成员', plugin: '示例',
+    input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'boolean' } }] })
+  tabs[1].props.onClick()
+  p.render('Manage', props)
+  await new Promise(resolve => setImmediate(resolve))
+  const entry = find(p.render('Manage', props).tree, n => n.props?.className === 'ab-tool-entry')
+  assert.ok(entry)
+  assert.equal(entry.props.open, undefined)
+  assert.equal(text(find(entry, n => n.type === 'summary')), 'lookup查询成员')
+  assert.match(text(entry), /输入参数.*id.*必填.*输出参数.*boolean/s)
 })
 
 // ================= 5. 语音页「更多设置」折叠 =================
