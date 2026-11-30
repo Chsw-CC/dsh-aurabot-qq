@@ -10,7 +10,7 @@
 // 并发保护：host.ts 的目录监听一次保存会触发好几次 startCompiler，测试并发 import 更凶。
 // 没有锁的时候每触发一次就起一个编译器，孤儿进程攒到几十个，机器直接被拖垮。
 // 现在用独占锁文件，抢不到就说明别人正在起，直接退出。
-import { closeSync, openSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch } from 'node:fs'
+import { existsSync, closeSync, openSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
@@ -18,7 +18,8 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 和 host.ts 用同一个位置：插件数据目录，不往仓库根写运行时文件
-const DATA_DIR = process.env.AURABOT_DATA_DIR || join(homedir(), '.dsh', 'plugins-data', 'aurabot')
+const dataRoot = process.env.AURABOT_DATA_DIR || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'plugins-data', 'aurabot')
+const DATA_DIR = existsSync(join(dataRoot, 'config/.layout-v2')) ? join(dataRoot, 'data/framework') : dataRoot
 const PID_FILE = join(DATA_DIR, 'dev-build.pid')
 const LOCK_FILE = join(DATA_DIR, 'dev-build.lock')
 const OUT_FILE = join(ROOT, 'dist', 'client.js')

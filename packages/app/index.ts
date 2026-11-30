@@ -54,6 +54,7 @@ import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
 import { ownerRoom, isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
 import { createDialogue } from '../../src/core/llm/session-turn.ts'
 import { createMediaAccess } from '../../src/core/message/media/media.ts'
+import { prepareStorage } from '../../src/core/store/layout.ts'
 import { dataDir, ensureDir } from '../../src/core/store/index.ts'
 import { sessionStreamProxy } from '../../src/core/llm/usage/proxy.ts'
 import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
@@ -102,6 +103,7 @@ export function apply(ctx) {
   let resetError = ''
   try { previousData = applyPendingReset() }
   catch (error) { resetError = error instanceof Error ? error.message : String(error) }
+  if (!resetError) prepareStorage()
   const debugSwitch = { on: false }
   const logger = createLogger({ dsh: ctx, debugEnabled: () => debugSwitch.on })
   const log = logger.child('core')

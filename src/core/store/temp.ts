@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
-import { join, resolve } from 'node:path'
-import { dataDir } from './index.ts'
+import { join } from 'node:path'
+import { storageRoot } from './layout.ts'
 
 // Separate users and DSH profiles even when the OS gives them the same temporary directory.
 export function tempRoot() {
-  const key = createHash('sha256').update(JSON.stringify([userInfo().username, resolve(dataDir())])).digest('hex').slice(0, 24)
+  const key = createHash('sha256').update(JSON.stringify([userInfo().username, storageRoot()])).digest('hex').slice(0, 24)
   return join(realpathSync(tmpdir()), 'aurabot-' + key)
 }
 

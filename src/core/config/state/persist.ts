@@ -5,10 +5,13 @@ import { dataDir, readJson, writeJson } from '../../store/index.ts'
 import { normalize } from './normalize.ts'
 import type { AurabotConfig } from '../shape/defaults.ts'
 
+import { organized } from '../../store/layout.ts'
+import { readSettings, writeSettings } from './files.ts'
+
 const FILE = () => dataDir('config.json')
 
 export function loadConfig() {
-  return normalize(readJson(FILE(), {}))
+  return normalize(organized() ? readSettings() : readJson(FILE(), {}))
 }
 
 // vector.mode 是 normalize 里的不可枚举派生值；JSON.stringify 会丢掉它，
@@ -37,6 +40,7 @@ export function saveConfig(cfg, previous = loadConfig()) {
     const revision = previous?.ownerAuthorization?.scopeHash === scopeHash ? ownerAuthorizationRevision(previous) : ''
     c.ownerAuthorization = { scopeHash, revision: revision || randomUUID() }
   } else delete c.ownerAuthorization
+  if (organized()) return normalize(writeSettings(withVectorMode(c), withVectorMode(previous)))
   writeJson(FILE(), withVectorMode(c))
   return c
 }

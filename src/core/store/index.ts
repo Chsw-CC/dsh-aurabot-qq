@@ -2,6 +2,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
+import { layoutPath, organized, storageRoot } from './layout.ts'
 import { join, dirname } from 'node:path'
 
 export function dshHome() {
@@ -10,8 +11,8 @@ export function dshHome() {
 
 /** 插件所有数据都放这儿：~/.dsh/plugins-data/aurabot/ */
 export function dataDir(...parts) {
-  const base = process.env.AURABOT_DATA_DIR || join(dshHome(), 'plugins-data', 'aurabot')
-  return join(base, ...parts)
+  const root = storageRoot()
+  return organized(root) ? join(root, layoutPath(parts.join('/'))) : join(root, ...parts)
 }
 
 export function ensureDir(p) {

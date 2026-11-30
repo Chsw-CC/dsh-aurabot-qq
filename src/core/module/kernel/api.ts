@@ -10,8 +10,9 @@ import { pluginSettings } from './settings.ts'
 import type { ModuleRoutes, RouteOptions } from './routes.ts'
 // 内核给插件包的内部句柄：归属、停止、权限都在这里收口；插件看到的是 v2 的 ctx 视图。
 
-import { existsSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, realpathSync, symlinkSync, readlinkSync, lstatSync, unlinkSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { organized, storageRoot } from '../../store/layout.ts'
 import { API_VERSION, BUILTIN_DIR, INSTANCE_RE } from '../loader.ts'
 import type { ModuleDef, ModuleRecord } from '../loader.ts'
 import { deepMerge, isObj, lazyProxy } from './util.ts'
@@ -156,6 +157,12 @@ export function createApi(deps: ApiDeps) {
       mkdirSync(legacy, { recursive: true })
       mkdirSync(root, { recursive: true })
       const link = (path: string, destination: string) => {
+        const oldRoot = storageRoot()
+        const target = relative(oldRoot, destination).split(/[\\/]/)
+        if (organized() && target[0] === 'data' && ['plugins','modules'].includes(target[1]) && lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
+          const old = join(oldRoot, target[1] === 'plugins' ? 'modules-data' : 'modules', ...target.slice(2))
+          if (resolve(readlinkSync(path)) === old) unlinkSync(path)
+        }
         if (!existsSync(path)) symlinkSync(destination, path, process.platform === 'win32' ? 'junction' : 'dir')
         if (realpathSync(path) !== realpathSync(destination)) throw Error('插件目录映射不一致')
       }

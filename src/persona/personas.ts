@@ -7,6 +7,7 @@ import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, copyFi
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { organized, storageRoot } from '../core/store/layout.ts'
 import { dataDir } from '../core/store/index.ts'
 import { deleteLook } from './persona-look.ts'
 import { ROOT } from '../core/support/util/root.ts'
@@ -87,9 +88,16 @@ export function personaDataDir(cfg, id, ...parts) {
 /** 所有有数据的人格目录：[{ id, dir }]，根目录在最前（还没认领时 id 记成当前人格）。 */
 export function personaDataRoots(cfg) {
   const owner = dataOwner(cfg) || safeId(cfg?.persona?.current)
-  let ids = []
-  try { ids = readdirSync(dataDir('persona-data'), { withFileTypes: true }).filter((d) => d.isDirectory() && safeId(d.name) === d.name && d.name !== owner).map((d) => d.name) } catch (error) {}
-  return [{ id: owner, dir: dataDir() }, ...ids.map((id) => ({ id, dir: dataDir('persona-data', id) }))]
+  const ids = new Set<string>()
+  const roots = [dataDir('persona-data')]
+  if (organized()) roots.push(join(storageRoot(), 'mappings/personas'), join(storageRoot(), 'logs/personas'))
+  for (const root of roots) {
+    if (!existsSync(root)) continue
+    for (const entry of readdirSync(root, {withFileTypes:true})) {
+      if (entry.isDirectory() && safeId(entry.name) === entry.name && entry.name !== owner) ids.add(entry.name)
+    }
+  }
+  return [{ id: owner, dir: dataDir() }, ...[...ids].map((id) => ({ id, dir: dataDir('persona-data', id) }))]
 }
 
 export function listPersonas() {
