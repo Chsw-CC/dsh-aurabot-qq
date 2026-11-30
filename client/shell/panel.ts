@@ -1,3 +1,4 @@
+import { describeChanges } from '../core/ui/change-summary.ts'
 import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
@@ -59,22 +60,6 @@ function CapabilityNotice({ title, usage, names, command = false }: {
     preview < names.length && h('details', null,
       h('summary', null, '其余 ' + (names.length - preview) + (command ? ' 条指令' : ' 个工具')),
       list(names.slice(preview))))
-}
-
-function describeChanges(base, draft) {
-  const changes: string[] = []
-  function visit(before, after, path: string[]) {
-    if (JSON.stringify(before) === JSON.stringify(after) || changes.length >= 12) return
-    if (before && after && typeof before === 'object' && typeof after === 'object' && !Array.isArray(after)) {
-      for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) visit(before[key], after[key], [...path, key])
-      return
-    }
-    const known = [before, after].every(v => typeof v === 'boolean' || typeof v === 'number')
-    const display = value => typeof value === 'boolean' ? (value ? '开启' : '关闭') : String(value)
-    changes.push(path.join(' › ') + (known ? '：' + display(before) + ' → ' + display(after) : ' · 已更改'))
-  }
-  visit(base, draft, [])
-  return changes.join('\n')
 }
 
 function AurabotPage() {
@@ -337,8 +322,8 @@ function AurabotPage() {
     if (dirtyRef.current) {
       navigating.current = true
       try {
-        const choice = await askDialog({ title: (curTab.label || '当前页面') + '有未保存的更改',
-          message: describeChanges(draftBaseRef.current, draft), accept: '保存并离开', discard: '撤销并离开' })
+        const choice = await askDialog({ title: pageTitle + '有未保存的更改',
+          message: describeChanges(draftBaseRef.current, draft, mods, id => navTabs.find(t => t.id === pluginTab(id))?.navLabel), accept: '保存并离开', discard: '撤销并离开' })
         if (choice.action === 'cancel') return false
         if (choice.action === 'accept' && !await save()) return false
         if (choice.action === 'discard') discardDraft()
@@ -687,7 +672,8 @@ function AurabotPage() {
     const alias = Object.hasOwn(aliases, id) && aliases[id].trim()
     return { ...t, navLabel: alias || (t.ext && routeOf(t.ext) ? t.label + '设置' : t.label) }
   })
-  const selected = navTabs.find(t => t.id === curTab.id) || curTab
+  const selected = navTabs.find(t => t.id === curTab.id)!
+  const pageTitle = selected.navLabel || curTab.label
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
@@ -757,7 +743,7 @@ function AurabotPage() {
         },
       }) },
       h('div', { className: 'ab-topbar' },
-        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '›')), h('b', { 'aria-current': 'page' }, curTab.label)),
+        h('nav', { className: 'ab-crumbs', 'aria-label': '位置' }, group && h(Fragment, null, h('span', null, group.label), h('span', { 'aria-hidden': true }, '›')), h('b', { 'aria-current': 'page' }, pageTitle)),
         h('div', { className: 'ab-spacer' }),
 
         curTab.id !== 'global' ? null : h(Fragment, null,
@@ -768,9 +754,9 @@ function AurabotPage() {
         h('label', null, '机器人总开关', h(Switch, { on: cfg.enabled, title: '机器人总开关', onChange: v => quickToggle('enabled', v) })),
         h('label', null, '调试日志', h(Switch, { on: cfg.debug, title: '调试日志', onChange: v => toggleRun('debug', v) }))) }),
       saveConflict ? h('div', { className: 'ab-note err', role: 'alert' }, saveConflict, h(Btn, { small: true, onClick: discardDraft }, '读取最新设置')) : null,
-      h('section', { key: curTab.id, 'data-page': curTab.id, className: cx('ab-view', ['global', 'connect', 'security', 'voice', 'imagegen', 'video', 'local', 'group', 'speakup', 'autotelic'].includes(curTab.id) && 'ab-form-layout'), 'aria-label': curTab.label },
+      h('section', { key: curTab.id, 'data-page': curTab.id, className: cx('ab-view', ['global', 'connect', 'security', 'voice', 'imagegen', 'video', 'local', 'group', 'speakup', 'autotelic'].includes(curTab.id) && 'ab-form-layout'), 'aria-label': pageTitle },
         curTab.id === 'group' && window.history?.state?.aurabotRoute?.from === 'access' && h(Btn, { small: true, kind: 'ghost', onClick: () => history.back() }, '‹ 返回会话限制'),
-        !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, curTab.label), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, instance: curTab.instance, ...props })),
+        !curTab.page && h('div', { className: 'ab-view-heading' }, h('h2', { className: 'ab-view-title' }, pageTitle), pageMod && h(PluginControls, { key: pageMod.id, mod: pageMod, instance: curTab.instance, ...props })),
         startingAdapter && startingAdapter === pageMod?.id && h('p',{className:'ab-note',role:'status'},'正在启用适配器，等待连接…'),
         pageConnection && startingAdapter !== pageMod?.id && !disabledPage && h('p', { role: 'status', className: 'ab-note' + (pageConnection.status === 'error' ? ' err' : pageConnection.status === 'online' ? ' ab-service-ready' : ' warn') },
           pageConnection.status === 'online' ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id) : ((pageConnection.status === 'disabled' || pageConnection.reason === '已停用') ? '正在启用适配器，等待连接…' : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'),
