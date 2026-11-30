@@ -141,7 +141,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         } else {
           const media = hub.recentImages(current).filter(item => canCollect(item.userId))
 
-          const pick = media.filter((x) => ctx.isOwner(x.userId, bot.platform, bot.id)).at(-1) || media.at(-1)
+          const pick = media.filter((x) => (ctx.services.get('identity-directory')?.level({kind:'user', id:x.userId, platform:bot.platform, botId:bot.id}) >= 4)).at(-1) || media.at(-1)
           if (!pick) return { ok: false, message: '最近半小时这个聊天里没有人发表情或图片，先把那张发过来' }
 
 

@@ -39,7 +39,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const ctx = {
     config: { enabled: true, history: 15 }, root: { config: cfg, read: () => cfg, update() {} },
     ...hostCtx({ personas: { current: () => card.body }, hub: {} }), bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
-    isOwner: (...args) => isOwnerOf(cfg, ...args), dataDir: file => join(dir, file),
+    services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
     get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
     effect: fn => disposers.push(fn), logger: { info() {}, warn() {}, debug() {} },
     on() {}, prompt() {}, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },

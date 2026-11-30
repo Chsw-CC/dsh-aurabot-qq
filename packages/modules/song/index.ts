@@ -81,7 +81,7 @@ export function apply(ctx) {
                 const senders = actors?.() || []
         const users = senders.length ? senders : [chat?.userId]
         const permitted = () => !settings().ownerOnly || Boolean(delegated?.('song')) ||
-          users.every(user => user && ctx.isOwner(user, target.platform, target.botId))
+          users.every(user => user && (ctx.services.get('identity-directory')?.level({kind:'user', id:user, platform:target.platform, botId:target.botId}) >= 4))
         return request({ song, pitch, acapella, startSec: start_sec, durationSec: duration_sec }, target, permitted, chat?.userId)
       },
     })
@@ -90,7 +90,7 @@ export function apply(ctx) {
   ctx.command('sing <song:text>').alias('唱', '点歌', '翻唱').action(async ({ session, args }) => {
     const input = parseSingRequest(args)
     if (input.error || !input.song) return session.send(input.error || '请输入歌名')
-    const permitted = () => !settings().ownerOnly || ctx.isOwner(session) || canDelegate(ctx.root.config, session, 'sing')
+    const permitted = () => !settings().ownerOnly || (session.authority >= 4 && ctx.services.get('identity-directory')?.level({kind:'user',id:session.userId,platform:session.bot.platform,botId:session.bot.id}) >= 4) || canDelegate(ctx.root.config, session, 'sing')
     const result = request(input, session.target, permitted, session.userId)
     return session.send(result.message)
   })

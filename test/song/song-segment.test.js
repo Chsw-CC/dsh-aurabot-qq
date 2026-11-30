@@ -49,7 +49,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
     root:{config:cfg}, dataDir:()=>root, logger:{info(){},warn(){}}, effect:f=>disposal.push(f),
     get:id=>id==='song-renderer'?renderer:null, provide(){},emit(){},
     tool:f=>{tool=f},defineTool:x=>x, command:()=>({alias:()=>({action:f=>{command=f}})}),
-    isOwner:id=>owner && (id==='owner'||id?.userId==='owner'),bots:{get:()=>bot,list:()=>[bot]},
+    services:{get:()=>({level:({id})=>owner && id==='owner'?4:1})},bots:{get:()=>bot,list:()=>[bot]},
     server:{body:async b=>b,get(){},post:(p,f)=>routes.set(p,f)}, h:{voice:url=>({type:'voice',url})},
     text:{sent:v=>v===true}
   }
@@ -62,7 +62,7 @@ test('制作队列固定账号和权限；面板、指令与工具共用片段�
   bot.selfId='B'; await finish(); assert.equal(sent.length,0)
   assert((await routes.get('/song/request')({song:'红日',startSec:12,durationSec:7})).ok)
   assert.deepEqual(requests[1].clip,{startSec:12,durationSec:7}); await finish(); assert.deepEqual(sent[0][0],target)
-  await command({session:{target,userId:'owner',send(){}},args:'晴天 +2 开始=1 时长=4'})
+  await command({session:{authority:4,bot,target,userId:'owner',send(){}},args:'晴天 +2 开始=1 时长=4'})
   assert.equal(requests[2].pitch,2); owner=false; await finish(); assert.equal(sent.length,1)
   assert.equal((await spec.execute({song:'红日'})).ok,false)
   assert.equal((await routes.get('/song/request')({song:'测试',target:{...target,id:'other'}})).ok,false)

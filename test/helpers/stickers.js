@@ -14,7 +14,7 @@ export function stickerBot(selfId = '20000002', extra = {}) {
 export function stickerCtx(config, bot = stickerBot()) {
   return {
     bots: { get: (id, platform) => id === bot.id && (!platform || platform === bot.platform) ? bot : undefined, list: () => [bot] },
-    isOwner: (user, platform = bot.platform, botId = bot.id) => isOwnerOf(typeof config === 'function' ? config() : config, user, platform, botId),
+    services: {get: () => ({level: ({id, platform, botId}) => isOwnerOf(typeof config === 'function' ? config() : config, id, platform, botId) ? 4 : 1})},
     dataDir: (...parts) => { const dir = dataDir('modules-data', 'stickers'); mkdirSync(dir, { recursive: true }); return join(dir, ...parts) },
     get: () => undefined,
     on() {}, effect() {},

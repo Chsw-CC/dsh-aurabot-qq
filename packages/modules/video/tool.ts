@@ -86,7 +86,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
         if (!text) return { ok: false, message: '缺少画面描述' }
         const senders = turnActors?.() || []
         const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
-        const allowed = () => actors.length && actors.every(id => ctx.isOwner(id, target.platform, target.botId)) ||
+        const allowed = () => actors.length && actors.every(id => (ctx.services.get('identity-directory')?.level({kind:'user', id:id, platform:target.platform, botId:target.botId}) >= 4)) ||
           Boolean(delegated?.('video'))
         const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
           bot.status === 'online' && bot.selfId === self && ctx.bots.get(target.botId, target.platform) === bot && allowed())
@@ -133,7 +133,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
     if (!confirm.test(text) && !cancel.test(text)) return next()
     const key = room(session.target, session.bot.selfId)
     const entry = pending.get(key)
-    if (!entry || (!entry.request.actors.includes(session.userId) && !ctx.isOwner(session))) return next()
+    if (!entry || (!entry.request.actors.includes(session.userId) && !(session.authority >= 4))) return next()
     pending.delete(key)
     entry.stop()
     if (cancel.test(text)) await session.send('好，那不生成了。')

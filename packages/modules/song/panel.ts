@@ -29,6 +29,6 @@ export function installSongPanel(ctx, song, request) {
     const target = ownerTarget(ctx, b.target)
     if (!target) return { ok: false, message: '请指定已上线的主人私聊账号' }
     return request({ song: b.song, songId: b.songId, pitch: b.pitch, voice: b.voice, startSec: b.startSec, durationSec: b.durationSec }, target,
-      () => ctx.isOwner(target.id, target.platform, target.botId))
+      () => (ctx.services.get('identity-directory')?.level({kind:'user', id:target.id, platform:target.platform, botId:target.botId}) >= 4))
   })
 }

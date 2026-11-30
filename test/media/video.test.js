@@ -40,7 +40,7 @@ function setup({ owner = true, result = mp4, active = true, sendFails = false, c
   const ctx = { ...hostCtx({ local }), root: { config }, provide: (name, fn) => services.set(name, fn),
     logger: { warn() {}, debug() {}, info() {} }, bots: { get: () => bot }, text: { sent: v => v?.ok === true },
     ask: async opts => { asked.push(opts); return '【扩写】镜头缓缓推进，暖光，胶片质感，大肥鱼在池塘里打滚，水面反光' },
-    isOwner: (who) => owner && String(typeof who === 'object' ? who.userId : who) === '7',
+    services: { get: () => ({level: ({id}) => owner && id === '7' ? 4 : 1}) },
     turnFromOwner: () => sendersOwner, effect() {}, prompt() {}, rule: f => rules.push(f),
     tool: f => { tool = f }, middleware: f => { middleware = f }, setTimeout: () => () => {} }
   apply(ctx)
@@ -206,7 +206,7 @@ test('面板注册齐全：标签、模块归属、分组、渲染、脏值、�
   const c = readClientSource()
   assert.match(c, /\{ id: 'video', label: '视频'/) // 后面跟着 flagFn 也算
   assert.match(c, /video: \['video'\],/)
-  assert.match(c, /'imagegen', 'video', 'song', 'pet'\]/)
+  assert.match(c, /id: 'services'[^\n]*tabs: \[[^\]]*'video'/)
   assert.match(c, /imagegen: ImageGen, video: Video,/)
   assert.match(c, /video: \['video', 'local'\],/)
   assert.match(c, /video: '视频 生视频 拍视频'/)
