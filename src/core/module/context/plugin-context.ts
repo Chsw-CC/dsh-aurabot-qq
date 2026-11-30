@@ -61,7 +61,6 @@ interface KernelApi {
   use: (id: string) => Record<string, any> | null
   lazy: (id: string) => Record<string, any>
   has: (id: string) => boolean
-  isOwner: (source: any, platform?: string, botId?: string) => boolean
   defineTool: (spec: any) => any
   tool: (builder: any, names?: readonly string[]) => () => void
   on: (event: string, fn: (...args: any[]) => unknown) => () => void
@@ -148,9 +147,8 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('accessOf', (session: Parameters<PluginContext['accessOf']>[0]) => {
     if (session.authority === 0) return 'blacklisted'
     const membership = listMembership(readRoot().inboundAccess, session.bot, session)
-    return membership === 'blacklisted' ? membership : api.isOwner(session) ? 'owner' : membership
+    return membership === 'blacklisted' ? membership : session.authority >= 4 ? 'owner' : membership
   })
-  value('isOwner', (source, platform, botId) => platform?.detail === true ? ctx.accessOf(source) : api.isOwner(source, platform, botId))
   value('lazy', (id: string) => lazyService(id))
   const generation = (name: 'generateImage' | 'generateVideo') => async (prompt, options?) => {
     api.assertActive?.()

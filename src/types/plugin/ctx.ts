@@ -345,7 +345,7 @@ export interface PluginContext extends ScopeFactory {
   readonly apiVersion: number
   /** 实例工作目录，data 子目录与 dataDir() 相同。 */
   /** 注册控制台配色。ID 以 ext- 开头，插件停用时自动移除。 */
-  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string }): () => void
+  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string; styles?: Partial<Record<'sidebar' | 'sidebarHeader' | 'breadcrumb' | 'card' | 'activeEntry' | 'headerDecoration' | 'breadcrumbDecoration', Record<string, string>>> }): () => void
   readonly baseDir: string
   readonly pluginDir: string
   /** 本插件的配置对象（活值）。 */
@@ -394,9 +394,6 @@ export interface PluginContext extends ScopeFactory {
   has: (id: string) => boolean
   /** 这个 ID 是不是主人（支持多个主人 ID）。 */
   accessOf(session: SessionLike): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
-  isOwner(session: SessionLike, options: { detail: true }): 'owner' | 'whitelisted' | 'blacklisted' | 'ordinary'
-  isOwner(session: SessionLike): boolean
-  isOwner(userId: string | number, platform: string, botId?: string): boolean
   /** 每轮回复前追加一段上下文。 */
   prompt: (fn: (args: any) => unknown) => () => void
   /** 追加到系统提示的规则行。 */

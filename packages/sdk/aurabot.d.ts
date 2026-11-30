@@ -479,7 +479,7 @@ export interface Ctx {
   readonly version: string
   readonly apiVersion: number
   /** 注册控制台配色。ID 以 ext- 开头，插件停用时自动移除。 */
-  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string }): () => void
+  theme(id: string, theme: { name: string; mode: 'light' | 'dark'; colors: string; dots: string; styles?: Partial<Record<'sidebar' | 'sidebarHeader' | 'breadcrumb' | 'card' | 'activeEntry' | 'headerDecoration' | 'breadcrumbDecoration', Record<string, string>>> }): () => void
   readonly baseDir: string
   readonly pluginDir: string
   /** 本插件配置（活值；面板保存后立刻读到新值）。 */
@@ -604,9 +604,6 @@ export interface Ctx {
   } | null
   readonly media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   accessOf(session: Session): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
-  isOwner(session: Session, options: { detail: true }): 'owner' | 'whitelisted' | 'blacklisted' | 'ordinary'
-  isOwner(session: Session): boolean
-  isOwner(userId: string | number, platform: string, botId?: string): boolean
   /** 本插件的数据目录（已建好）。 */
   dataDir(...parts: string[]): string
   /** 本插件实例的系统临时目录，可再生成的缓存放在这里。 */

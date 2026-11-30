@@ -129,8 +129,8 @@ export function apply(ctx: Context) {
 | `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，停用时 ctx.http 为 null。返回 Fetch Response。插件按调用插件或实例 ID 匹配代理。 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
-| `ctx.accessOf(session)` / `ctx.isOwner(session, { detail: true })` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
-| `ctx.isOwner(session)` / `ctx.isOwner(userId, platform, botId?)` | 主人判定，按平台和 Bot 匹配 |
+| `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
+| `session.authority` | 当前发言人的有效权限等级，4–5 可以管理。 |
 | `ctx.turnFromOwner(sessionId)` | 工具执行时，这一轮说话的人是否都是主人 |
 | `ctx.llm.generateImage` / `ctx.llm.generateVideo` | 生成服务（需 `inject`） |
 | `ctx.text.clean / isSilence / sent` | 模型输出进平台前的清洗 |
@@ -330,7 +330,7 @@ try {
 
 ### 控制台外观
 
-在 `apply(ctx)` 中调用 `ctx.theme(id, { name, mode, colors, dots })` 注册一个方案。ID 使用 `ext-` 前缀，mode 为 `light` 或 `dark`。colors 按以下顺序传 20 个空格分隔的六位十六进制颜色，dots 为三个预览色。
+在 `apply(ctx)` 中调用 `ctx.theme(id, { name, mode, colors, dots })` 注册一个方案。可选的 styles 按 sidebar、sidebarHeader、breadcrumb、card、activeEntry、headerDecoration、breadcrumbDecoration 分别设置背景、边框、阴影和装饰。样式只在选中本方案时生效，支持纯 CSS 渐变。ID 使用 `ext-` 前缀，mode 为 `light` 或 `dark`。colors 按以下顺序传 20 个空格分隔的六位十六进制颜色，dots 为三个预览色。
 
 ```
 canvas panel surface sunk ink sub dim acc accFill accInk accWash eye ok okBg warn warnBg err errBg off offBg
