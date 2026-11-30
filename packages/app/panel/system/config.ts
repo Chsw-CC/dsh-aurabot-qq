@@ -1,6 +1,6 @@
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
-import { consoleAddresses } from '../../../../src/core/config/console-addresses.ts'
+import { consoleAddresses, resolveConsoleHost } from '../../../../src/core/config/console-addresses.ts'
 import { consoleNetwork } from '../../../../src/core/config/listen.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
@@ -90,6 +90,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       }
     }
     if (body?.consoleNetwork?.host && body.consoleNetwork.host !== getConfig().consoleNetwork.host && !consoleAddresses().some(ip => ip.value === body.consoleNetwork.host)) return saveEnvelope({ ok: false, message: '请选择当前网卡上的具体 IPv4 地址' })
+    if (body?.consoleNetwork?.host === '0.0.0.0') body.consoleNetwork.host = resolveConsoleHost('0.0.0.0',listener?.status().host)
     let rebind
     if (body?.consoleNetwork) {
       try {

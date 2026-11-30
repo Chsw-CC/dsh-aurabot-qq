@@ -1,3 +1,4 @@
+import { resolveConsoleHost } from '../console-addresses.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
 import { mediaLimits } from '../../message/media/limits.ts'
@@ -125,6 +126,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   }))
   c.allow = { private: chatIdList(c.allow.private), groups: channelIdList(c.allow.groups) }
   // 发文件：开关、大小上限、额外允许的目录（只认绝对路径；空行忽略）
+  if (isObj(c.consoleNetwork) && c.consoleNetwork.host === '0.0.0.0') c.consoleNetwork.host = resolveConsoleHost('0.0.0.0')
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
   c.security.dangerConfirm = bool(c.security.dangerConfirm, true)

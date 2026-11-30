@@ -298,7 +298,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
     h(Card,{title:'文件下载'},h(Row,{label:'单个文件下载上限',hint:'聊天附件与插件通过框架下载的文件共用此上限。'},
       f.num('security.downloadMaxMB',{min:1,max:2048}),h('span',{className:'ab-muted'},' MB'))),
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
-    h(Card, { title: '监听地址与端口', desc: network?.managed ? '保存后立即切换网卡。首次从新地址访问时，将 DSH 启动链接里的主机名替换为此地址，保留端口和登录参数。' : '监听地址由宿主管理。' },
+    h(Card, { title: '监听地址与端口', desc: network?.managed ? '选择内网网卡后，127.0.0.1 仍可打开。首次登录可直接粘贴 DSH 启动链接。' : '监听地址由宿主管理。' },
         h(Row, { label: '当前监听地址' }, network?.host ? network.host + ':' + network.port : window.location.host),
         h(Row, { label: '控制台监听地址' }, h(Select, { value: draft.consoleNetwork?.host || '127.0.0.1',
           options: network?.options || [{ value: '127.0.0.1', label: '仅本机 · 127.0.0.1' }],

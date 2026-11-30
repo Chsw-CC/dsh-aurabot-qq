@@ -1,3 +1,4 @@
+import { resolveConsoleHost } from './console-addresses.ts'
 import { isIP } from 'node:net'
 
 export const consoleNetworkDefaults = { host: '127.0.0.1', portStart: 8777, portEnd: 8797 }
@@ -15,7 +16,7 @@ export function runtimePort() {
 
 export function consoleNetwork(value: Partial<typeof consoleNetworkDefaults> = {}, port = runtimePort()) {
   const host = value.host || consoleNetworkDefaults.host
-  const address = host === 'localhost' ? '127.0.0.1' : host
+  const address = host === 'localhost' ? '127.0.0.1' : resolveConsoleHost(host)
   if (!isIP(address) || address === '::') throw new Error('无效的监听地址')
   return { host: address, portStart: Math.max(1, port - 10), portEnd: Math.min(65535, port + 10) }
 }
