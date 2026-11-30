@@ -57,7 +57,7 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   assert.equal(await pm('guest'), false)
   assert.equal(await pm('boss'), true)
   assert.equal((await allow('group','room')).ok, true)
-  assert.equal((await allow('group','room')).ok, true)
+  assert.equal((await allow('group','room')).message, '这个群已经在白名单里了。')
   assert.equal(cfg.inboundAccess.groups.length, 1)
   assert.equal(await group('boss'), true)
   const members = bot.getUserList
@@ -128,9 +128,27 @@ test('沙盒的 5 级账号可经已加载的插件管理名单，重载后仍�
     return app
   }
   const app = await start()
+  assert.match(host.variables.get('aurabot_rules_private')(), /群里为什么没回.*白名单/)
   const target = {type:'group',id:'test-room',platform:'sandbox',botId:'sandbox-bot'}
   const session = {authority:5}
   const where = { target, chat:{kind:'group',chatId:'group:test-room#sandbox/sandbox-bot'}, actors:()=>['admin'], session, sessionId:'sandbox-test' }
+  const whitelist = app.modules.buildTools(where).find(row => row.name === 'chat_whitelist')
+  const panel = async () => (await host.call('/panel/config')).json().config.inboundAccess
+  const save = async (inboundAccess, base) => (await host.call('/save', { inboundAccess, _groupSettingsBase: { inboundAccess: base } })).json()
+  const initial = await panel()
+  const manual = {platform:'*', id:'manual-group'}
+  assert.equal((await save({...initial, groups:[...initial.groups,manual]}, initial)).ok, true)
+  const base = await panel()
+  const add = id => whitelist.execute({action:'add',kind:'group',id})
+  assert.equal((await add(manual.id)).message, '这个群已经在白名单里了。')
+  assert.deepEqual(await panel(), base)
+  assert.equal((await add('chat-group')).ok, true)
+  const updated = await panel()
+  assert.ok(updated.groups.some(row => row.id === 'chat-group' && row.botId === target.botId))
+  assert.equal((await save(initial, base)).code, 'group_settings_conflict')
+  assert.deepEqual(await panel(), updated)
+  assert.equal((await save(initial, updated)).ok, true)
+  assert.equal((await add('chat-group')).message, '已加入白名单。')
   const tool = app.modules.buildTools(where).find(row => row.name === 'chat_blacklist')
   assert.ok(tool)
   assert.equal((await tool.execute({action:'add',kind:'private',id:'test-guest'})).ok,true)

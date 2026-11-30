@@ -6,6 +6,8 @@ export function changeChatList(gate: InboundAccess, scope: { platform: string; b
   const key = blacklist ? (kind === 'group' ? 'blockedGroups' : 'blockedUsers') : (kind === 'group' ? 'groups' : 'privateUsers')
   const rows = gate[key] ?? []
   const matches = row => row.platform === scope.platform && row.botId === scope.botId && row.id === id && row.channels === undefined
+  if (add && !blacklist && rows.some(row => row.id === id && (row.platform === '*' || row.platform === scope.platform) &&
+    (!row.botId || row.botId === scope.botId) && row.channels === undefined)) return gate
   const exists = rows.some(matches)
   if (add && rows.some(row => matches(row) && (!blacklist || row.enforced))) return gate
   if (!add && !exists) return gate
@@ -35,7 +37,8 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
     return defineTool({
       name: blacklist ? 'chat_blacklist' : 'chat_whitelist',
       description: '仅按本轮 5 级主人的明确要求，增删当前机器人的' + label + '。private 指用户，group 指群或频道。群里可以按群名片指定成员。群内回执勿透露其他群号。' +
-        (blacklist ? '封禁用户覆盖其私聊和群发言。' : '放行会话后仍按聊天触发设置接话。'),
+        (blacklist ? '封禁用户覆盖其私聊和群发言。' : '放行会话后仍按聊天触发设置接话。') +
+        (!blacklist && !inGroup ? '主人问群里为什么没回时，先核对群白名单；只询问原因时不改名单。' : ''),
       properties: {
         action: { ...str('添加或移除'), enum: ['add', 'remove'] },
         kind: { ...str('用户或群'), enum: ['private', 'group'] },
@@ -73,6 +76,7 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
         const subject = { type: kind, channelId: id, userId: kind === 'private' ? id : '' }
         const membership = listMembership(ctx.root.config.inboundAccess, bot, subject)
         let message = (next === gate && !unblocked ? '名单无需变更。' : (add ? '已加入' : '已移出') + label + '。')
+        if (add && !blacklist && next === gate) message = kind === 'group' ? '这个群已经在白名单里了。' : '这个账号已经在私聊白名单里了。'
         if (membership === 'blacklisted' && !(blacklist && add)) message += '目标仍受已有黑名单规则限制。'
         if (membership === 'whitelisted' && !blacklist && !add) message += '其他放行规则仍然有效。'
         if (kind === 'private' && membership !== 'blacklisted' && directory.level({ ...scope, kind: 'user', id }) === 0) message += '此用户另有 0 级权限限制。'

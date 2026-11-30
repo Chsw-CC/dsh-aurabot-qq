@@ -136,6 +136,8 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       return saveEnvelope({ ok: false, code: 'invalid_inbound_access', message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。' })
     const expected = body?._groupSettingsBase
     if (body) delete body._groupSettingsBase
+    if (body?.inboundAccess && expected && Object.hasOwn(expected, 'inboundAccess') && !isDeepStrictEqual(expected.inboundAccess, getConfig().inboundAccess))
+      return saveEnvelope({ ok: false, code: 'group_settings_conflict', message: '会话名单已在别处更新。请先读取最新设置，再应用本次修改。' })
     if (
       expected &&
       ((Object.hasOwn(expected, 'chatRooms') && !isDeepStrictEqual(expected.chatRooms, getConfig().chatRooms)) ||

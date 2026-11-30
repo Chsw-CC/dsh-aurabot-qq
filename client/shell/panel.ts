@@ -397,6 +397,7 @@ function AurabotPage() {
       if (changed(rest[k], baseline ? baseline[k] : undefined)) body[k] = rest[k]
     }
     // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销聊天命令。
+    if (changed(rest.inboundAccess, baseline.inboundAccess)) expected.inboundAccess = baseline.inboundAccess
     if (changed(rest.chatRooms, baseline.chatRooms)) expected.chatRooms = baseline.chatRooms
     if (changed(allow?.groups, baseline.allow?.groups)) {
       body.allow = { groups: allow.groups }
