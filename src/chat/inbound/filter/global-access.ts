@@ -44,12 +44,7 @@ export function validInboundAccess(value: unknown): value is InboundAccess {
 }
 
 export function acceptsInbound(gate: InboundAccess | undefined, bot: Actor, message: Incoming): boolean {
-  if (!gate) return true
-  const membership = listMembership(gate, bot, message)
-  if (membership === 'blacklisted') return false
-  const local = gate.platformLimits?.find(r => r.platform === bot.platform)
-  const limited = message.type === 'private' ? gate.limitPrivate || local?.limitPrivate : gate.limitGroups || local?.limitGroups
-  return !limited || membership === 'whitelisted'
+  return listMembership(gate ?? defaultInboundAccess, bot, message) === 'whitelisted'
 }
 
 export function listMembership(gate: InboundAccess | undefined, bot: Actor, message: Incoming, includeWholeBot = true): 'blacklisted' | 'whitelisted' | 'ordinary' {

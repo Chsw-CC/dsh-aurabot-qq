@@ -20,13 +20,13 @@ test('白名单区分平台、机器人和会话类型，黑名单优先', () =>
   assert.equal(pass('alpha', 'second', 'channel', 'blocked', 'g'), false)
 })
 
-test('单独启用平台白名单只限制该平台，全局白名单启用时覆盖各平台', () => {
+test('旧配置关闭白名单时，仍只接受已列入名单的会话', () => {
   const gate = { ...defaultInboundAccess, limitGroups: false, limitPrivate: false, platformLimits: [{ platform: 'alpha', limitPrivate: true, limitGroups: false }],
     privateUsers: [{ platform: 'alpha', id: 'guest' }] }
   const allowed = (platform, userId) => acceptsInbound(gate, { platform, id: 'b' }, { type: 'private', channelId: 'dm', userId })
   assert.equal(allowed('alpha', 'guest'), true)
   assert.equal(allowed('alpha', 'other'), false)
-  assert.equal(allowed('beta', 'other'), true)
+  assert.equal(allowed('beta', 'other'), false)
   gate.limitPrivate = true
   assert.equal(allowed('beta', 'other'), false)
 })

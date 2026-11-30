@@ -25,7 +25,7 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
     }
   `)
   writeFileSync(join(dir, 'config.json'), JSON.stringify({
-    enabled: true, inboundAccess:{limitPrivate:false,limitGroups:false,groups:[],privateUsers:[],blockedUsers:[]}, owners: [{ platform: 'alpha', userId: 'boss' }], modules: { 'authority-probe':{enabled:true}, sandbox: { enabled: false } },
+    enabled: true, inboundAccess:{limitPrivate:true,limitGroups:true,groups:[{platform:'*',id:'room/42'}],privateUsers:[],blockedUsers:[]}, owners: [{ platform: 'alpha', userId: 'boss' }], modules: { 'authority-probe':{enabled:true}, sandbox: { enabled: false } },
   }))
   const fake = createFakeDsh({ brain: async () => '' })
   t.after(() => { fake.dispose(); if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })

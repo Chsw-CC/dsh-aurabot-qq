@@ -70,8 +70,11 @@ export function createTransport({
         }
         return
       }
-      if (!acceptsInbound(gate, bot, message)) return
       const scope = { platform: bot.platform, botId: bot.id }
+      if (!acceptsInbound(gate, bot, message)) {
+        if (listMembership(gate, bot, message) === 'blacklisted') directory.observe(scope,message)
+        return
+      }
       const authority = directory.observe(scope, message)
       const nickname = directory.nickname?.({ ...scope, id: message.userId, kind: 'user' })
       if (nickname) message = { ...message, userName: nickname }
