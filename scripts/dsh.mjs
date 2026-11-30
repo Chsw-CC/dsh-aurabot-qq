@@ -5,7 +5,7 @@
 //   pnpm run start  生产模式：AURABOT_DEV=0 → index.mjs → lib/（编译产物），和用户装的包一样。
 //
 // DSH 可执行文件按这个顺序找：DSH_BIN → 环境变量 DSH_HOME 下的 @deepseek-ai/dsh → PATH 里的 dsh。
-import { availablePort, readConsoleNetwork } from './console-network.mjs'
+import { availablePort, launcherNetwork } from './console-network.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,7 @@ import { homedir, tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
 const mode = process.argv[2] === 'start' ? 'start' : 'dev'
-const network = await readConsoleNetwork(process.env)
+const network = launcherNetwork(process.env)
 const dev = mode === 'dev'
 
 function resolveBin() {
@@ -54,7 +54,7 @@ async function startConsole(firstPort, lastPort = network.portEnd) {
         error.message === '配置范围内的控制台端口均被占用') return startConsole(network.portStart, network.preferredPort - 1)
     throw error
   }
-  const child = spawn(process.execPath, [...args, '--no-open', '--host', network.host, '--port', String(port)],
+  const child = spawn(process.execPath, [...args, '--no-open', ...(process.env.DSH_HOST ? ['--host',network.host] : []), '--port', String(port)],
     { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, AURABOT_CONSOLE_PORT: String(port) } })
   children.push(child)
   let conflict = false
@@ -67,7 +67,7 @@ async function startConsole(firstPort, lastPort = network.portEnd) {
     })
     source.pipe(output, { end: false })
   }
-  console.log(`[dsh] ${dev ? '开发' : '生产'}模式，监听 ${network.host}，端口 ${port || '自动分配'}`)
+  console.log(`[dsh] ${dev ? '开发' : '生产'}模式，监听 ${process.env.DSH_HOST || 'DSH 配置地址'}，端口 ${port || '自动分配'}`)
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
   if (code && conflict && port && port <= lastPort) return startConsole(port + 1, lastPort)
   return code ?? 0
