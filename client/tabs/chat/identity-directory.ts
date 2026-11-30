@@ -41,7 +41,7 @@ function Editor({ initial, existing, onClose, onSave }) {
       hint: value.kind === 'user' ? '0 为封禁。机器人实例留空时，封禁覆盖此平台的所有实例。' : '0 为关闭频道，1 至 5 为最低用户等级。' },
       h('select', { 'aria-label': '等级', value: value.level ?? '', disabled: value.owner,
         onChange: e => set('level', e.target.value === '' ? null : Number(e.target.value)) },
-        h('option', { value: '' }, value.owner ? '主人 · 5' : '默认'),
+        h('option', { value: '' }, value.owner ? (value.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : '默认'),
         ...[0, 1, 2, 3, 4, 5].map(n => h('option', { key: n, value: n }, String(n))))),
     error ? h('p', { role: 'alert' }, error) : null,
     h('div', { className: 'ab-flex' },
@@ -88,7 +88,7 @@ export function IdentityDirectoryPage() {
       h('b', null, row.alias || row.name || row.id), h('small', null, row.platform + ' · ' + (row.botId || '所有实例')),
       h('small', null, kinds[row.kind] + ' · ' + row.id),
       h(Btn, { small: true, onClick: () => setEditor({ existing: true, value: row }) },
-        row.owner ? '主人 · 5' : row.effective === 0 ? '已封禁' : '等级 ' + row.effective))),
+        row.owner ? (row.effective === 4 ? '管理员 · 4' : '拥有者 · 5') : row.effective === 0 ? '已封禁' : '等级 ' + row.effective))),
     offset || data?.more ? h('div', { className: 'ab-flex' },
       h(Btn, { small: true, disabled: !offset, onClick: () => setOffset(Math.max(0, offset - pageSize)) }, '上一页'),
       h(Btn, { small: true, disabled: !data?.more, onClick: () => setOffset(offset + pageSize) }, '下一页')) : null)

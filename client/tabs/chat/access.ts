@@ -16,22 +16,12 @@ import { IdentityDirectoryPage } from './identity-directory.ts'
 
 const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') })).default([{ prefix: '' }, { prefix: '/' }]).role('table').toField('commandPrefixes')
 
-function OwnersField({ st, draft, setDraft }) {
-  const accounts = (st.connections || []).filter(r => r.status === 'online' && r.platform !== 'sandbox' && r.instanceId?.split('@')[0] !== 'sandbox' && r.id)
-  const options = accounts.map(r => ({ value: JSON.stringify([r.platform, r.id]), label: [r.nickname || accountName(r, accounts), r.selfId || r.id].join(' · '),
-    optionLabel: r.nickname || r.id, desc: [r.platform, r.selfId, r.id].filter(Boolean).join(' · ') }))
+function OwnersField({ draft, setDraft, go }) {
   const rows = draft.owners || []
-  const update = next => setDraft(setPath(draft, 'owners', next))
-  const edit = (i, patch) => update(rows.map((row,j) => j === i ? { ...row,...patch } : row))
-  return h('div', { className: 'ab-grid ab-owner-bindings' }, rows.map((row,i) => {
-    const key = JSON.stringify([row.platform, row.botId])
-    return h('div', { key: i, className: 'ab-flex' },
-      h(Select, { ariaLabel: '主人所属机器人', value: key, options: options.some(o=>o.value===key) ? options : [{value:key,label:[row.platform,row.botId || '全平台账号'].join(' · ')},...options],
-        onChange: value => { const [platform, botId] = JSON.parse(value); edit(i,{ platform,botId }) } }),
-      h('input', { className:'ab-input', 'aria-label':'主人 ID', placeholder:'平台上的用户 ID', value:row.userId, onChange:e=>edit(i,{userId:e.target.value.trim()}) }),
-      h(Btn,{small:true,onClick:()=>update(rows.filter((_,j)=>j!==i))},'移除'))
-  }), accounts.length ? h(Btn,{small:true,onClick:()=>update([...rows,{ platform:accounts[0].platform,botId:accounts[0].id,userId:'' }])},'添加主人') :
-    h('span',{className:'ab-muted'},'请先连接一个平台机器人，再添加主人。沙盒的主人账号是 Admin。'))
+  return h('div', { className: 'ab-grid' }, rows.map((row,i) => h('div', {key:i,className:'ab-flex'},
+    h('span', null, [row.platform, row.botId, row.userId, row.role === 4 ? '管理员' : '拥有者'].filter(Boolean).join(' · ')),
+    h(Btn,{small:true,onClick:()=>setDraft(setPath(draft,'owners',rows.filter((_,j)=>j!==i)))},'移除'))),
+    h(Btn,{small:true,onClick:()=>go('bots')},'通过机器人私聊验证绑定'))
 }
 
 function Access(props) {
@@ -286,7 +276,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go }) {
           options: [{ value:'127.0.0.1', label:'Localhost' }, { value:'0.0.0.0', label:'0.0.0.0' }],
           onChange: host => setDraft(setPath(draft, 'consoleNetwork.host', host)) }))),
     h(Card, { title: '主人', desc: '绑定平台机器人与主人账号。' },
-      h(Row, { label: '主人' }, h(OwnersField, { st, draft, setDraft })),
+      h(Row, { label: '主人' }, h(OwnersField, { draft, setDraft, go })),
     ),
     h(Card, { title: '称呼与指令' },
       h(Row, { label: '指令前缀' }, h(SchemaField, { field: prefixField, value: draft.commandPrefixes.map(prefix => ({ prefix: prefix ?? '' })),
