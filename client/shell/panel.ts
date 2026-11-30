@@ -6,7 +6,7 @@ import { pluginChange } from '../core/ui/plugin-draft.ts'
 import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
 import { databasePages } from '../../packages/modules/database/web/client.ts'
-import { Appearance, initialAppearance } from '../tabs/system/appearance.ts'
+import { appearancePages, initialAppearance } from '../tabs/appearance/client.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
@@ -18,7 +18,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { chatPages } from '../../packages/modules/chat/web/client.ts'
 import { Access, GlobalAccess } from '../tabs/chat/access.ts'
 import { autotelicPages } from '../../packages/modules/autotelic/web/client.ts'
-import { Connect } from '../tabs/chat/connect.ts'
+import { workspacePages } from '../tabs/workspace/client.ts'
 import { adapterAccountName, adapterLabel, adapterSidebarLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { purposePages } from '../../packages/modules/purpose/web/client.ts'
@@ -713,8 +713,8 @@ function AurabotPage() {
   const group = selected.page || ['overview','global','logs','database'].includes(selected.id) ? { label:'工作台' } : navGroupOf(selected)
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
-    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, ...personaPages, access: Access, ...chatPages, ...modelPages, ...voicePages,
-    ...stickerPages, ...imagePages, ...videoPages, ...purposePages, ...autotelicPages, ...moodPages, ...memoryPages, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, ...logPages, ...databasePages, appearance: Appearance, about: About, backup: Backup,
+    global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, ...workspacePages, ...personaPages, access: Access, ...chatPages, ...modelPages, ...voicePages,
+    ...stickerPages, ...imagePages, ...videoPages, ...purposePages, ...autotelicPages, ...moodPages, ...memoryPages, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, ...logPages, ...databasePages, ...appearancePages, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
