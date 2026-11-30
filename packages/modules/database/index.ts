@@ -36,10 +36,22 @@ export async function apply(ctx:PluginContext) {
     const ident=(value:string)=>'"'+value.replaceAll('"','""')+'"'
     const filter=q.get('q')||''
     const where=Object.keys(info.fields).map(k=>'instr(CAST('+ident(k)+' AS TEXT),?)>0').join(' OR ')
+    const conditions: string[] = []
+    const params: string[] = []
+    if (filter) {
+      conditions.push('('+where+')')
+      params.push(...Object.keys(info.fields).map(()=>filter))
+    }
+    for (const field of Object.keys(info.fields)) {
+      const value = q.get('field.'+field)
+      if (!value) continue
+      conditions.push('instr(CAST('+ident(field)+' AS TEXT),?)>0')
+      params.push(value)
+    }
     await service.prepared()
     const keys=driver.db.prepare('SELECT '+info.primary.map(ident).join(',')+' FROM '+ident(table)+
-      (filter?' WHERE '+where:'')+' ORDER BY '+info.primary.map(ident).join(',')+' LIMIT 31 OFFSET ?')
-      .all(...(filter?Object.keys(info.fields).map(()=>filter):[]), offset)
+      (conditions.length?' WHERE '+conditions.join(' AND '):'')+' ORDER BY '+info.primary.map(ident).join(',')+' LIMIT 31 OFFSET ?')
+      .all(...params, offset)
     const rows=keys.length?await service.get(table as never,{$or:keys.slice(0,30)} as never,{sort:Object.fromEntries(info.primary.map(k=>[k,'asc']))} as never):[]
     return {ok:true,...info, rows,more:keys.length>30}
   },panel)
@@ -48,6 +60,12 @@ export async function apply(ctx:PluginContext) {
     const info=tableInfo(table)
     if (!key || !patch || info.primary.some(k=>!Object.hasOwn(key,k)) ||
         Object.keys(patch).some(k=>info.primary.includes(k)||!Object.hasOwn(info.fields,k))) throw Error('请选择可编辑的字段')
+    if (table === 'user' && Object.hasOwn(patch,'auth')) {
+      if (Object.keys(patch).length !== 1 || ctx.harness.get?.('connection')?.admit(req)?.peer?.principal?.kind !== 'owner')
+        throw Error('修改账号权限需要以部署者身份登录控制台')
+      directory.grantFromConsole({platform:key.platform,botId:key.botId,kind:'user',id:key.id},patch.auth)
+      return {ok:true}
+    }
     await service.set(table as never,key,patch)
     return {ok:true}
   },panel)
