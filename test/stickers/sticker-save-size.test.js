@@ -88,7 +88,7 @@ test('#332 真的超限时，错误信息要说清多大、上限多少（不再
   await assert.rejects(
     () => fetchImage('base64://' + Buffer.alloc(2000).toString('base64'), { maxBytes: 100 }),
     (error) => {
-      assert.match(error.message, /图片太大/)
+      assert.match(error.message, /文件太大/)
       assert.match(error.message, /2KB/, '要带实际大小')
       assert.match(error.message, /100B/, '要带上限')
       return true

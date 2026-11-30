@@ -44,7 +44,7 @@ export async function readChatFile({ bot, chat, file, download = fetchImage, can
   try {
     const url = await fileUrl(bot, chat, file)
     if (!url) return { ok: false, message: `拿不到《${file.name}》的下载地址，可能已经过期` }
-    if (image && !/^https?:\/\//i.test(url)) return { ok: false, message: '没有可下载的图片地址，请直接按图片发送' }
+    if (!/^https?:\/\//i.test(url)) return { ok: false, message: '文件下载地址需要使用 HTTP 或 HTTPS' }
     buf = await download(url, { maxBytes: MAX_BYTES, allowLocal: false })
     if (image) {
       const block = await previewFile(dsh, buf, ext).catch(() => null)

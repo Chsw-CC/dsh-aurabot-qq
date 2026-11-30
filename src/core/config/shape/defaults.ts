@@ -66,7 +66,7 @@ export const DEFAULTS = {
   files: { enabled: true, maxMB: 50, imageByPath: true, dirs: [] as string[] },
   // 危险命令确认（默认开）：她在私聊里执行删根目录/格式化/关机/下载后直接执行等
   // 终端命令前，先私聊问主人，回复「确认」才执行；超时或「取消」就拦下。
-  security: { dangerConfirm: true, ssrfMode: 'strict' },
+  security: { downloadMaxMB: 50, dangerConfirm: true, ssrfMode: 'strict' },
   // 浏览器（全局）：useDshSidebar = 需要浏览器的模块（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）
   // 连 DSH 侧边浏览器的共享实例（ego，画面在 DSH 右侧实时可见），不为每个模块各开一个独立窗口。
   browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10 },

@@ -128,6 +128,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
   c.security.dangerConfirm = bool(c.security.dangerConfirm, true)
+  c.security.downloadMaxMB = num(c.security.downloadMaxMB, 50, 1, 2048)
   c.security.ssrfMode = c.security.ssrfMode === 'loose' ? 'loose' : 'strict'
   // 浏览器后端开关（老配置没有 browser 段也要补出默认值）
   if (!isObj(c.browser)) c.browser = structuredClone(DEFAULTS.browser)
@@ -442,6 +443,8 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
       Array.isArray(raw.inboundAccess.blockedUsers) && raw.inboundAccess.blockedUsers.length) c.inboundAccess.blacklistEnabled = true
   if (!validInboundAccess(c.inboundAccess)) c.inboundAccess = { ...structuredClone(DEFAULTS.inboundAccess), limitGroups: true, limitPrivate: true }
   if (!isObj(raw?.inboundAccess) || !Object.hasOwn(raw.inboundAccess, 'allBots')) c.inboundAccess = allowNewOwnerChats(c.inboundAccess, c.owners)
+  c.inboundAccess.limitGroups = true
+  c.inboundAccess.limitPrivate = true
   const oldMembers = normalizeMemberFilter(raw?.memberFilter)
   if (oldMembers.enabled) {
     for (const row of oldMembers.rules) {

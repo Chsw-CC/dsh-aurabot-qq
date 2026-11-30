@@ -123,6 +123,8 @@ export function isPrivateIp (ip: string | null | undefined): boolean {
 // ---------- SSRF 防护强度 ----------
 // 默认严格；setSsrpMode 保留给宿主/测试注入，未接面板时始终 strict。
 let modeGetter: () => string = () => 'strict'
+let downloadLimit = () => 50 * 1024 ** 2
+export function setDownloadLimit(read: () => number) { downloadLimit = read }
 export function setSsrpMode (fn: () => string): void { if (typeof fn === 'function') modeGetter = fn }
 export const currentSsrpMode = (): 'strict' | 'loose' => (modeGetter() === 'loose' ? 'loose' : 'strict')
 
@@ -206,7 +208,7 @@ export function formatBytes (n: number | null | undefined): string {
  * 拿不到「多大 / 上限多少」就只能让主人换一张再试一次 —— 所以消息里两个数都要给。
  */
 function tooLarge (actual: number, maxBytes: number): Error {
-  return new Error(`图片太大：${formatBytes(actual)}，上限 ${formatBytes(maxBytes)}`)
+  return new Error(`文件太大：${formatBytes(actual)}，上限 ${formatBytes(maxBytes)}`)
 }
 
 /**
@@ -214,7 +216,7 @@ function tooLarge (actual: number, maxBytes: number): Error {
  * @param {{maxBytes?:number, timeoutMs?:number, allowLocal?:boolean, fetchImpl?:Function}} [o]
  */
 export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<Buffer> {
-  const maxBytes = o.maxBytes ?? 10 * 1024 * 1024
+  const maxBytes = Math.min(o.maxBytes ?? 10 * 1024 * 1024, downloadLimit())
   const s = String(src || '').trim()
   if (!s) throw new Error('没有地址')
   if (s.startsWith('base64://')) {
@@ -227,7 +229,10 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
     const r = await fetchGuarded(s, o)
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
     const len = Number(r.headers.get('content-length') || 0)
-    if (len > maxBytes) throw tooLarge(len, maxBytes)
+    if (len > maxBytes) {
+      await r.body?.cancel().catch(() => {})
+      throw tooLarge(len, maxBytes)
+    }
     if (!r.body) throw new Error('响应没有内容')
     const reader = r.body.getReader()
     const chunks: Buffer[] = []
@@ -237,7 +242,7 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
       if (done) break
       total += value?.length ?? 0
       if (total > maxBytes) {
-        try { reader.cancel() } catch (e) {}
+        await reader.cancel().catch(() => {})
         throw tooLarge(total, maxBytes)
       }
       if (value) chunks.push(Buffer.from(value))

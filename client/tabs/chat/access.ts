@@ -267,12 +267,36 @@ function ResetData({ toast }) {
       : h(Btn, { kind: 'danger', onClick: () => setConfirming(true) }, '重置全部数据'))
 }
 
+function SettingsTree() {
+  const [snapshot, setSnapshot] = useState(null)
+  const [opened, setOpened] = useState(false)
+  useEffect(() => {
+    if (!opened) return
+    let active = true
+    get('/panel/settings-tree').then(result => { if (active) setSnapshot(result) })
+    return () => { active = false }
+  }, [opened])
+  function branch(label, value) {
+    if (!value || typeof value !== 'object') return h('div',{key:label},label+' · '+String(value ?? '—'))
+    return h('details',{key:label},h('summary',null,label),
+      h('div',{style:{paddingInlineStart:'1em',overflowWrap:'anywhere'}},Object.entries(value).map(([k,v])=>branch(k,v))))
+  }
+  return h(Card,{title:'配置总表'},h('details',{onToggle:e=>setOpened(e.currentTarget.open)},
+    h('summary',null,'查看已保存的配置'),opened && (snapshot?.ok ? [
+      branch('全局设置',snapshot.global),...Object.entries(snapshot.plugins).map(([id,plugin]:[string,any]) =>
+        branch(plugin.name+' · '+id,{开关:plugin.state,框架配置:plugin.sections,插件配置:plugin.settings}))]
+      : snapshot?.message || '正在读取…')))
+}
+
 function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
   const [network, setNetwork] = useState(null)
   useEffect(() => { get('/panel/console-addresses').then(setNetwork) }, [])
   const f = useField(draft, setDraft)
   return h('div', { className: 'ab-grid' },
     h(SettingsAssistant, { st, toast, refresh:reloadAccounts }),
+    h(SettingsTree),
+    h(Card,{title:'文件下载'},h(Row,{label:'单个文件下载上限',hint:'聊天附件与插件通过框架下载的文件共用此上限。'},
+      f.num('security.downloadMaxMB',{min:1,max:2048}),h('span',{className:'ab-muted'},' MB'))),
     h(GlobalModel, { st, draft, setDraft, toast, save, go }),
     h(Card, { title: '监听地址与端口', desc: network?.managed ? '保存后立即切换网卡。首次从新地址访问时，将 DSH 启动链接里的主机名替换为此地址，保留端口和登录参数。' : '监听地址由宿主管理。' },
         h(Row, { label: '当前监听地址' }, network?.host ? network.host + ':' + network.port : window.location.host),
