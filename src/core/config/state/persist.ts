@@ -10,8 +10,15 @@ import { readSettings, writeSettings } from './files.ts'
 
 const FILE = () => dataDir('config.json')
 
+const snapshots = new WeakMap<object, Record<string, any>>()
+function fromFiles(raw: Record<string, any>) {
+  const cfg = normalize(structuredClone(raw))
+  snapshots.set(cfg, raw)
+  return cfg
+}
+
 export function loadConfig() {
-  return normalize(organized() ? readSettings() : readJson(FILE(), {}))
+  return organized() ? fromFiles(readSettings()) : normalize(readJson(FILE(), {}))
 }
 
 // vector.mode 是 normalize 里的不可枚举派生值；JSON.stringify 会丢掉它，
@@ -40,7 +47,7 @@ export function saveConfig(cfg, previous = loadConfig()) {
     const revision = previous?.ownerAuthorization?.scopeHash === scopeHash ? ownerAuthorizationRevision(previous) : ''
     c.ownerAuthorization = { scopeHash, revision: revision || randomUUID() }
   } else delete c.ownerAuthorization
-  if (organized()) return normalize(writeSettings(withVectorMode(c), withVectorMode(previous)))
+  if (organized()) return fromFiles(writeSettings(withVectorMode(c), withVectorMode(previous), snapshots.get(previous)))
   writeJson(FILE(), withVectorMode(c))
   return c
 }

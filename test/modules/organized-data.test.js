@@ -50,6 +50,10 @@ test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async
   const conflict = structuredClone(initial)
   conflict.ext.foo.a = 5
   assert.throws(() => writeSettings(conflict,initial),/刷新/)
+  const removed = structuredClone(readSettings())
+  delete removed.ext.foo
+  writeSettings(removed, readSettings())
+  assert.throws(() => writeSettings(conflict,initial), /刷新/)
   const b = await createBackup({version:'2.0'})
   assert.deepEqual(b.skipped,[])
   assert.equal((await stageRestore(b.file)).ok,true)
