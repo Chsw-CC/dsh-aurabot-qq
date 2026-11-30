@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { archiveMappedSessions, migrateSessionTitles } from '../../packages/modules/chat/session/ownership.ts'
+import { archiveMappedSessions, migrateSessionTitles, recordHarnessSession } from '../../packages/modules/chat/session/ownership.ts'
 import { createSessionReset } from '../../packages/modules/chat/session/reset.ts'
 import { createSessionStore } from '../../packages/modules/chat/store/sessions.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -107,16 +107,40 @@ test('旧标题按原房间的平台迁移，无法确认归属的后台任务�
 })
 
 test('全局重置前归档各人格登记的 Harness 会话，并核对宿主回执', async t => {
-  const { store, getConfig } = createTestStore(t)
-  store.saveMap({ chats: { 'system:legacy': { sessionId: 'background' } } })
+  const { store } = createTestStore(t)
+  recordHarnessSession('detached')
+  store.saveMap({ chats: { 'system:ext-subagent-parent': { sessionId: 'background' } } })
   store.saveMap({ chats: {}, bindings: { old: { sessionId: 'old' } } }, 'another')
   const registry = {
     list: () => [{ sessionIds: ['session-background', 'session-old', 'unrelated'] }],
     archivedSessionIds: [],
     archiveSession() {},
   }
-  await assert.rejects(archiveMappedSessions(registry, getConfig), /尚未确认/)
+  const subagents = { listDescendants: async () => [
+    { kind: 'child', id: 'legacy-child', mode: 'spawn' },
+    { kind: 'child', id: 'external', mode: 'external' },
+  ] }
+  await assert.rejects(archiveMappedSessions(registry, subagents), /尚未确认/)
   registry.archiveSession = sid => registry.archivedSessionIds.push(sid)
-  await archiveMappedSessions(registry, getConfig)
-  assert.deepEqual(registry.archivedSessionIds, ['session-background', 'session-old'])
+  await archiveMappedSessions(registry, subagents)
+  assert.deepEqual(registry.archivedSessionIds.sort(), ['detached', 'legacy-child', 'session-background', 'session-old'])
+})
+
+test('重置等待已开始的会话登记，归档期间暂停新会话，取消后恢复', async () => {
+  const { openHarnessSession, pauseSessionOpening, resumeSessionOpening } = await import('../../packages/modules/chat/session/reset-guard.ts')
+  const host = {}
+  const opened = Promise.withResolvers()
+  const order = []
+  const create = openHarnessSession(host, async () => {
+    await opened.promise
+    order.push('registered')
+  })
+  const pause = pauseSessionOpening(host).then(() => order.push('ready to archive'))
+  await assert.rejects(openHarnessSession(host, async () => {}), /正在重置/)
+  assert.deepEqual(order, [])
+  opened.resolve()
+  await Promise.all([create, pause])
+  assert.deepEqual(order, ['registered', 'ready to archive'])
+  resumeSessionOpening(host)
+  assert.equal(await openHarnessSession(host, async () => 'ok'), 'ok')
 })

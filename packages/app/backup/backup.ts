@@ -165,7 +165,7 @@ async function walk (base: Boundary, rel: string, out: WalkedFile[], skippedFile
   if (!dir.info || (parentKey && dir.parentKey !== parentKey)) throw unsafePath(rel)
   const items = await readdir(dir.path, { withFileTypes: true })
   if (!rel && base.root === storageRoot() && organized()) {
-    for(const name of ['modules','modules-data','module-homes','sessions.json','chatlog','audit']){
+    for(const name of ['modules','modules-data','module-homes','sessions.json','owned-sessions.jsonl','chatlog','audit']){
       const path=dataDir(name)
       const stat=lstatSync(path,{throwIfNoEntry:false})
       if(stat)items.push(Object.assign(stat,{name}) as unknown as typeof items[number])

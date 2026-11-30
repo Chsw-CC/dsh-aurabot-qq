@@ -1,3 +1,5 @@
+import { recordHarnessSession } from '../session/ownership.ts'
+import { openHarnessSession } from '../session/reset-guard.ts'
 import { isOwnerRoom, ownerRoom } from '../../../../src/core/config/owners.ts'
 // 子智能体委派（DSH subagent 服务，spawn 后端 + delivery:'caller'）。
 // 每个委派 spawn 一个全新子 agent（空对话、继承工作目录与模型）跑一轮自足任务，
@@ -78,13 +80,16 @@ export function createSubagent({ systemChatId = name => `system:${name}`, dsh, g
     const timer = setTimeout(() => ac.abort(new Error(`子智能体超时（${Math.round(timeoutMs / 1000)} 秒）`)), Math.max(5000, Number(timeoutMs) || 600000))
     let activation: any = null
     try {
-      activation = await subagents.startActivation({
-        provider: 'spawn',
-        label: String(title || name || '任务').slice(0, 80),
-        // agentPreset 必须显式指定：否则子级继承父级 preset（aurabot-social，零本地工具）。
-        request: { prompt: [{ type: 'text', text: String(prompt) }], parent: parentAgentRef, agentPreset: 'aurabot-subagent' },
-        signal: ac.signal,
-        delivery: 'caller',
+      await openHarnessSession(dsh, async () => {
+        activation = await subagents.startActivation({
+          provider: 'spawn',
+          label: String(title || name || '任务').slice(0, 80),
+          // agentPreset 必须显式指定：否则子级继承父级 preset（aurabot-social，零本地工具）。
+          request: { prompt: [{ type: 'text', text: String(prompt) }], parent: parentAgentRef, agentPreset: 'aurabot-subagent' },
+          signal: ac.signal,
+          delivery: 'caller',
+        })
+        if (activation.childId) recordHarnessSession(activation.childId)
       })
       const r = await activation.result
       if (r && r.error) throw new Error(`子智能体执行失败：${r.error}`)

@@ -33,6 +33,7 @@ const paths: Record<string, string> = {
   modules: 'data/modules',
   'modules-data': 'data/plugins',
   'module-homes': 'data/homes',
+  'owned-sessions.jsonl': 'mappings/owned-sessions.jsonl',
   'sessions.json': 'mappings/sessions.json',
 }
 

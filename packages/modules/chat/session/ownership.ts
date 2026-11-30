@@ -1,3 +1,7 @@
+import { appendFileSync, readFileSync, readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
+import { organized, storageRoot } from '../../../../src/core/store/layout.ts'
 import { scopeOfRoom } from '../../../../src/core/bot/room.ts'
 import { personaDataRoots } from '../../../../src/persona/personas.ts'
 import { sessionKey } from '../context/context.ts'
@@ -83,32 +87,78 @@ export async function migrateSessionTitles(dsh, getConfig, log) {
   }
 }
 
-// The host owns its sidebar independently of AuraBot's on-disk mappings.
-export async function archiveMappedSessions(registry, getConfig) {
-  const ids = new Set<string>()
-  const store = createSessionStore({ getConfig })
-  for (const { id } of personaDataRoots(getConfig())) {
-    const state = store.map(id)
-    for (const entry of Object.values(state.chats)) {
-      for (const sid of mappedIds(entry)) ids.add(sessionKey(sid))
+// Chat mappings may be retired before a full reset. Keep creation receipts
+// independently of chat, bot and persona lifetimes.
+export function recordHarnessSession(sid: string) {
+  if (typeof sid !== 'string' || !sid) throw Error('Harness 没有返回会话 ID')
+  const file = dataDir('owned-sessions.jsonl')
+  ensureDir(dirname(file))
+  appendFileSync(file, JSON.stringify(sid) + '\n', { mode: 0o600, flush: true })
+}
+
+function readOptional(file: string) {
+  try { return readFileSync(file, 'utf8').replace(/^\uFEFF/, '') }
+  catch (error) { if (error.code === 'ENOENT') return undefined; throw error }
+}
+
+export async function archiveMappedSessions(registry, subagents?: { listDescendants?(id: string): Promise<any[]> }) {
+  const ids = new Map<string, string>()
+  const parents = new Set<string>()
+  const add = (sid: string) => {
+    if (typeof sid !== 'string' || !sid) throw Error('会话映射缺少有效 ID')
+    ids.set(sessionKey(sid), sid)
+  }
+  const receipts = readOptional(dataDir('owned-sessions.jsonl'))
+  for (const line of receipts?.split('\n') || []) if (line.trim()) add(JSON.parse(line))
+  const files = [dataDir('sessions.json')]
+  const personas = organized() ? join(storageRoot(), 'mappings/personas') : dataDir('persona-data')
+  try {
+    for (const entry of readdirSync(personas, { withFileTypes: true })) {
+      if (entry.isDirectory()) files.push(join(personas, entry.name, 'sessions.json'))
     }
-    for (const binding of Object.values(state.bindings || {})) ids.add(sessionKey(binding.sessionId))
+  } catch (error) { if (error.code !== 'ENOENT') throw error }
+  for (const file of files) {
+    const raw = readOptional(file)
+    if (raw === undefined) continue
+    const state = JSON.parse(raw)
+    const collect = (chat: string, sid: string) => {
+      add(sid)
+      if (chat?.split('#', 1)[0] === 'system:ext-subagent-parent') parents.add(sessionKey(sid))
+    }
+    for (const [chat, entry] of Object.entries(state.chats)) {
+      for (const sid of mappedIds(entry)) collect(chat, sid)
+    }
+    for (const binding of Object.values(state.bindings || {}) as HarnessBinding[]) collect(binding.chatId, binding.sessionId)
   }
   if (!ids.size) return
   if (!registry?.list || !registry.archiveSession) throw Error('Harness 工作区尚未就绪，请稍后重试')
-  const archived = new Set((registry.archivedSessionIds || []).map(sessionKey))
+  const registered = new Map<string, string>()
   for (const workspace of registry.list()) {
-    for (const sid of [...workspace.sessionIds]) {
-      const key = sessionKey(sid)
-      if (!ids.has(key) || archived.has(key)) continue
-      await archiveHarnessSession(registry, sid)
+    for (const sid of workspace.sessionIds || []) registered.set(sessionKey(sid), sid)
+  }
+  const archived = new Set((registry.archivedSessionIds || []).map(sessionKey))
+  for (const [key, stored] of ids) {
+    const sid = registered.get(key) || stored
+    if (!archived.has(key)) {
+      try { await archiveHarnessSession(registry, sid, true) }
+      catch (error) {
+        // A definite host-side miss means the session was already deleted.
+        if (error.name === 'WorkspaceUnknownSessionError' && error.sessionId === sid) continue
+        throw error
+      }
       archived.add(key)
+    }
+    if (parents.has(key) && subagents?.listDescendants) {
+      for (const row of await subagents.listDescendants(sid)) {
+        if (row.kind === 'diagnostic' && row.reason !== 'unsupported') throw Error('无法读取子会话目录：' + row.id)
+        if (row.kind === 'child' && row.mode !== 'external') add(row.id)
+      }
     }
   }
 }
 
-export async function archiveHarnessSession(registry, sid: string) {
-  const result = await registry.archiveSession(sid)
+export async function archiveHarnessSession(registry, sid: string, stopActivity = false) {
+  const result = await registry.archiveSession(sid, { stopActivity })
   if (result === false || result?.ok === false) throw Error(result?.message || '宿主拒绝归档')
   if (Array.isArray(registry.archivedSessionIds) && !registry.archivedSessionIds.some(id => sessionKey(id) === sessionKey(sid))) {
     throw Error('Harness 尚未确认会话归档')

@@ -7,25 +7,32 @@ import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inb
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ listener = undefined, bootId, resetError = '', archiveSessions = async () => {}, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
+export function registerConfigRoutes({ listener = undefined, bootId, resetError = '', archiveSessions, resumeSessions, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
 
+  let archiving = false
   let restarting = false
   route('/data/reset', async (req, res) => {
     if (req.method === 'GET') return { ok: true, bootId, pending: resetPending(), restarting, resetError }
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const body = await readBody(req)
     if (restarting) return { ok: true, bootId, pending: true, restarting }
+    if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
     if (body?.cancel === true) {
       cancelReset()
+      resumeSessions()
       resetError = ''
       log.info('已取消数据重置')
     } else {
       if (body?.confirmation !== '重置全部数据') return { ok: false, message: '请输入完整确认文字' }
+      archiving = true
       try {
         await archiveSessions()
         scheduleReset(body.backup !== false)
-      } catch (error) { return { ok: false, message: '重置前准备失败：' + error.message } }
+      } catch (error) {
+        if (!resetPending()) resumeSessions()
+        return { ok: false, message: '重置前准备失败：' + error.message }
+      } finally { archiving = false }
       resetError = ''
       if (restart) {
         restarting = true

@@ -1,5 +1,6 @@
 import { scopeOfRoom } from '../../../../src/core/bot/room.ts'
-import { rememberSessions, sameLogin } from './ownership.ts'
+import { openHarnessSession } from './reset-guard.ts'
+import { recordHarnessSession, rememberSessions, sameLogin } from './ownership.ts'
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
 import { workspaceDirOf, WORKSPACE_TITLE, sessionKey } from '../context/context.ts'
 import { mkdirSync } from 'node:fs'
@@ -160,6 +161,7 @@ export function createSessionManager({
       return
     }
 
+    recordHarnessSession(sid)
     const cleanup = typeof c.delete === 'function' ? c.delete : typeof c.close === 'function' ? c.close : null
     if (!cleanup) {
       log.debug?.(`孤儿会话 ${sid} 无法清理：宿主 sessionController 没有删除或关闭接口`)
@@ -239,6 +241,7 @@ export function createSessionManager({
       throw backoffError(chat.chatId, failure, error)
     }
     const sid = String(r.sessionId)
+    recordHarnessSession(sid)
     const created = map()
     created.bindings ??= {}
     created.bindings[sessionKey(sid)] = { ...account, sessionId: sid, chatId: chat.chatId }
@@ -290,7 +293,7 @@ export function createSessionManager({
   }
 
   const agentFor = (chat, turnToken?, assertMemoryCurrent?) =>
-    personaScope.run(pnow(), () => agentForPersona(chat, turnToken, assertMemoryCurrent))
+    personaScope.run(pnow(), () => openHarnessSession(dsh, () => agentForPersona(chat, turnToken, assertMemoryCurrent)))
 
   async function agentForPersona(chat, turnToken?, assertMemoryCurrent?) {
     checkTurn(chat.chatId, turnToken)

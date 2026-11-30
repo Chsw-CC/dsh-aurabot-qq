@@ -34,10 +34,18 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   const reset = async data => (await host.call('/data/reset', data)).json()
   assert.equal((await reset()).pending, false)
   assert.equal((await reset({ confirmation: '重置' })).ok, false)
+  writeFileSync(join(dir, 'mappings/sessions.json'), JSON.stringify({ chats: { room: { sessionId: 'owned' } } }))
+  const registry = host.ctx.workspaceRegistry
+  const archiveNormally = registry.archiveSession
+  registry.archiveSession = async () => { throw Error('归档服务离线') }
+  assert.match((await reset({ confirmation: '重置全部数据' })).message, /归档服务离线/)
+  assert.equal((await reset()).pending, false)
+  assert.ok(existsSync(join(dir, 'config/global.json')))
+  registry.archiveSession = archiveNormally
   assert.equal((await reset({ confirmation: '重置全部数据' })).pending, true)
   assert.equal((await reset({ cancel: true })).pending, false)
   assert.equal((await reset({ confirmation: '重置全部数据' })).pending, true)
-  assert.equal(readFileSync(join(dir, 'personal-notes', 'record'), 'utf8'), 'original')
+  assert.equal(readFileSync(join(dir, 'data/framework/personal-notes', 'record'), 'utf8'), 'original')
   host.dispose()
   host = undefined
   await start()
@@ -45,12 +53,12 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   assert.deepEqual(config.owners, [])
   assert.equal(config.modelConfirmed, false)
   assert.equal((await reset()).pending, false)
-  assert.equal(existsSync(join(dir, 'personal-notes')), false)
+  assert.equal(existsSync(join(dir, 'data/framework/personal-notes')), false)
   const archives = readdirSync(root).filter(name => name.startsWith('data-before-reset-'))
   assert.equal(archives.length, 1)
   const archive = join(root, archives[0])
-  assert.equal(readFileSync(join(archive, 'personal-notes', 'record'), 'utf8'), 'original')
-  assert.equal(JSON.parse(readFileSync(join(archive, 'config.json'), 'utf8')).owners[0].userId, 'example')
+  assert.equal(readFileSync(join(archive, 'data/framework/personal-notes', 'record'), 'utf8'), 'original')
+  assert.equal(JSON.parse(readFileSync(join(archive, 'config/global.json'), 'utf8')).owners[0].userId, 'example')
   assert.equal(readFileSync(join(root, 'external'), 'utf8'), 'untouched')
 })
 
@@ -110,6 +118,15 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
     return app
   }
   const initial = await mount()
+  writeFileSync(join(dir, 'mappings/sessions.json'), JSON.stringify({ chats: { room: { sessionId: 'owned' } } }))
+  host.workspaces.push({ id: 'workspace', sessionIds: ['session-owned', 'unrelated'] })
+  host.ctx.workspaceRegistry.archiveSession = (sid, options) => {
+    assert.equal(options.stopActivity, true)
+    assert.ok(existsSync(join(dir, 'config/global.json')))
+    assert.equal(existsSync(join(dir, '.aurabot-reset-request.json')), false)
+    host.ctx.workspaceRegistry.archivedSessionIds.push(sid)
+    order.push('archive ' + sid)
+  }
   oldFd = initial.modules.use('reset-probe')?.fd
   assert.ok(Number.isInteger(oldFd), '旧插件确实持有文件句柄')
   assert.ok(fstatSync(oldFd).isFile())
@@ -132,7 +149,7 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
   assert.equal(receipt.pending, true)
   assert.equal(receipt.restarting, true)
   await reloaded.promise
-  assert.deepEqual(order, ['finish', 'restart', 'old instance disposed'])
+  assert.deepEqual(order, ['archive session-owned', 'finish', 'restart', 'old instance disposed'])
   const current = await (await fetch(url)).json()
   assert.ok(current.bootId)
   assert.notEqual(current.bootId, before.bootId)
@@ -143,8 +160,8 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
   const archives = readdirSync(root).filter(name => name.startsWith('data-before-reset-'))
   assert.equal(archives.length, 1)
   const archive = join(root, archives[0])
-  assert.ok(existsSync(join(archive, 'modules', 'reset-probe', 'index.mjs')))
-  assert.equal(readFileSync(join(archive, 'modules-data', 'reset-probe', 'handle.txt'), 'utf8'), 'old instance')
+  assert.ok(existsSync(join(archive, 'data/modules', 'reset-probe', 'index.mjs')))
+  assert.equal(readFileSync(join(archive, 'data/plugins/@local', 'reset-probe', 'handle.txt'), 'utf8'), 'old instance')
 })
 
 test('Windows 原地归档中断后使用同一个归档继续', { skip: process.platform !== 'win32' }, async t => {

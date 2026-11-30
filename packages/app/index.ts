@@ -64,6 +64,7 @@ import { createModules, API_VERSION } from '../../src/core/module/index.ts'
 import { createCommunity } from '../../src/core/module/market/community.ts'
 import { createApprovalRelay } from '../../src/security/approval.ts'
 import { captureSystemPrompt } from '../../src/security/leak-guard.ts'
+import { pauseSessionOpening, resumeSessionOpening } from '../modules/chat/session/reset-guard.ts'
 import { archiveMappedSessions } from '../modules/chat/session/ownership.ts'
 import { closeMessageLogsUnder } from '../../src/core/store/messages.ts'
 import { applyPendingReset } from './backup/reset.ts'
@@ -93,7 +94,7 @@ export function apply(ctx) {
   let resetError = ''
   try { previousData = applyPendingReset() }
   catch (error) { resetError = error instanceof Error ? error.message : String(error) }
-  if (!resetError) prepareStorage()
+  if (!resetError) { prepareStorage(); resumeSessionOpening(ctx) }
   const debugSwitch = { on: false }
   const logger = createLogger({ dsh: ctx, debugEnabled: () => debugSwitch.on })
   const log = logger.child('core')
@@ -568,7 +569,10 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ listener:consoleListener(ctx,log), bootId, resetError, archiveSessions: () => archiveMappedSessions(ctx.workspaceRegistry || ctx.get('workspaceRegistry'), getConfig), restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
+  registerConfigRoutes({ listener:consoleListener(ctx,log), bootId, resetError, archiveSessions: async () => {
+    await pauseSessionOpening(ctx)
+    await archiveMappedSessions(ctx.workspaceRegistry || ctx.get('workspaceRegistry'), ctx.get('subagents'))
+  }, resumeSessions: () => resumeSessionOpening(ctx), restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {
