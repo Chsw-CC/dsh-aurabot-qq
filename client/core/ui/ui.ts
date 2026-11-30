@@ -250,7 +250,9 @@ function FaceMapCard({ sources = [] }) {
 
 /** 滑块 + 数值，比纯数字框直观。 */
 
-function Range({ value, min, max, step, onChange, fmt }) {
+function Range({ value, min, max, step, onChange, fmt }: {
+  value: number; min: number; max: number; step?: number; onChange(value: number): void; fmt?(value: number): ReactNode
+}) {
   return h('div', { className: 'ab-range' },
     h('input', { type: 'range', min, max, step: step || 1, value: value ?? min, onChange: (e) => onChange(Number(e.target.value)) }),
     h('span', { className: 'val' }, fmt ? fmt(value) : value))
@@ -262,7 +264,7 @@ function Seg<T>({ value, options, onChange, disabled }: {
   return h('div', { className: 'ab-seg' + (disabled ? ' off' : '') }, options.map((o) => h('button', { key: o.value, type: 'button', className: value === o.value ? 'on' : '', disabled: !!disabled, onClick: () => { if (!disabled) onChange(o.value) } }, o.label)))
 }
 
-function Empty({ icon, text }) {
+function Empty({ icon, text }: { icon?: ReactNode; text: ReactNode }) {
   return h('div', { className: 'ab-empty' }, h('div', { className: 'big' }, icon || '🐋'), text)
 }
 
