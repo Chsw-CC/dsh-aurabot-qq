@@ -8,12 +8,12 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     && (/^https?:\/\//i.test(x) || x.startsWith('base64://') || x.startsWith('file://') || /^[a-zA-Z]:[\\/]/.test(x)))
   const needsHistory = (parsed) => [...parsed.images, ...parsed.stickers].some((el) => !usable(el))
 
-  async function fromHistory(account, room, id, current) {
+  async function fromHistory(account, room, id, current, channelId) {
     const attempts = /^-?\d+$/.test(id) ? [{ next: id, limit: 5 }, { limit: 30 }] : [{ limit: 30 }]
     for (const query of attempts) {
       if (!current()) return null
       try {
-        const list = await account.getMessageList(room.id, { address: room.kind === 'private' ? 'user' : 'channel', channelType: room.kind, ...query })
+        const list = await account.getMessageList(channelId || room.id, { address: !channelId && room.kind === 'private' ? 'user' : 'channel', channelType: room.kind, ...query })
         const hit = list.find((m) => String(m?.id ?? '') === id)
         if (hit) return hit
       } catch (error) {
@@ -53,17 +53,22 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     const account = bot()
     try {
       if (!account) throw new Error('没有可用的 bot')
-      let message = await account.getMessage(room.id, id).catch(() => null)
+      const channelId = ctx?.channelId || room.id
+      let message = await account.getMessage(channelId, id).catch(() => null)
       if (!current()) return null
-      if (!message || String(message.id ?? '') !== id) message = await fromHistory(account, room, id, current)
-      if (!message || !current()) return null
+      if (!message || String(message.id ?? '') !== id) message = await fromHistory(account, room, id, current, ctx?.channelId)
+      const cached = ctx?.quote
+      if (!message && cached?.id === id && cached.channelId === channelId && !cached.deletedAt && cached.content) {
+        message = { ...cached, elements: [{ type: 'text', attrs: { content: cached.content } }] }
+      }
+      if (!message || !current() || (ctx?.channelId && message.channelId && String(message.channelId) !== channelId)) return null
       out.time = Number(message.createdAt) || 0
       out.uid = String(message.userId ?? '')
       if (out.time && !historyVisible(chatId, out.uid, out.time)) return null
       out.who = String(message.userName || out.uid || '某人')
       let parsed = parse(account, room, message)
       if (needsHistory(parsed)) {
-        const hit = await fromHistory(account, room, id, current)
+        const hit = await fromHistory(account, room, id, current, ctx?.channelId)
         if (!current()) return null
         if (hit) {
           out.time ||= Number(hit.createdAt) || 0
@@ -73,7 +78,7 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
         }
       }
       const forwarded = (message.elements || []).some((el) => el.type === 'forward' && el.children?.length)
-      out.text = String(parsed.text || '').trim().slice(0, forwarded ? QUOTE_FORWARD_MAX_CHARS : 300)
+      out.text = String(parsed.text || message.content || '').trim().slice(0, forwarded ? QUOTE_FORWARD_MAX_CHARS : 300)
       out.images = parsed.images
       out.stickers = parsed.stickers
       out.records = parsed.records.length
@@ -89,34 +94,6 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     return out
   }
 
-  const quoteWho = (q) => (q.isBot ? '你' : `${q.who || q.uid || '某人'}${q.uid ? `(${q.uid})` : ''}`)
-  const quoteBody = (q) => {
-    const body = String(q.text || '').replace(/\[(图片|表情包)\]/g, '').trim()
-    if (body) return body
-    if (q.images.length) return '（图片）'
-    if (q.records) return '（语音）'
-    if (q.stickers.length) return '（表情包）'
-    return '（没有文字）'
-  }
-  const quoteWhen = (q) => {
-    const t = Number(q?.time) || 0
-    if (!t) return ''
-    const d = new Date(t < 1e12 ? t * 1000 : t)
-    if (Number.isNaN(d.getTime())) return ''
-    const md = `${d.getMonth() + 1}月${d.getDate()}日${String(d.getHours()).padStart(2, '0')}时${String(d.getMinutes()).padStart(2, '0')}分`
-    return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}年${md}`
-  }
-  const quoteInline = (q) => {
-    if (!q) return ''
-    if (!q.ok) return '（引用了某条消息，但内容没读到；如果影响理解，可以如实说没看到，让对方重发或说一下是哪条）'
-    const pics = q.images.length && q.stickers.length
-      ? `，另有 ${q.images.length} 张图、${q.stickers.length} 个表情包`
-      : q.images.length ? `，另有 ${q.images.length} 张图`
-      : q.stickers.length ? `，另有 ${q.stickers.length} 个表情包`
-      : q.records ? '，一条语音' : ''
-    const when = quoteWhen(q)
-    return `（引用 ${quoteWho(q)} 的消息${when ? `（${when}）` : ''}：「${quoteBody(q)}」${pics}）`
-  }
   async function quoteImages(q, take = 2) {
     if (!q?.ok || take <= 0) return []
     const segs = [...q.images, ...q.stickers].slice(0, take)
@@ -131,5 +108,5 @@ export function createQuoteResolver({ currentMedia, bot, log, selfId, faceName, 
     if (quoteCache.size >= QUOTE_CACHE_MAX) quoteCache.delete(quoteCache.keys().next().value)
     quoteCache.set(chatId + '|' + messageId, { deleted: true })
   }
-  return { recall, info: quotedInfo, who: quoteWho, body: quoteBody, when: quoteWhen, inline: quoteInline, images: quoteImages }
+  return { recall, info: quotedInfo, images: quoteImages }
 }

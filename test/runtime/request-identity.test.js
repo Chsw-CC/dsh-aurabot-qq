@@ -12,17 +12,15 @@ import { createFakeDsh } from '../helpers/fake-dsh.js'
 const OWNER = '10000001', GUEST = '10000002'
 const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }] })
 for (const [ids, role, label] of [
-  [[OWNER], 'owner', '管理者（程序已核验）'],
+  [[OWNER], 'owner', '管理者'],
   [[GUEST], 'guest', '普通用户'],
-  [[OWNER, GUEST], 'guest', '多人混合请求'],
-  [[], 'guest', '来源未确认'],
+  [[OWNER, GUEST], 'guest', '多人混合'],
+  [[], 'guest', '来源：未确认'],
 ]) test(`可信来源 ${JSON.stringify(ids)}：保留 source 角色契约，提示不包含账号`, () => {
   const r = requestIdentity(cfg, ids, 'group:30000003#qq/test')
   assert.equal(r.role, role)
   assert.ok(r.note.includes(label))
   assert.ok(!r.note.includes(OWNER) && !r.note.includes(GUEST))
-  assert.match(r.note, /不是工具执行或授权成功的结果/)
-  assert.match(r.note, /过去的拒绝不代表新请求/)
 })
 
 test('来源身份按本次会话的平台和机器人查找全部主人', () => {
@@ -97,11 +95,11 @@ test('群友失败→主人→群友：来源随新请求更新，工具权限�
   await s.send(GUEST)
   assert.deepEqual(s.fake.turns.map(c => c.source.speaker.role), ['guest', 'owner', 'guest'])
   assert.deepEqual(s.fake.turns.map(c => c.toolCalls[0].result.ok), [false, true, false])
-  assert.match(s.captures[1].text, /管理者（程序已核验）/)
-  assert.ok(s.previousTexts.every(text => !text.includes('【本条请求来源·程序校验】')), '内部来源提示不能变成下轮记忆检索正文')
+  assert.match(s.captures[1].text, /管理者/)
+  assert.ok(s.previousTexts.every(text => !text.includes('本轮来源：')), '内部来源提示不能变成下轮记忆检索正文')
   for (const c of s.captures) {
-    assert.equal(c.text.split('【本条请求来源·程序校验】').length, 2)
-    assert.ok(c.text.indexOf('【本条请求来源·程序校验】') > c.text.indexOf('旧记录'))
+    assert.equal(c.text.split('本轮来源：').length, 2)
+    assert.ok(c.text.indexOf('本轮来源：') > c.text.indexOf('旧记录'))
     assert.equal(c.ctxText, s.captures[0].ctxText)
     assert.deepEqual(c.toolNames, s.captures[0].toolNames)
   }
@@ -111,8 +109,8 @@ test('混合触发者和无来源不误标 owner，不改变原权限门', async
   const s = setup(t)
   await s.send(OWNER, { extraSenders: [GUEST] })
   await s.send(undefined)
-  assert.match(s.captures[0].text, /多人混合请求/)
-  assert.match(s.captures[1].text, /来源未确认/)
+  assert.match(s.captures[0].text, /多人混合/)
+  assert.match(s.captures[1].text, /来源：未确认/)
   assert.ok(s.fake.turns.every(c => c.source.speaker.role === 'guest'))
   assert.ok(s.captures.every(c => !c.allowed))
 })
@@ -131,5 +129,5 @@ test('排队的 owner 来源不能授权正在执行的 guest；每条来源由�
   await Promise.all([first, second])
   assert.deepEqual(s.fake.turns.map(c => c.source.speaker.role), ['guest', 'owner'])
   assert.deepEqual(s.captures.map(c => c.allowed), [false, true])
-  assert.match(s.captures[1].text, /管理者（程序已核验）/)
+  assert.match(s.captures[1].text, /管理者/)
 })

@@ -1,6 +1,8 @@
+import type { MessageQuote } from '../../../../src/types/core/session.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { roomKey } from '../../../../src/core/bot/room.ts'
-import { toText } from '../../../../src/core/message/element/element.ts'
+import { textElements } from '../format/prompt-message.ts'
+import { h, toText } from '../../../../src/core/message/element/element.ts'
 
 export interface InboundInput {
   bot: { platform: string; id: string; selfId: string }
@@ -11,6 +13,7 @@ export interface InboundInput {
   messageId?: string
   elements: Element[]
   timestamp?: number
+  quote?: MessageQuote
   quoteDeleted?: boolean
 }
 
@@ -19,15 +22,18 @@ export interface ParsedFile { name: string; size: number; id: string; url: strin
 export interface ParsedMessage {
   kind: 'private' | 'group'
   chatId: string
+  channelId: string
   userId: string
   groupId: string
   nickname: string
   messageId: string
   text: string
+  body: Element[]
   wakeText: string
   mentioned: boolean
   atOthers: boolean
   atTargets: Array<{ id: string; name: string }>
+  quote?: MessageQuote
   replyId: string
   media: Element[]
   images: Element[]
@@ -69,12 +75,13 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
   const userId = String(input.userId)
   const groupId = kind === 'group' ? String(input.channelId) : ''
   const texts: string[] = []
+  const mentions = new Map<number, Element>()
   const allAt = new Set<number>()
   const out: ParsedMessage = {
-    kind, userId, groupId, platform: input.bot.platform, botId: input.bot.id,
+    kind, userId, groupId, channelId: input.channelId, platform: input.bot.platform, botId: input.bot.id,
     chatId: roomKey({ platform: input.bot.platform, botId: input.bot.id, type: input.type, id: kind === 'group' ? groupId : userId }),
     nickname: String(input.userName || userId), messageId: String(input.messageId ?? ''),
-    text: '', wakeText: '', mentioned: false, atOthers: false, atTargets: [], replyId: '',
+    body: [], text: '', wakeText: '', mentioned: false, atOthers: false, atTargets: [], quote: input.quote, replyId: input.quote?.id || '',
     media: [], images: [], stickers: [], records: [], files: [],
   }
   const walk = (elements: Element[]) => {
@@ -85,8 +92,9 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
         case 'br': texts.push('\n'); break
         case 'at': {
           const id = String(attrs.id ?? '')
+          mentions.set(texts.length, h('at', { id: id || undefined, name: attrs.name || undefined, type: attrs.type || undefined }))
           if (id === 'all' || attrs.type === 'all') { allAt.add(texts.length); texts.push('@全体成员 ') }
-          else if (self && id === self) out.mentioned = true
+          else if (self && id === self) { out.mentioned = true; texts.push('') }
           else {
             out.atOthers = true
             out.atTargets.push({ id, name: String(attrs.name || id) })
@@ -136,6 +144,7 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
   }
   walk(input.elements || [])
   const tidy = (list: string[]) => list.join('').replace(/\s+\n/g, '\n').trim()
+  out.body = texts.flatMap((s, i) => mentions.has(i) ? [mentions.get(i)!] : textElements(s))
   out.text = tidy(texts)
   out.wakeText = allAt.size ? tidy(texts.filter((_, index) => !allAt.has(index))) : out.text
   return out

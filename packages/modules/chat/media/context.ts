@@ -47,7 +47,7 @@ export function createMessageMedia({
     imagesOf,
   })
 
-  const { info: quotedInfo, inline: quoteInline, images: quoteImages } = quotes
+  const { info: quotedInfo, images: quoteImages } = quotes
 
   async function referenceImage(chat, source = 'last') {
     assertActive()
@@ -165,7 +165,6 @@ export function createMessageMedia({
     platform: () => bot()?.platform,
     getSelfId: () => bot()?.selfId || activity.selfId,
     quotedInfo,
-    quoteInline,
     quoteImages,
     freshGroupImages,
   })
