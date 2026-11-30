@@ -357,13 +357,9 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
 }
 
 function WhitelistLevel({ draft, setDraft }) {
-  return h(Card, { title: '名单管理', desc: '能不能在聊天里让ta改白名单。主人不能被移出；群接话和旁听设置始终只听主人私聊。各平台资料与好友申请的权限在对应适配器或工具模块的设置里。' },
-    h(Row, { label: '改白名单' },
-      h(Choices, { value: draft.whitelistLevel || 'owner', onChange: (v) => setDraft(setPath(draft, 'whitelistLevel', v)), options: [
-        { value: 'off', label: '关', desc: '谁说都不改' },
-        { value: 'owner', label: '仅主人私聊', desc: '仅接受主人的私聊请求' },
-        { value: 'all', label: '所有人', desc: '白名单里的人、群里的人都能让ta改' },
-      ] })))
+  return h(Card, { title: '名单管理', desc: '只有 5 级主人可以在已放行的私聊和群聊中管理当前机器人的白名单和黑名单。授权管理员与放行私聊分别生效。' },
+    h(Row, { label: '允许主人通过聊天管理名单' },
+      h(Switch, { title: '通过聊天管理名单', on: draft.whitelistLevel !== 'off', onChange: on => setDraft(setPath(draft, 'whitelistLevel', on ? 'owner' : 'off')) })))
 }
 
 /** 聊天里的主人命令一览。 */

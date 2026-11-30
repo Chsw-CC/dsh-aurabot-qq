@@ -4,7 +4,7 @@ import { parseReply, stripMarkdown, bubbleDelay } from '../../src/chat/reply/ind
 import { decideGroupReply, engagedHint, policyFor, inQuietHours, DEFAULT_GROUP_POLICY } from '../../src/chat/policy/rules/group.ts'
 import { parseMessageEvent, isStickerSegment } from '../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
 import { stickerSizeOk, imageSize } from '../../src/core/message/media/inspect.ts'
-import { checkAllowed, levelFor, presetFor, isOwner, whitelistVisible, whitelistPermits } from '../../src/chat/policy/rules/access.ts'
+import { checkAllowed, levelFor, presetFor, isOwner } from '../../src/chat/policy/rules/access.ts'
 import { redact, registerSecret } from '../../src/core/support/log/redact.ts'
 
 test('parseReply 拆 ||| 成多条', () => {
@@ -306,29 +306,13 @@ test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', asy
   assert.equal(parseReply('<poke><poke>').items.filter((i) => i.kind === 'poke').length, 1, '一轮最多戳一次')
 })
 
-test('#6 改白名单档位：默认仅主人私聊；所有人含群；关了都不行；执行时再查', async () => {
+test('旧版允许所有人管理名单的配置升级为仅主人，显式关闭继续生效', async () => {
   const { normalize } = await import('../../src/core/config/index.ts')
-  const d = normalize({ owners: [{ platform: 'qq', userId: '1' }] })
-  assert.equal(d.whitelistLevel, 'owner')
-  assert.equal(normalize({ whitelistLevel: 'boss' }).whitelistLevel, 'owner', '乱填的回到默认')
-  assert.equal('profilePerms' in d, false)
-  assert.equal(normalize({ profilePerms: { whitelist: 'all' } }).whitelistLevel, 'all')
-  assert.equal('profilePerms' in normalize({ profilePerms: { whitelist: 'all' } }), false)
-  const ownerPm = { kind: 'private', userId: '1' }
-  const otherPm = { kind: 'private', userId: '2' }
-  const group = { kind: 'group', userId: '1', groupId: '9' }
-  assert.equal(whitelistVisible(d, ownerPm), true)
-  assert.equal(whitelistVisible(d, otherPm), false)
-  assert.equal(whitelistVisible(d, group), false)
-  assert.equal(whitelistPermits(d, ownerPm, true).ok, true)
-  assert.equal(whitelistPermits(d, ownerPm, false).ok, false, '主人私聊里混进了别人的话也不行')
-  const all = normalize({ owners: [{ platform: 'qq', userId: '1' }], whitelistLevel: 'all' })
-  assert.equal(whitelistVisible(all, group), true)
-  assert.equal(whitelistPermits(all, otherPm, false).ok, true)
-  assert.equal(whitelistVisible(all, { kind: 'system' }), false)
-  const off = normalize({ owners: [{ platform: 'qq', userId: '1' }], whitelistLevel: 'off' })
-  assert.equal(whitelistVisible(off, ownerPm), false)
-  assert.equal(whitelistPermits(off, ownerPm, true).ok, false)
+  for (const config of [{}, { whitelistLevel: 'all' }, { profilePerms: { whitelist: 'all' } }]) {
+    assert.equal(normalize(config).whitelistLevel, 'owner')
+    assert.equal('profilePerms' in normalize(config), false)
+  }
+  assert.equal(normalize({ whitelistLevel: 'off' }).whitelistLevel, 'off')
 })
 
 test('#32 工作区位置：面板填的绝对路径优先，相对路径 / 乱填的当没填', async () => {

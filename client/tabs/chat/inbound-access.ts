@@ -35,7 +35,7 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
       h('label', null, target, h('input', { className: 'ab-input', value: id, maxLength: 256, required: true, onChange: e => setId(e.target.value) })),
       h('button', { type: 'submit', className: 'ab-btn', disabled: !add }, '添加')),
     rules.map((rule: InboundRule, i: number) => (platform === '*' || rule.platform === platform) && h('div', { key: JSON.stringify(rule), className: 'ab-list-row' },
-      h('div', { className: 'ab-list-main' }, h('b', null, rule.id), h('small', null, [rule.platform === '*' ? '所有平台' : rule.platform, rule.botId || '所有账号', ...(rule.channels ? [rule.channels === '*' ? '仅群聊' : '仅群或频道 ' + rule.channels.join('、')] : [])].join(' · '))),
+      h('div', { className: 'ab-list-main' }, h('b', null, rule.id), h('small', null, [rule.platform === '*' ? '所有平台' : rule.platform, rule.botId || '所有账号', ...(rule.enforced ? ['主人通过聊天设置，始终生效'] : []), ...(rule.channels ? [rule.channels === '*' ? '仅群聊' : '仅群或频道 ' + rule.channels.join('、')] : [])].join(' · '))),
       h(Btn, { small: true, onClick: () => setRules(rules.filter((_, n) => n !== i)) }, '移除'))))
 }
 
@@ -71,7 +71,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   }
   const title = blacklist ? '平台黑名单' : '平台白名单'
   return h('div', { className: 'ab-grid' },
-    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '命中的群、频道或用户会被拦截。黑名单优先。' : '沙盒的所有会话均在白名单内。其他机器人需先私聊验证码绑定主人，再按名单接收消息。',
+    h(Card, { title, desc: inherited ? '所有平台已启用此限制。' : blacklist ? '黑名单优先。此开关控制面板规则，主人通过聊天设置的封禁即时生效，移除对应规则即可解除。' : '沙盒的所有会话均在白名单内。其他机器人需先私聊验证码绑定主人，再按名单接收消息。',
       right: blacklist && h(Switch, { title: '启用' + title, on: inherited || enabled(platform === '*' ? settings : local), disabled: inherited, onChange: setLimit }) },
       blacklist && h('label', { className: 'ab-flex' }, '配置范围', h('select', { className: 'ab-input', 'aria-label': '配置范围', value: platform, onChange: e => setPlatform(e.target.value) },
         h('option', { value: '*' }, '所有平台'), platforms.map(p => h('option', { key: p, value: p }, p === 'sandbox' ? '沙盒' : p))))),

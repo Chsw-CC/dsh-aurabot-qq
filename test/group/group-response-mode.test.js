@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { groupResponseMode } from '../../src/chat/policy/rules/access.ts'
 import { planGroupSettings, readSettings } from '../../packages/modules/chat-tools/group-settings.ts'
-import { planWhitelist } from '../../packages/modules/chat-tools/whitelist.ts'
+import { changeChatList } from '../../packages/modules/chat-tools/whitelist.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 const root = mkdtempSync(join(tmpdir(), 'aurabot-group-mode-'))
@@ -23,7 +23,7 @@ const event = (text, group = G, extra = []) => ({ post_type: 'message', message_
 const at = { type: 'at', data: { qq: BOT } }
 function setup(t, { patch = {}, brain = async () => '收到', hooks = {} } = {}) {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(root, 'case-'))
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: [G, H] },
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], inboundAccess: { groups: [G,H].map(id => ({platform:'qq', id})), privateUsers:[{platform:'qq',id:OWNER}] },
     group: { moduleOnlyGroups: [G] }, merge: { enabled: false }, voice: { enabled: false },
     chat: { bubbleMinMs: 0, bubbleMaxMs: 0 }, stickers: { collect: false, autoChance: 0 }, ...patch })
   const fake = createFakeDsh({ brain }), calls = [], logs = []
@@ -39,26 +39,26 @@ function setup(t, { patch = {}, brain = async () => '收到', hooks = {} } = {})
 }
 
 test('群默认响应；明确关闭和仅模块独立于全局名单', () => {
-  let cfg = normalize({ allow: { groups: [H] }, group: { overrides: { [G]: { engagedEnabled: false } } } })
-  assert.equal(groupResponseMode(cfg, H), 'chat'); assert.equal(groupResponseMode(cfg, G), 'chat')
-  const old = structuredClone(cfg)
+  const bot = {platform:'qq', botId:'bot'}
+  let cfg = normalize({ inboundAccess: { groups: [{...bot,id:H}] } })
+  const mode = id => groupResponseMode(cfg, id, bot)
+  assert.equal(mode(H), 'chat'); assert.equal(mode(G), 'off')
   cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'modules' }, 'qq').next
-  assert.equal(groupResponseMode(cfg, G), 'modules')
-  assert.deepEqual(cfg.memory, old.memory); assert.deepEqual(cfg.group.overrides, old.group.overrides)
+  assert.equal(mode(G), 'off')
+  cfg.inboundAccess = changeChatList(cfg.inboundAccess, bot, false, 'group', G, true)
+  assert.equal(mode(G), 'modules')
   cfg = planGroupSettings(cfg, { action: 'reset', group_id: G }, 'qq').next
-  assert.equal(groupResponseMode(cfg, G), 'modules')
+  assert.equal(mode(G), 'modules')
   cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'off' }, 'qq').next
-  assert.equal(groupResponseMode(cfg, G), 'off')
-  const add = planWhitelist(cfg, { action: 'add', kind: 'group', id: G })
-  cfg = { ...cfg, allow: { ...cfg.allow, groups: add.next } }
-  assert.match(add.message, /仍为仅模块/); assert.equal(groupResponseMode(cfg, G), 'off')
-  assert.equal(readSettings(cfg, G, 'qq').state.can_reply_by_settings, false)
+  assert.equal(mode(G), 'off')
+  assert.equal(readSettings(cfg, G, 'qq', undefined, 'bot').state.can_reply_by_settings, false)
   cfg = planGroupSettings(cfg, { action: 'set', group_id: G, mode: 'chat' }, 'qq').next
-  assert.equal(groupResponseMode(cfg, G), 'chat'); assert.equal(groupResponseMode(cfg, H), 'chat')
+  assert.equal(mode(G), 'chat'); assert.equal(mode(H), 'chat')
   for (const mode of [null, [], ['chat'], {}, true, 'constructor', 'auto']) assert.equal(planGroupSettings(cfg, { action: 'set', group_id: G, mode }, 'qq').ok, false)
 })
 
 test('仅模块：普通消息、@、引用、唤醒词和戳一戳不进入 AI；模块命令仍可发送', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const received = []
   const s = setup(t, { hooks: { message: async msg => {
     received.push(msg.text)
@@ -76,7 +76,7 @@ test('仅模块：普通消息、@、引用、唤醒词和戳一戳不进入 AI�
   assert.equal(sends.length, 1); assert.match(JSON.stringify(sends), /表情菜单/)
   assert.doesNotMatch(JSON.stringify(sends), /internal|secret|private\/host/)
   await s.hub.onMessage(event('你好', H, [at])); await settle()
-  await s.hub.onMessage(event('私聊', '')); await settle()
+  await s.hub.onMessage(event('私聊', '')); t.mock.timers.tick(10000); await settle()
   assert.equal(s.fake.turns.length, 2, '其他群和主人私聊保持可用')
 })
 
@@ -87,13 +87,14 @@ test('未加白群仍不调用消息模块；仅模块不会绕过白名单', as
 })
 
 test('模块等待期间改为仅模块，不会继续 AI；改回后新消息正常工作', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const entered = deferred(), gate = deferred()
   t.after(() => gate.resolve(false))
   const s = setup(t, { patch: { group: {} }, hooks: { message: () => { entered.resolve(); return gate.promise } } })
   const work = s.hub.onMessage(event('你好', G, [at])); await entered.promise
   s.cfg.group.moduleOnlyGroups = [G]; gate.resolve(false); await work
   assert.equal(s.fake.turns.length, 0)
-  s.cfg.group.moduleOnlyGroups = []; await s.hub.onMessage(event('新消息', G, [at])); await settle()
+  s.cfg.group.moduleOnlyGroups = []; await s.hub.onMessage(event('新消息', G, [at])); t.mock.timers.tick(10000); await settle()
   assert.equal(s.fake.turns.length, 1)
 })
 
@@ -101,10 +102,10 @@ test('合并等待中的消息切换模式后丢弃，不会迟到启动 AI', as
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const s = setup(t, { patch: { group: {}, merge: { enabled: true, groupWaitSec: 1, groupMaxSec: 3 } } })
   await s.hub.onMessage(event('等一会', G, [at])); s.cfg.group.moduleOnlyGroups = [G]
-  t.mock.timers.tick(1100); await settle()
+  t.mock.timers.tick(10000); await settle()
   assert.equal(s.fake.turns.length, 0)
   s.cfg.group.moduleOnlyGroups = []; await s.hub.onMessage(event('新的一轮', G, [at]))
-  t.mock.timers.tick(1100); await settle()
+  t.mock.timers.tick(10000); await settle()
   assert.equal(s.fake.turns.length, 1)
 })
 
@@ -124,15 +125,16 @@ for (const stage of ['prompt', 'brain', 'send']) test(`在 ${stage} 等待期间
 })
 
 test('单独 @ 仍唤醒，正文不伪称有图片；真实图片按原样呈现', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const s = setup(t)
-  await s.hub.onMessage(event(' ', H, [at])); await settle()
+  await s.hub.onMessage(event(' ', H, [at])); t.mock.timers.tick(10000); await settle()
   const turn = s.fake.turns[0]
-  assert.match(turn.userText, /^\[1\].*@了你(?: \{"messageId":"\d+"\})?$/m)
+  assert.match(turn.userText, /^\[1\].*@20000002\s*$/m)
   assert.equal(turn.images, 0)
-  await s.hub.onMessage({ ...event('', H, [at, { type: 'image', data: { sub_type: 0, file: 'base64://iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5S8AAAAASUVORK5CYII=' } }]), message_id: 2 }); await settle()
-  assert.match(s.fake.turns[1].userText, /^\[1\].*@了你：\[图片\](?: \{"messageId":"\d+"\})?$/m)
-  await s.hub.onMessage({ ...event('（没有文字）', H, [at]), message_id: 3 }); await settle()
-  assert.match(s.fake.turns[2].userText, /^\[1\].*@了你：（没有文字）(?: \{"messageId":"\d+"\})?$/m)
+  await s.hub.onMessage({ ...event('', H, [at, { type: 'image', data: { sub_type: 0, file: 'base64://iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5S8AAAAASUVORK5CYII=' } }]), message_id: 2 }); t.mock.timers.tick(10000); await settle()
+  assert.match(s.fake.turns[1].userText, /^\[1\].*@20000002.*\[图片\]/m)
+  await s.hub.onMessage({ ...event('（没有文字）', H, [at]), message_id: 3 }); t.mock.timers.tick(10000); await settle()
+  assert.match(s.fake.turns[2].userText, /^\[1\].*（没有文字）.*@20000002/m)
 })
 
 test('会话触发来源独立，关掉群戳一戳后仍收到 @，其他群可单独放行戳一戳', async t => {

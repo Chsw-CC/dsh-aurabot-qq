@@ -52,7 +52,7 @@ export const DEFAULTS = {
   notice: { enabled: true, approval: true, question: true, windowSec: 8, workspaces: {} as Record<string, NoticeWorkspace> },
   approvalViaChat: true,
   approvalTimeoutSec: 300, // 等主人回复「确认」多久（秒）：默认 300，范围 30 ~ 1800
-  whitelistLevel: 'owner' as 'off' | 'owner' | 'all',
+  whitelistLevel: 'owner' as 'off' | 'owner',
   capabilityAllow: { image: [] as string[], song: [] as string[], video: [] as string[] },
   commandAllow: Object.fromEntries(DELEGATED_COMMANDS.map((name) => [name, [] as string[]])) as Record<string, string[]>,
   longTasks: true, // 长任务模式：主人私聊（完整权限）额外挂 dsh-tool-jobs + dsh-tool-schedule，会多一点工具定义、稍慢

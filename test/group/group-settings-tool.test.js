@@ -13,7 +13,7 @@ const target = { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private'
 const key = chatSettingsKey({ ...target, type: 'group', id: G })
 function setup(patch = {}, { allOwner = true, beforeSave, failSave = false } = {}) {
   let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true,
-    allow: { groups: [G] }, ...patch })
+    inboundAccess: { groups: [{ platform: target.platform, botId: target.botId, id:G }] }, allow: { groups: [G] }, ...patch })
   let saves = 0
   const warnings = []
   const mutes = { until: () => undefined }
@@ -119,7 +119,7 @@ test('旁听只操作名单，不擅自开记忆、不加聊天白名单；移�
   const s = setup({ memory: { enabled: false, passiveGroups: [G] } })
   let r = await call(s, { group_id: H, passive_memory: true })
   assert.deepEqual(s.cfg().memory.passiveGroups, [G, H]); assert.equal(s.cfg().memory.enabled, false)
-  assert.equal(r.state.chat_whitelisted, false); assert.match(r.message, /未自动加入白名单/); assert.match(r.message, /记忆开关已关闭，不会新增旁听记录/)
+  assert.equal(r.state.chat_whitelisted, false); assert.match(r.message, /未列入群白名单/); assert.match(r.message, /记忆开关已关闭，不会新增旁听记录/)
   r = await call(s, { passive_memory: false }); assert.match(r.message, /移出旁听名单不等于停止记录/)
   assert.deepEqual(s.cfg().allow.groups, [G]); assert.deepEqual(s.cfg().memory.passiveGroups, [H])
   r = await call(s, { group_id: H, passive_memory: false }); assert.match(r.message, /已有记忆不删除/)
@@ -204,7 +204,7 @@ test('一次查询给出完整群设置，区分白名单、发言开关、概�
   r = await call(s, { action: 'get', group_id: H })
   assert.equal(r.state.can_reply_by_settings, false)
   assert.equal(r.state.memory_scope, 'passive'); assert.equal(r.state.passive_memory, true)
-  assert.match(r.message, /聊天白名单：不在/); assert.match(r.message, /旁听只记录之后收到的文字/)
+  assert.match(r.message, /聊天白名单：不在/); assert.match(r.message, /放行前不会收到/)
   assert.equal(s.saves(), 0)
 })
 

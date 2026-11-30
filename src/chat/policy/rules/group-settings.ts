@@ -1,6 +1,7 @@
 import { chatSettingsKey, withRoomGroup } from '../room-settings.ts'
 import { isChannelId } from '../../../core/bot/id.ts'
 import { isDeepStrictEqual } from 'node:util'
+import { listMembership } from '../../inbound/filter/global-access.ts'
 import { groupResponseMode, GROUP_RESPONSE_LABELS } from './access.ts'
 import { DEFAULT_GROUP_POLICY, policyFor, inQuietHours } from './group.ts'
 
@@ -18,12 +19,12 @@ function groupPolicy(cfg, platform: string, id: string) {
   return { override, policy: policyFor(cfg.group, { [id]: override }, id) }
 }
 
-export function readSettings(cfg, id, platform: string, pausedUntil?) {
+export function readSettings(cfg, id, platform: string, pausedUntil?, botId = '') {
   const { override, policy } = groupPolicy(cfg, platform, id)
   const listed = (cfg.memory?.passiveGroups || []).includes(id)
-  const whitelisted = (cfg.allow?.groups || []).includes(id)
+  const whitelisted = listMembership(cfg.inboundAccess, { platform, id: botId }, { type: 'group', channelId: id, userId: '' }) === 'whitelisted'
   const state: Record<string, any> = {
-    group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id, { platform }),
+    group_id: id, chat_whitelisted: whitelisted, response_mode: groupResponseMode(cfg, id, { platform, botId }),
     follows_defaults: !Object.keys(DEFAULT_GROUP_POLICY).some(field => Object.hasOwn(override, field)),
     reply_paused: pausedUntil === 0 || pausedUntil > Date.now(),
     overrides: { proactive: override.proactiveEnabled ?? null, engaged: override.engagedEnabled ?? null },
@@ -49,7 +50,7 @@ export function readSettings(cfg, id, platform: string, pausedUntil?) {
   ]
   const notices = []
   if (state.response_mode === 'modules') notices.push('仅模块：@、叫名字、窗口接话和主动插话都不触发 AI；模块仍按各自开关和权限工作。记忆与定时推送另按原设置。')
-  if (!whitelisted) notices.push('未列入群白名单；实际接话取决于会话限制和群响应模式。')
+  if (!whitelisted) notices.push('未列入群白名单；此群的入站消息会被忽略。')
   else notices.push('白名单群的记忆另按原有设置处理，移出旁听名单不等于停止记录。')
   if (!cfg.enabled) notices.push('总开关已关闭：不会回复，也不新增旁听记录。')
   else if (cfg.debug) notices.push('调试模式：不发消息，也不新增旁听记录。')
@@ -59,14 +60,14 @@ export function readSettings(cfg, id, platform: string, pausedUntil?) {
   if (state.response_mode === 'chat' && (state.proactive || state.engaged) && state.in_quiet_hours) notices.push('当前处于静默时段，不主动加入或窗口接话；被叫到另按原规则处理。')
   if (listed && !whitelisted) {
     if (!cfg.memory?.enabled) notices.push('记忆开关已关闭，不会新增旁听记录。')
-    else notices.push('旁听只记录之后收到的文字，整理记忆可能产生模型费用。')
+    else notices.push('旁听设置已保存，此群放行前不会收到新的聊天内容。')
   }
   if (!listed && !whitelisted) notices.push('没有额外旁听；已有记忆不删除。')
   state.notices = notices
   return { state, message: [...lines, ...notices].join('\n') }
 }
 
-/** 输入先完整验证，再规划一次局部修改；只有显式 mode 才联动本群白名单。 */
+/** 输入先完整验证，再规划本群的接话设置。名单独立管理。 */
 export function planGroupSettings(cfg, args, platform: string) {
   if (!platform) return { ok: false, message: '无法定位当前平台，未修改设置。' }
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(k => !keys.has(k))) return { ok: false, message: '只能查看或修改指定群的接话和旁听设置；未修改设置。' }
@@ -105,9 +106,7 @@ export function planGroupSettings(cfg, args, platform: string) {
     next.memory = { ...cfg.memory, passiveGroups }
   }
   if (hasMode) {
-    const groups = cfg.allow?.groups || []
     const restricted = cfg.group?.moduleOnlyGroups || []
-    next.allow = { ...cfg.allow, groups: args.mode === 'off' ? groups.filter(x => x !== id) : [...new Set([...groups, id])] }
     // 移出白名单不抹掉限制：旧的“加白”入口不能悄悄把仅模块群恢复成 AI 聊天。
     const disabled = cfg.group?.disabledGroups || []
     next.group = { ...(next.group || cfg.group), disabledGroups: args.mode === 'off' ? [...new Set([...disabled, id])] : disabled.filter(x => x !== id), moduleOnlyGroups: args.mode === 'chat' ? restricted.filter(x => x !== id)
