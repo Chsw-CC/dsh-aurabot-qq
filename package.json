@@ -1,6 +1,6 @@
 {
   "name": "dsh-aurabot-qq",
-  "version": "2.0.0-beta.22",
+  "version": "2.0.0-beta.23",
   "description": "基于 DeepSeek Harness 的跨平台 AI 伙伴框架，提供 TypeScript 插件、平台适配器与人格和记忆服务",
   "license": "MIT",
   "private": true,
@@ -85,6 +85,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@minatojs/driver-memory": "4.0.0",
     "@minatojs/driver-sqlite": "5.0.3",
     "cordis": "4.0.0-rc.3",
     "minato": "4.0.1",

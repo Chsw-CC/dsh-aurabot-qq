@@ -111,6 +111,23 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   }
   return {
     validateLevel,
+    commitProfileChanges(changes: {key:SubjectKey; patch:Record<string,any>}[], persist:()=>void) {
+      if (!changes.length) return persist()
+      const {db} = store()
+      db.exec('BEGIN IMMEDIATE')
+      try {
+        for (const {key,patch} of changes) {
+          const table = key.kind === 'user' ? 'users' : 'channels'
+          for (const [field,value] of Object.entries(patch)) {
+            if (field === 'auth') { this.setLevel(key,value); continue }
+            if (!['name','nickname'].includes(field) || typeof value !== 'string' || value.length > (field==='name'?256:128)) throw Error('无效的账号名称或昵称')
+            db.prepare('UPDATE '+table+' SET '+field+'=? WHERE platform=? AND botId=? AND kind=? AND id=?').run(value.trim(),key.platform,key.botId,key.kind,key.id)
+          }
+        }
+        persist()
+        db.exec('COMMIT')
+      } catch(error) { db.exec('ROLLBACK'); throw error }
+    },
     setLevel(key: SubjectKey, value: number) {
       validateLevel(key, value)
       if (owner(key)) return
