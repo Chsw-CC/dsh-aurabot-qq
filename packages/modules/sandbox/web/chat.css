@@ -18,7 +18,7 @@ input,select,button { min-height:38px; border-radius:8px; font:inherit; color:in
 input,select { border:1px solid transparent; background:var(--bg); padding:6px 9px }
 #name { width:7rem; min-width:0 }
 #text { flex:1; min-width:0; background:transparent }
-button { padding:6px 17px; background:var(--accent); color:var(--ab-card); border:0; cursor:pointer }
+button { padding:6px 17px; background:var(--acc-fill); color:var(--acc-ink); border:0; cursor:pointer }
 button:disabled { opacity:.5; cursor:default }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px }
 .attach{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--bg);color:var(--accent);cursor:pointer;font-size:24px;line-height:1;overflow:hidden}
@@ -72,3 +72,16 @@ blockquote strong { display:block; color:var(--accent) }
 .voice-player button::before { content:''; display:inline-block; border:6px solid transparent; border-right:0; border-left:10px solid currentColor; margin-left:2px }
 .voice-player button[data-playing=true]::before { width:4px; height:12px; border:solid currentColor; border-width:0 3px; margin:0 }
 #send button[type=submit] { width:auto; min-width:58px; padding-inline:12px; white-space:nowrap }
+
+header select,#add-user {
+  border:1px solid var(--ab-hair-2); background-color:var(--card); color:var(--fg);
+  min-height:36px; padding-inline:10px; white-space:nowrap
+}
+#add-user:hover,header select:hover { border-color:var(--accent) }
+#status::before { content:''; display:inline-block; width:6px; height:6px; border-radius:50%; margin-inline-end:5px; background:var(--warn) }
+#status[data-connected]::before { background:var(--ok) }
+#send button[type=submit] { border-radius:999px }
+@media(max-width:480px) {
+  header { flex-wrap:wrap; gap:6px }
+  header select,#add-user { min-height:36px; padding-inline:6px }
+}

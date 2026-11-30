@@ -556,10 +556,14 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
             if (packet.op === 3) {
               const given = String(packet.body?.token ?? '')
               if (token && given !== token) {
-                socket.write(frame(JSON.stringify({ op: 4, body: { logins: [] } })))
+                const reason = Buffer.from('沙盒登录令牌不正确')
+                const header = Buffer.alloc(4)
+                header[0] = 0x88 // WebSocket close frame
+                header[1] = 2 + reason.length
+                header.writeUInt16BE(1008, 2)
                 sockets.delete(conn)
-                socket.end()
-                continue
+                socket.end(Buffer.concat([header, reason]))
+                return
               }
               conn.authed = true
               socket.write(frame(JSON.stringify({

@@ -96,7 +96,7 @@ test('聊天沙盒：令牌不对就连不上', async (t) => {
     satoriAdapter(),
     { endpoint: server.url, token: 'wrong' },
     { platform: 'sandbox', log: () => {}, emitMessage: () => {} },
-  ), /READY|超时|断开|登录/)
+  ), /code=1008 沙盒登录令牌不正确/)
 })
 
 test('聊天沙盒：网页能拿到状态', async (t) => {
@@ -109,7 +109,14 @@ test('聊天沙盒：网页能拿到状态', async (t) => {
   t.after(() => server.close())
   const page = await fetch(`${server.url}/`)
   assert.equal(page.status, 200)
-  assert.match(await page.text(), /聊天沙盒/)
+  const html = await page.text()
+  assert.match(html, /聊天沙盒/)
+  assert.match(html, /data-adaptive-schemes="default mono"/)
+  const script = await fetch(new URL('/chat.js', page.url))
+  assert.equal(script.status, 200)
+  // In source mode the sandbox HTTP server strips types and serves a standalone entry.
+  // Runtime imports from the repository resolve outside the sandbox's public routes.
+  assert.doesNotMatch(await script.text(), /^\s*import\s/m)
   const state = await fetch(`${server.url}/_sandbox/state`).then((r) => r.json())
   assert.equal(state.ok, true)
   assert.ok(state.channels.some((c) => c.id === 'sandbox-1'))

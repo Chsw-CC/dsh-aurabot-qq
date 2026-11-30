@@ -1,10 +1,11 @@
-import { themeKey } from '../../../../src/core/config/appearance-css.ts'
 import type { SandboxMessage, SandboxSnapshot } from '../protocol.ts'
 
 function applyAppearance(values: URLSearchParams) {
   const scheme = values.get('scheme') || 'default'
   const mode = values.get('mode') === 'dark' ? 'dark' : 'light'
-  document.documentElement.dataset.scheme = themeKey(scheme, mode === 'dark')
+  const root = document.documentElement
+  const adaptive = (root.dataset.adaptiveSchemes || '').split(' ').includes(scheme)
+  root.dataset.scheme = adaptive ? scheme + '-' + mode : scheme
   document.documentElement.dataset.accent = values.get('accent') || 'ink'
 }
 const applyHash = () => applyAppearance(new URLSearchParams(location.hash.slice(1)))
@@ -209,7 +210,7 @@ function renderMessage(bubble: HTMLElement, message: SandboxMessage) {
   if (!bubble.hasChildNodes()) bubble.textContent = '此消息暂不支持预览'
 }
 
-function append(message: SandboxMessage, prepend = false) {
+function append(message: SandboxMessage, prepend = false, target: HTMLElement | DocumentFragment = log) {
   const row = document.createElement('div')
   row.dataset.id = message.id
   row.dataset.kind = message.kind
@@ -266,8 +267,8 @@ function append(message: SandboxMessage, prepend = false) {
   row.append(meta, bubble)
   const previous = rows.get(message.id)
   if (previous) previous.replaceWith(row)
-  else if (prepend) log.prepend(row)
-  else log.append(row)
+  else if (prepend) target.prepend(row)
+  else target.append(row)
   rows.set(message.id, row)
 }
 
@@ -299,6 +300,8 @@ function connect() {
   earlier.hidden = true
   log.replaceChildren()
   rows.clear()
+  status.textContent = '正在连接'
+  delete status.dataset.connected
   stream = new EventSource('/_sandbox/stream?' + query())
   stream.addEventListener('snapshot', event => {
     const state: SandboxSnapshot = JSON.parse(event.data)
@@ -308,11 +311,13 @@ function connect() {
     rows.clear()
     self = state.self
 
-    for (const message of state.messages) append(message)
+    const batch = document.createDocumentFragment()
+    for (const message of state.messages) append(message, false, batch)
+    log.append(batch)
     log.scrollTop = log.scrollHeight
   })
-  stream.onopen = () => { status.textContent = '已连接' }
-  stream.onerror = () => { status.textContent = '连接中断，正在重连' }
+  stream.onopen = () => { status.dataset.connected = 'true'; status.textContent = '已连接' }
+  stream.onerror = () => { delete status.dataset.connected; status.textContent = '连接中断，正在重连' }
   stream.onmessage = event => {
     append(JSON.parse(event.data))
     log.scrollTop = log.scrollHeight
