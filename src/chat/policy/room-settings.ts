@@ -30,9 +30,9 @@ export function normalizeRoomSettings(value: unknown) {
       return Array.isArray(scope) && scope.length === 3 && ['group', 'private', 'channel'].includes(scope[1]) &&
         [scope[0], scope[2]].every(id => typeof id === 'string' && id.trim()) && JSON.stringify(scope) === key
     } catch { return false }
-  }).flatMap(([key, patch]) => {
+  }).map(([key, patch]) => {
     const { merge: retired, ...settings } = patch
-    return Object.keys(settings).length ? [[key, settings]] : []
+    return [key, settings]
   }))
 }
 
