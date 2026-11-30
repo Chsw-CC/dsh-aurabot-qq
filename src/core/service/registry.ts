@@ -54,6 +54,8 @@ export class ServiceRegistry {
     return (this.overrides.get(name)?.view ?? this.table.get(name)?.impl ?? null) as T | null
   }
 
+  provider(name: string) { return this.table.get(name)?.provider }
+
   has(name: string) { return this.overrides.has(name) || this.table.has(name) }
 
   require<T = any>(name: string): T {

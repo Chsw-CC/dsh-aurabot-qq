@@ -1,3 +1,4 @@
+import { snapshot } from './migration.ts'
 import * as Cordis from 'cordis'
 import { Database, executeUpdate, type Tables } from 'minato'
 import SQLiteDriver from '@minatojs/driver-sqlite'
@@ -8,6 +9,7 @@ import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/iden
 type Statement = [string, SQLInputValue[]]
 export interface DatabaseBackend {
   path: string
+  replaceSnapshot?(rows: Iterable<Statement>, verify: (restore: NonNullable<DatabaseBackend['restore']>) => void): void
   restore?(run: (sql: string, params: SQLInputValue[]) => void): void
   commit?(batch: Statement[], snapshot: () => Iterable<Statement>): void
 }
@@ -91,24 +93,7 @@ export async function startDatabase(backend: DatabaseBackend, identityPath: stri
       for (const table of this.tables) if (!Object.hasOwn(identities, table)) await this.drop(table)
     }
     *_snapshot(): Generator<Statement> {
-      const objects = this.db.prepare("SELECT type,name,sql FROM main.sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END").all()
-      for (const object of objects) {
-        yield [String(object.sql), []]
-        if (object.type !== 'table') continue
-        const table = identifier(String(object.name))
-        const stmt = this.db.prepare('SELECT * FROM main.' + table)
-        stmt.setReadBigInts(true)
-        for (const row of stmt.iterate()) {
-          const values = Object.values(row)
-          yield ['INSERT INTO ' + table + ' VALUES (' + values.map(() => '?').join(',') + ')', values]
-        }
-      }
-      if (this.db.prepare("SELECT 1 FROM main.sqlite_schema WHERE name='sqlite_sequence'").get()) {
-        yield ['DELETE FROM sqlite_sequence', []]
-        for (const row of this.db.prepare('SELECT name,seq FROM sqlite_sequence').all()) {
-          yield ['INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)', [row.name,row.seq]]
-        }
-      }
+      yield* snapshot(this.db)
     }
     _run(sql: string, params: SQLInputValue[] = [], after?: () => any) {
       if (!backend.commit) return super._run(sql, params, after)

@@ -83,7 +83,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
   const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(builtinDefs.get(id)?.kind === 'adapter' && { removed: false }), ...(coreModules.has(id) && { enabled: true, removed: false }) })
-  const isEnabled = (id) => modCfg(id).enabled !== false && !modCfg(id).removed
+  const isEnabled = (id) => !['shangxueink/commands', 'aureth-labs/hello'].includes(id) && modCfg(id).enabled !== false && !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
   const inspected = new Map<string, { def: ModuleDef; file: string; stamp: string }>()
@@ -771,6 +771,39 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return { ok: true, archive, message: `删掉了，源码和本地改动已移到 ${archive}。${dataStatus}。${fallback}` }
   }
 
+  let migrating = false
+  async function switchDatabase(from: string, to: string) {
+    if (migrating) throw Error('正在迁移数据库。')
+    const active = () => services.provider('database-backend')
+    if (active() !== from || !from || to === from) throw Error('当前数据库已经改变，请刷新。')
+    migrating = true
+    try {
+      const source = isUserOn() && scanUser().find(entry => entry.id === to)
+      const def = source ? (await loadDefinition(importer, source)).def : builtinDefs.get(to)
+      if (typeof def?.openDatabaseBackend !== 'function') throw Error('目标插件未安装或版本不支持迁移。')
+      const dir = dataDir('modules-data', to)
+      const backend = await def.openDatabaseBackend({ dataDir: (...parts: string[]) => join(dir, ...parts) })
+      const manager = exportsOf('database')
+      if (active() !== from || !manager?.migrate) throw Error('数据库服务尚未就绪。')
+      const select = (a: string, b: string) => {
+        const cfg = getConfig()
+        setConfig({ ...cfg, modules: { ...cfg.modules, [a]: { ...cfg.modules?.[a], enabled:false },
+          [b]: { ...cfg.modules?.[b], enabled:true } } })
+      }
+      const unlock = manager.migrate(backend)
+      try {
+        select(from, to)
+        await sync()
+        if (active() !== to || !services.has('database')) throw Error('新数据库启动失败。')
+      } catch (error) {
+        unlock()
+        select(to, from)
+        await sync()
+        throw error
+      }
+    } finally { migrating = false }
+  }
+
   const builtinInventory = () => [...builtinDefs.values()].filter(def => !coreModules.has(def.id)).map(def => ({
     id: def.id, name: def.name || def.id, description: def.description || '', version: def.version || version,
     builtin: true, installed: !modCfg(def.id).removed, category: 'builtin', kind: def.kind || 'plugin',
@@ -810,7 +843,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
       }
     },
-    toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
+    switchDatabase, toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
     stopDisabled,
     stop: (id, options) => stopModule(id, options),

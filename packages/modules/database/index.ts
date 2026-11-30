@@ -1,3 +1,4 @@
+import { migrateBackend } from './migration.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
@@ -96,7 +97,11 @@ export async function apply(ctx:PluginContext) {
       }}))
     return tools
   })
-  return { async testService() {
+  return { migrate(target: DatabaseBackend) {
+    migrateBackend(driver.db, target)
+    driver.db.exec('PRAGMA query_only=ON')
+    return () => { if (driver.db.isOpen) driver.db.exec('PRAGMA query_only=OFF') }
+  }, async testService() {
     await service.get('user' as never, {}, { limit:1 })
     return { ok:true, message:'身份表查询成功' }
   } }

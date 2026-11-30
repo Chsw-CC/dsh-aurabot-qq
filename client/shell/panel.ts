@@ -590,6 +590,14 @@ function AurabotPage() {
     savingRef.current = true
     try {
       const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
+      const isDriver = id => id === 'database-sqlite' || id === 'shangxueink/database-jsonl'
+      const previous = enabled && isDriver(mod.id) && mods.find(m => m.id !== mod.id && isDriver(m.id) && m.running)
+      if (previous) {
+        const decision = await askDialog({ title:'此服务已由「' + previous.name + '」提供，确定切换？',
+          message:'将当前数据库的表和数据完整迁入「' + mod.name + '」，替换目标库原有内容。校验一致后才会停用原驱动。',
+          accept:'迁移并切换' })
+        if (decision.action !== 'accept') return null
+      }
       if (enabled && change.hasDraft) {
         const decision = await askDialog({ title: '启用「' + mod.name + '」？',
           message: '将使用上次保存的配置启动插件。本页草稿会保留，可随时用底部的「保存设置」提交。',
@@ -598,7 +606,7 @@ function AurabotPage() {
       }
       setTransition({id:mod.id, instance:mod.instance, kind:mod.kind, enabled})
       bustPanelGet('/panel/config')
-      const result = await post('/save', change.patch)
+      const result = previous ? await post('/modules/switch-database', {from:previous.id,to:mod.id,confirmed:true}) : await post('/save', change.patch)
       if (!result.ok) throw Error(result.message || '未能修改插件状态')
       if (bootRef.current && result.bootId && result.bootId !== bootRef.current.bootId) throw Error('控制台已重启，请刷新后核对插件状态。')
       onModuleChange(result)
@@ -607,7 +615,8 @@ function AurabotPage() {
         draftSnapRef.current = snap
         if (result.configRevision != null) configRevRef.current = result.configRevision
         draftBaseRef.current = change.reconcile(draftBaseRef.current || cfg, snap)
-        setDraft(current => change.reconcile(current, snap))
+        if (previous) draftBaseRef.current.modules[previous.id] = snap.modules[previous.id]
+        setDraft(current => ({ ...change.reconcile(current, snap), ...(previous && {modules:{...current.modules,[mod.id]:snap.modules[mod.id],[previous.id]:snap.modules[previous.id]}}) }))
       }
       const savedModule = result.modules?.find(item => item.id === mod.id)
       const changed = mod.instance ? savedModule?.instances?.find(item => item.id === mod.instance) : savedModule

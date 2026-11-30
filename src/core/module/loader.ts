@@ -221,6 +221,7 @@ export function namedModuleDef(mod) {
     capabilities: mod.capabilities,
     inject: mod.inject,
     api: mod.api,
+    openDatabaseBackend: mod.openDatabaseBackend,
     apply: mod.apply,
   }
   return Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== undefined))

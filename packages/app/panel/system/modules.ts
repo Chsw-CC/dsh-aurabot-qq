@@ -7,7 +7,7 @@ import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
 import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { mergeFromPanel } from '../../../../src/core/config/index.ts'
+import { configRevision, publicConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { MARKET_PROXIES, proxyOptions } from '../../../../src/core/module/market/transport.ts'
 import { REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY, localMarketAvailable } from '../../../../src/core/module/market/community.ts'
 
@@ -34,6 +34,13 @@ export function registerModuleRoutes({
     list: mods.status(),
     prompt: mods.promptFor(''),
   }))
+  route('/modules/switch-database', async req => {
+    if (req.method !== 'POST') return {ok:false, message:'请使用 POST'}
+    const {from,to,confirmed} = await readBody(req)
+    if (confirmed !== true) return {ok:false, message:'请确认迁移数据库。'}
+    await mods.switchDatabase(from,to)
+    return {ok:true,config:publicConfig(getConfig(),mods.fields),configRevision:configRevision(),modules:mods.status()}
+  })
   route('/modules/service-test', async req => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
     const { id, account } = await readBody(req)
