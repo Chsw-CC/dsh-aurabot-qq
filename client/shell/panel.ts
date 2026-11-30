@@ -22,7 +22,7 @@ import { adapterAccountName, adapterLabel, adapterSidebarLabel, isAccountEnabled
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { videoPages } from '../../packages/modules/video/web/client.ts'
-import { ImageGen } from '../tabs/content/media.ts'
+import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
 import { MemoryTab } from '../tabs/memory/memory.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
@@ -713,7 +713,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, ...chatPages, ...modelPages, ...voicePages,
-    ...stickerPages, imagegen: ImageGen, ...videoPages, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
+    ...stickerPages, ...imagePages, ...videoPages, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, ...songPages, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, ...databasePages, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记
