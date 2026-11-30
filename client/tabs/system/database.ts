@@ -38,9 +38,12 @@ export function DatabasePage({toast}) {
   }
   function cell(row,key,column){
     const type=data.fields[column], value=row[column]
-    const editable=!data.primary.includes(column) && (!['user','channel'].includes(table)||!['name','seen'].includes(column))
+    const identity = table === 'user' || table === 'channel'
+    const authority = identity && column === 'auth'
+    const verified = authority && table === 'user' && value >= 4
+    const editable = !data.primary.includes(column) && !verified && !(identity && ['name','seen'].includes(column))
     const editing=edit?.key===key && edit?.column===column
-    const display=column==='auth' ? value+' · '+rank[value] : column==='seen'&&value ? new Date(value).toLocaleString() : asText(value)||'—'
+    const display=authority ? value+' · '+rank[value] : identity && column==='seen'&&value ? new Date(value).toLocaleString() : asText(value)||'—'
     if(!editing)return editable?h('button',{className:'ab-btn ghost',title:'编辑'+(fieldNames[column]||column),onClick:()=>setEdit({key,column,value:asText(value)})},display):display
     const change=e=>setEdit({...edit,value:e.target.value})
     async function save(){
@@ -50,7 +53,7 @@ export function DatabasePage({toast}) {
       } catch(e){toast('字段值格式不正确','err')}
     }
     return h('form',{onSubmit:e=>{e.preventDefault();void save()}},
-      column==='auth'?h('select',{value:edit.value,onChange:change},rank.map((r,i)=>h('option',{key:i,value:String(i)},i+' · '+r))):
+      authority?h('select',{value:edit.value,onChange:change},rank.slice(0,table === 'user' ? (row.botId ? 4 : 1) : 6).map((r,i)=>h('option',{key:i,value:String(i)},i+' · '+r))):
       h('input',{className:'ab-input',value:edit.value,autoFocus:true,onChange:change,'aria-label':fieldNames[column]||column}),
       h('button',{type:'submit',disabled:busy},'保存'),h('button',{type:'button',onClick:()=>setEdit(null)},'取消'))
   }
