@@ -34,7 +34,7 @@ const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择聊天模型', '选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
 const platformLabel = (id: string) => ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' }[id] || id)
 
-export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', onDone, onBusy = (_busy: boolean) => {}, toast }) {
+export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', initialSettings = {}, assisted = false, onDone, onBusy = (_busy: boolean) => {}, toast }) {
   const first: Adapter | undefined = adapters.find(a => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
   const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 3 : 0)
@@ -46,7 +46,7 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', on
   const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [created, setCreated] = useState('')
-  const [settings, setSettings] = useState(first ? defaults(first.fields) : {})
+  const [settings, setSettings] = useState(first ? { ...defaults(first.fields), ...initialSettings } : {})
   const cards = st.personas || []
   const [persona, setPersona] = useState(st.config.persona.current || cards[0]?.id || '')
   const [busy, setBusy] = useState(false)
@@ -73,7 +73,7 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', on
   const advance = async () => {
     if (pending.current || !valid[step]) return
     setError('')
-    if (step < steps.length - 2) {
+    if (step < steps.length - 2 && !(assisted && step === 3 && valid[4])) {
       if (step === 1 && !adapter) changeAdapter(available[0]?.id || '')
       setStep(step + 1)
       return
@@ -111,7 +111,7 @@ export function ConnectGuide({ adapters, st, initialId, initialPlatform = '', on
     error && h('p', { role: 'alert', className: 'ab-note err' }, error),
     h('div', { className: 'ab-guide-actions' }, h('a', { href: docsUrl, target: '_blank', rel: 'noreferrer' }, '接入文档 ↗'),
       step > 0 && !created && h(Btn, { small: true, disabled: busy, onClick: () => { setError(''); setStep(step - 1) } }, '上一步'),
-      h(Btn, { kind: 'primary', disabled: busy || !valid[step], onClick: created ? () => onDone(created) : advance }, busy ? '正在保存…' : created ? '完成（可稍后绑定）' : step === 4 ? '创建机器人' : '下一步')))
+      h(Btn, { kind: 'primary', disabled: busy || !valid[step], onClick: created ? () => onDone(created) : advance }, busy ? '正在保存…' : created ? '完成（可稍后绑定）' : step === 4 || (assisted && step === 3 && valid[4]) ? '创建机器人' : '下一步')))
 }
 
 function PairNewBot({ instance, toast }) {

@@ -4,6 +4,7 @@ import { get, post } from '../../core/api/api.ts'
 import { ConnectGuide } from '../overview/bots.ts'
 
 export function SettingsAssistant({ st, toast, refresh }) {
+  const [parameters,setParameters] = useState('')
   const [input,setInput] = useState('')
   const [busy,setBusy] = useState(false)
   const [messages,setMessages] = useState([])
@@ -23,7 +24,19 @@ export function SettingsAssistant({ st, toast, refresh }) {
       if (result.connection) {
         const data = await get('/panel/adapters')
         if (!data.ok) { setError(data.message); return }
-        setConnection({...result.connection,adapters:data.adapters})
+        const adapter = data.adapters.find(a=>a.id===result.connection.id)
+        if (!adapter) { setError('该适配器已移除，请重试'); return }
+        const initialSettings = {}
+        for (const line of parameters.split(/\r?\n/).filter(s=>s.trim())) {
+          const pair = /^\s*([^=:：]+?)\s*[=:：]\s*(.+)$/.exec(line)
+          const field = pair && adapter.fields.find(f=>[f.key,f.label].some(name=>name && name.toLowerCase()===pair[1].toLowerCase()))
+          if (!field) { setError('连接参数需使用此适配器的字段名，或清空参数后使用表单。可填：'+adapter.fields.map(f=>f.label || f.key).join('、')); return }
+          if (field.type==='number' && !Number.isFinite(Number(pair[2]))) { setError('请输入数字：'+field.label); return }
+          if (field.type==='boolean' && !['true','false'].includes(pair[2])) { setError('请填写 true 或 false：'+field.label); return }
+          initialSettings[field.key] = field.type==='number' ? Number(pair[2]) : field.type==='boolean' ? pair[2]==='true' : pair[2]
+        }
+        setParameters('')
+        setConnection({...result.connection,adapters:data.adapters,initialSettings})
       }
     } finally { setBusy(false) }
   }
@@ -48,9 +61,12 @@ export function SettingsAssistant({ st, toast, refresh }) {
     h('div',{className:'ab-grid'}, messages.map((m,i)=>h('div',{key:i},h('b',null,m.question),h('div',null,m.answer))),
       proposal && h('div',{className:'ab-note'},proposal.changes.map((c,i)=>h('div',{key:i},c.label+' → '+JSON.stringify(c.value))),
         h(Btn,{small:true,disabled:busy,onClick:apply},'应用这些修改')),
-      connection && h(ConnectGuide,{key:connection.id,initialId:connection.id,initialPlatform:connection.platform,adapters:connection.adapters,st,toast,onDone:async()=>{setConnection(null);await refresh()}}),
+      connection && h(ConnectGuide,{key:connection.id,initialId:connection.id,initialPlatform:connection.platform,initialSettings:connection.initialSettings,assisted:true,adapters:connection.adapters,st,toast,onDone:async()=>{setConnection(null);await refresh()}}),
       h('form',{className:'ab-grid',onSubmit:e=>{e.preventDefault();ask()}},
         h('input',{className:'ab-input',value:input,maxLength:2000,'aria-label':'向配置助手提问',placeholder:'例如：把私聊基础停顿改为 4 秒',onChange:e=>setInput(e.target.value)}),
+        h('details',null,h('summary',null,'本地连接参数（可选）'),
+          h('label',null,'每行填写“字段名=值”，例如 endpoint 或 token。只提交给本机适配器。',
+            h('textarea',{className:'ab-input',rows:3,autoComplete:'off',spellCheck:false,value:parameters,onChange:e=>setParameters(e.target.value)}))),
         h('div',null,h('button',{className:'ab-btn',type:'submit',disabled:busy||!input.trim()},busy?'处理中…':'发送'))),
       error && h('p',{role:'alert',className:'ab-note err'},error)))
 }
