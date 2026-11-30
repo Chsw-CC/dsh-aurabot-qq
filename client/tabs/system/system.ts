@@ -5,7 +5,6 @@ import { copy, fmtBytes, fmtDur, setPath, timeAgo } from '../../core/ui/format.t
 import { LogLine } from '../../core/log.ts'
 import { Btn, Card, Empty, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
 import { ScriptTakeover } from '../../core/ui/script-takeover.ts'
-import { Song } from '../../../packages/modules/song/web/panel.ts'
 
 function LocalApi({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
@@ -335,4 +334,4 @@ function Logs({ st }) {
         h('div', { className: 'ab-logs',ref:listRef }, visible.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
 }
 
-export { Song, LocalApi, RemoteBackup, Backup, Security, DebugChat, Logs }
+export { LocalApi, RemoteBackup, Backup, Security, DebugChat, Logs }
