@@ -648,13 +648,8 @@ export interface Ctx {
   readonly services: Services
   readonly voice: any
   readonly sing: any
-  readonly database: {
-    extend(name:string, fields:Record<string,'string'|'text'|'integer'|'unsigned'|'boolean'|'double'|'float'|'json'>, options?:{primary?:string|string[]}):void
-    get(table:string, query?:Record<string,unknown>):Record<string,unknown>[]
-    create(table:string, row:Record<string,unknown>):Record<string,unknown>
-    set(table:string, query:Record<string,unknown>, patch:Record<string,unknown>):void
-    remove(table:string, query:Record<string,unknown>):number|bigint
-  } | null
+  readonly model: import('minato').Database | null
+  readonly database: import('minato').Database | null
   /** 返回原生 Puppeteer Browser，可在调用处指定 puppeteer-core 的 Browser 类型。 */
   readonly puppeteer: {
     executablePath(): string

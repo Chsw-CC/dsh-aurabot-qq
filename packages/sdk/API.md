@@ -139,6 +139,33 @@ export function apply(ctx: Context) {
 | `ctx.tempDir(...parts)` | 当前实例的系统临时目录（已建好）。缓存可以被系统清理，插件应限制容量并处理缓存未命中。 |
 | `ctx.harness` | DeepSeek Harness 原生 ctx |
 
+
+## 数据库
+
+依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。一次启用一个驱动；切回原驱动后继续使用它保存的数据。框架单独保留权限、身份关联和机器人验证信息。
+
+```ts
+import type { Context } from '@aurabot/plugin-api'
+
+declare module 'minato' {
+  interface Tables {
+    reminder: { id: number; text: string; done: boolean }
+  }
+}
+
+export const inject = ['database']
+export async function apply(ctx: Context) {
+  const db = ctx.database!
+  db.extend('reminder', { id: 'unsigned', text: 'string', done: 'boolean' }, { autoInc: true })
+  const row = await db.create('reminder', { text: '发送活动通知', done: false })
+  const pending = await db.select('reminder', { done: false }).orderBy('id', 'desc').limit(5).execute()
+  await db.set('reminder', { id: row.id }, { done: true })
+}
+```
+
+`ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新，修改 `nickname` 设置称呼，管理权限遵守私聊验证规则。
+
+
 ## 目标与房间
 
 发送目标是 `{ platform, botId, type, id }`，`type` 为 `private`、`group` 或 `channel`，`id` 原样使用平台给的频道或用户 ID（任意字符串，不限数字）。同一个人在不同 Bot 下是不同的目标。

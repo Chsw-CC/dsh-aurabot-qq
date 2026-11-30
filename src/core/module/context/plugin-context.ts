@@ -170,6 +170,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   })
   getter('voice', () => services?.get('voice') ?? null)
   getter('sing', () => services?.get('sing') ?? null)
+  getter('model', () => services?.get('database') ?? null)
   getter('database', () => services?.get('database') ?? null)
   getter('puppeteer', () => services?.get('puppeteer') ?? null)
   const ffmpegClients = new WeakMap<NonNullable<PluginContext['ffmpeg']>, NonNullable<PluginContext['ffmpeg']>>()
