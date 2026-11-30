@@ -1,13 +1,19 @@
 import { Card, h } from '../../core/ui/ui.ts'
-import { useRef } from '../../core/ui/react.ts'
+import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { themes } from '../../../src/core/config/themes.ts'
 import { schemeIds } from '../../../src/core/config/appearance-css.ts'
 import { resolvedKey } from './theme-state.ts'
 export { initialAppearance } from './theme-state.ts'
 export function Appearance({ appearance, changeAppearance, systemDark }) {
-  const key = resolvedKey(appearance,systemDark)
+  const [preview,setPreview]=useState(appearance)
+  useEffect(()=>setPreview(appearance),[appearance])
+  const key = resolvedKey(preview,systemDark)
   const fixed = appearance.scheme !== 'default'
-  const select = (field,value,event) => changeAppearance({ ...appearance,[field]:value },event)
+  const select = (field,value,event) => {
+    const next={...appearance,[field]:value}
+    setPreview(next)
+    changeAppearance(next,event)
+  }
   const choices = (field,options,disabled=false) => h('div',{className:'ab-seg'},options.map(([id,label])=>h('button',{
     key:id,type:'button',disabled,'aria-pressed':appearance[field]===id,className:appearance[field]===id?'on':'',onClick:e=>select(field,id,e)
   },label)))
@@ -22,7 +28,7 @@ export function Appearance({ appearance, changeAppearance, systemDark }) {
     h(Card,{title:'明暗模式',desc:fixed?'当前方案自带'+(themes[key].mode==='dark'?'暗色':'浅色'):undefined},
       choices('mode',[['system','跟随系统'],['light','浅色'],['dark','暗色']],fixed),
       !fixed && h('div',null,h('h4',null,'强调色'),choices('accent',[['ink','墨青'],['rose','樱粉'],['mono','黑白']]))),
-    h(Card,{title:'实时预览'},h('section',{className:'v2-preview','data-scheme':key,'data-accent':appearance.accent},
+    h(Card,{title:'实时预览'},h('section',{className:'v2-preview','data-scheme':key,'data-accent':preview.accent},
       h('b',null,'沙盒机器人'),h('span',null,'✓ 在线'),h('p',null,'接收消息',h('i',{className:'v2-preview-switch'})),h('blockquote',null,'收到，我在这里。'))))
 }
 export function QuickTheme({appearance,changeAppearance,go,recent}) {

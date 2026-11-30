@@ -40,9 +40,9 @@ test('面板源码契约：贡献者头像墙走 contrib.rocks 自动更新', ()
 })
 
 test('面板源码契约：仓库地址走 aureth-labs 组织，且带模块仓库入口', () => {
-  assert.ok(src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'"), '主仓库地址要指向组织 aureth-labs')
+  assert.ok(src.includes("const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'"), '主仓库地址要指向组织 aureth-labs')
   assert.ok(src.includes("const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'"), '模块仓库应指向社区插件源码')
-  assert.ok(src.includes('href: mods'), '「关于」页要有模块仓库入口按钮或链接')
+  assert.ok(/href:\s*mods/.test(src), '「关于」页要有模块仓库入口按钮或链接')
   assert.ok(src.includes('aureth-labs 组织'), '要说明仓库已迁入组织')
 })
 

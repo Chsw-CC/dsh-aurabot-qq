@@ -301,7 +301,7 @@ function About({ st }) {
   const [storage,setStorage]=useState('—'),[copied,setCopied]=useState(false)
   useEffect(()=>{let mounted=true;get('/modules').then(r=>{if(mounted && r.dir)setStorage(r.dir.replace(/[\\/]modules[\\/]?$/,''))}).catch(()=>{});return ()=>{mounted=false}},[])
   useEffect(()=>{if(copied){const timer=setTimeout(()=>setCopied(false),1600);return ()=>clearTimeout(timer)}},[copied])
-  const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq'
+  const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
   const gh = (name) => h('a', { key: 'gh-' + name, href: 'https://github.com/' + name, target: '_blank', rel: 'noreferrer' }, '@' + name)
   // 兜底名单：接口读不到时用这份；平时优先用 /about/contributors 动态拉取（GitHub contributors）
@@ -333,16 +333,6 @@ function About({ st }) {
       h('button',{type:'button',className:'ab-btn sm',disabled:!st.version,onClick:async()=>{try{await navigator.clipboard.writeText(st.version);setCopied(true)}catch{}}},h('code',null,copied?'已复制':st.version?'v'+st.version:'—')),
       h('p',null,'住在聊天里的 AI 伙伴'),h('small',null,'灵境以太')),
     h(Card,{title:'运行信息'},kv([['运行时长',st.startedAt?Math.max(0,Math.floor((Date.now()-st.startedAt)/60000))+' 分钟':'—'],['已装插件数',st.modules?.length??'—'],['机器人数',st.connections?.length??'—'],['存储位置',storage]])),
-    h(Card, { className: 'ab-about-lead', title: 'Aurabot · 住在聊天里的 AI 伙伴「大肥鱼」🐟', desc: 'v' + st.version + ' · 面板 API v' + (st.apiVersion || '?') },
-      h('p', null, '一个 DeepSeek Harness 插件，由 aureth-labs 组织维护，通过平台适配器接入 QQ、Telegram 等任意聊天平台，每个机器人地位相同。聊天、语音、表情包、日记这些是插件自带的本事；平台适配器、桌宠、群管这些在「模块市场」一键安装，模块本体都在模块仓库里，也可以自己写。'),
-      h('div', { className: 'ab-flex', style: { marginTop: 14 } },
-        h('a', { key: 'repo', className: 'ab-btn sm', href: repo, target: '_blank', rel: 'noreferrer' }, 'GitHub 主仓库'),
-        ...[['更新日志','/blob/beta/CHANGELOG.md'],['问题反馈','/issues'],['开源许可','/blob/beta/LICENSE']].map(([label,path])=>h('a',{key:path,className:'ab-btn sm',href:repo+path,target:'_blank',rel:'noreferrer'},label)),
-        h('a', { key: 'mods', className: 'ab-btn sm', href: mods, target: '_blank', rel: 'noreferrer' }, '模块仓库'),
-        h('a', { key: 'doc', className: 'ab-btn sm', href: 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/', target: '_blank', rel: 'noreferrer' }, '用户手册'),
-      ),
-      h('p', { className: 'ab-muted ab-small', style: { marginTop: 10, marginBottom: 0 } }, '社区插件的源码与安装说明可以在模块仓库中查看。'),
-    ),
     h(Card, { className: 'ab-about-lead', title: '加入我们', desc: '交流、报 bug、提代码都在这儿。' },
       h('div', { className: 'ab-flex', style: { flexWrap: 'wrap', gap: 12 } },
         h('span', { key: 'qq', className: 'ab-about-chip' }, 'QQ 交流群 ', h('b', null, '1130575035'),
@@ -381,6 +371,10 @@ function About({ st }) {
         ]),
         h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '素材包体积大（50MB+），不进本仓库：放独立模块仓 ', h('a', { href: 'https://github.com/aureth-labs/dsh-aurabot-qq-mods', target: '_blank', rel: 'noreferrer' }, '桌宠素材仓库'), ' 的 pet-pack/，插件缺包时会按设置里的地址自动下载落位。'),
       )),
+    h('nav',{className:'ab-flex v2-about-links','aria-label':'项目链接'},
+      ...[['GitHub',''],['更新日志','/blob/beta/CHANGELOG.md'],['问题反馈','/issues'],['开源许可','/blob/beta/LICENSE']].map(([label,path])=>h('a',{key:label,href:repo+path,target:'_blank',rel:'noreferrer'},label)),
+      h('a',{href:mods,target:'_blank',rel:'noreferrer'},'模块仓库'),
+      h('a',{href:'https://aureth-labs.github.io/dsh-aurabot-qq-docs/',target:'_blank',rel:'noreferrer'},'用户手册')),
   )
 }
 

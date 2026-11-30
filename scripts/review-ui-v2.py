@@ -85,6 +85,7 @@ with sync_playwright() as playwright:
         bg=body.evaluate("e=>getComputedStyle(e).backgroundColor")
         return {"scheme":want,"token":actual,"body":bg}
     if args.section in ("themes","all"):
+        theme(1)  # Seed the recent menu so live switching can be tested on the first scheme.
         for i,scheme in enumerate(SCHEMES):
             theme(i)
             if i==1: shot("23-appearance")
@@ -114,6 +115,18 @@ with sync_playwright() as playwright:
             remote.evaluate("(e,url)=>{e.src=url}",probe_url)
             frame=remote.content_frame
             expected_mode="light" if scheme in ("default","latte","rosepine-dawn","everforest-light") else "dark"
+            expect(frame.locator("body")).to_have_attribute("data-received",scheme+"/"+expected_mode)
+            first_load=frame.locator("body").evaluate("()=>performance.timeOrigin")
+            quick=root.locator(".v2-quick")
+            quick.locator("summary").click()
+            other=quick.get_by_role("button").nth(1)
+            other.click()
+            page.wait_for_timeout(550)
+            live=frame.locator("body").get_attribute("data-received")
+            assert live and not live.startswith(scheme+"/"), (scheme,live)
+            assert first_load==frame.locator("body").evaluate("()=>performance.timeOrigin")
+            quick.locator("summary").click()
+            quick.get_by_role("button").nth(1).click()
             expect(frame.locator("body")).to_have_attribute("data-received",scheme+"/"+expected_mode)
             page.unroute(probe_url,receiver)
             row["thirdParty"]={"scheme":scheme,"mode":expected_mode}
@@ -271,6 +284,18 @@ with sync_playwright() as playwright:
         expect(root.locator('dialog[open]')).to_be_visible();shot("10-enable-confirm")
         page.keyboard.press("Escape")
         root.locator('.ab-savebar').get_by_role('button',name='撤销').click()
+        # Persist a harmless numeric preference on the disabled plugin, then restore it.
+        previous=field.input_value()
+        try:
+            field.fill(str(int(previous)+1))
+            root.locator('.ab-savebar .primary').click()
+            expect(root.locator('.v2-saved')).to_be_visible()
+            expect(root.locator('.ab-service-off')).to_be_visible()
+            shot("save-success")
+        finally:
+            field.fill(previous)
+            root.locator('.ab-savebar .primary').click()
+            expect(root.locator('.ab-savebar')).to_have_count(0)
         go("外观","appearance")
         root.get_by_role('button',name='暗色',exact=True).click();page.wait_for_timeout(550)
         go("概览","overview");shot("02-overview-dark")
