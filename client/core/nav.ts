@@ -1,6 +1,7 @@
 import { icon as overviewIcon } from '../../packages/app/client.ts'
 import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
+import { settingsIcon } from '../../packages/app/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
 import { BrandMark } from './ui/brand-mark.ts'
 import { ordered,collapsedFor } from './nav-order.ts'
@@ -124,17 +125,16 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
   const menu=useNavMenu({select,rename,add,remove,toast})
   const byId=new Map<string, any>(tabs.map(t=>[t.id,t] as const))
   const groups=['人格与聊天','插件','服务','平台','控制台']
-  const defaults:Record<string,string[]>={groups,workbench:['overview','group','page:/sandbox','page:/webqq','logs','database'].filter(id=>byId.has(id))}
+  const pages = tabs.filter(t => t.page && t.id !== 'page:/sandbox').map(t => t.id)
+  const workbench = ['overview', 'global', ...pages, 'page:/sandbox', 'database', 'logs'].filter(id => byId.has(id))
+  const defaults:Record<string,string[]>={groups,workbench}
   groups.forEach(g=>defaults[g]=[])
   for(const t of tabs){
     if(defaults.workbench.includes(t.id)||footer.includes(t.id))continue
-    if(t.page){defaults.workbench.push(t.id);continue}
     const id=navGroupOf(t)?.id
     const group=({builtin:'人格与聊天',services:'服务',adapters:'平台',plugins:'插件',market:'插件'})[id]||'控制台'
     defaults[group].push(t.id)
   }
-  const enabled=id=>{const m=plugin(byId.get(id));return !m || pluginEnabled(m)}
-  defaults['插件'].sort((a,b)=>Number(enabled(b))-Number(enabled(a)))
   const sorting=useNavOrdering(root,defaults)
   const openPalette=()=>{setQuery('');palette.current?.showModal();search.current?.focus()}
   useEffect(()=>{
@@ -158,7 +158,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
-  const workbenchIcons = { overview:overviewIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
+  const workbenchIcons = { overview:overviewIcon, global:settingsIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
@@ -182,13 +182,14 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
         editing&&h('button',{onClick:()=>sorting.reset()},'全部恢复默认'),
         arrange('groups').map(g=>{
           const key=({'人格与聊天':'builtin','插件':'plugins','平台':'adapters','控制台':'self','服务':'services'})[g]
-          const open=!collapsed&&!folded.includes(key)&&!(sorting.drag?.scope==='groups'&&sorting.drag.id===g)
+          const open=!collapsed&&!folded.includes(key)
           const ids=arrange(g)
+          const label = g === '人格与聊天' ? '内置插件' : g
           return h('section',{key:g,className:'v2-group','data-group':g,...sorting.bindings('groups',g)},
-            h('div',{className:'v2-group-head'},h('button',{type:'button',title:g,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
-              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},g),h('small',null,open?'⌃':'⌄')),grip,
+            h('div',{className:'v2-group-head'},h('button',{type:'button',title:label,'aria-expanded':open,onContextMenu:e=>toggleContext(e,g),onClick:()=>{if(collapsed){setManual(false);if(folded.includes(key))toggle(key)}else toggle(key)}},
+              h('span',{className:'v2-symbol'},icons[g]),h('b',{className:'v2-label'},label),h('small',null,open?'⌃':'⌄')),grip,
               editing&&h('button',{'data-nosort':true,onClick:e=>toggleContext(e,g)},'⋯')),
-            resetMenu(g),open&&ids.map((id,i)=>h(React.Fragment,{key:id},g==='插件'&&!sorting.order.items[g]?.length && i>0&&enabled(ids[i-1])&&!enabled(id)&&h('hr'),item(id,g))))
+            resetMenu(g),open&&ids.map(id=>item(id,g)))
         }))),
     h('footer',null,runtimeStatus,h('div',{className:'v2-foot-actions'},item('appearance'),item('about'))),menu.content)
   const needle=query.trim().toLowerCase(),results=tabs.filter(t=>[t.id==='about'?'关于 AuraBot':t.label,t.navLabel,t.id,NAV_ALIAS[t.id],...(plugin(t)?.settings||[]).map(field=>field.label||field.title)].join(' ').toLowerCase().includes(needle))

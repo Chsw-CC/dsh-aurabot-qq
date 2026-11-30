@@ -13,7 +13,7 @@ test('面板源码契约：「关于」在独立侧栏底部，全局设置固�
   assert.ok(src.includes("const footer = ['appearance', 'about']"), '底部入口固定为外观、关于')
   assert.ok(src.includes("const PINNED = ['global', ...footer]"), '固定入口不能重复进入分组')
   assert.match(src, /v2-foot-actions.*item\('appearance'\),item\('about'\)/)
-  assert.ok(src.includes("workbench:['overview','group','page:/sandbox','page:/webqq','logs','database']"))
+  assert.ok(src.includes("['overview', 'global', ...pages, 'page:/sandbox', 'database', 'logs']"))
   assert.ok(src.includes("h(BrandMark,{size:160,orbit:true})"))
 
   assert.ok(src.includes('about: About'), '组件表缺 about → About 的接线')

@@ -23,7 +23,7 @@ export function readOrder():Order {
   try{
     const data=JSON.parse(localStorage.getItem('aurabot.navOrder')||'{}')
     const strings=value=>Array.isArray(value)?value.filter(id=>typeof id==='string'):[]
-    return {groups:strings(data.groups),workbench:strings(data.workbench),items:Object.fromEntries(Object.entries(data.items||{}).map(([k,v])=>[k,strings(v)]))}
+    return {groups:strings(data.groups),workbench:strings(data.workbench).includes('global') ? strings(data.workbench) : [],items:Object.fromEntries(Object.entries(data.items||{}).map(([k,v])=>[k,strings(v)]))}
   }catch{return emptyOrder()}
 }
 export const collapsedFor = (wide:boolean,narrow:boolean,manual:boolean|null)=>!narrow && (manual??wide)

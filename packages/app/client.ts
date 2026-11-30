@@ -1,1 +1,1 @@
-export { icon } from './svg.ts'
+export { icon, settingsIcon } from './svg.ts'
