@@ -533,7 +533,7 @@ function PersonaWall({ toast }) {
   )
 }
 
-function PersonMemoryReset({ qq, toast, onDone }) {
+function PersonMemoryReset({ qq, toast, onDone = undefined }) {
   const [busy, setBusy] = useState(false)
   const reset = async () => {
     if (
