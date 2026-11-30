@@ -278,11 +278,9 @@ test('Manage：四类状态分组（ready / blocked / off / absent）各归其�
   const stickerCard = featureCard(tree, '会挑合适的表情')
   assert.ok(stickerCard, '表情包卡片要渲染')
   assert.match(text(stickerCard), /已停用/)
-  // absent：song 是 unloaded、pet 完全没有 → 未安装 + 去安装
   assert.match(t, /去安装/)
   const petCard = featureCard(tree, '桌面上的悬浮窗形象')
-  assert.ok(petCard, '没装的桌宠也要出现在未安装分组')
-  assert.match(text(petCard), /未安装/)
+  assert.ok(!petCard, '控制台没有桌宠卡片')
 })
 
 test('Manage：平台受限（模块声明 platforms 但连接里没有）→ blocked 并说明需要什么平台', () => {

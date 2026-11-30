@@ -220,7 +220,7 @@ function Backup({ toast, st }) {
           h(Btn, { small: true, disabled: busy || !path.trim(), onClick: async () => { if (!await confirmAction('导入这个备份？重启 DSH 后会替换这台电脑上的数据。')) return; setBusy(true); try { after(await call('/backup/restore-path', { path })) } finally { setBusy(false) } } }, '导入')),
       ]),
     h(Card, { title: '不会带过去的', desc: '这些要在新电脑上重新弄一下。' },
-      h('div', { className: 'ab-small ab-muted' }, 'DSH 自己的设置和模型密钥、各平台协议端的登录、聊天工作区以外的 DSH 会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境和桌宠的 Electron 要重新安装；数据目录以外的路径（比如 ffmpeg、本地图片文件夹）在新电脑上要重新填。')))
+      h('div', { className: 'ab-small ab-muted' }, 'DSH 自己的设置和模型密钥、各平台协议端的登录、聊天工作区以外的 DSH 会话；模块里的浏览器登录要重新扫码；日志和缓存不备份；翻唱环境 要重新安装；数据目录以外的路径（比如 ffmpeg、本地图片文件夹）在新电脑上要重新填。')))
 }
 
 /** 浏览器：需要浏览器的功能（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）走哪个浏览器。 */

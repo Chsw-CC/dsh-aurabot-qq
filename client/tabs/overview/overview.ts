@@ -284,7 +284,7 @@ function ManagePlugins({ st, toast, go, onModuleChange, reloadAccounts, changePl
 /** 「关于」页：三张通栏大卡（这是谁 / 加入我们 / 核心开发者），贡献者与许可默认折叠。
  *  只读展示，没有设置项。「核心开发者」写死三个人；「贡献者」里的头像墙走 contrib.rocks 自动更新，
  *  文字名单取自 GitHub contributors 与版本说明（含没有 commit 的反馈者）。
- *  仓库已从个人账号迁到 aureth-labs 组织：主仓 + 模块仓（模块市场/桌宠素材都在模块仓）。 */
+ *  仓库已从个人账号迁到 aureth-labs 组织：主仓 + 模块仓（模块市场都在模块仓）。 */
 
 function Counter({value,delay=0}){
   const [shown,show]=useState(value)
@@ -369,7 +369,6 @@ function About({ st }) {
           ['参考插件', h('span', { key: 'yuu' }, gh('Yuuyuko-uu'), ' 的 dsh-qq-bridge / speak-up / mood / memory（MIT，只借鉴踩坑经验）')],
           ['其他署名', h('span', { key: 'tp' }, 'qq-bridge / QSH、surfcore purpose-engine 等，见 THIRD-PARTY-NOTICES.md')],
         ]),
-        h('p', { className: 'ab-muted ab-small', style: { marginTop: 12, marginBottom: 0 } }, '素材包体积大（50MB+），不进本仓库：放独立模块仓 ', h('a', { href: 'https://github.com/aureth-labs/dsh-aurabot-qq-mods', target: '_blank', rel: 'noreferrer' }, '桌宠素材仓库'), ' 的 pet-pack/，插件缺包时会按设置里的地址自动下载落位。'),
       )),
     h('nav',{className:'ab-flex v2-about-links','aria-label':'项目链接'},
       ...[['GitHub',''],['更新日志','/blob/beta/CHANGELOG.md'],['问题反馈','/issues'],['开源许可','/blob/beta/LICENSE']].map(([label,path])=>h('a',{key:label,href:repo+path,target:'_blank',rel:'noreferrer'},label)),

@@ -106,7 +106,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
     return setPath(previous, A, { ...cur, ...patch })
   })
   const dv = (k) => { const v = aut[k]; return v == null ? AUTOTELIC_DEFAULTS[k] : v }
-  // 数值双联：滑杆拖个大概，框里填精确值（照「桌宠·人物大小」那行的样式）
+  // 数值双联：滑杆拖个大概，框里填精确值
   const NumRow = ({ label, hint, k, min, max, step = 1, suffix = '' }) => h(Row, { label, hint },
     h('div', { className: 'ab-flex', style: { alignItems: 'center', gap: 8 } },
       h('input', { type: 'range', min, max, step, style: { flex: 1, minWidth: 110, accentColor: 'var(--ab-sea, #2a86c6)' }, value: Number(dv(k)), onChange: (e) => ap({ [k]: Number(e.target.value) }) }),
@@ -289,7 +289,7 @@ function PurposeStatus({ target, toast }) {
     // 心情进度条 2026-11-17 搬到「心情」页（数据源也换成了心情模块的 emotionsItems）：
     // 它是她此刻的心情，不是这一轮的目的；目的引擎关掉时心情照常要显示。
     // 这里只留「上一轮的情绪」这一个本回合的瞬时结果。
-    p.enabled ? h(Row, { label: '上一轮的情绪', hint: '这轮主动搭话时她的情绪（强弱措辞、桌宠气泡辉光用它）；跨轮的心情在「心情」页' },
+    p.enabled ? h(Row, { label: '上一轮的情绪', hint: '这轮主动搭话时她的情绪（影响措辞的强弱）；跨轮的心情在「心情」页' },
       h('span', { className: 'ab-muted ab-small' },
         s.lastEmotionLabel ? (EMOTION_ICONS[s.lastEmotion] || '💭') + ' ' + s.lastEmotionLabel + (s.lastEmotionText ? ' · ' + s.lastEmotionText : '') : '还没有记录')) : null,
     p.enabled && s.lastText ? h('div', { className: 'ab-note', style: { marginTop: -6 } }, '上次说：「' + s.lastText + '」') : null,
