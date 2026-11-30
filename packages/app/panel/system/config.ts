@@ -8,7 +8,7 @@ import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inb
 import { isDeepStrictEqual } from 'node:util'
 import { clearReasoningCache, clearVisionCache } from '../../../../src/core/llm/index.ts'
 
-export function registerConfigRoutes({ bootId, resetError = '', archiveSessions = async () => {}, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
+export function registerConfigRoutes({ listener = undefined, bootId, resetError = '', archiveSessions = async () => {}, restart = undefined, http, waitPlugins = async () => {}, getConfig, setConfig, mods, log, hub, overview, connections }) {
   const { route, readBody } = http
 
   let restarting = false
@@ -72,7 +72,7 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
     ...body,
   })
 
-  route('/panel/console-addresses', () => ({ options: consoleAddresses(), managed: Boolean(process.env.AURABOT_MANAGED_HOST && process.send) }))
+  route('/panel/console-addresses', () => ({ options: consoleAddresses(), ...listener?.status() }))
   route('/save', async (req, res) => {
     const body = await readBody(req)
     if (Object.hasOwn(body, '_assistantRevision')) {
@@ -90,8 +90,12 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
       }
     }
     if (body?.consoleNetwork?.host && body.consoleNetwork.host !== getConfig().consoleNetwork.host && !consoleAddresses().some(ip => ip.value === body.consoleNetwork.host)) return saveEnvelope({ ok: false, message: '请选择当前网卡上的具体 IPv4 地址' })
+    let rebind
     if (body?.consoleNetwork) {
-      try { consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork }) }
+      try {
+        const {host} = consoleNetwork({ ...getConfig().consoleNetwork, ...body.consoleNetwork })
+        if (listener && host !== listener.status().host) rebind = await listener.prepare(host)
+      }
       catch (error) { return saveEnvelope({ ok: false, message: error.message }) }
     }
     // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
@@ -189,10 +193,6 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
     await waitPlugins()
     await mods.sync().catch(() => {})
     if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork)) {
-      const host = getConfig().consoleNetwork.host
-      if (process.send && process.env.AURABOT_MANAGED_HOST && process.env.AURABOT_MANAGED_HOST !== host) {
-        res.once('finish', () => process.send?.('aurabot:rebind-console'))
-      }
       const listeners = new Set<string>(mods.pages().filter(page => page.followConsoleNetwork).map(page => page.id))
       if (getConfig().modules.sandbox?.enabled !== false) listeners.add('sandbox')
       for (const id of listeners) await mods.reload(id)
@@ -212,6 +212,7 @@ export function registerConfigRoutes({ bootId, resetError = '', archiveSessions 
         log.debug('建调试会话失败：', error.message)
       }
     }
+    if (rebind) res.once('finish', () => { void rebind().catch(error => log.error('恢复控制台监听失败：', error.message)) })
     return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages() } }), message: '保存好了' + debugNote }
   })
 }

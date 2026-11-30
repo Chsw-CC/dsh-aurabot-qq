@@ -26,6 +26,7 @@ import { registerPersonaRoutes } from './panel/agent/personas.ts'
 import { registerModuleRoutes } from './panel/system/modules.ts'
 import { registerContributors } from './panel/system/contributors.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
+import { consoleListener } from './panel/system/listener.ts'
 import { registerSettingsAssistant } from './panel/agent/settings-assistant.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
@@ -612,7 +613,7 @@ export function apply(ctx) {
     try { return { ok: true, ...usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
-  registerConfigRoutes({ bootId, resetError, archiveSessions: () => archiveMappedSessions(ctx.workspaceRegistry || ctx.get('workspaceRegistry'), getConfig), restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
+  registerConfigRoutes({ listener:consoleListener(ctx,log), bootId, resetError, archiveSessions: () => archiveMappedSessions(ctx.workspaceRegistry || ctx.get('workspaceRegistry'), getConfig), restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {
     try {
