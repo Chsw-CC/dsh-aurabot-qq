@@ -372,7 +372,7 @@ function Choices({ value, options, onChange }) {
     <div className="ab-choices" role="radiogroup">
       {options.map((o) => (
         <button
-          key={o.value}
+          key={String(o.value)}
           type="button"
           role="radio"
           aria-checked={o.value === value}
@@ -582,7 +582,7 @@ function Range({
   )
 }
 
-function Seg<T extends string | number>({
+function Seg<T>({
   value,
   options,
   onChange,
@@ -597,7 +597,7 @@ function Seg<T extends string | number>({
     <div className={'ab-seg' + (disabled ? ' off' : '')}>
       {options.map((o) => (
         <button
-          key={o.value}
+          key={String(o.value)}
           type="button"
           className={value === o.value ? 'on' : ''}
           disabled={!!disabled}
