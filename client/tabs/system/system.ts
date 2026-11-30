@@ -333,6 +333,7 @@ function DebugChat({ toast }) {
 }
 
 function Logs({ st }) {
+  const listRef=useRef(null)
   const [items, setItems] = useState(null)
   const [level, setLevel] = useState('all')
   const [needle,setNeedle]=useState('')
@@ -358,6 +359,8 @@ function Logs({ st }) {
       if (!file && list[0]) openFile(list[0].name)
     }).catch(() => setFiles([]))
   }, [view])
+  const latest=items?.[items.length-1]
+  useEffect(()=>{if(auto && listRef.current)listRef.current.scrollTop=0},[auto,latest?.time,latest?.text,view])
   const visible=items?.filter(e=>(level==='all'||e.level===level)&&[e.text,e.area,e.time].join(' ').toLowerCase().includes(needle.trim().toLowerCase()))
   return h('section', { className:'ab-card v2-log-page' },
     h('div', { className: 'ab-log-toolbar' },
@@ -375,7 +378,7 @@ function Logs({ st }) {
           lines.length === 0 ? h(Empty, { text: '没有日志文件，或文件还是空的' }) :
             h('div', { className: 'ab-logs', style: { maxHeight: 480, overflow: 'auto' } }, lines.map((line, i) => h('div', { key: i, className: 'ab-log-raw' }, line))))
       : items === null ? h(Empty, { icon: '⏳', text: '加载中…' }) : !visible.length ? h(Empty, { text: '没有符合条件的日志' }) :
-        h('div', { className: 'ab-logs' }, visible.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
+        h('div', { className: 'ab-logs',ref:listRef }, visible.slice().reverse().map((e, i) => h(LogLine, { key: i, e }))))
 }
 
 export { Song, LocalApi, RemoteBackup, Backup, Browser, Security, DebugChat, Logs }

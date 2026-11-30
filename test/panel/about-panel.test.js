@@ -10,9 +10,12 @@ const src = readClientSource()
 
 test('面板源码契约：「关于」在独立侧栏底部，全局设置固定，组件表与搜索索引都接上了', () => {
   assert.ok(src.includes("{ id: 'about', label: '关于' }"), '缺「关于」页签')
-  assert.ok(src.includes("const footer = ['logs', 'appearance', 'about']"), '底部入口按日志、设置、关于排列')
+  assert.ok(src.includes("const footer = ['appearance', 'about']"), '底部入口固定为外观、关于')
   assert.ok(src.includes("const PINNED = ['global', ...footer]"), '固定入口不能重复进入分组')
-  assert.match(src, /footer\.map\(id => tabs\.find[\s\S]*?'data-rail': t\.id/, '关于页需要接入独立侧栏')
+  assert.match(src, /v2-foot-actions.*item\('appearance'\),item\('about'\)/)
+  assert.ok(src.includes("workbench:['overview','page:/sandbox','page:/webqq','logs']"))
+  assert.ok(src.includes("h(BrandMark,{size:160,orbit:true})"))
+
   assert.ok(src.includes('about: About'), '组件表缺 about → About 的接线')
   assert.ok(src.includes("about: '关于 关于我们 版本 许可 鸣谢 开源'"), '搜索索引缺「关于」关键词')
   assert.ok(src.includes('function About({ st })'), '缺 About 组件')

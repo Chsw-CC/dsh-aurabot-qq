@@ -129,6 +129,7 @@ const minimalSt = {
   personas: PERSONAS,
   persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
   modules: [
+    { id: 'logger', name: '日志', enabled: true, running: 'builtin' },
     ...['persona', 'chat', 'llm'].map(id => ({ id, name: id, builtin: true, running: 'builtin', enabled: true })),
     { id: 'memory', name: '记忆', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
     { id: 'voice', name: '语音', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
@@ -178,7 +179,7 @@ test('AurabotPage 就绪后展示概览账号与总开关', async () => {
 
 test('关键页面在外壳内渲染各自的正文', async () => {
   for (const [tab, expected] of Object.entries({
-    global: '重置全部数据', about: '核心开发者', overview: '机器人账号', bots: '添加机器人',
+    appearance: '实时预览', logs: '跟随最新', global: '重置全部数据', about: '核心开发者', overview: '机器人账号', bots: '添加机器人',
     access: '平台权限', voice: '说话（文字转语音）', memory: '记忆条目', manage: '聊天命令',
     connect: '聊天会话放在哪', group: '群聊通用设置', character: '新建人格', model: '按聊天选模型 / 思考强度',
   })) {
