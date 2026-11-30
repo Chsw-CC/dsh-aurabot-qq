@@ -95,7 +95,15 @@ export const STABLE_ROUTES = new Set(['pet'])
 
 export const userDir = () => dataDir('modules')
 /** id → 安装目录：平铺的在 modules/<id>，带 scope 的在 modules/<owner>/<name>。 */
-export const idDir = (id) => join(userDir(), ...String(id || '').split('/'))
+export function idDir(id: string) {
+  const parts = String(id || '').replace(/^@/, '').split('/')
+  const legacy = join(userDir(), ...parts)
+  if (parts.length === 2 && !existsSync(legacy)) {
+    const scoped = join(userDir(), '@' + parts[0], parts[1])
+    if (existsSync(scoped)) return scoped
+  }
+  return legacy
+}
 
 /** 额外实例的注册表键。模块 id 不含 `@`（ID_RE 管着），所以不会歧义。 */
 export const instanceKey = (id: string, instance: string) => `${id}@${instance}`
@@ -176,7 +184,8 @@ export function scanUser() {
     try { subs = readdirSync(dir, { withFileTypes: true }) } catch (error) { continue }
     for (const sub of subs) {
       if (!sub.isDirectory() || /^[_.]/.test(sub.name)) continue
-      push(join(dir, sub.name), `${e.name}/${sub.name}`)
+      const id = `${e.name.replace(/^@/, '')}/${sub.name}`
+      if (ID_RE.test(id) && join(dir, sub.name) === idDir(id)) push(join(dir, sub.name), id)
     }
   }
   return out

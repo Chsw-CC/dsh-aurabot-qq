@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { compareVersions } from '../../runtime/update.ts'
 import type { AurabotConfig } from '../../config/index.ts'
 import type { AreaLogger } from '../../support/log/logger.ts'
+import { pluginPackage } from '../../store/plugin-package.ts'
 import { API_VERSION, ID_RE, idDir, userDir } from '../loader.ts'
 import { readManifest } from '../manifest.ts'
 import { parseCatalog, REGISTRY_URL, LOCAL_REGISTRY, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
@@ -89,7 +90,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     if (compareVersions(entry.minPluginVersion, version) > 0) return '需要 AuraBot ' + entry.minPluginVersion + ' 或更新版本'
     const revoked = index.revoked?.find(r => r.id === entry.id && r.versions.includes(entry.version))
     if (revoked) return '发行版已撤回：' + revoked.reason
-    const installed = new Set(mods.status().map(m => m.id))
+    const installed = new Set(mods.status().flatMap(m => [m.id,pluginPackage(m.id)]))
     const missing = entry.requires?.filter(id => !installed.has(id))
     return missing?.length ? '要先装：' + missing.join('、') : ''
   }
@@ -136,12 +137,15 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   }
 
   const install = (id: string, _options?: { confirmReplace?: boolean }) => exclusive(async () => {
-    if (!ID_RE.test(id) || !id.includes('/')) throw new Error('请输入市场插件的 owner/name')
+    const scoped = id.startsWith('@')
+    if (!ID_RE.test(scoped ? id.slice(1) : id) || !id.includes('/')) throw new Error('请输入市场插件的 @scope/name')
     progress = { id, name: id, stage: 'index', received: 0, total: 0 }
     const catalogUrl = registry()
     const index = await loadIndex(true)
-    const entry = index.entries.find(e => e.id === id)
+    const entry = index.entries.find(e => scoped ? (e.packageName || pluginPackage(e.id)) === id : e.id === id)
     if (!entry) throw new Error('社区库里没有「' + id + '」')
+    id = entry.id
+    progress.id = id
     const why = blocked(index, entry)
     if (why) throw new Error(why)
     const target = idDir(id)
@@ -164,7 +168,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       if (!manifest || error) throw new Error(error || '发行包清单无效')
       const pkg = JSON.parse(readFileSync(join(stage, 'package.json'), 'utf8'))
       if (manifest.version !== entry.version) throw new Error(`市场索引标注 ${entry.name}@${entry.version}，下载包内为 ${pkg.name}@${manifest.version}。请等待市场重新同步后再试。`)
-      if ((pkg.name !== entry.name && pkg.name !== '@' + entry.owner + '/' + entry.name) || pkg.type !== 'module' || pkg.aurabot.api !== entry.api) throw new Error('发行包的名称、模块类型或接口版本与索引不符')
+      if ((entry.packageName ? pkg.name !== entry.packageName : pkg.name !== entry.name && pkg.name !== '@' + entry.owner + '/' + entry.name) || pkg.type !== 'module' || pkg.aurabot.api !== entry.api) throw new Error('发行包的名称、模块类型或接口版本与索引不符')
       writeFileSync(join(stage, SOURCE_FILE), JSON.stringify({ id, version: entry.version, sha256: entry.artifact.sha256, source: entry.source, installedAt: new Date().toISOString() }))
       const upgrading = existsSync(target)
       const previousSwitch = getConfig().modules[id]
@@ -201,6 +205,10 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   })
 
   const remove = (id: string, { purge = false } = {}) => exclusive(async () => {
+    if (id.startsWith('@')) {
+      const installed = mods.status().find(m => readSource(m.id) && pluginPackage(m.id) === id)
+      if (installed) id = installed.id
+    }
     if (mods.isBuiltinAdapter?.(id)) throw Error('内置适配器随框架提供，请在机器人页面删除对应实例')
     if (!ID_RE.test(id) || !readSource(id)) throw new Error('只能卸载市场安装的插件')
     const target = idDir(id)

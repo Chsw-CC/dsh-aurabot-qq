@@ -10,6 +10,7 @@ export interface CommunityModuleEntry {
   owner: string
   name: string
   version: string
+  packageName?: string
   displayName?: string
   source: string
   minPluginVersion: string
@@ -34,6 +35,11 @@ export function parseCatalog(value: unknown): CommunityIndex {
       || typeof entry.version !== 'string' || typeof entry.minPluginVersion !== 'string' || !Number.isInteger(entry.api)
       || (entry.requires !== undefined && (!Array.isArray(entry.requires) || !entry.requires.every(id => typeof id === 'string')))) {
       throw new Error('市场条目的包名、依赖或版本不完整')
+    }
+    if (entry.packageName !== undefined) {
+      const allowed = [entry.name, '@'+entry.owner+'/'+entry.name]
+      if (['shangxueink','aureth-labs'].includes(entry.owner)) allowed.push('@aurabot-plugin/'+entry.name)
+      if (!allowed.includes(entry.packageName))throw Error('插件包名与市场来源不一致：'+entry.id)
     }
     if (ids.has(entry.id)) throw new Error('市场包含重复包名 ' + entry.id)
     ids.add(entry.id)
