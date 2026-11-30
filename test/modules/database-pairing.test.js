@@ -61,6 +61,9 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.throws(()=>identities.authorize(scope,boss,'member',5,tg))
   identities.grantFromConsole(user,5)
   assert.equal(identities.level(user),5)
+  assert.throws(()=>identities.remove(user))
+  assert.throws(()=>identities.edit(user,'',null))
+  assert.throws(()=>identities.setLevel(user,0))
   const paired={...scope,kind:'user',id:'admin'}
   identities.grantFromConsole(paired,5)
   assert.equal(identities.level(paired),5)

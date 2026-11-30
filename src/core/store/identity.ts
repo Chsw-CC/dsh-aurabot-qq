@@ -79,8 +79,14 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   function checkRange(value: number | null) {
     if (value !== null && (!Number.isInteger(value) || value < 0 || value > 5)) throw new Error('权限等级范围是 0 至 5')
   }
+  function protectGrant(key: SubjectKey) {
+    if (key.kind === 'user' && store().users.levels.all(key.platform,key.botId,key.kind,key.id).some(row => Number(row.level) >= 4)) {
+      throw Error('已有管理员权限，请通过授权工具或部署者控制台管理')
+    }
+  }
   function checkLevel(key: SubjectKey, value: number | null) {
     checkRange(value)
+    protectGrant(key)
     if (owner(key) && value !== null && value !== level(key)) throw new Error('主人权限由接入配置管理')
   }
   function writeGrant(key: SubjectKey, value: number) {
@@ -170,6 +176,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       table.edit.run(key.platform, key.botId, key.kind, key.id, alias, owner(key) ? null : value)
     },
     remove(key: SubjectKey) {
+      protectGrant(key)
       const table = key.kind === 'user' ? store().users : store().channels
       table.remove.run(key.platform, key.botId, key.kind, key.id)
     },
