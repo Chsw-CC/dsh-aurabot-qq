@@ -391,6 +391,18 @@ function Modules({ st, draft, setDraft, toast, reload, go, changePlugin }) {
 // saveOverride：不传就照旧直接 POST 保存（模块自己的面板页）；传了就用调用方的保存流程。
 // 「生图」页把 dsh-image 嵌进「接口格式」时传草稿保存：那里的一切改动都要跟着「保存设置」一起落盘，
 // 否则同一个面板在两处行为不一致（一处即时生效，一处等保存）。
+// The style element belongs to the mounted panel. @scope confines selectors to its root.
+function usePanelStyle(css: string) {
+  const ref = React.useRef(null)
+  React.useLayoutEffect(() => {
+    if (!ref.current || !css) return
+    const style = document.createElement('style')
+    style.textContent = '@scope { ' + css + ' }'
+    ref.current.append(style)
+    return () => style.remove()
+  }, [css])
+  return ref
+}
 function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, saveOverride }) {
   const [Comp, setComp] = useState(null)
   const [err, setErr] = useState('')
@@ -404,7 +416,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
         if (!m.running) return { ok: false, code: 'plugin-disabled', message: '启用插件后可使用此操作。' }
         return body === undefined ? get(base + p) : post(base + p, body)
       }
-      const ui = { Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
+      const ui = { usePanelStyle, Card, Btn, Switch, Row, Empty, Select, Seg, Range, Schema, SchemaField }
       const C = new Function('React', 'h', 'ui', 'call', src)(React, h, ui, call)
       if (typeof C !== 'function') throw new Error('panel.js 最后要 return 一个组件（函数）')
       if (alive) setComp(() => C)
@@ -414,7 +426,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
   if (err) return h('div', { className: 'ab-note err' }, '面板加载失败：' + err)
   if (!Comp) return h(Empty, { icon: '⏳', text: '加载中…' })
   const save = async (patch) => { if (typeof saveOverride === 'function') return saveOverride(patch); const r = await post('/save', { ext: { [m.id]: patch } }); if (r.ok === false) throw Error(r.message || '保存失败'); await reload(); return r }
-  return h(PanelBoundary, null, h(Comp, { running: Boolean(m.running), settings, draftSettings, setSettings, save, toast, reload, go }))
+  return h(PanelBoundary, null, h('div', { className: 'ab-plugin-panel' }, h(Comp, { running: Boolean(m.running), settings, draftSettings, setSettings, save, toast, reload, go })))
 }
 
 function SchemaRows({ fields, render, sections = [] }) {

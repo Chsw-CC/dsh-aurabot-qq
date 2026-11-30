@@ -588,7 +588,7 @@ ${appearanceCss}
 .ab-root .ab-radio-options .ab-radio-option{display:flex;align-items:center;gap:6px;min-width:0;padding:6px 8px;border:1px solid var(--ab-hair-2);border-radius:8px;line-height:1.35}
 .ab-root .ab-radio-option:has(input:checked){border-color:var(--ab-sea);background:var(--ab-accent-wash)}
 .ab-root .ab-radio-option input{margin:0;flex:none}
-@container ab-content (min-width:76rem){.ab-root .ab-view:has(.ab-schema-form):not(:has(.ab-schema-table)){max-width:76rem;margin-inline:auto}}
+.ab-root .ab-view{align-self:stretch;width:100%;box-sizing:border-box}
 .ab-root .ab-song-install-actions{display:flex;align-items:center;gap:8px 12px;margin-top:12px;flex-wrap:wrap}
 .ab-root .ab-song-install-actions .ab-muted{min-width:0;overflow-wrap:anywhere}
 .ab-root .ab-check small{margin-inline-start:4px;color:var(--ab-sub)}
@@ -612,8 +612,8 @@ ${appearanceCss}
 .ab-song-install-actions code{word-break:break-all}
 .ab-root .ab-label small,.ab-root .ab-card-desc{text-wrap:pretty}
 @container ab-content (min-width:680px){
-  .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl){display:grid;grid-template-columns:minmax(0,min(30%,13rem)) minmax(0,1fr)!important;align-items:center;gap:14px}
-  .ab-root .ab-card.ab-schema-form>.ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-start!important}
+  .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl){display:grid;grid-template-columns:minmax(0,min(29%,21rem)) minmax(0,1fr)!important;align-items:center;gap:14px}
+  .ab-root .ab-card.ab-schema-form>.ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
   .ab-root .ab-card.ab-schema-form .ab-ctl>.ab-setting-actions:has(>input:is([type=time],[type=number])){width:auto;justify-content:flex-start;margin-inline-start:0}
   .ab-root .ab-card.ab-schema-form .ab-setting-actions>input[type=number]{width:8rem;margin:0}
 }
@@ -639,7 +639,7 @@ ${appearanceCss}
 /* Built-in settings share a reading column and an aligned control column. */
 @container ab-content (min-width:680px){
  .ab-root .ab-form-layout .ab-card .ab-row:has(>.ab-ctl){display:grid;grid-template-columns:minmax(0,min(31%,13rem)) minmax(0,1fr)!important;gap:10px 14px}
- .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-start!important}
+ .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl{width:100%;justify-self:stretch!important;justify-content:flex-end!important}
  .ab-root .ab-form-layout .ab-row>.ab-label small{max-width:none;text-wrap:pretty}
  .ab-root .ab-form-layout .ab-card .ab-row>.ab-ctl>.ab-flex{justify-content:flex-start}
 }
@@ -662,9 +662,9 @@ ${appearanceCss}
 @container ab-content (min-width:481px) and (max-width:679px){.ab-root .ab-form-layout .ab-proactive-timing .ab-row{grid-template-columns:minmax(8rem,12rem) minmax(0,1fr);gap:12px}.ab-root .ab-form-layout .ab-proactive-timing .ab-ctl{justify-content:flex-start}}
 .ab-root .ab-chip:has(>.n){display:inline-flex;align-items:center;column-gap:6px;white-space:nowrap}
 .ab-root .ab-mod .acts{align-items:flex-start;gap:8px}.ab-root .ab-mod .acts>.ab-btn,.ab-root .ab-mod .acts>.ab-module-actions>summary{display:inline-flex;align-items:center;min-height:32px;height:auto;margin:0;padding:5px 10px;box-sizing:border-box;font-size:var(--ab-font-sm,13px);line-height:20px}
-.ab-root .ab-schema-form .ab-ctl>.ab-setting-actions:has(>.ab-radio-options){width:min(100%,32rem)}
+.ab-root .ab-schema-form .ab-ctl>.ab-setting-actions:has(>.ab-radio-options){width:100%}
 @container ab-content (max-width:420px){.ab-root .ab-radio-options:has(>:nth-child(3):last-child){grid-template-columns:1fr}}
-.ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>input.ab-input:not([type=number]):not([type=time])){flex:0 1 32rem;max-width:32rem;width:100%}
+.ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>input.ab-input:not([type=number]):not([type=time]),>textarea){flex:1 1 auto;max-width:none;width:100%}
 .ab-root .ab-command-name{display:inline-block;white-space:nowrap;font-size:inherit;color:inherit}
 .ab-root .ab-card.ab-schema-form .ab-row>.ab-ctl>.ab-setting-actions:has(>.ab-sel-compact){flex:0 1 12rem;max-width:12rem;width:100%}
 @container ab-content (max-width:480px){
