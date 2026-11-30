@@ -15,7 +15,7 @@ import { Btn, FieldDefaults, Switch, cx, h, useStyle } from '../core/ui/ui.ts'
 import { Access, GlobalAccess, Group } from '../tabs/chat/access.ts'
 import { Autotelic } from '../tabs/agent/autotelic.ts'
 import { Connect } from '../tabs/chat/connect.ts'
-import { adapterLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
+import { adapterAccountName, adapterLabel, isAccountEnabled } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/overview/bots.ts'
 import { SpeakUp } from '../tabs/agent/speak-up.ts'
 import { ImageGen, Video } from '../tabs/content/media.ts'
@@ -635,7 +635,8 @@ function AurabotPage() {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
     return m.tab
   }
-  const accounts = new Set((st.connections || []).map(row => row.instanceId))
+  const accounts = new Map<string, { nickname?: string; selfId?: string }>((st.connections || []).map(row => [row.instanceId, row]))
+  const baseAccountName = id => adapterAccountName(accounts.get(id), draft.ext?.[id]?.selfId, '未登录机器人')
   const pluginGroup = m => {
     const kind = m.navigationKind || m.kind
     if (kind === 'adapter') return 'adapters'
@@ -644,7 +645,7 @@ function AurabotPage() {
   }
   const extTabs = mods.filter(m => !internalFeatures.has(m.id) && pluginTab(m.id).startsWith('ext:') && (m.kind !== 'adapter' || accounts.has(m.id))).map((m) => ({
     id: 'ext:' + m.id,
-    label: m.kind === 'adapter' ? adapterLabel(m) : m.name,
+    label: m.kind === 'adapter' ? adapterLabel(m) + ' · ' + baseAccountName(m.id) : m.name,
     ext: m.id,
     navGroup: pluginGroup(m),
     flag: m.flag ? `ext.${m.id}.${m.flag}` : '',
@@ -655,14 +656,15 @@ function AurabotPage() {
     const isAdapter = m.kind === 'adapter'
     const names = instances.map((item, index) => {
       if (!isAdapter) return item.id
-      const account = st.connections?.find(row => row.instanceId === m.id + '@' + item.id)
+      const account = accounts.get(m.id + '@' + item.id)
       const customId = /^bot-(?:[0-9a-f]{8}|[0-9a-f]{32}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.test(item.id) ? '' : item.id
-      return account?.nickname || account?.selfId || item.config?.selfId || customId || '机器人 ' + (index + 1)
+      return adapterAccountName(account, item.config?.selfId, customId || '机器人 ' + (index + 1))
     })
+    const baseName = isAdapter && accounts.has(m.id) ? baseAccountName(m.id) : undefined
     const prefix = isAdapter ? adapterLabel(m) : m.name
     return instances.map((item, index) => {
       const name = names[index]
-      const suffix = names.indexOf(name) !== names.lastIndexOf(name) ? '（实例 ' + (index + 1) + '）' : ''
+      const suffix = name === baseName || names.indexOf(name) !== names.lastIndexOf(name) ? '（实例 ' + (index + 1) + '）' : ''
       return {
         id: 'ext:' + m.id + '@' + item.id, ext: m.id, instance: item.id,
         label: prefix + ' · ' + name + suffix, navGroup: pluginGroup(m),

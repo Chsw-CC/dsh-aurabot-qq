@@ -18,6 +18,13 @@ export function adapterLabel(adapter: { id: string; name: string }) {
   return protocolLabels[adapter.id] || adapter.name
 }
 
+export function adapterAccountName(account: { nickname?: string; selfId?: string } | undefined, configuredId: string | undefined, fallback: string) {
+  const nickname = account?.nickname?.trim()
+  const selfId = String(account?.selfId || configuredId || '').trim()
+  if (nickname && selfId && nickname !== selfId) return nickname + '（' + selfId + '）'
+  return nickname || selfId || fallback
+}
+
 export function accountName(row, rows) {
   const name = row.nickname || row.selfId || row.instanceId || row.id || row.platform
   const duplicate = rows.some(other => other !== row && other.platform === row.platform &&
