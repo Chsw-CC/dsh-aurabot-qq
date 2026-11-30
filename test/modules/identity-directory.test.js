@@ -12,6 +12,7 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
   process.env.AURABOT_DATA_DIR = dir
   const plugin = join(dir, 'modules', 'authority-probe')
   mkdirSync(plugin, { recursive: true })
+  writeFileSync(join(plugin,'package.json'), JSON.stringify({name:'authority-probe',version:'1.0.0',type:'module',main:'index.mjs',aurabot:{api:2}}))
   writeFileSync(join(plugin, 'index.mjs'), `
     export const name = '权限检查'
     export function apply(ctx) {
@@ -24,7 +25,7 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
     }
   `)
   writeFileSync(join(dir, 'config.json'), JSON.stringify({
-    enabled: true, owners: [{ platform: 'alpha', userId: 'boss' }], modules: { sandbox: { enabled: false } },
+    enabled: true, inboundAccess:{limitPrivate:false,limitGroups:false,groups:[],privateUsers:[],blockedUsers:[]}, owners: [{ platform: 'alpha', userId: 'boss' }], modules: { 'authority-probe':{enabled:true}, sandbox: { enabled: false } },
   }))
   const fake = createFakeDsh({ brain: async () => '' })
   t.after(() => { fake.dispose(); if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
@@ -37,7 +38,7 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
   const seen = async () => (await call('/ext/authority-probe/seen')).seen
   assert.equal((await send()).sent.length, 0)
   assert.equal((await send('alpha', 'boss')).sent[0].content, 'level 5')
-  assert.match((await send('alpha', 'guest', 'grant')).result.error, /5 级/)
+  assert.match((await send('alpha', 'guest', 'grant')).result.error, /管理员/)
   assert.equal((await send('alpha', 'boss', 'grant')).sent[0].content, 'ok')
   assert.equal((await save(user, 3)).ok, true)
   assert.equal((await send()).sent[0].content, 'level 3')

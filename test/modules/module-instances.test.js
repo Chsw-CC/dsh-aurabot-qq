@@ -125,7 +125,7 @@ test('内置适配器与独立包共用异步启动、实例配置及卸载', as
   assert.deepEqual(stopped.sort(), ['transport', 'transport@other'])
 })
 
-test('添加机器人一次保存账号、多主人和专属人格，相同请求与删除均按实例隔离', async t => {
+test('添加机器人保存账号与人格，私聊验证后再绑定主人，相同请求与删除均按实例隔离', async t => {
   const { listPersonas } = await import('../../src/persona/personas.ts')
   const { normalize } = await import('../../src/core/config/index.ts')
   const { boundPersona } = await import('../../src/persona/bindings.ts')
@@ -141,33 +141,33 @@ test('添加机器人一次保存账号、多主人和专属人格，相同请�
   registerConnectionRoutes({ http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body },
     mods: f.modules, adapterRegistry: { connections: () => [] }, getConfig: () => cfg, setConfig: next => { cfg = next; writes++ } })
   const create = opts => routes.get('/panel/connect')({ method: 'POST', body: {
-    newAccount: true, adapterId: 'transport', platform: 'sample', ownerIds: [' a ', 'a', 'b'],
+    newAccount: true, adapterId: 'transport', platform: 'sample',
     persona: cards[0].id, requestId: '1'.repeat(32), settings: { token: 'first' }, ...opts } })
-  for (const bad of [{ setupModel: { provider: 'broken', model: '' } }, { adapterId: 'multi-protocol', platform: 'undeclared' }, { adapterId: 'multi-protocol', platform: 'sample' }, { platform: 'another' }, { ownerIds: [] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
+  for (const bad of [{ setupModel: { provider: 'broken', model: '' } }, { adapterId: 'multi-protocol', platform: 'undeclared' }, { adapterId: 'multi-protocol', platform: 'sample' }, { platform: 'another' }, { ownerIds: ['unverified'] }, { persona: 'unknown-card' }, { settings: { token: '' } }]) {
     assert.equal((await create(bad)).ok, false)
     assert.equal(writes, 0)
   }
   const main = await create({ setupModel: { provider: 'local', model: 'sample' } })
-  assert.deepEqual(cfg.inboundAccess.privateUsers, ['a', 'b'].map(id => ({ platform: 'sample', botId: main.instance, id })))
+  assert.deepEqual(cfg.inboundAccess.privateUsers, [])
   assert.equal(cfg.chatModels.pendingBots[main.instance].model, 'sample')
   assert.notEqual(cfg.model.model, 'sample')
   assert.equal(main.instance, 'transport')
   assert.equal(writes, 1)
-  assert.deepEqual(cfg.owners.map(owner => owner.userId), ['a', 'b'])
+  assert.deepEqual(cfg.owners, [])
   assert.equal((await create({})).instance, main.instance)
   assert.equal(writes, 1)
-  const second = await create({ requestId: '2'.repeat(32), ownerIds: ['a'], persona: cards[1].id, settings: { token: 'second' } })
+  const second = await create({ requestId: '2'.repeat(32), persona: cards[1].id, settings: { token: 'second' } })
   assert.notEqual(second.instance, main.instance)
   assert.equal(writes, 2)
   assert.equal(cfg.ext.transport.instances[0].config.token, 'second')
   const role = botId => boundPersona(cfg, { platform: 'sample', botId, type: 'private', id: 'a' })
   assert.equal(role(main.instance), cards[0].id)
   assert.equal(role(second.instance), cards[1].id)
-  assert.deepEqual(cfg.owners.filter(o => o.botId === second.instance).map(o => o.userId), ['a'])
+  assert.deepEqual(cfg.owners, [])
   await routes.get('/panel/connect/remove')({ method: 'POST', body: { instance: main.instance } })
   assert.deepEqual(cfg.persona.bindings.map(row => row.botId), [second.instance])
-  assert.deepEqual(cfg.owners.map(row => row.botId), [second.instance])
-  assert.deepEqual(cfg.inboundAccess.privateUsers, [{ platform: 'sample', botId: second.instance, id: 'a' }])
+  assert.deepEqual(cfg.owners, [])
+  assert.deepEqual(cfg.inboundAccess.privateUsers, [])
   assert.equal((await create({ adapterId: 'multi-protocol', platform: 'another' })).ok, true)
 })
 

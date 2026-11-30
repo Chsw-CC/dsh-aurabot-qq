@@ -55,13 +55,13 @@ export function createTransport({
   const allowed = (bot: BotLike): boolean => !closed &&
     (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === 'sandbox')
 
-  async function dispatchInbound(bot: BotLike, message: InboundMessage) {
+  async function dispatchInbound(bot: BotLike, message: InboundMessage, fromAdapter = false) {
     try {
       if (!allowed(bot)) return
       const gate = getConfig().inboundAccess
       const code = message.content?.trim() || ''
       if (/^AB-[a-f0-9]{20}$/i.test(code)) {
-        if (message.type === 'private' && listMembership(gate, bot, message) !== 'blacklisted' &&
+        if (fromAdapter && message.type === 'private' && listMembership(gate, bot, message) !== 'blacklisted' &&
           directory.authority({platform:bot.platform,botId:bot.id}, message) > 0 &&
           pairing?.redeem(bot.platform, bot.id, bot.selfId, message.userId, code))
           await bot.sendPrivateMessage(message.userId, '已绑定此机器人。')
@@ -117,7 +117,7 @@ export function createTransport({
     bots: botRegistry,
     log: (message) => log.info(message),
     speak,
-    onMessage: dispatchInbound,
+    onMessage: (bot,message) => dispatchInbound(bot,message,true),
     onEvent(platform, event, payload, bot) {
       try {
         if (!allowed(bot)) return
