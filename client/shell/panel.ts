@@ -25,7 +25,7 @@ import { MemoryTab } from '../tabs/memory/memory.ts'
 import { Model } from '../tabs/chat/model.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { PluginPageFrame } from '../tabs/system/page.ts'
-import { Mood } from '../tabs/chat/mood.ts'
+import { moodPages } from '../../packages/modules/mood/web/client.ts'
 import { browserPages } from '../../packages/modules/browser/web/client.ts'
 import { About, Manage, Overview } from '../tabs/overview/overview.ts'
 import { Persona } from '../tabs/persona/persona.ts'
@@ -710,7 +710,7 @@ function AurabotPage() {
   const voiceExtensions = curTab.id === 'voice' ? mods.filter(m => hasUi(m) && tabOf(m) === 'voice') : []
   const body = newAdapter ? NewBot : curTab.page ? PluginPageFrame : curTab.ext ? ExtPage : {
     global: GlobalAccess, overview: Overview, manage: Manage, bots: Bots, connect: Connect, character: Persona, access: Access, group: Group, model: Model, voice: VoiceTab,
-    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, mood: Mood, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, database: DatabasePage, appearance: Appearance, about: About, backup: Backup,
+    stickers: Stickers, imagegen: ImageGen, video: Video, speakup: SpeakUp, autotelic: Autotelic, ...moodPages, memory: MemoryTab, song: Song, local: LocalApi, ...browserPages, security: Security, market: Market, modules: Modules, logs: Logs, database: DatabasePage, appearance: Appearance, about: About, backup: Backup,
   }[curTab.id] || Overview
   // 哪些标签有没保存的改动
   // group 键补上 files/forward：整理合并转发/发文件是聊天页的独立配置域，不补则改动不显示未保存标记

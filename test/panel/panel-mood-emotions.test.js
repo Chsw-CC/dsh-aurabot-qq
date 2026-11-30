@@ -22,6 +22,8 @@ function makeReact() {
     reset() { hook = 0 },
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     Fragment: 'fragment',
+    createContext: value => ({ value }),
+    useContext: context => context.value,
     Component: class {},
     useState(initial) {
       const i = hook++
@@ -134,7 +136,7 @@ test('心情页：有「此刻的情绪」卡，逐项画进度条，最强项�
   assert.match(all, /寂寞/)
   assert.match(all, /现在最明显/, '最强项要单独点出来')
   assert.match(all, /70%/, '情绪强度按百分比展示')
-  const bars = findAll(tree, (n) => n.props && n.props.className === 'ab-mood')
+  const bars = findAll(tree, (n) => n.props && n.props.className?.split(' ').includes('ab-mood'))
   assert.ok(bars.length >= 3, `至少要画出配置里那几项，实际 ${bars.length}`)
 })
 
@@ -143,7 +145,8 @@ test('心情页：心情项卡片就在心情页（折叠卡，标题常显，�
   const tree = render('Mood', { st: st(), draft: draft(), setDraft: () => {}, toast: () => {} })
   const all = text(tree)
   assert.match(all, /心情项/, '要有「心情项」卡（增删改情绪的入口）')
-  assert.match(all, /展开/, '折叠卡未展开时给展开提示——编辑器内容不占版面')
+  const trigger = findAll(tree, n => n.type === 'button' && text(n) === '心情项')[0]
+  assert.equal(trigger.props['aria-expanded'], true, '编辑器默认展开，可点击标题收起')
 })
 
 test('心情项编辑器：能改名/调正负强弱/增删/恢复出厂（原来这里是写死的十项表）', () => {
@@ -209,7 +212,7 @@ test('心情页：情绪数据读 st.mood.emotionsItems，不再读目的引擎�
 
 test('心情页：历史从 /mood/history 拉（/state 已剥掉 history，过去这段渲染不出来）', () => {
   // 契约按文件读：打包后模块顺序会变，跨文件切片切不出心情页这一段
-  const moodSrc = readClientFile('tabs/chat/mood.ts')
+  const moodSrc = readClientFile('../packages/modules/mood/web/Panel.tsx')
   assert.match(moodSrc, /\/mood\/history/, '心情页要主动拉 /mood/history')
   assert.doesNotMatch(moodSrc, /st\.mood\.history/, '不能再指望 /state 带 history')
 })
@@ -222,7 +225,11 @@ test('目的引擎页：不再画心情进度条，只留「上一轮的情绪�
   render('PurposeStatus', { toast: () => {}, part: 'view' })
   await new Promise((resolve) => setImmediate(resolve))
   React.reset()
-  const all = text(expand(panelTest.PurposeStatus({ toast: () => {}, part: 'view' })))
+  const props = { toast: () => {}, part: 'view' }
+  const card = expand(panelTest.PurposeStatus(props))
+  findAll(card, n => n.type === 'button' && n.props['aria-expanded'] === false)[0].props.onClick()
+  React.reset()
+  const all = text(expand(panelTest.PurposeStatus(props)))
   assert.doesNotMatch(all, /各种心情现在的强弱/, '旧的心情进度条说明要消失')
   assert.match(all, /寂寞/, '上一轮的瞬时情绪照常显示（提示词/桌宠辉光用）')
   // 驱力条还在（那是目的引擎自己的东西，跟心情无关）

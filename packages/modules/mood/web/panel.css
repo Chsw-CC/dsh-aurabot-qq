@@ -1,0 +1,68 @@
+.ab-mood-panel .meter-fill {
+  flex: 1;
+}
+.ab-mood-panel .emotion-name {
+  flex: 1;
+  min-width: 80px;
+}
+.ab-mood-panel .emotion-slider {
+  flex: 1;
+  min-width: 90px;
+}
+.ab-mood-panel .key-label {
+  flex-shrink: 0;
+}
+.ab-mood-panel .emotion-scales {
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ab-mood-panel .emotion-heading {
+  gap: 6px;
+  margin-bottom: 6px;
+  align-items: center;
+}
+.ab-mood-panel .emotion-key {
+  gap: 6px;
+  margin-top: 4px;
+  align-items: center;
+}
+.ab-mood-panel .editor-actions {
+  gap: 8px;
+  margin-top: 4px;
+}
+.ab-mood-panel .emotion-score {
+  margin-bottom: 3px;
+}
+.ab-mood-panel .summary {
+  margin-bottom: 8px;
+}
+.ab-mood-panel .history {
+  margin-top: 8px;
+}
+.ab-mood-panel .key-input {
+  width: 120px;
+}
+.ab-mood-panel .emotion-index {
+  width: 22px;
+  flex-shrink: 0;
+}
+.ab-mood-panel .scale-value {
+  width: 34px;
+  text-align: right;
+}
+.ab-mood-panel .icon-input {
+  width: 56px;
+  text-align: center;
+}
+.ab-mood-panel .scale-label {
+  width: 60px;
+  flex-shrink: 0;
+}
+.ab-mood-panel .meter-label {
+  width: 84px;
+  flex-shrink: 0;
+}
+.ab-mood-panel .emotion-score[data-faint] {
+  opacity: 0.45;
+}
