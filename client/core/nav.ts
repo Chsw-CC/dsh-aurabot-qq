@@ -1,3 +1,4 @@
+import { icon as overviewIcon } from '../../packages/app/client.ts'
 import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
@@ -157,7 +158,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus=null, mods=[], rename, add,
     update();const observer=new ResizeObserver(update);observer.observe(el);return ()=>observer.disconnect()
   },[cur.id,narrow,collapsed,folded,openDrawer,sorting.order,editing])
   const icons={overview:'◉','page:/sandbox':'◌','page:/webqq':'◍',logs:'≡',appearance:'◐',about:'ⓘ','人格与聊天':'☷','插件':'◇','服务':'☁','平台':'▣','控制台':'⌘'}
-  const workbenchIcons = { overview:'M3 3h8v9H3z M14 3h7v5h-7z M3 15h8v6H3z M14 11h7v10h-7z', group:chatIcon, logs:logIcon, database:databaseIcon }
+  const workbenchIcons = { overview:overviewIcon, group:chatIcon, logs:logIcon, database:databaseIcon }
   const grip=h('span',{className:'v2-grip','aria-hidden':true},'⠿')
   const item=(id,scope?)=>{
     const t=byId.get(id) as any;if(!t)return null
