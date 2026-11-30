@@ -1,4 +1,4 @@
-// SSRF 防护的两种强度：严格（默认）/ 宽松。宽松只放行「公网 + 内网混合返回」的域名。
+// SSRF 防护的两种强度：严格 / 宽松（面板默认）。宽松只放行「公网 + 内网混合返回」的域名。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -12,11 +12,12 @@ const PRIVATE_ONLY = ['192.168.1.10']
 const LOOPBACK = ['127.0.0.1']
 const METADATA = ['169.254.169.254']
 
-test('配置：SSRF 模式默认 strict，只接受 strict / loose', () => {
-  assert.equal(normalize({}).security.ssrfMode, 'strict')
+test('配置：SSRF 模式默认 loose，只接受 strict / loose', () => {
+  assert.equal(normalize({}).security.ssrfMode, 'loose')
+  assert.equal(normalize({security:{ssrfMode:'strict'}}).security.ssrfMode, 'strict')
   assert.equal(normalize({ security: { ssrfMode: 'loose' } }).security.ssrfMode, 'loose')
   assert.equal(normalize({ security: { ssrfMode: '随便写' } }).security.ssrfMode, 'strict')
-  assert.equal(normalize({ security: null }).security.ssrfMode, 'strict')
+  assert.equal(normalize({ security: null }).security.ssrfMode, 'loose')
 })
 
 test('严格模式：只要有一个内网地址就拒绝', () => {

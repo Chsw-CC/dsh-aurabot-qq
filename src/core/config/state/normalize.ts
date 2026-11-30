@@ -131,6 +131,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (isObj(c.consoleNetwork) && c.consoleNetwork.host === '0.0.0.0') c.consoleNetwork.host = resolveConsoleHost('0.0.0.0')
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
+  c.security.lanFileDirectory = typeof c.security.lanFileDirectory === 'string' ? c.security.lanFileDirectory.trim() : ''
   c.security.dangerConfirm = bool(c.security.dangerConfirm, true)
   c.security.downloadMaxMB = num(c.security.downloadMaxMB, 50, 1, 2048)
   c.security.ssrfMode = c.security.ssrfMode === 'loose' ? 'loose' : 'strict'

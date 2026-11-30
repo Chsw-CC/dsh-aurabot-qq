@@ -1,3 +1,4 @@
+import { lanFileDirectory } from '../../../../src/core/net/lan-file.ts'
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
 import { consoleAddresses, resolveConsoleHost } from '../../../../src/core/config/console-addresses.ts'
@@ -134,6 +135,9 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     if (body && Object.hasOwn(body, 'memberFilter')) return saveEnvelope({ ok: false, code: 'obsolete_member_filter', message: '请在会话限制的「平台黑名单」中修改不回应名单。' })
     if (body && Object.hasOwn(body, 'inboundAccess') && !validInboundAccess(body.inboundAccess))
       return saveEnvelope({ ok: false, code: 'invalid_inbound_access', message: '请为每条消息过滤规则填写有效的平台、机器人和目标 ID。' })
+    const directory = body?.security?.lanFileDirectory
+    if (directory !== undefined && (typeof directory !== 'string' || (directory.trim() && !lanFileDirectory(directory.trim()))))
+      return saveEnvelope({ ok: false, message: '请填写内网静态文件目录的完整 URL，包含内网 IP、端口（如有）和目录名。' })
     const expected = body?._groupSettingsBase
     if (body) delete body._groupSettingsBase
     if (body?.inboundAccess && expected && Object.hasOwn(expected, 'inboundAccess') && !isDeepStrictEqual(expected.inboundAccess, getConfig().inboundAccess))

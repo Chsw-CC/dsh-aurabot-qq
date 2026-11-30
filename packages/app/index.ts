@@ -73,7 +73,7 @@ import { cleanText } from '../../src/core/support/util/text.ts'
 import { createBridge } from '../../src/core/runtime/bridge.ts'
 import { createDangerGuard, safeOwnedSession } from '../../src/security/danger.ts'
 import { createAuditor } from '../modules/autotelic/index.ts'
-import { setDownloadLimit, setSsrpMode } from '../../src/core/net/index.ts'
+import { setDownloadLimit, setLanFileDirectory, setSsrpMode } from '../../src/core/net/index.ts'
 import { BUILTINS } from '../index.ts'
 import { ensureDevBuild } from './support.ts'
 import { createHttp } from './http.ts'
@@ -130,6 +130,7 @@ export function apply(ctx) {
   // 已注册的策略源实例（name → policy），给 deliver 的 enginePolicy 解析用
   const getConfig = () => cfg
   const personaMemoryRuntime = createPersonaMemoryRuntime({ getConfig, selfIdOf: chatId => { const room = roomOf(chatId); return room ? botRegistry.get(room.botId, room.platform)?.selfId ?? '' : '' } })
+  setLanFileDirectory(() => getConfig().security.lanFileDirectory)
   setDownloadLimit(() => getConfig().security.downloadMaxMB * 1024 ** 2)
   setSsrpMode(() => (getConfig().security && getConfig().security.ssrfMode === 'loose' ? 'loose' : 'strict'))
   const secrets = () => {
