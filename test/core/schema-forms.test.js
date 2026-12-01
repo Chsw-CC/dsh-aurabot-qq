@@ -78,16 +78,23 @@ test('真实文件选择器按字段和实例处理上传、目录、过滤与�
   let run
   registerSchemaFiles(
     {
-      route: (p, f) => {
-        run = f
+      route: (_path, fn) => {
+        run = fn
       },
       query: (req) => req.query,
-      readRaw: async (req) => req.body,
     },
     { status: () => [{ id, settings: fields, instances: [{ id: 'second' }] }] },
+    () => ({ files: { maxMB: 1 } }),
   )
   const request = (method, extras = {}, body = Buffer.from('audio')) =>
-    run({ method, body, query: { id, field: '["audio"]', instance: 'second', ...extras } })
+    run({
+      method,
+      query: { id, field: '["audio"]', instance: 'second', ...extras },
+      async *[Symbol.asyncIterator]() {
+        yield body
+      },
+    })
+  await assert.rejects(request('POST', { action: 'upload', name: 'oversize.wav' }, Buffer.alloc(1048577)), /上限/)
   await request('POST', { action: 'mkdir', name: 'samples' })
   const upload = () => request('POST', { dir: 'samples', action: 'upload', name: 'hello.wav' })
   const [a, b] = await Promise.all([upload(), upload()])
@@ -101,4 +108,27 @@ test('真实文件选择器按字段和实例处理上传、目录、过滤与�
   await assert.rejects(request('POST', { action: 'upload', name: 'x.exe' }))
   await assert.rejects(request('POST', { action: 'upload', name: 'x.wav', field: '["read"]' }))
   await assert.rejects(request('GET', { dir: '..' }))
+})
+
+test('删除字典键、重命名与切换分支后不会继承旧键', async () => {
+  const { mergePluginSettings, instanceSettings, restorePluginSettings } = await import(
+    '../../src/core/config/plugin-settings.ts'
+  )
+  const fields = Schema.object({
+    nested: Schema.object({ names: Schema.dict(String) }),
+    mode: Schema.union([Schema.object({ first: String }), Schema.object({ second: String })]),
+  }).toSettings()
+  const old = { nested: { names: { old: '旧' } }, mode: { first: '第一种' } }
+  const edit = { nested: { names: { current: '新' } }, mode: { second: '第二种' } }
+  assert.deepEqual(mergePluginSettings(old, edit, fields), edit)
+  assert.deepEqual(instanceSettings({ ...old, instances: [{ id: 'two', config: edit }] }, fields, 'two'), edit)
+  const incoming = { demo: edit }
+  const merged = {
+    demo: {
+      nested: { names: { ...old.nested.names, ...edit.nested.names } },
+      mode: { ...old.mode, ...edit.mode },
+    },
+  }
+  restorePluginSettings(merged, { demo: old }, incoming, new Map([['demo', fields]]))
+  assert.deepEqual(merged.demo, edit)
 })

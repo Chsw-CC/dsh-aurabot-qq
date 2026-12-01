@@ -64,7 +64,10 @@ export function SchemaPath({ field, value, onChange }) {
   }
   return (
     <div className="ab-schema-path">
-      <Btn onClick={() => setOpen(!open)}>{value || '选择文件或目录'}</Btn>
+      <Btn onClick={() => setOpen(!open)}>
+        {value ||
+          (filters.includes('directory') ? (filters.length === 1 ? '选择目录' : '选择文件或目录') : '选择文件')}
+      </Btn>
       {open && (
         <>
           <small>{'data/files/' + dir}</small>
