@@ -1,4 +1,7 @@
 import type { AdapterHandle, AdapterInfo, AdapterRuntime, AdapterSpec, InboundMessage } from '../../../types/adapter/adapter.ts'
+import { loginSnapshot } from '../instance/protocol.ts'
+import type { Login } from '../../../types/adapter/protocol.ts'
+import type { AdapterBot } from '../../../types/adapter/protocol.ts'
 import type { BotLike } from '../../../types/adapter/bot.ts'
 import { redact } from '../../support/log/redact.ts'
 import { startAdapter } from './contract.ts'
@@ -9,11 +12,12 @@ export interface AdapterRegistryDeps {
   bots: BotRegistry
   log: (message: string) => void
   /** 适配器投递入站消息：宿主建 Session 跑管线。 */
+  onLogin?: (type: LoginEvent, bot:BotLike, login:Login) => void
   onMessage?: (bot: BotLike, message: InboundMessage) => void
   /** 适配器的非消息事件（加群、撤回……）。 */
   onEvent?: (platform: string, event: string, payload: unknown, bot: BotLike) => void
   /** 宿主统一包装 bot 的发送方法。 */
-  wrapBot?: (bot: BotLike, spec: AdapterSpec, instanceId?: string) => BotLike
+  wrapBot?: (bot: AdapterBot, spec: AdapterSpec, instanceId?: string) => BotLike
   /** 文字转语音，给 `<voice>要念的话</voice>` 用。 */
   speak?: (text: string) => Promise<string>
 }
@@ -29,7 +33,10 @@ interface ConnectionInfo {
   reason?: string
 }
 
+type LoginEvent = 'login-added' | 'login-updated' | 'login-removed'
+
 interface Entry {
+  announce: (removed?: boolean) => void
   profile?: { nickname?: string; avatar?: string }
   reason?: string
   instance?: string
@@ -72,6 +79,22 @@ export class AdapterRegistry {
       }
       if (this.entries.get(botKey(platform, entry.bot.id)) === entry) action(entry.bot)
     }
+    let lastLogin: Login | undefined
+    let upstreamRemoved = false
+    const announce = (removed = false) => {
+      if (!entry) return
+      const login = loginSnapshot(entry.bot, entry.profile)
+      if (removed) {
+        if (!lastLogin) return
+        const previous = lastLogin
+        lastLogin = undefined
+        this.deps.onLogin?.('login-removed', entry.bot, {...previous,status:0})
+      } else if (!upstreamRemoved && JSON.stringify(login) !== JSON.stringify(lastLogin)) {
+        const event = lastLogin ? 'login-updated' : 'login-added'
+        lastLogin = login
+        this.deps.onLogin?.(event, entry.bot, structuredClone(login))
+      }
+    }
     const runtime: AdapterRuntime = {
       signal,
       platform,
@@ -79,7 +102,16 @@ export class AdapterRegistry {
       speak: this.deps.speak,
       supports: capability => entry?.bot.supports(capability) ?? false,
       emitMessage: message => deliver(bot => this.deps.onMessage?.(bot, message)),
-      emitEvent: (event, payload) => deliver(bot => this.deps.onEvent?.(platform, event, payload, bot)),
+      emitEvent: (event, payload) => deliver(bot => {
+        if (event === 'login-added' || event === 'login-updated' || event === 'login-removed') {
+          upstreamRemoved = event === 'login-removed'
+          const user = (payload as {login?:Login})?.login?.user
+          if (entry && user?.id === bot.selfId) entry.profile = {nickname:user.nick || user.name,avatar:user.avatar}
+          announce(upstreamRemoved)
+          return
+        }
+        this.deps.onEvent?.(platform, event, payload, bot)
+      }),
     }
     const attempt = Symbol()
     if (instance) {
@@ -92,8 +124,9 @@ export class AdapterRegistry {
       const revision = ++profileRevision
       if (!current || current.bot.status !== 'online') return
       void Promise.resolve().then(() => current.bot.getSelf()).then(user => {
-        if (closed || revision !== profileRevision || signal.aborted || !user) return
+        if (closed || revision !== profileRevision || signal.aborted || !user || upstreamRemoved || this.entries.get(botKey(platform,current.bot.id)) !== current) return
         current.profile = { nickname: user.nick || user.name, avatar: user.avatar }
+        announce()
         this.changed()
       }).catch(() => {})
     }
@@ -103,6 +136,7 @@ export class AdapterRegistry {
       active: () => !signal.aborted,
       statusChanged: reason => {
         if (!entry) return
+        announce()
         refreshProfile()
         entry.reason = reason ? redact(reason).slice(0, 400) : undefined
         this.changed()
@@ -131,14 +165,17 @@ export class AdapterRegistry {
         if (closed) return
         closed = true
         if (this.entries.get(key) === entry) {
+          announce(true)
           this.entries.delete(key)
           this.changed()
         }
         await connection.dispose()
       },
     }
-    entry = { platform, bot, instance, handle, name: spec.name || platform, startedAt: Date.now() }
+    previous?.announce(true)
+    entry = { announce, platform, bot, instance, handle, name: spec.name || platform, startedAt: Date.now() }
     this.entries.set(key, entry)
+    announce()
     refreshProfile()
     this.changed()
     try {

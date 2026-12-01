@@ -55,7 +55,7 @@ export function createTransport({
   })
   pipeline.onLlm(respond)
 
-  const allowed = (bot: BotLike): boolean => !closed &&
+  const allowed = (bot: Pick<BotLike, 'platform' | 'id'>): boolean => !closed &&
     (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === 'sandbox')
 
   function hasOwner(bot: BotLike) {
@@ -114,6 +114,7 @@ export function createTransport({
       if (!session.content.trim() && !session.elements.length) return
       session.reparsed = reparsed
       const result = await personaScope.run(boundPersona(getConfig(), session.target, session.userId), async () => {
+        if (hasListeners('message-created')) await emitAsync('message-created', session)
         if (hasListeners('message')) await emitAsync('message', session)
         if (!allowed(bot)) return
         const cfg = getConfig()
@@ -133,6 +134,10 @@ export function createTransport({
     bots: botRegistry,
     log: (message) => log.info(message),
     speak,
+    onLogin(type, bot, login) {
+      const event = {type, timestamp:Date.now(), login}
+      emit(type,{bot,botId:bot.id,platform:bot.platform,selfId:bot.selfId,login,event,timestamp:event.timestamp})
+    },
     onMessage: (bot,message) => dispatchInbound(bot,message,true),
     onEvent(platform, event, payload, bot) {
       try {
@@ -151,6 +156,11 @@ export function createTransport({
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
         if (event === 'message-deleted') void quotes.recall(bot, detail as MessageDeletion).catch(error => log.warn('记录撤回失败', String(error)))
         if (beforeEvent(event, detail, bot) === false) return
+        if (event === 'chat-notice' && (payload as any)?.action === 'poke') {
+          const poke = payload as {type:string;userId:string;channelId:string;targetId:string}
+          const resource = platformNotice('poke',{...poke,user:{id:poke.userId},channel:{id:poke.channelId,type:poke.type === 'private' ? 1 : 0}},bot)
+          emit('poke',resource)
+        }
         if (notice) emit(event, notice)
         emit('adapter/' + event, { platform, botId: bot.id, payload: detail })
       } catch (error) {
@@ -161,6 +171,7 @@ export function createTransport({
       wrapAdapterBot(bot, {
         instanceId: instanceId && oneBotAccountId(instanceId, getConfig().modules[oneBotModule]?.legacyOneBotInstances),
         events: sendEvents,
+        error: message => log.error(message),
         allowed: () => allowed(bot),
         log: (message) => log.info(message),
         speak,

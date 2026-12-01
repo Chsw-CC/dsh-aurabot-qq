@@ -234,11 +234,31 @@ export class OneBotBot extends Bot {
     await this.callApi('delete_msg', { message_id: String(messageId) })
   }
 
-  async updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message> {
-    void channelId
-    void messageId
-    void content
-    throw new Error('OneBot v11 没有编辑消息的 action')
+  async getGuildMember(guildId: string, userId: string): Promise<GuildMember> {
+    const row = await this.callApi('get_group_member_info', {group_id:guildId,user_id:userId,no_cache:true})
+    return {user:{id:String(row.user_id),name:row.nickname}, nick:row.card || undefined,
+      roles:row.role ? [row.role] : [], joinedAt:row.join_time ? Number(row.join_time)*1000 : undefined, raw:row}
+  }
+
+  async handleFriendRequest(flag:string, approve:boolean) {
+    await this.callApi('set_friend_add_request',{flag,approve})
+  }
+
+  async handleGuildMemberRequest(flag:string, approve:boolean, reason='') {
+    await this.callApi('set_group_add_request',{flag,sub_type:'add',approve,reason})
+  }
+
+  async handleGuildRequest(flag:string, approve:boolean, reason='') {
+    await this.callApi('set_group_add_request',{flag,sub_type:'invite',approve,reason})
+  }
+
+  async kickGuildMember(guildId:string,userId:string,permanent=false) {
+    await this.callApi('set_group_kick',{group_id:guildId,user_id:userId,reject_add_request:permanent})
+  }
+
+  async muteGuildMember(guildId:string,userId:string,duration:number) {
+    if (!Number.isFinite(duration) || duration < 0) throw Error('禁言时长应为非负毫秒数')
+    await this.callApi('set_group_ban',{group_id:guildId,user_id:userId,duration:Math.ceil(duration/1000)})
   }
 
   _request<T = any>(action: string, params: Record<string, unknown> = {}, options?: { timeoutMs?: number }): Promise<T> {

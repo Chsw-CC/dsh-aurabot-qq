@@ -1,17 +1,21 @@
 import type { BotLike, Capability, SendOptions } from '../../../types/adapter/bot.ts'
 import type { createSendEvents } from '../send-events.ts'
-import { degrade, isElement, normalize } from '../../message/element/element.ts'
+import { isElement, normalize } from '../../message/element/element.ts'
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../message/element/voice-element.ts'
+
+import type { AdapterBot, ConnectedBot } from '../../../types/adapter/protocol.ts'
+import { protocolMethods } from './protocol.ts'
 
 export interface WrapAdapterBotOptions {
   instanceId?: string
   allowed: () => boolean
   log: (message: string) => void
+  error?: (message:string)=>void
   events?: ReturnType<typeof createSendEvents>
   speak?: VoiceResolver
 }
 
-export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): BotLike {
+export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions): ConnectedBot {
   const supports = (capability: Capability) => bot.supports(capability)
 
   const prepare = async (content: unknown): Promise<unknown> => {
@@ -19,7 +23,7 @@ export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): Bo
     if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
     const elements = normalize(content)
     const resolved = options.speak && needsVoiceResolve(elements) ? await resolveVoice(elements, options.speak) : elements
-    return degrade(resolved, supports)
+    return resolved
   }
 
   const send = async (
@@ -47,12 +51,6 @@ export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): Bo
   const overrides = {
     ...(options.instanceId && { id: options.instanceId }),
     supports,
-    async deleteMessage(channelId: string, ids: string | readonly string[]) {
-      for (const id of Array.isArray(ids) ? ids : [ids]) {
-        if (!options.allowed()) throw Error('机器人已断开')
-        await bot.deleteMessage(channelId, id)
-      }
-    },
     sendMessage: (channelId: string, content: unknown, sendOptions?: SendOptions) =>
       send('sendMessage', channelId, content, sendOptions),
     sendPrivateMessage: (userId: string, content: unknown, sendOptions?: SendOptions) =>
@@ -61,15 +59,17 @@ export function wrapAdapterBot(bot: BotLike, options: WrapAdapterBotOptions): Bo
 
   // 资源 API（getUser / getChannel / getMessage……）不逐个转发：
   // 代理把一切未覆盖的成员绑回原实例，适配器以后新增接口不会在这里漏掉。
+  const protocol = protocolMethods(bot, () => wrapped, options.allowed, options.error ?? options.log, prepare)
   const wrapped = new Proxy(bot, {
     get(target, prop) {
-      if (prop in overrides) return (overrides as Record<string | symbol, unknown>)[prop]
+      if (typeof prop === 'string' && protocol.has(prop)) return protocol.get(prop)
+      if (Object.hasOwn(overrides,prop)) return (overrides as Record<string | symbol, unknown>)[prop]
       const value = Reflect.get(target, prop, target)
       return typeof value === 'function' ? value.bind(target) : value
     },
     set(target, prop, value) {
       return Reflect.set(target, prop, value, target)
     },
-  }) as BotLike
+  }) as ConnectedBot
   return wrapped
 }

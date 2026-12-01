@@ -131,12 +131,16 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
         const receipt = await account.sendPrivateMessage(target.id, h.text(content), { proactive: true, proactiveCause: 'purpose' })
         if (!acknowledged(receipt)) return false
         sent = true
-        if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
-          const after = source.read(target, self, card.id)
-          const last = after.messages.at(-1)
-          if (before.revision === after.revision || last?.role !== 'assistant' || last.text !== content) {
-            await source.record(target, self, card.id, { role: 'assistant', speaker: card.name, text: content, at: Date.now() })
+        try {
+          if (active() && ctx.get<RoomTimeline>('room-timeline') === source && source.enabled()) {
+            const after = source.read(target, self, card.id)
+            const last = after.messages.at(-1)
+            if (before.revision === after.revision || last?.role !== 'assistant' || last.text !== content) {
+              await source.record(target, self, card.id, { role: 'assistant', speaker: card.name, text: content, at: Date.now() })
+            }
           }
+        } catch (error) {
+          ctx.logger.warn('主动私聊已送达，补记聊天记录失败', error)
         }
       }
       return sent

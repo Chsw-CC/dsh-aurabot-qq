@@ -45,12 +45,53 @@ const CHANNEL_DIRECT = 1
 
 const CAPABILITIES: Capability[] = ['text', 'at', 'image', 'voice', 'video', 'file', 'forward', 'quote']
 
+const routes: Record<string,string> = {
+  getFriendPage:'friend.list',
+  getGuildPage:'guild.list',
+  getChannelPage:'channel.list',
+  getFriendList:'friend.list',
+  getChannelList:'channel.list',
+  getGuildList:'guild.list',
+  getUserList:'guild.member.list',
+  getGuildMemberList:'guild.member.list',
+  getGuildMember:'guild.member.get',
+  getUser:'user.get',
+  getGuild:'guild.get',
+  getChannel:'channel.get',
+  getMessage:'message.get',
+  getMessageList:'message.list',
+  getMessagePage:'message.list',
+  editMessage:'message.update',
+  updateMessage:'message.update',
+  deleteMessage:'message.delete',
+  createDirectChannel:'user.channel.create',
+  createReaction:'reaction.create',
+  deleteReaction:'reaction.delete',
+  getReactionList:'reaction.list',
+  getGuildRoleList:'guild.role.list',
+  createGuildRole:'guild.role.create',
+  createChannel:'channel.create',
+  updateChannel:'channel.update',
+  handleFriendRequest:'friend.approve',
+  handleGuildRequest:'guild.approve',
+  handleGuildMemberRequest:'guild.member.approve',
+  kickGuildMember:'guild.member.kick',
+  muteGuildMember:'guild.member.mute',
+  deleteChannel:'channel.delete',
+  updateGuildRole:'guild.role.update',
+  deleteGuildRole:'guild.role.delete',
+  setGuildMemberRole:'guild.member.role.set',
+  unsetGuildMemberRole:'guild.member.role.unset',
+  clearReaction:'reaction.clear',
+}
+
 class SatoriBot extends Bot {
   readonly platform: string
   private readonly client: SatoriClient
   private readonly log: (message: string) => void
   private readonly directChannels = new Map<string, string>()
   private loginRevision = 0
+  private features?: Set<string>
   private self = ''
   private state: BotStatus = 'registered'
   private reason = ''
@@ -82,6 +123,7 @@ class SatoriBot extends Bot {
   }
 
   setLogin(login: SatoriLogin | undefined): void {
+    this.features = login?.features && new Set(login.features)
     const next = String(login?.user?.id ?? '')
     if (this.self !== next) {
       this.loginRevision++
@@ -153,42 +195,34 @@ class SatoriBot extends Bot {
     return mapUser(await this.api('user.get', { user_id: String(userId) }), userId)
   }
 
-  async getFriendList(): Promise<User[]> {
-    return rowsOf(await this.api('friend.list', {})).map((item) => mapUser(item))
+  supportsApi(method: string): boolean {
+    const route = routes[method]
+    return !route || !this.features || this.features.has(route)
   }
 
-  async getGuild(guildId: string): Promise<Guild> {
-    const raw = await this.api('guild.get', { guild_id: String(guildId) })
-    return { id: String(raw?.id ?? guildId), name: String(raw?.name ?? ''), avatar: raw?.avatar, raw }
+  private async page<T>(route:string, params:Record<string,unknown>, map:(value:any)=>T) {
+    const raw = await this.api(route,params)
+    return {data:rowsOf(raw).map(map),next:typeof raw?.next === 'string' ? raw.next : undefined}
   }
 
-  async getGuildList(): Promise<Guild[]> {
-    return rowsOf(await this.api('guild.list', {})).map((item) => ({
-      id: String(item?.id ?? ''),
-      name: String(item?.name ?? ''),
-      avatar: item?.avatar,
-      raw: item,
-    }))
+  getFriendPage(next?:string) { return this.page('friend.list',{next},row=>mapUser(row)) }
+  async getFriendList() { return (await this.getFriendPage()).data }
+  async getGuild(id:string) { return mapGuild(await this.api('guild.get',{guild_id:id})) }
+  getGuildPage(next?:string) { return this.page('guild.list',{next},mapGuild) }
+  async getGuildList() { return (await this.getGuildPage()).data }
+  async getGuildMember(guildId:string,userId:string) {
+    return mapMember(await this.api('guild.member.get',{guild_id:guildId,user_id:userId}))
   }
-
-  async getUserList(guildId: string): Promise<GuildMember[]> {
-    return rowsOf(await this.api('guild.member.list', { guild_id: String(guildId) })).map((item) => ({
-      user: mapUser(item?.user ?? item),
-      nick: item?.nick,
-      roles: Array.isArray(item?.roles) ? item.roles.map(String) : [],
-      joinedAt: item?.joined_at ?? undefined,
-      raw: item,
-    }))
+  getGuildMemberList(guildId:string,next?:string) {
+    return this.page('guild.member.list',{guild_id:guildId,next},mapMember)
   }
-
-  async getChannel(channelId: string): Promise<Channel> {
-    return mapChannel(await this.api('channel.get', { channel_id: String(channelId) }), channelId)
+  async getUserList(guildId:string) { return (await this.getGuildMemberList(guildId)).data }
+  async getChannel(id:string) { return mapChannel(await this.api('channel.get',{channel_id:id}),id) }
+  getChannelPage(guildId:string,next?:string) {
+    return this.page('channel.list',{guild_id:guildId,next},row=>mapChannel(row))
   }
-
-  async getChannelList(guildId: string): Promise<Channel[]> {
-    return rowsOf(await this.api('channel.list', { guild_id: String(guildId) })).map((item) => mapChannel(item))
-  }
-
+  async getChannelList(guildId:string) { return (await this.getChannelPage(guildId)).data }
+  async createDirectChannel(userId:string):Promise<Channel> { return {id:await this.directChannel(userId),type:'direct'} }
   async getMessage(channelId: string, messageId: string): Promise<Message> {
     const raw = await this.api('message.get', { channel_id: String(channelId), message_id: String(messageId) })
     return mapMessage(raw, channelId)
@@ -233,6 +267,56 @@ class SatoriBot extends Bot {
 
   async deleteReaction(channelId: string, messageId: string, emoji: string): Promise<void> {
     await this.api('reaction.delete', { channel_id: String(channelId), message_id: String(messageId), emoji })
+  }
+
+  async handleFriendRequest(messageId:string,approve:boolean,comment?:string) {
+    await this.api('friend.approve',{message_id:messageId,approve,comment})
+  }
+  async handleGuildRequest(messageId:string,approve:boolean,comment?:string) {
+    await this.api('guild.approve',{message_id:messageId,approve,comment})
+  }
+  async handleGuildMemberRequest(messageId:string,approve:boolean,comment?:string) {
+    await this.api('guild.member.approve',{message_id:messageId,approve,comment})
+  }
+  async kickGuildMember(guildId:string,userId:string,permanent?:boolean) {
+    await this.api('guild.member.kick',{guild_id:guildId,user_id:userId,permanent})
+  }
+  async muteGuildMember(guildId:string,userId:string,duration:number,reason?:string) {
+    await this.api('guild.member.mute',{guild_id:guildId,user_id:userId,duration,reason})
+  }
+  async deleteChannel(channelId:string) {
+    await this.api('channel.delete',{channel_id:channelId})
+  }
+  async updateGuildRole(guildId:string,roleId:string,data:{name?:string}) {
+    await this.api('guild.role.update',{guild_id:guildId,role_id:roleId,role:data})
+  }
+  async deleteGuildRole(guildId:string,roleId:string) {
+    await this.api('guild.role.delete',{guild_id:guildId,role_id:roleId})
+  }
+  async setGuildMemberRole(guildId:string,userId:string,roleId:string) {
+    await this.api('guild.member.role.set',{guild_id:guildId,user_id:userId,role_id:roleId})
+  }
+  async unsetGuildMemberRole(guildId:string,userId:string,roleId:string) {
+    await this.api('guild.member.role.unset',{guild_id:guildId,user_id:userId,role_id:roleId})
+  }
+  async clearReaction(channelId:string,messageId:string,emoji?:string) {
+    await this.api('reaction.clear',{channel_id:channelId,message_id:messageId,emoji})
+  }
+  getReactionList(channelId:string,messageId:string,emoji:string,next?:string) {
+    return this.page('reaction.list',{channel_id:channelId,message_id:messageId,emoji,next},row=>mapUser(row))
+  }
+  getGuildRoleList(guildId:string,next?:string) {
+    return this.page('guild.role.list',{guild_id:guildId,next},row=>({id:String(row.id),name:row.name}))
+  }
+  async createGuildRole(guildId:string,data:{name?:string}) {
+    const row = await this.api('guild.role.create',{guild_id:guildId,role:data})
+    return {id:String(row.id),name:row.name}
+  }
+  async createChannel(guildId:string,data:Partial<Channel>) {
+    return mapChannel(await this.api('channel.create',{guild_id:guildId,data:channelData(data)}))
+  }
+  async updateChannel(id:string,data:Partial<Channel>) {
+    await this.api('channel.update',{channel_id:id,data:channelData(data)})
   }
 
   private async api(method: string, params: Record<string, unknown>): Promise<any> {
@@ -332,7 +416,9 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
             if (event.type === 'login-updated' && event.login?.status == null) return
             if (event.type === 'login-removed' || event.login?.status !== 1) bot.markOffline('服务端报告该账号离线')
             else bot.markOnline()
+            runtime.emitEvent?.(event.type,event)
             runtime.statusChanged?.(bot.lastError || undefined)
+            return
           }
           if (!bound) return
           if (bot.status !== 'online' && event.type === 'message-created' && eventPlatform === selected.platform && String(eventAccount) === selected.user.id) {
@@ -392,6 +478,17 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
 const disconnectOf = new WeakMap<BotLike, () => void>()
 
 const CHANNEL_TYPES: Record<number, ChannelType> = { 0: 'text', 1: 'direct', 2: 'category', 3: 'voice' }
+
+function channelData(channel:Partial<Channel>) {
+  const types = {text:0,direct:1,category:2,voice:3}
+  return {name:channel.name,type:channel.type && types[channel.type],parent_id:channel.parentId}
+}
+function mapGuild(row:any): Guild {
+  return {id:String(row?.id ?? ''),name:row?.name,avatar:row?.avatar,raw:row}
+}
+function mapMember(row:any): GuildMember {
+  return {user:mapUser(row?.user ?? row),nick:row?.nick,roles:row?.roles?.map(String),joinedAt:row?.joined_at,raw:row}
+}
 
 function rowsOf(value: any): any[] {
   if (Array.isArray(value)) return value

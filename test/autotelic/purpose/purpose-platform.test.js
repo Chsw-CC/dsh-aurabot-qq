@@ -133,12 +133,26 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     assert.deepEqual(purpose.state(alice).reminders, [])
     const callsBeforeAlarm = prompts.length
     Date.now = () => dueAt + 1
-    assert.equal(await purpose.select(bob).tick(), true)
+    const record = timeline.record
+    timeline.record = () => { throw new Error('模拟平台确认后聊天记录写入失败') }
+    try {
+      assert.equal(await purpose.select(bob).tick(), true)
+    } finally { timeline.record = record }
     assert.deepEqual(purpose.state(bob).reminders, [])
     const deliveries = sent.splice(beforeDelivery)
     assert.equal(prompts.length, callsBeforeAlarm)
     assert.deepEqual(deliveries.map(row => row.text), ['提醒你：下午 3 点面试，还有 10 分钟'])
     for (const item of deliveries) assert.deepEqual(item.target, bob)
+
+    Date.now = () => evening.getTime()
+    const second = engine.addReminder(at.replace('12:00','14:50'), '资格复试', 'fixed', '第一次参加资格复试')
+    assert.equal(second.ok, true)
+    answer = '<message>明天复试加油，今晚早点休息。</message>'
+    assert.equal((await purpose.fire('手动', bob)).outcome, 'sent')
+    assert.match(prompts.at(-1).text, /第一次参加资格复试/)
+    assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '明天复试加油，今晚早点休息。' }])
+    assert.equal(purpose.state(bob).reminders[0].id, second.id)
+    assert.equal(purpose.closeReminder(second.id, bob).ok, true)
   } finally { Date.now = actualNow }
 
   const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })

@@ -1,5 +1,5 @@
 import type { Element, Capability, Target } from './platform.js'
-import type { Bot } from './bot.js'
+import type { Bot, AdapterBot } from './bot.js'
 
 export interface InboundMessage {
   channelName?: string
@@ -32,8 +32,8 @@ export interface AdapterSpec {
   platform: string
   resolvePlatform?(config: unknown): string | undefined
   capabilities?: Capability[]
-  connect(config: any, runtime: AdapterRuntime): Promise<Bot>
-  disconnect?(bot: Bot, config: any): Promise<void>
+  connect(config: any, runtime: AdapterRuntime): Promise<AdapterBot>
+  disconnect?(bot: AdapterBot, config: any): Promise<void>
 }
 
 export declare class UnsupportedApiError extends Error {

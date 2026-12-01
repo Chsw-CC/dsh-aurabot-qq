@@ -162,8 +162,9 @@ export interface BotEvents {
  * ctx.bots.list()
  * ```
  */
-export type BotsAccessor = BotLike[] & {
-  (id: string, platform?: string): BotLike | undefined
-  get(id: string, platform?: string): BotLike | undefined
-  list(): BotLike[]
+type PluginBot = import('./protocol.ts').ConnectedBot
+export type BotsAccessor = PluginBot[] & {
+  (id: string, platform?: string): PluginBot | undefined
+  get(id: string, platform?: string): PluginBot | undefined
+  list(): PluginBot[]
 }

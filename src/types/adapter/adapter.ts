@@ -6,6 +6,7 @@
  */
 
 import type { BotLike, Capability } from './bot.ts'
+import type { AdapterBot } from './protocol.ts'
 import type { Element } from '../core/element.ts'
 import type { TargetType } from '../core/target.ts'
 
@@ -82,9 +83,9 @@ export interface AdapterSpec {
    * 连接并返回**已经上线**的 bot。失败就抛错，宿主不会把它注册进 bots。
    * 顺序固定：连接成功 → 进注册表 → 发 online；连接失败什么都不留下。
    */
-  connect(config: any, runtime: AdapterRuntime): Promise<BotLike>
+  connect(config: any, runtime: AdapterRuntime): Promise<AdapterBot>
   /** 断开连接。没实现时只从注册表摘掉。 */
-  disconnect?(bot: BotLike, config: any): Promise<void>
+  disconnect?(bot: AdapterBot, config: any): Promise<void>
 }
 
 export interface AdapterHandle {

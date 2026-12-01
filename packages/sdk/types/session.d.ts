@@ -1,5 +1,5 @@
 import type { Element, SendOptions, Target, MessageQuote } from './platform.js'
-import type { Bot } from './bot.js'
+import type { ConnectedBot as Bot } from './bot.js'
 
 export interface Session {
   readonly authority: number

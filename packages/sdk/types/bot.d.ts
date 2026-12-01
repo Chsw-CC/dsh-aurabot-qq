@@ -1,3 +1,5 @@
+import type { ConnectedBot, ProtocolMethods, NativeApi } from '../../../src/types/adapter/protocol.ts'
+export type { ConnectedBot, ProtocolMethods, NativeApi, AdapterBot, Login, GuildRole, Page } from '../../../src/types/adapter/protocol.ts'
 import type { BotStatus, Capability, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
 
 export interface ModuleSendOptions extends SendOptions {
@@ -43,8 +45,8 @@ export declare abstract class Bot {
 }
 
 /** 三种取法：ctx.bots[0] / ctx.bots('号') / ctx.bots.list()。 */
-export type BotsAccessor = Bot[] & {
-  (id: string, platform?: string): Bot | undefined
-  get(id: string, platform?: string): Bot | undefined
-  list(): Bot[]
+export type BotsAccessor = ConnectedBot[] & {
+  (id: string, platform?: string): ConnectedBot | undefined
+  get(id: string, platform?: string): ConnectedBot | undefined
+  list(): ConnectedBot[]
 }
