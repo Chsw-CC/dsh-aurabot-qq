@@ -112,7 +112,7 @@ export function createOutboundRuntime({ getConfig, logger, hub, use }) {
       const receipt = await transmit()
       if (options?.proactive && acknowledged(receipt)) {
         const said = toText(elements) || elements.map(el => '[' + el.type + ']').join(' ')
-        if (said) hub.noteProactive?.(room, [{ type: 'text', data: { text: said } }], { proactiveCause: options.proactiveCause || 'module:' + id })
+        if (said) await hub.noteProactive?.(room, [{ type: 'text', data: { text: said } }], { proactiveCause: options.proactiveCause || 'module:' + id })
       }
       return receipt
     }

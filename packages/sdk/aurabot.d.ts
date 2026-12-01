@@ -328,7 +328,7 @@ export interface ChatLine {
 export interface RoomTimeline {
   enabled(): boolean
   read(target: Target, selfId: string, persona: string): { room: string; busy: boolean; revision: number; messages: ChatLine[] }
-  record(target: Target, selfId: string, persona: string, line: ChatLine): void
+  record(target: Target, selfId: string, persona: string, line: ChatLine): Promise<boolean>
 }
 
 export interface MemoryWhere {

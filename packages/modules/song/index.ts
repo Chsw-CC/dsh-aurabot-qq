@@ -42,12 +42,12 @@ export function apply(ctx) {
       if (!line) throw Error('模型未生成失败提示')
       await delivery.text(line)
     },
-    onSung(title, chatId, delivery: SongDestination) {
+    async onSung(title, chatId, delivery: SongDestination) {
       const target = delivery.target
       const text = '应邀唱了《' + title + '》'
       const room = delivery.scope || chatId
       nudgeMoodAfterSong(ctx.get('mood'), title, room)
-      ctx.get('memory')?.addEvent?.({ text, tags: ['唱歌'], about: target.type === 'private' ? target.id : '', chatId: room, importance: 0.5 })
+      await ctx.get('memory')?.addEvent?.({ text, tags: ['唱歌'], about: target.type === 'private' ? target.id : '', chatId: room, importance: 0.5 })
       ctx.emit('song/sung', { target, title, chatId })
     },
   })

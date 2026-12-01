@@ -10,12 +10,14 @@ import { bindDatabaseStore } from '../../../../src/core/store/database-binding.t
 import { openEvidenceStore } from '../../../../src/core/store/evidence.ts'
 import { journalSnapshot, messageLogOf } from '../../../../src/core/store/messages.ts'
 
+import { personaNow } from '../../../../src/persona/personas.ts'
+
 let forgetRevision = 0
 
 export function createTimeline({ database, scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
-  const ownerOf = (pid?:string) => chatDir(pid) === dataDir('chatlog') ? '' : pid || getConfig().persona?.current || ''
+  const ownerOf = (pid?:string) => chatDir(pid) === dataDir('chatlog') ? '' : pid ?? personaNow(getConfig())
   function openLog(pid?:string) {
     const db = database()
     if (!db) throw Error('数据库服务未启用')
@@ -104,10 +106,10 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
   const { logChat, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog } =
     chatLog
 
-  async function restoreProactiveFromChatLog() {
+  function restoreProactiveFromChatLog() {
     const cfg = getConfig()
-    for (const day of (await chatLogDays()).slice(-3)) {
-      for (const row of await chatLogOf(day)) {
+    for (const day of chatLogDays().slice(-3)) {
+      for (const row of chatLogOf(day)) {
         const room = roomOf(row.chatId)
         if (closed) return
         if (room?.kind !== 'private' || room.platform !== scope.platform || room.botId !== scope.botId || row.forgottenAt) continue
@@ -163,7 +165,7 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
       }
     }
   }
-  void restoreProactiveFromChatLog().catch(error => log.warn('恢复聊天活动失败：',error.message))
+  restoreProactiveFromChatLog()
   function closeLogs() {
     if (closed) return
     closed = true

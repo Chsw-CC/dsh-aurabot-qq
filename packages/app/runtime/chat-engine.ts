@@ -1,3 +1,4 @@
+import { personaScope } from '../../../src/persona/personas.ts'
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts'
@@ -207,9 +208,10 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
       }))
       return { room, busy: hub.turnRunning(room), revision: hub.chatLogRevision(), messages }
     },
-    record(target, selfId, persona, line) {
+    async record(target, selfId, persona, line) {
       const room = roomKey(target)
-      ofRoom(room)?.logChat(room, line.role === 'assistant' ? 'bot' : line.speaker, line.text, line.role === 'assistant' ? selfId : '', { at: line.at })
+      const write = () => ofRoom(room)?.logChat(room, line.role === 'assistant' ? 'bot' : line.speaker, line.text, line.role === 'assistant' ? selfId : '', { at: line.at })
+      return Boolean(await (persona ? personaScope.run(persona, write) : write()))
     },
   }
   return { router, hubFor, ofRoom, timeline, list: () => all() }

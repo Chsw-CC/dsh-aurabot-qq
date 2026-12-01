@@ -81,8 +81,8 @@ export function createChatLog(deps: ChatLogDeps) {
   }
 
   /** 她在 QQ 之外说的话：记进这个聊天，对方在 QQ 回她时她知道在接哪句。 */
-  function noteSaid(chatId: string, text: string) {
-    logChat(chatId, 'bot', text)
+  async function noteSaid(chatId: string, text: string) {
+    await logChat(chatId, 'bot', text)
     saidElsewhere.set(chatId, [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: String(text).slice(0, 300) }].slice(-5))
   }
 
@@ -91,7 +91,7 @@ export function createChatLog(deps: ChatLogDeps) {
    * 写一条聊天流水 + 记进「别处说过」桥接，主人下次在这个聊天里接话时她才知道自己刚发过什么。
    * 只在该条消息真发出去之后调用；调试模式、补发队列、失败都不记。
    */
-  function noteProactive(chatId: string, message: any, opts: NoteProactiveOptions = {}) {
+  async function noteProactive(chatId: string, message: any, opts: NoteProactiveOptions = {}) {
     const said = (Array.isArray(message) ? message : [])
       .map((s) => {
         const type = s && s.type
@@ -106,7 +106,7 @@ export function createChatLog(deps: ChatLogDeps) {
       .trim()
     if (!said) return
     // 用独立字段 proactive 标记，不占 via —— via 在记忆模块里是「来自哪个平台」的语义
-    logChat(chatId, 'bot', said, '', { proactive: String(opts.proactiveCause || 'proactive') })
+    await logChat(chatId, 'bot', said, '', { proactive: String(opts.proactiveCause || 'proactive') })
     saidElsewhere.set(chatId, [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: said.slice(0, 300) }].slice(-5))
   }
 

@@ -634,7 +634,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       history.unshift({ at: Date.now(), title: job.title || job.query, voice: r.voice, pitch: r.pitch, ...(job.clip ? { clip: job.clip } : {}), ok: true, ...(queued ? { queued: true } : {}), message: queued ? '已制作并交给补发队列；请在目标聊天确认送达' : `用时 ${Math.round((Date.now() - current.startedAt) / 1000)} 秒` })
       log.info(`翻唱${queued ? '等待补发' : '完成'}：「${job.title || job.query}」`)
       if (!queued && !signal.aborted && (!job.destination || job.destination.current())) {
-        try { onSung?.(job.title || job.query, job.chatId, job.destination) }
+        try { await onSung?.(job.title || job.query, job.chatId, job.destination) }
         catch (error) { log.warn('翻唱已送达，记录经历失败：', error.message) }
       }
     } catch (error) {

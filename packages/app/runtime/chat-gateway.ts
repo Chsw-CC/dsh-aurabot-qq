@@ -30,9 +30,9 @@ export function createChatGateway({ ctx, directory, logger, getConfig, engines, 
     try {
       const r = await hub.flushOutbox(
         item => !item.incomingReply || !isSharedRoom(item.chatId) || groupResponseMode(getConfig(), sharedRoomId(item.chatId), { chatId: item.chatId }) === 'chat',
-        (item, result) => {
+        async (item, result) => {
           if (item.proactive) {
-            try { hub.noteProactive(item.chatId, item.message || [], { proactiveCause: item.proactive }) }
+            try { await hub.noteProactive(item.chatId, item.message || [], { proactiveCause: item.proactive }) }
             catch (error) { logger.child('outbox').warn('补发后补记主动发言失败：', error.message) }
           }
           if (!isPrivateRoom(item.chatId) || item.deliveryScope?.selfId !== bot.selfId || result?.queued) return

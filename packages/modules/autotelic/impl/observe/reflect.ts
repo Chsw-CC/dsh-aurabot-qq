@@ -43,10 +43,10 @@ export function reflectionText(task, memo : ReflectionTextOptions = {}) {
 }
 
 /** 反思进长期记忆。memory 没开就静默跳过（她攒本事的路断了，但不炸主流程）。 */
-export function writeReflection(memory, task, memo : WriteReflectionOptions = {}, log) {
+export async function writeReflection(memory, task, memo : WriteReflectionOptions = {}, log) {
   try {
     const text = reflectionText(task, memo)
-    const r = memory?.addEvent?.({ text, tags: ['自驱', '反思'], importance: 0.45 })
+    const r = await memory?.addEvent?.({ text, tags: ['自驱', '反思'], importance: 0.45 })
     return { ok: Boolean(r?.id), text }
   } catch (error) {
     log?.debug?.('自驱：反思没写进记忆：', error?.message)

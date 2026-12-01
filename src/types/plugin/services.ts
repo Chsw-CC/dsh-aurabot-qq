@@ -5,7 +5,7 @@ import type { TurnTool } from '../../core/llm/tool-turn.ts'
 export interface RoomTimeline {
   enabled(): boolean
   read(target: Target, selfId: string, persona: string): { room: string; busy: boolean; revision: number; messages: ConversationLine[] }
-  record(target: Target, selfId: string, persona: string, line: ConversationLine): void
+  record(target: Target, selfId: string, persona: string, line: ConversationLine): Promise<boolean>
 }
 
 export interface MemoryWhere {

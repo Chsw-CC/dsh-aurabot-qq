@@ -134,7 +134,7 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
           const after = source.read(target, self, card.id)
           const last = after.messages.at(-1)
           if (before.revision === after.revision || last?.role !== 'assistant' || last.text !== content) {
-            source.record(target, self, card.id, { role: 'assistant', speaker: card.name, text: content, at: Date.now() })
+            await source.record(target, self, card.id, { role: 'assistant', speaker: card.name, text: content, at: Date.now() })
           }
         }
       }

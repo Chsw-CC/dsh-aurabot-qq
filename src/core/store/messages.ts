@@ -23,7 +23,7 @@ export async function openMessageLog(db: Database, scope:string, legacyDir:strin
   await importLegacyTables(db, join(legacyDir,'messages.db'), 'chat-journal:' + scope, {
     messages: (row,tx) => tx.create('chat_journal',{ scope, day:row.day, at:row.t, payload:JSON.parse(row.payload) }),
     imported_days: (row,tx) => tx.create('chat_journal_day_import',{ scope, day:row.day }),
-  })
+  }, {messages:'id'})
   const legacyDays = existsSync(legacyDir) ? readdirSync(legacyDir).filter(name => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(name)) : []
   for (const name of legacyDays) {
     const day = name.slice(0,10)

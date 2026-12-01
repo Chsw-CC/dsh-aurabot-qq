@@ -154,7 +154,7 @@ export function createOutbound(deps: OutboundDeps) {
       recordDeliveryTypes(chatId, message)
       if (outputScope.getStore()?.chatId === chatId) outputScope.getStore().sent++
       settleOutbound(verdict, 'sent')
-      if (opts.proactive) noteProactive(chatId, message, opts)
+      if (opts.proactive) await noteProactive(chatId, message, opts)
       reportDelivery(chatId, r, deliveryScope, isCurrent)
       return r
     } catch (error) {

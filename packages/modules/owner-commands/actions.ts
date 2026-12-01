@@ -139,7 +139,7 @@ export async function runBuiltin(name: string, arg: string, chat: ChatRef, env: 
     case 'remember': {
       if (!memory) return '记忆模块关着'
       if (!arg) return '要我记住什么呀？请提供内容'
-      const result = memory.add({ text: arg, aboutName: cfg.ownerName || '主人', about: chat.userId, importance: 0.8, source: 'panel', chatId: chat.chatId })
+      const result = await memory.add({ text: arg, aboutName: cfg.ownerName || '主人', about: chat.userId, importance: 0.8, source: 'panel', chatId: chat.chatId })
       if (result.ok) return '记住了'
       env.log?.warn('记忆命令失败：', result.message)
       return '这次记忆保存未确认，请先在记忆面板查看；详细原因请主人查看本机日志。'

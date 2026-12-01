@@ -10,7 +10,7 @@ declare module 'minato' {
 type ImportTable = (row: Record<string, any>, tx: Database, version:number) => Promise<unknown>
 
 /** Read an old SQLite file once, with one consistent source snapshot and one destination transaction. */
-export async function importLegacyTables(db: Database, file: string, id: string, tables: Record<string, ImportTable>) {
+export async function importLegacyTables(db: Database, file: string, id: string, tables: Record<string, ImportTable>, orderBy:Record<string,string> = {}) {
   if (!existsSync(file)) return
   db.extend('aurabot_import', { id: 'string' }, { primary: 'id' })
   await db.prepared()
@@ -25,7 +25,8 @@ export async function importLegacyTables(db: Database, file: string, id: string,
       for (const [name, write] of Object.entries(tables)) {
         if (!source.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name)) continue
         const quoted = '"' + name.replaceAll('"', '""') + '"'
-        for (const row of source.prepare('SELECT * FROM ' + quoted).iterate()) await write(row, tx, version)
+        const order = orderBy[name] ? ' ORDER BY "' + orderBy[name].replaceAll('"','""') + '"' : ''
+        for (const row of source.prepare('SELECT * FROM ' + quoted + order).iterate()) await write(row, tx, version)
       }
       await tx.create('aurabot_import', { id })
     })
