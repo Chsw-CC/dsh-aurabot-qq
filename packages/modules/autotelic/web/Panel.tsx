@@ -414,7 +414,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
       <style>{styles}</style>
       <Card
         title="自驱引擎"
-        desc="v5：观察积累 → 定时回味/心念点火 → 三段决策环 → 行动单执行 → 技能沉淀 → 反馈回路。默认关闭；实验性功能，行为与配置面可能随版本调整。"
+        desc="让机器人在没人发新消息时，也能根据近期经历决定要不要行动。例如记下未解决的事，在合适的时段跟进。由时间窗、间隔和每日上限约束；实验性功能，默认关闭。"
       >
         <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
           {pills}
