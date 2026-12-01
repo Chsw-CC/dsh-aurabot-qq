@@ -30,7 +30,7 @@ test('GBK 文本能读出来', async () => {
 
 test('非文本、超大、二进制内容都不读', async () => {
   assert.equal((await readChatFile({ chat, file: file({ name: 'a.exe' }), download: download('x') })).ok, false)
-  assert.equal((await readChatFile({ chat, file: file({ size: 3 * 1024 * 1024 }), download: download('x') })).ok, false)
+  assert.equal((await readChatFile({ chat, file: file({ size: 3 * 1024 * 1024 }), maxBytes: 2 * 1024 * 1024, download: download('x') })).ok, false)
   assert.equal((await readChatFile({ chat, file: file(), download: async () => Buffer.from([1, 0, 2]) })).ok, false)
 })
 
@@ -73,7 +73,7 @@ test('图片文件只在确认能看图时下载；大小、地址和文件内�
   let reads = 0
   const get = async () => { reads++; return Buffer.from('not a JPEG') }
   for (const over of [{ canPreview: () => false }, { canPreview: () => null },
-    { file: { ...image, size: 2 ** 21 + 1 } }, { file: { ...image, url: 'file:///some/image.jpg' } }]) {
+    { file: { ...image, size: 50 * 1048576 + 1 } }, { file: { ...image, url: 'file:///some/image.jpg' } }]) {
     const r = await readChatFile({ chat, file: image, canPreview: () => true, download: get, ...over })
     assert.equal(r.ok, false)
   }
@@ -92,9 +92,9 @@ test('群内 JPEG 和 PNG 文件生成有尺寸上限的真实预览，只返回
     const buf = await sharp({ create: { width: 1400, height: 800, channels: 3, background: '#5a4b2c' } })[format]().toBuffer()
     const group = { kind: 'group', groupId: '9' }
     const input = file({ name: `群文件.${format}`, size: buf.length, url: '' })
-    const bot = { call: async (action, args) => { assert.equal(action, 'get_group_file_url'); assert.equal(args.group_id, 9); return { url: 'https://cdn.example/image' } } }
+    const bot = { getFileUrl: async () => 'https://cdn.example/image' }
     const base = { chat: group, bot, file: input, canPreview: () => true,
-      download: async (url, opts) => { assert.equal(url, 'https://cdn.example/image'); assert.deepEqual(opts, { maxBytes: 2 ** 21, allowLocal: false }); return buf } }
+      download: async (url, opts) => { assert.equal(url, 'https://cdn.example/image'); assert.deepEqual(opts, { maxBytes: 50 * 1048576, allowLocal: false }); return buf } }
     const dsh = { attachments: { admitPromptContent: async ([item]) => {
       const m = await sharp(Buffer.from(item.data, 'base64')).metadata()
       assert.equal(m.format, 'jpeg'); assert.equal(m.width, 1024); assert.ok(m.height < m.width)
