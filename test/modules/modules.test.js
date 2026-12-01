@@ -49,12 +49,12 @@ export default {
   setup(api) {
     const file = join(api.dataDir(), 'a.txt')
     writeFileSync(file, '模块发的文件')
-    api.route('/file', async () => ({ ok: true, result: await api.sendFile('private:10000001#qq/adapter-qq-onebot-v11', file, 'a.txt') }))
-    api.route('/file-group', async () => ({ ok: true, result: await api.sendFile('group:777#qq/adapter-qq-onebot-v11', file, 'a.txt') }))
+    api.route('/file', async () => ({ ok: true, result: await api.sendFile('private:10000001#qq/adapter-onebot', file, 'a.txt') }))
+    api.route('/file-group', async () => ({ ok: true, result: await api.sendFile('group:777#qq/adapter-onebot', file, 'a.txt') }))
     api.route('/voice', async () => {
       const v = join(api.dataDir(), 'v.ogg')
       writeFileSync(v, 'OggS-test')
-      await api.sendVoiceFile('private:10000001#qq/adapter-qq-onebot-v11', v, '[测试语音]')
+      await api.sendVoiceFile('private:10000001#qq/adapter-onebot', v, '[测试语音]')
       return { ok: true }
     })
   },
@@ -81,12 +81,12 @@ before(async () => {
     enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: ['777'] },
     group: { interjectChance: 0 },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 }, stickers: { autoChance: 0 },
     merge: { waitSec: 0.2, maxSec: 2 },
     bili: { enabled: true },
     // 内置命令表默认关，这组用例要测 /help 与模拟里的 /off，显式打开
-    modules: { bili: { enabled: false }, commands: { enabled: true } },
+    modules: { 'adapter-onebot': { enabled: true }, bili: { enabled: false }, commands: { enabled: true } },
     files: { enabled: true, maxMB: 5, dirs: [dataDir] },
   }))
   writeMod('echo', echoCode('pong'))
@@ -261,7 +261,7 @@ test('联动：开放接口要密钥，只能发给白名单，能调模块', as
   const info = (await fake.call('/open/info', null, h)).json()
   assert.equal(info.ok, true)
   assert.ok(info.modules.some((m) => m.id === 'echo'))
-  assert.equal((await fake.call('/open/send', { target: 'private:123#qq/adapter-qq-onebot-v11', text: 'x' }, h)).json().ok, false)
+  assert.equal((await fake.call('/open/send', { target: 'private:123#qq/adapter-onebot', text: 'x' }, h)).json().ok, false)
   const r = (await fake.call('/open/send', { text: '联动发的' }, h)).json()
   assert.equal(r.ok, true)
   await until(() => sentTo(OWNER).includes('联动发的'))
@@ -303,7 +303,7 @@ test('改她怎么想、怎么说：群聊决定、提示词、拆条、最终�
     api.on('model', (sel, chat) => (chat.kind === 'private' ? { provider: 'fake', model: 'hooked' } : undefined))
     api.on('persona', (t) => t + ' 【模块人格】')
     api.on('rules', (t, kind) => t + ' 【模块规则 ' + kind + '】')
-    api.on('poke', async (ev) => { await api.sendText('private:' + ev.user_id + '#qq/adapter-qq-onebot-v11', '别戳'); return true })
+    api.on('poke', async (ev) => { await api.sendText('private:' + ev.user_id + '#qq/adapter-onebot', '别戳'); return true })
   } }`)
   await until(async () => (await mod('hooks-demo'))?.running === 'user')
   assert.match(fake.variables.get('aurabot_persona')(), /【模块人格】/)
@@ -369,7 +369,7 @@ test('模拟测试：消息、命令、她的回复都走一遍模块，但不�
 
 test('模拟测试不写真实聊天流水：不会凭空产生 10001 人物记忆', async () => {
   const rows = () => {
-    return rowsOf(dataDir).filter((row) => JSON.stringify(row).includes('private:10001#qq/adapter-qq-onebot-v11'))
+    return rowsOf(dataDir).filter((row) => JSON.stringify(row).includes('private:10001#qq/adapter-onebot'))
   }
   assert.deepEqual(rows(), [], '测试开始前不应有 10001 流水')
   await fake.call('/modules/simulate', { as: 'other', kind: 'private', text: 'ping', reply: '在呢' })

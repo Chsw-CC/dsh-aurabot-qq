@@ -12,7 +12,7 @@ import { createRecognizer } from '../../packages/modules/asr/recognize.ts'
 import { buildWav } from '../../src/core/message/media/wav.ts'
 import { hostCtx } from '../helpers/chat-facade.js'
 
-const OWNER = '10001', CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`, GROUP = 'group:555#qq/adapter-qq-onebot-v11'
+const OWNER = '10001', CHAT = `private:${OWNER}#qq/adapter-onebot`, GROUP = 'group:555#qq/adapter-onebot'
 const ownerChat = { chatId: CHAT, kind: 'private', userId: OWNER, groupId: '', nickname: '主人' }
 const groupChat = { chatId: GROUP, kind: 'group', userId: OWNER, groupId: '555', nickname: '主人' }
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r }); return { promise, resolve } }
@@ -94,7 +94,7 @@ test('外部主人输入复用已有会话、原话档案、即时记忆和来�
   assert.equal(s.fake.turns.at(-1).sessionId, groupSid); assert.equal(s.fake.turns.at(-1).preset, 'aurabot-social')
   assert.equal(s.fake.turns.at(-1).source.speaker.chat, 'group')
   assert.equal(s.fake.turns.at(-1).source.speaker.role, 'owner'); assert.equal(Object.keys(s.hub.sessions()).length, 2)
-  await assert.rejects(s.hub.receiveOwnerMessage('private:999#qq/adapter-qq-onebot-v11', { text: '不创建会话' }), { status: 404 })
+  await assert.rejects(s.hub.receiveOwnerMessage('private:999#qq/adapter-onebot', { text: '不创建会话' }), { status: 404 })
   await assert.rejects(s.hub.receiveOwnerMessage('system:other', { text: '不创建系统会话' }), { status: 404 })
   s.cfg.allow.groups = []
   await assert.rejects(s.hub.receiveOwnerMessage(GROUP, { text: '不绕白名单' }), { status: 403 })
