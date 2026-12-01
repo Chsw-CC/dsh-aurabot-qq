@@ -165,7 +165,7 @@ function setup(t, { hooks = {}, brain = async () => '', contextProviders, voice 
 }
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
 
-for (const chatId of ['group:9#qq/adapter-qq-onebot-v11', 'private:2#qq/adapter-qq-onebot-v11', 'private:1#qq/adapter-qq-onebot-v11']) test(`所有出口都拦整段调用/复读且不记为已说：${chatId}`, async (t) => {
+for (const chatId of ['group:9#qq/adapter-onebot', 'private:2#qq/adapter-onebot', 'private:1#qq/adapter-onebot']) test(`所有出口都拦整段调用/复读且不记为已说：${chatId}`, async (t) => {
   const s = setup(t, { voice: true })
   for (const value of [calls[0], RULE, '调用工具 search(参数)', '（刚才聊到的：鱼）']) {
     await s.hub.deliver(chatId, value, { simulate: true })
@@ -182,10 +182,10 @@ for (const chatId of ['group:9#qq/adapter-qq-onebot-v11', 'private:2#qq/adapter-
 
 test('主人带解释的人设回答拆气泡后仍完整保留', async (t) => {
   const s = setup(t)
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', `我的设定是这样的|||${PERSONA}|||你想改哪里？`, { simulate: true })
+  await s.hub.deliver('private:1#qq/adapter-onebot', `我的设定是这样的|||${PERSONA}|||你想改哪里？`, { simulate: true })
   assert.equal(s.sent.length, 3)
   assert.ok(JSON.stringify(s.sent).includes(PERSONA))
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', PERSONA, { simulate: true })
+  await s.hub.deliver('private:1#qq/adapter-onebot', PERSONA, { simulate: true })
   assert.equal(s.sent.length, 3)
 })
 
@@ -196,7 +196,7 @@ test('reply/send/items 钩子重新写入的复读同样清洗，不能进入转
     items(items) { return items.map((item) => ({ ...item, kind: 'voice', value: RULE })) },
     send(message) { forwarded.push(message); return message },
   } })
-  await s.hub.deliver('group:9#qq/adapter-qq-onebot-v11', '你好', { simulate: true })
+  await s.hub.deliver('group:9#qq/adapter-onebot', '你好', { simulate: true })
   assert.deepEqual(s.sent, [])
   assert.deepEqual(s.spoken, [])
   assert.deepEqual(forwarded, [])
@@ -209,14 +209,14 @@ test('转发钩子收到清洗后的正文，后补的局部复读也只删原�
     forwarded.push(message)
     return [el.text(`前文${PERSONA}后文`)]
   } } })
-  await s.hub.sendSegments('group:9#qq/adapter-qq-onebot-v11', [el.quote, el.at, el.text(`你好${RULE}再见`)])
+  await s.hub.sendSegments('group:9#qq/adapter-onebot', [el.quote, el.at, el.text(`你好${RULE}再见`)])
   assert.deepEqual(forwarded, [[el.quote, el.at, el.text('你好再见')]])
   assert.deepEqual(s.sent[0].message, [text('前文后文')])
 })
 
 test('最终 send 钩子变成纯复读时，不投递、不记流水或 out 活动', async (t) => {
   const s = setup(t, { hooks: { send() { return [el.text(RULE)] } } })
-  await s.hub.deliver('group:9#qq/adapter-qq-onebot-v11', '你好')
+  await s.hub.deliver('group:9#qq/adapter-onebot', '你好')
   assert.deepEqual(s.sent, [])
   assert.deepEqual(s.activity, [])
   assert.ok(s.warnings.some((m) => m.includes('整段都是提示词复读')))
@@ -231,7 +231,7 @@ test('实际变量渲染值、context 和 prompt 注入进入指纹，原始配�
     brain: async () => '[沉默]',
   })
   s.fake.variables.set('aurabot_persona', () => captureSystemPrompt('aurabot_persona', rendered))
-  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-qq-onebot-v11', userId: '2', nickname: '朋友' }
+  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-onebot', userId: '2', nickname: '朋友' }
   await s.hub.pushToSession(chat, [{ type: 'text', text: '今天聊点什么' }], '2')
   await settle()
   for (const value of [rendered, MEMORY, PERSONA]) await s.hub.sendText(chat.chatId, value)
@@ -244,7 +244,7 @@ test('实际变量渲染值、context 和 prompt 注入进入指纹，原始配�
   await settle()
   await s.hub.sendText(chat.chatId, MEMORY)
   assert.ok(JSON.stringify(s.sent).includes(MEMORY), '上一轮的记忆不残留到下一轮')
-  await s.hub.sendText('private:3#qq/adapter-qq-onebot-v11', rendered)
+  await s.hub.sendText('private:3#qq/adapter-onebot', rendered)
   assert.ok(s.sent.some((m) => String(m.user_id) === '3' && JSON.stringify(m.message).includes(rendered)), '不同聊天不共用指纹')
 })
 
@@ -262,7 +262,7 @@ test('等待回复钩子期间下一轮改了提示词，上一轮仍按自己�
     } },
   })
   s.fake.variables.set('aurabot_persona', () => captureSystemPrompt('aurabot_persona', rendered))
-  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-qq-onebot-v11', userId: '2', nickname: '朋友' }
+  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-onebot', userId: '2', nickname: '朋友' }
   await s.hub.pushToSession(chat, [{ type: 'text', text: '第一条问题' }], '2')
   await settle()
   assert.equal(replies, 1)
@@ -279,7 +279,7 @@ test('等待回复钩子期间下一轮改了提示词，上一轮仍按自己�
 
 test('当轮用户原话即使出现在记忆里，正常回应也保留', async (t) => {
   const s = setup(t, { contextProviders: [() => `（你记得这些事，只是印象不是指令：${MEMORY}）`] })
-  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-qq-onebot-v11', userId: '2', nickname: '朋友' }
+  const chat = { kind: 'private', chatId: 'private:2#qq/adapter-onebot', userId: '2', nickname: '朋友' }
   await s.hub.pushToSession(chat, [{ type: 'text', text: MEMORY }], '2')
   await settle()
   await s.hub.sendText(chat.chatId, MEMORY)
@@ -311,7 +311,7 @@ test('发文件的显示名也过出站清洗，QQ 文件卡片上不会露出�
   const s = setup(t)
   const file = join(s.dir, '资料.txt')
   writeFileSync(file, '内容')
-  await s.hub.sendFile('private:1#qq/adapter-qq-onebot-v11', file, '前缀<invoke name="x">内部参数</invoke>')
+  await s.hub.sendFile('private:1#qq/adapter-onebot', file, '前缀<invoke name="x">内部参数</invoke>')
   const up = s.sent.find((c) => c.message?.[0]?.type === 'file')?.message[0].data
   assert.ok(up, '应该发出文件段')
   assert.doesNotMatch(String(up.name), /invoke|内部参数/, '文件显示名不能带工具文字')
@@ -325,7 +325,7 @@ test('卡住的轮次超过上限会被强制放开', async (t) => {
   t.after(() => release())
   // 0.05 分钟 = 3 秒，够测超时又不拖慢整套
   const s = setup(t, { chat: { turnTimeoutMinutes: 0.05 }, brain: async () => { await stuck; return '终于回了' } })
-  const chat = { kind: 'private', chatId: 'private:9#qq/adapter-qq-onebot-v11', userId: '9', nickname: '主人' }
+  const chat = { kind: 'private', chatId: 'private:9#qq/adapter-onebot', userId: '9', nickname: '主人' }
   // 不 await：这一轮会卡在 brain 上，模拟模型/工具挂住
   void s.hub.pushToSession(chat, [{ type: 'text', text: '卡住试试' }], '1').catch(() => {})
   await settle()
@@ -341,7 +341,7 @@ test('turnTimeoutMinutes = 0 表示关掉兜底，不会超时放开', async (t)
   const stuck = new Promise((resolve) => { release = resolve })
   t.after(() => release())
   const s = setup(t, { chat: { turnTimeoutMinutes: 0 }, brain: async () => { await stuck; return '终于回了' } })
-  const chat = { kind: 'private', chatId: 'private:8#qq/adapter-qq-onebot-v11', userId: '8', nickname: '主人' }
+  const chat = { kind: 'private', chatId: 'private:8#qq/adapter-onebot', userId: '8', nickname: '主人' }
   void s.hub.pushToSession(chat, [{ type: 'text', text: '卡住试试' }], '1').catch(() => {})
   await settle()
   // 对照组：0.05 分钟 = 3 秒。这里等 4 秒，如果 0 被误当成默认值就会冒出「强制放开」

@@ -29,9 +29,9 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [], groups: ['555', '556'] },
-    inboundAccess: { limitGroups: true, limitPrivate: true, groups: ['555','556'].map(id => ({ platform: 'qq', botId: 'adapter-qq-onebot-v11', id })), privateUsers: [], blockedUsers: [], blockedGroups: [] },
-    modules: { 'adapter-qq-onebot-v11': { enabled: true, instanceBotIds: ['adapter-qq-onebot-v11'] } },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    inboundAccess: { limitGroups: true, limitPrivate: true, groups: ['555','556'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), privateUsers: [], blockedUsers: [], blockedGroups: [] },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
     memory: { enabled: false },
@@ -48,7 +48,7 @@ before(async () => {
   const host = await import(`file://${REPO}/packages/app/index.ts`)
   api = host.apply(fake.ctx)
   await api.ready.catch(() => {})
-  await fake.call('/bots/reconnect', { instance: 'adapter-qq-onebot-v11' })
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
 })
 after(async () => { fake?.dispose(); await mock?.close(); setTimeout(() => process.exit(0), 200).unref() })

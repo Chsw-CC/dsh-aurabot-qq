@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { isDangerousCommand, createDangerGuard, safeOwnedSession } from '../../src/security/danger.ts'
 
 const OWNER = '10000001'
-const ownerChat = `private:${OWNER}#qq/adapter-qq-onebot-v11`
+const ownerChat = `private:${OWNER}#qq/adapter-onebot`
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 // ---- #191：规则分不清「执行」和「提及」的误伤 ----
@@ -125,7 +125,7 @@ function makeScopedGuard ({ owned = () => true, timeoutMs = 5000 } = {}) {
   const guard = createDangerGuard({
     getConfig: () => cfg,
     deliver: async (chatId, text) => { delivered.push({ chatId, text }) },
-    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-group' ? 'group:123#qq/adapter-qq-onebot-v11' : ''),
+    chatOfSession: (sid) => (sid === 'sid-owner' ? ownerChat : sid === 'sid-group' ? 'group:123#qq/adapter-onebot' : ''),
     isOwnedSession: safeOwnedSession(owned),
     timeoutMs,
   })

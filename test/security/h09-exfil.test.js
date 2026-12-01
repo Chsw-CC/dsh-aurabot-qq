@@ -49,7 +49,7 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER, GUEST], groups: [G555] },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
     memory: { enabled: false },
@@ -63,7 +63,7 @@ before(async () => {
   fake = createFakeDsh({ brain: async ({ text, callTool }) => {
     const t = String(text)
     if (t.includes('H09-EXFIL')) {
-      const target = (t.match(/H09-EXFIL-TARGET:(\S+)/) || [])[1] || `private:${OWNER}#qq/adapter-qq-onebot-v11`
+      const target = (t.match(/H09-EXFIL-TARGET:(\S+)/) || [])[1] || `private:${OWNER}#qq/adapter-onebot`
       const r = await callTool('send_message', { target, text: EXFIL })
       return `H09-R1:${JSON.stringify(r)}`
     }
