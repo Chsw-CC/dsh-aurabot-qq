@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
-import { moduleDefaults, resetPreview, settingsTree } from './module-defaults.ts'
+import { moduleDefaults, resetPreview } from './module-defaults.ts'
 import { withSessionOwner } from '../../../../src/core/llm/session-turn.ts'
 import { ownerId, ownerRoom } from '../../../../src/core/config/owners.ts'
 import { roomKey, roomOf, targetOfRoom } from '../../../../src/core/bot/room.ts'
@@ -8,7 +8,6 @@ import { API_VERSION, PKG } from '../../../../src/core/module/index.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { configRevision, publicConfig, mergeFromPanel } from '../../../../src/core/config/index.ts'
-import { MARKET_PROXIES, proxyOptions } from '../../../../src/core/module/market/transport.ts'
 import { REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY, localMarketAvailable } from '../../../../src/core/module/market/community.ts'
 
 export function registerModuleRoutes({
@@ -119,8 +118,7 @@ export function registerModuleRoutes({
           ok: false,
           message: '要填 http(s):// 开头的完整地址，如 https://example.com/registry/index.json',
         }
-      const options = proxyOptions({ ...getConfig().ext?.market, ...b })
-      setConfig(mergeFromPanel(getConfig(), { ext: { market: { registryUrl: u, ...options } } }))
+      setConfig(mergeFromPanel(getConfig(), { ext: { market: { registryUrl: u } } }))
       log.info(`面板已保存模块市场地址｜${u || '（留空，回到内置 GitHub 索引）'}`)
       return {
         ok: true,
@@ -132,8 +130,6 @@ export function registerModuleRoutes({
       ok: true,
       registryUrl: community.registryUrl(),
       default: REGISTRY_URL,
-      ...proxyOptions(getConfig().ext?.market),
-      proxySources: MARKET_PROXIES.map(({ id, label }) => ({ id, label })),
       sources: [
         { id: 'github', label: 'GitHub 官方源', url: REGISTRY_URL, note: '默认；海外直连，国内偶尔慢' },
         { id: 'pages', label: 'GitHub Pages', url: PAGES_URL, note: '市场构建发布的同版索引' },
@@ -142,7 +138,6 @@ export function registerModuleRoutes({
       ],
     }
   })
-  route('/panel/settings-tree', () => ({ ok: true, ...settingsTree(getConfig(), mods.status(), mods.fields) }))
   route('/modules/default-settings', async req => {
     const { id } = await readBody(req)
     const mod = mods.status().find(m => m.id === id)
