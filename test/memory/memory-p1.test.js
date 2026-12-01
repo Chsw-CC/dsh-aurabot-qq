@@ -1,3 +1,4 @@
+import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createHub } from '../helpers/hub.js'
-import { buildIndex, createMemoryStore, memoryLine, parseMemoryCommand, search, shouldForget, tokenize } from '../../packages/modules/memory/engine/index.ts'
+import { buildIndex, createMemoryStore, memoryLine, parseMemoryCommand, search, shouldForget, tokenize } from '../helpers/memory-engine.js'
 
 const OWNER = '10000001'
 const A = '30000001'
@@ -76,10 +77,10 @@ test('解析明确的记住和忘掉，普通问句不触发', () => {
   assert.equal(parseMemoryCommand('记住'), null)
 })
 
-test('私聊即时记住和忘记：只改本人，群聊不触发，旧档案不再注入', (t) => {
-  const s = setup(t)
+test('私聊即时记住和忘记：只改本人，群聊不触发，旧档案不再注入', async (t) => {
+  const s = await setup(t)
   const mem = s.make()
-  mem.handleCommand(privateChat(A), '记住我喜欢乌龙茶')
+  await mem.handleCommand(privateChat(A), '记住我喜欢乌龙茶')
   const item = mem.list('').find((x) => x.source === 'said')
   assert.equal(item.about, A)
   assert.equal(item.speaker, A)
@@ -87,41 +88,43 @@ test('私聊即时记住和忘记：只改本人，群聊不触发，旧档案�
   assert.equal(item.importance, 0.7)
   mem.add({ text: '别人喜欢乌龙茶', about: B, source: 'panel' })
   mem.setProfile(A, '小明喜欢乌龙茶')
-  assert.equal(mem.handleCommand(groupChat('777'), '忘掉乌龙茶'), null)
-  const result = mem.handleCommand(privateChat(A), '忘掉乌龙茶')
+  assert.equal(await mem.handleCommand(groupChat('777'), '忘掉乌龙茶'), null)
+  const result = await mem.handleCommand(privateChat(A), '忘掉乌龙茶')
   assert.equal(result.forgotten, 1)
   assert.ok(mem.list('').find((x) => x.id === item.id).invalidAt)
   assert.ok(!mem.list('').find((x) => x.about === B).invalidAt)
   assert.doesNotMatch(mem.contextFor(privateChat(A)), /乌龙茶/)
   assert.doesNotMatch(mem.recallHint(privateChat(A), '忘掉乌龙茶'), /乌龙茶/)
   s.cfg.memory.instantCommands = false
-  assert.equal(mem.handleCommand(privateChat(A), '记住新的事情'), null)
+  assert.equal(await mem.handleCommand(privateChat(A), '记住新的事情'), null)
 })
 
 test('私聊记忆请求：记住/忘掉都生效，群里不认，忘记标记流水并清掉原话缓存', async (t) => {
-  const s = setup(t, () => '[]', { enabled: true, allow: { private: [A, B], groups: ['777'] }, stickers: { collect: false } })
-  const hub = createHub({ dsh: {}, getConfig: () => s.cfg, log, onebot: {} })
+  const s = await setup(t, () => '[]', { enabled: true, allow: { private: [A, B], groups: ['777'] }, stickers: { collect: false } })
+  const database = await testDatabase(t)
+  const hub = createHub({ services:name=>name === 'database' ? database : undefined, dsh: {}, getConfig: () => s.cfg, log, onebot: {} })
   t.after(() => hub.dispose())
   const mem = createMemoryStore({ dsh: {}, getConfig: () => s.cfg, hub, log })
-  hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', '我昨天喝了乌龙茶', A)
-  hub.logChat(`private:${B}#qq/adapter-onebot`, '别人', '我昨天喝了乌龙茶', B)
-  for (let i = 0; i < 7; i++) hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', `闲聊${i}`, A)
+  await hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', '我昨天喝了乌龙茶', A)
+  await hub.logChat(`private:${B}#qq/adapter-onebot`, '别人', '我昨天喝了乌龙茶', B)
+  for (let i = 0; i < 7; i++) await hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', `闲聊${i}`, A)
   assert.match(mem.recallHint(privateChat(A), '乌龙茶'), /我昨天喝了乌龙茶/)
-  assert.equal(mem.handleCommand({ kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', userId: A }, '记住群里的乌龙茶'), null)
+  assert.equal(await mem.handleCommand({ kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', userId: A }, '记住群里的乌龙茶'), null)
   assert.equal(mem.list('').length, 0)
-  mem.handleCommand(privateChat(A), '记住我喜欢乌龙茶')
+  await mem.handleCommand(privateChat(A), '记住我喜欢乌龙茶')
   assert.equal(mem.list('').filter((x) => x.source === 'said').length, 1)
-  hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', '忘掉乌龙茶', A)
-  mem.handleCommand(privateChat(A), '忘掉乌龙茶')
+  await hub.logChat(`private:${A}#qq/adapter-onebot`, '小明', '忘掉乌龙茶', A)
+  await mem.handleCommand(privateChat(A), '忘掉乌龙茶')
   const lines = hub.chatLogOf(dayKey())
-  assert.ok(lines.find((x) => x.chatId === `private:${A}#qq/adapter-onebot` && x.text.includes('昨天喝了')).forgottenAt)
-  assert.ok(lines.find((x) => x.text === '忘掉乌龙茶').forgottenAt)
+  const forgotten = lines.filter(row => row.uid === A && row.forgottenAt)
+  assert.equal(forgotten.length, 2)
+  assert.ok(forgotten.every(row => row.text === ''), '遗忘后不再向调用方返回原文')
   assert.ok(!lines.find((x) => x.chatId === `private:${B}#qq/adapter-onebot`).forgottenAt)
   assert.doesNotMatch(mem.recallHint(privateChat(A), '乌龙茶'), /昨天喝了|喜欢乌龙茶/)
 })
 
-test('主人只能从自己机器人的房间召回私聊事实，公开频道和无效房间不能读入', t => {
-  const s = setup(t, undefined, { owners: [{ platform: 'satori', botId: 'first', userId: 'lead' }, { platform: 'satori', botId: 'second', userId: 'lead' }] })
+test('主人只能从自己机器人的房间召回私聊事实，公开频道和无效房间不能读入', async t => {
+  const s = await setup(t, undefined, { owners: [{ platform: 'satori', botId: 'first', userId: 'lead' }, { platform: 'satori', botId: 'second', userId: 'lead' }] })
   const mem = s.make()
   const own = 'private:lead#satori/first'
   const { id } = mem.add({ text: '周日晚上去看海棠花', about: 'lead', chatId: own, source: 'said' })
@@ -137,7 +140,7 @@ test('提炼用当前机器人绑定的主人及真实发言人 ID，保留字�
   const owner = 'local.owner'
   const visitor = 'a'
   const other = 'owner-elsewhere'
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { text: '小林爱吃西瓜', about_qq: visitor, speaker: owner, status: 'fact' },
     { text: '小林喜欢滑冰', about_qq: visitor, speaker: other, status: 'fact' },
     { text: '小林住在花园附近', about_qq: visitor, speaker: 'invented', status: 'fact' },
@@ -155,7 +158,7 @@ test('提炼用当前机器人绑定的主人及真实发言人 ID，保留字�
 })
 
 test('提炼保存发言人和状态，传闻猜测不进档案，机器人和注入提示不当事实来源', async (t) => {
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { text: '小花喜欢咖啡', about: '小花', about_qq: B, speaker: A, status: 'fact' },
     { text: '小花可能去上海', about: '小花', about_qq: B, speaker: B, status: 'guess' },
     { text: '小花喜欢游泳', about: '小花', about_qq: B, speaker: B },
@@ -183,7 +186,7 @@ test('提炼保存发言人和状态，传闻猜测不进档案，机器人和�
 })
 
 test('群公共记忆只在本群和主人私聊出现，不能携带主人私事', async (t) => {
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { text: '群每周五晚上一起打游戏', scope: 'group', speaker: A },
     { text: '主人的住址在上海', scope: 'group', speaker: A },
   ]) : '{"insights":[],"style":[]}' )
@@ -215,8 +218,8 @@ test('群公共记忆只在本群和主人私聊出现，不能携带主人私�
   assert.doesNotMatch(mem.recallHint(groupChat('777'), '每周五晚上一起打游戏', '', '', [A]), /群每周五/)
 })
 
-test('群聊原话回忆不带主人说过的内容', (t) => {
-  const s = setup(t)
+test('群聊原话回忆不带主人说过的内容', async (t) => {
+  const s = await setup(t)
   const mem = s.make()
   const lines = [row('group:777#qq/adapter-onebot', OWNER, '我住在成都南边'), ...Array.from({ length: 7 }, (_, i) => row('group:777#qq/adapter-onebot', A, `闲聊${i}`))]
   s.logs.set(dayKey(), lines)
@@ -225,7 +228,7 @@ test('群聊原话回忆不带主人说过的内容', (t) => {
 
 test('本人私聊能更新自己的群内事实，档案重写不再携带已失效事实', async (t) => {
   let id
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆')
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆')
     ? JSON.stringify([{ op: 'outdated', id, text: '小明住在上海', about: '小明', about_qq: A, speaker: A }])
     : system.includes('人物小档案') ? '小明住在上海' : '{"insights":[],"style":[]}' )
   const mem = s.make()
@@ -245,7 +248,7 @@ test('本人私聊能更新自己的群内事实，档案重写不再携带已�
 
 test('本人不能借私聊改别人或主人的记忆，传闻不能作废事实', async (t) => {
   let otherId, ownerId, ownId
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { op: 'outdated', id: otherId, text: '小明改了', about_qq: A, speaker: A },
     { op: 'update', id: ownerId, text: '主人改了', about_qq: A, speaker: A },
     { op: 'outdated', id: ownId, text: '小明搬到了上海', about_qq: A, speaker: A, status: 'guess' },
@@ -261,7 +264,7 @@ test('本人不能借私聊改别人或主人的记忆，传闻不能作废事�
 })
 
 test('主人说别人的事实可保留 fact，群聊和非主人不能把它挂给主人', async (t) => {
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { text: '小明喜欢咖啡', about: '小明', about_qq: A, speaker: OWNER },
   ]) : '{"insights":[],"style":[]}' )
   const mem = s.make()
@@ -274,13 +277,13 @@ test('主人说别人的事实可保留 fact，群聊和非主人不能把它挂
 
 test('主人确认第三人事实不形成直接交集，停记、猜测和聊天隔离仍生效', async (t) => {
   const C = '30000003'
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     ...['小明喜欢咖啡', '小明住在杭州', '小明学习钢琴'].map((text) => ({ text, about: '小明', about_qq: A, speaker: OWNER, status: 'fact' })),
     { text: '已停记的人喜欢喝茶', about_qq: B, speaker: OWNER, status: 'fact' },
     { text: '陌生人可能去上海', about_qq: C, speaker: OWNER, status: 'guess' },
   ]) : '{"insights":[],"style":[]}' )
   const mem = s.make()
-  mem.setNoMemory(B, true)
+  await mem.setNoMemory(B, true)
   s.logs.set(dayKey(), [row(`private:${OWNER}#qq/adapter-onebot`, OWNER, '小明喜欢咖啡，住在杭州，学习钢琴')])
   assert.equal((await mem.consolidate({ includeToday: true })).ok, true)
   assert.equal(mem.list('').filter((m) => m.about === A).length, 3)
@@ -296,7 +299,7 @@ test('主人确认第三人事实不形成直接交集，停记、猜测和聊�
 
 test('主人私聊可修订第三人事实，不需要先与第三人互动', async (t) => {
   let id
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify([
     { op: 'outdated', id, text: '小明住在上海', about: '小明', about_qq: A, speaker: OWNER, status: 'fact' },
   ]) : '{"insights":[],"style":[]}' )
   const mem = s.make()
@@ -310,8 +313,8 @@ test('主人私聊可修订第三人事实，不需要先与第三人互动', as
   assert.equal(mem.isAcquainted(A), false)
 })
 
-test('容量按来源单独淘汰低重要度、旧条目，手动来源不受限', (t) => {
-  const s = setup(t, () => '[]', { memory: { capacity: { auto: 2, event: 1, diary: 1 } } })
+test('容量按来源单独淘汰低重要度、旧条目，手动来源不受限', async (t) => {
+  const s = await setup(t, () => '[]', { memory: { capacity: { auto: 2, event: 1, diary: 1 } } })
   const mem = s.make()
   mem.add({ text: '低权重事实 11', source: 'auto', importance: 0.2 })
   mem.add({ text: '重要事实 22', source: 'auto', importance: 0.8 })
@@ -357,7 +360,7 @@ test('过滤纯语气噪声，RRF 只在同一分段里按关键词和说话时�
 })
 
 test('空闲提炼只处理满足条件的聊天，重启后定时整理不重复，回顾每天一次', async (t) => {
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}' )
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}' )
   s.cfg.memory.consolidateTimes = []
   const lines = []
   for (let i = 0; i < 25; i++) {
@@ -385,7 +388,7 @@ test('空闲提炼只处理满足条件的聊天，重启后定时整理不重�
 
 test('空闲提炼失败后保留进度，恢复后只重试未完成的聊天', async (t) => {
   let fail = true
-  const s = setup(t, ({ system, text }) => {
+  const s = await setup(t, ({ system, text }) => {
     if (system.includes('整理长期记忆') && text.includes('故障聊天') && fail) { fail = false; return new Error('网络中断') }
     return system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}'
   })
@@ -404,7 +407,7 @@ test('空闲提炼失败后保留进度，恢复后只重试未完成的聊天',
 })
 
 test('空闲和定时整理共享每日批次预算，次日恢复', async (t) => {
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}', { memory: { extractDailyBatches: 2 } })
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆') ? '[]' : '{"insights":[],"style":[]}', { memory: { extractDailyBatches: 2 } })
   s.cfg.memory.consolidateTimes = []
   s.logs.set(dayKey(), [A, B, '30000003'].flatMap((qq) => Array.from({ length: 20 }, (_, i) => row(`private:${qq}#qq/adapter-onebot`, qq, `消息${qq}-${i}`))))
   const mem = s.make()
@@ -426,7 +429,7 @@ test('空闲提炼等待模型时阻止并发整理，期间忘记不会把旧�
   const entered = new Promise((resolve) => { started = resolve })
   const wait = new Promise((resolve) => { release = resolve })
   t.after(() => release())
-  const s = setup(t, async ({ system }) => {
+  const s = await setup(t, async ({ system }) => {
     if (system.includes('整理长期记忆')) {
       started()
       await wait
@@ -445,22 +448,22 @@ test('空闲提炼等待模型时阻止并发整理，期间忘记不会把旧�
   const ticking = mem.tick()
   await entered
   assert.equal((await mem.consolidate({ includeToday: true })).ok, false)
-  mem.handleCommand(privateChat(A), '忘掉乌龙茶')
+  await mem.handleCommand(privateChat(A), '忘掉乌龙茶')
   release()
   await ticking
   assert.equal(mem.list('').some((m) => m.text.includes('乌龙茶')), false)
 })
 
 test('即时记忆：聊天用语和说不清的内容不触发，密码不记', async () => {
-  const { parseMemoryCommand: p } = await import('../../packages/modules/memory/engine/index.ts')
+  const { parseMemoryCommand: p } = await import('../helpers/memory-engine.js')
   for (const t of ['你记住了吗', '记住了', '记住了没', '忘掉吧', '别记这个', '忘掉那个', '记住 ok', '记住密码是123456', '记住 token abc']) assert.equal(p(t), null, t)
   assert.deepEqual(p('记住我喜欢吃辣'), { action: 'remember', text: '我喜欢吃辣' })
   assert.equal(p('你要记得明天叫我').action, 'remember')
   assert.equal(p('忘掉我喜欢吃辣这件事').action, 'forget')
 })
 
-test('主人模式只汇总授权群，不向其他私聊或群透露私聊内容', (t) => {
-  const s = setup(t, () => '[]', { memory: { sharing: 'owner' } })
+test('主人模式只汇总授权群，不向其他私聊或群透露私聊内容', async (t) => {
+  const s = await setup(t, () => '[]', { memory: { sharing: 'owner' } })
   const now = Date.now()
   s.cfg.inboundAccess.groups = ['1', '2'].map(id => ({ platform: 'qq', id }))
   const r = (chatId, who, uid, text, ago = 60000) => ({ selfId: 'self', personaId: s.cfg.persona.current, t: now - ago, chatId, who, uid, text })
@@ -483,8 +486,8 @@ test('主人模式只汇总授权群，不向其他私聊或群透露私聊内�
   assert.equal(s.make().recallHint(privateChat(A), '今天怎么样').includes('主人在群里'), false)
 })
 
-test('无来源身份的旧群流水不会共享', (t) => {
-  const s = setup(t)
+test('无来源身份的旧群流水不会共享', async (t) => {
+  const s = await setup(t)
   s.logs.set(dayKey(), [{ t: Date.now() - 60000, chatId: 'group:2#qq/adapter-onebot', who: 'bot', text: '冷清群里我说过一句话' }])
   assert.equal(s.make().recallHint(privateChat(OWNER), '群里说了什么').includes('冷清群'), false)
 })
@@ -493,7 +496,7 @@ test('清理前的流水不占提炼预算，当天仍可从新私聊生成事�
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-12T14:00:00') })
   const chatId = `private:${A}#qq/adapter-onebot`
   const resetAt = Date.now() - 5 * 60_000
-  const s = setup(t, ({ system }) => system.includes('整理长期记忆')
+  const s = await setup(t, ({ system }) => system.includes('整理长期记忆')
     ? JSON.stringify([{ text: '小明最近在学习水彩', about_qq: A, speaker: A, importance: 0.7 }])
     : '{"insights":["可以问问他最近画了什么"],"style":[]}',
   { memory: { extractIdleMinutes: 1, extractMinLines: 2, extractDailyBatches: 1, gistEnabled: false, shortTerm: false } })

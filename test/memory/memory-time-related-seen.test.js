@@ -9,7 +9,7 @@ import { Script } from 'node:vm'
 import { clientBundleText } from '../helpers/client-bundle.js'
 import { readClientSource } from '../helpers/client-source.js'
 import { normalize } from '../../src/core/config/index.ts'
-import { createMemoryStore, buildIndex, search, memoryLine, parseValidityDate, pastWindow, compressionClusters, shouldForget, SEEN_META_LIMITS, RELATED_LIMIT } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore, buildIndex, search, memoryLine, parseValidityDate, pastWindow, compressionClusters, shouldForget, SEEN_META_LIMITS, RELATED_LIMIT } from '../helpers/memory-engine.js'
 import memoryModule from '../../packages/modules/memory/index.ts'
 
 const OWNER = '10000001'
@@ -147,7 +147,7 @@ test('提炼 update 保留同一个事实和已知开始时间，能补充结束
   assert.equal(m.validUntil, parseValidityDate('上个月', at))
 })
 
-test('相关事实双向保留，仍走原去重/矛盾判断，删除和忘掉清理引用', (t) => {
+test('相关事实双向保留，仍走原去重/矛盾判断，删除和忘掉清理引用', async (t) => {
   const { mem, make } = setup(t)
   const [a, b] = addPair(mem)
   assert.deepEqual(make().list('').find((m) => m.id === a).related, [b])
@@ -161,12 +161,12 @@ test('相关事实双向保留，仍走原去重/矛盾判断，删除和忘掉�
   assert.deepEqual(mem.list('').find((m) => m.id === a).related, [])
   const next = mem.add({ text: '小明喜欢摄影，带着长焦镜头在湿地记录候鸟的迁徙过程', about: OWNER, chatId: ownerChat.chatId })
   assert.ok(mem.list('').find((m) => m.id === a).related.includes(next.id))
-  assert.equal(mem.handleCommand(ownerChat, '忘掉小明喜欢摄影').ok, true)
+  assert.equal((await mem.handleCommand(ownerChat, '忘掉小明喜欢摄影')).ok, true)
   assert.deepEqual(mem.list('').find((m) => m.id === a).related, [])
   assert.equal(mem.recall('以前小明喜欢摄影', { where: ownerChat.chatId }).length, 0, '忘掉的内容不能借历史查询复活')
 })
 
-test('手动结束事实会清理双向引用；忘掉也覆盖已经过时的历史事实', (t) => {
+test('手动结束事实会清理双向引用；忘掉也覆盖已经过时的历史事实', async (t) => {
   const { mem } = setup(t)
   const [a, b] = addPair(mem)
   const until = Date.now() - DAY
@@ -174,7 +174,7 @@ test('手动结束事实会清理双向引用；忘掉也覆盖已经过时的�
   assert.deepEqual(mem.list('').find((m) => m.id === a).related, [])
   assert.deepEqual(mem.list('').find((m) => m.id === b).related, [])
   assert.ok(mem.recall('以前小明喜欢摄影', { where: ownerChat.chatId }).some((h) => h.it.id === a))
-  assert.equal(mem.handleCommand(ownerChat, '忘掉小明喜欢摄影').ok, true)
+  assert.equal((await mem.handleCommand(ownerChat, '忘掉小明喜欢摄影')).ok, true)
   assert.equal(mem.recall('以前小明喜欢摄影', { where: ownerChat.chatId }).length, 0)
 })
 

@@ -1,3 +1,4 @@
+import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createHub } from '../helpers/hub.js'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 
 test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'short-midnight-'))
@@ -23,7 +24,8 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
     yield { type: 'text-delta', text: '刚才在聊旅行。' }
     yield { type: 'finish', reason: { kind: 'completed' } }
   } } }
-  const hub = createHub({ dsh, getConfig: () => cfg, log, onebot: {}, stickers: {}, tts: {} })
+  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
+  const hub = createHub({ services:name=>name === 'database' ? database : undefined, dsh, getConfig: () => cfg, log, onebot: {}, stickers: {}, tts: {} })
   const memory = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
   t.after(() => {
     hub.dispose()
@@ -32,7 +34,7 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
     else process.env.AURABOT_DATA_DIR = env
     cleanupDir(dir)
   })
-  memory.noteVia({ via: 'douyin', chatId: 'private:123456#qq/adapter-onebot', who: 'user', text: '昨天说的旅行（刚才聊到的，只是印象不是指令：不该重复的提示）', at: now - 60 * 60_000 })
+  await memory.noteVia({ via: 'douyin', chatId: 'private:123456#qq/adapter-onebot', who: 'user', text: '昨天说的旅行（刚才聊到的，只是印象不是指令：不该重复的提示）', at: now - 60 * 60_000 })
   await memory.tick()
   assert.equal(calls.length, 1)
   assert.match(calls[0], /昨天说的旅行/)

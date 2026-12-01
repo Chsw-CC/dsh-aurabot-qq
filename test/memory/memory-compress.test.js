@@ -17,7 +17,7 @@ let parseAbstract
 let checkAbstractText
 before(async () => {
   ;({ normalize } = await import('../../src/core/config/index.ts'))
-  ;({ createMemoryStore, compressionClusters, parseAbstract, checkAbstractText } = await import('../../packages/modules/memory/engine/index.ts'))
+  ;({ createMemoryStore, compressionClusters, parseAbstract, checkAbstractText } = await import('../helpers/memory-engine.js'))
 })
 
 const OWNER = '10000001'

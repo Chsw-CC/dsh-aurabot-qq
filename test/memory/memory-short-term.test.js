@@ -1,3 +1,4 @@
+import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -7,14 +8,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { createHub } from '../helpers/hub.js'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 
 const QQ = '10000001'
 const OTHER = '10000002'
 const log = { info() {}, warn() {}, debug() {} }
 const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapter-onebot`, userId: qq })
 
-function setup(t) {
+async function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'short-term-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -29,7 +30,8 @@ function setup(t) {
     yield { type: 'text-delta', text: answer }
     yield { type: 'finish', reason: { kind: 'completed' } }
   } } }
-  const hub = createHub({ dsh, getConfig: () => cfg, log, onebot: {}, stickers: {}, tts: {} })
+  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
+  const hub = createHub({ services:name=>name === 'database' ? database : undefined, dsh, getConfig: () => cfg, log, onebot: {}, stickers: {}, tts: {} })
   const memory = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
   t.after(() => {
     hub.dispose()
@@ -43,12 +45,12 @@ function setup(t) {
 const note = (memory, via, text, at, qq = QQ) => memory.noteVia({ via, chatId: chat(qq).chatId, who: 'user', text, at })
 
 test('同号用户在不同平台和同平台第二账号的流水分别生成摘要', async t => {
-  const { memory, calls, answer, cfg, state } = setup(t)
+  const { memory, calls, answer, cfg, state } = await setup(t)
   cfg.memory.profileOnlyAcquainted = false
   const rooms = ['private:42#matrix/home', 'private:42#matrix/work', 'private:42#telegram/home']
   for (const [i, chatId] of rooms.entries()) {
     const text = '旅行计划' + i
-    assert.ok(memory.noteVia({ chatId, via: 'inbox', who: 'user', text, at: Date.now() - 300000 }).ok)
+    assert.ok((await memory.noteVia({ chatId, via: 'inbox', who: 'user', text, at: Date.now() - 300000 })).ok)
     answer('近期印象' + i)
     await memory.tick()
     assert.equal(calls.length, i + 1)
@@ -61,10 +63,10 @@ test('同号用户在不同平台和同平台第二账号的流水分别生成�
 })
 
 test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
-  const { memory, hub, calls, answer, state } = setup(t)
+  const { memory, hub, calls, answer, state } = await setup(t)
   const now = Date.now()
-  note(memory, 'douyin', '两小时前的旧话题', now - 3 * 3600_000)
-  note(memory, 'douyin', '准备去旅行', now - 4 * 60_000)
+  await note(memory, 'douyin', '两小时前的旧话题', now - 3 * 3600_000)
+  await note(memory, 'douyin', '准备去旅行', now - 4 * 60_000)
   await memory.tick()
   assert.equal(calls.length, 1)
   assert.doesNotMatch(calls[0].text, /两小时前的旧话题/)
@@ -76,7 +78,7 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
   await memory.tick()
   assert.equal(calls.length, 1)
   answer('旅行计划改为下周，对方有点累。')
-  hub.logChat(`private:${QQ}#qq/adapter-onebot`, '主人', '改到下周', QQ, { at: now - 1000 })
+  await hub.logChat(`private:${QQ}#qq/adapter-onebot`, '主人', '改到下周', QQ, { at: now - 1000 })
   await memory.tick()
   assert.equal(calls.length, 2) // 抖音切到 QQ
   assert.match(calls[1].text, /旧印象.*正在聊旅行/)
@@ -85,16 +87,16 @@ test('空闲后跨平台整合，使用范围只限本人私聊', async (t) => {
 })
 
 test('未空闲不调用；noteVia 切换平台触发，失败后保留并重试', async (t) => {
-  const { memory, calls, answer } = setup(t)
+  const { memory, calls, answer } = await setup(t)
   const now = Date.now()
-  note(memory, 'douyin', '最近的话', now - 2000)
+  await note(memory, 'douyin', '最近的话', now - 2000)
   await memory.tick()
   assert.equal(calls.length, 0)
-  note(memory, 'heybox', '换个平台继续', now - 1000)
+  await note(memory, 'heybox', '换个平台继续', now - 1000)
   await memory.tick()
   assert.equal(calls.length, 1)
   answer(new Error('模型不可用'))
-  note(memory, 'douyin', '再换一个平台', now)
+  await note(memory, 'douyin', '再换一个平台', now)
   await memory.tick()
   assert.match(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   const failed = calls.length
@@ -105,20 +107,20 @@ test('未空闲不调用；noteVia 切换平台触发，失败后保留并重试
 })
 
 test('过期、关闭和忘掉都不再使用；忘掉期间的结果丢弃', async (t) => {
-  const { memory, cfg, calls, hook, state } = setup(t)
+  const { memory, cfg, calls, hook, state } = await setup(t)
   const now = Date.now()
-  note(memory, 'douyin', '计划去旅行', now - 4 * 60_000)
+  await note(memory, 'douyin', '计划去旅行', now - 4 * 60_000)
   await memory.tick()
   cfg.memory.shortTermHours = 0.001
   assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
   cfg.memory.shortTermHours = 2
   cfg.memory.shortTerm = false
   assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)
-  note(memory, 'heybox', '新内容', now)
+  await note(memory, 'heybox', '新内容', now)
   await memory.tick()
   assert.equal(calls.length, 1)
   cfg.memory.shortTerm = true
-  hook(() => { memory.handleCommand(chat(QQ), '忘掉计划去旅行'); hook(null) })
+  hook(async () => { await memory.handleCommand(chat(QQ), '忘掉计划去旅行'); hook(null) })
   await memory.tick()
   assert.equal(state().shortTerm?.[chat(QQ).chatId], undefined)
   assert.doesNotMatch(memory.contextVia({ chatId: chat(QQ).chatId }), /正在聊旅行/)

@@ -8,7 +8,7 @@ import { join } from 'node:path'
 let createMemoryStore, normalize
 before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-memretry-'))
-  ;({ createMemoryStore } = await import('../../packages/modules/memory/engine/index.ts'))
+  ;({ createMemoryStore } = await import('../helpers/memory-engine.js'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
 })
 

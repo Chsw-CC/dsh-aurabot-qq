@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
-import { createMemoryStore, parseFollowUpAt, compressionClusters, shouldForget } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore, parseFollowUpAt, compressionClusters, shouldForget } from '../helpers/memory-engine.js'
 import { createPurpose } from '../../packages/modules/purpose/impl/module/index.ts'
 import { collectMaterials, minePurposeSeeds, selectPurpose, FOLLOW_UP_WEIGHT } from '../../packages/modules/purpose/impl/engine/index.ts'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
@@ -154,7 +154,7 @@ test('取消、忘掉都清理原字段，迟到的发送回执不能复活跟�
   const id = s.pending()
   const other = s.pending({ text: '主人下周要参加重要面试' })
   assert.equal(s.mem.update(id, { followUp: null }).ok, true)
-  const r = s.mem.handleCommand(chat(OWNER), '忘掉主人下周要参加重要面试')
+  const r = await s.mem.handleCommand(chat(OWNER), '忘掉主人下周要参加重要面试')
   assert.equal(r.ok, true)
   assert.equal(s.get(other).followUp, undefined)
   assert.ok(s.get(other).invalidAt)

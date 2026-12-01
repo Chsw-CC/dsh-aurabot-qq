@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { normalize, mergeFromPanel } from '../../src/core/config/index.ts'
-import { createMemoryStore, buildIndex, search, memoryLine } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore, buildIndex, search, memoryLine } from '../helpers/memory-engine.js'
 import { FACT_TIERS, tierDays, strongerTier, memoryPlatforms } from '../../packages/modules/memory/engine/query/rules.ts'
 import memoryModule from '../../packages/modules/memory/index.ts'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
@@ -162,7 +162,7 @@ test('提炼接受两档，提示词采用配置天数；面板能改档而不�
   assert.equal(s.mem.update(seen.id, { tier: 4 }).ok, false)
 })
 
-test('星图复用已有亲疏和关系，旧名字关系只在唯一匹配时连线，不因查看写库', (t) => {
+test('星图复用已有亲疏和关系，旧名字关系只在唯一匹配时连线，不因查看写库', async (t) => {
   // 亲疏包含随时间衰减的最近互动项；两个视图必须在同一时刻比较。
   const now = Date.now()
   t.mock.method(Date, 'now', () => now)
@@ -181,10 +181,10 @@ test('星图复用已有亲疏和关系，旧名字关系只在唯一匹配时�
   assert.ok(graph.nodes.find((p) => p.qq === A).closeness > graph.nodes.find((p) => p.qq === B).closeness)
   assert.equal(graph.nodes.find((p) => p.qq === A).closeness, s.mem.personaOverview().find((p) => p.qq === A).closeness)
   assert.deepEqual(s.state(), before)
-  s.mem.setNoMemory(B, true)
+  await s.mem.setNoMemory(B, true)
   assert.ok(!s.mem.personaGraph().nodes.some((p) => p.qq === B))
   assert.ok(!s.mem.personaGraph().links.some((e) => e.id === 'by-qq'))
-  s.mem.deletePerson(A)
+  await s.mem.deletePerson(A)
   assert.ok(!s.mem.personaGraph().nodes.some((p) => p.qq === A))
   assert.deepEqual(s.mem.personaGraph().links, [])
 })
@@ -208,7 +208,7 @@ test('推荐按已有 related、同话题、同人物补充，去重限六条，
   assert.deepEqual(s.mem.recommendations({ id: 'missing' }), [])
 })
 
-test('时间轴梗概和 seen 都能作为推荐入口；梗概不跨聊天，停记与删除立即生效', (t) => {
+test('时间轴梗概和 seen 都能作为推荐入口；梗概不跨聊天，停记与删除立即生效', async (t) => {
   const s = setup(t)
   s.seed([fact('topic', '朋友喜欢在旅行时喝红茶')], { gists: [
     fact('gist-a', '我们旅行时聊了红茶', { kind: 'gist', level: 1 }),
@@ -218,7 +218,7 @@ test('时间轴梗概和 seen 都能作为推荐入口；梗概不跨聊天，�
   assert.ok(!s.mem.recommendations({ id: 'topic' }).some((m) => m.id === 'gist-b'))
   const seen = s.mem.addEvent({ kind: 'seen', text: '红茶旅行视频', meta: { title: '红茶旅行', platform: 'douyin' } })
   assert.ok(s.mem.recommendations({ id: seen.id, kind: 'seen' }).some((m) => m.id === 'topic'))
-  s.mem.setNoMemory(A, true)
+  await s.mem.setNoMemory(A, true)
   assert.deepEqual(s.mem.recommendations({ id: 'topic' }), [])
   assert.ok(!s.mem.recommendations({ id: seen.id }).some((m) => m.id === 'topic'))
   s.mem.remove(seen.id)
@@ -306,7 +306,7 @@ test('异步召回与自动注入也遵守门槛', async (t) => {
   assert.deepEqual(s.mem.recalls()[0].hits, [])
 })
 
-test('来源统计兼容无 via / 单字符串 / 多来源，去重标签，已忘和停记不计', (t) => {
+test('来源统计兼容无 via / 单字符串 / 多来源，去重标签，已忘和停记不计', async (t) => {
   const s = setup(t)
   const now = Date.now()
   s.rows.push(
@@ -328,7 +328,7 @@ test('来源统计兼容无 via / 单字符串 / 多来源，去重标签，已�
   assert.deepEqual(memoryPlatforms({ via: ['douyin', 'douyin'] }), ['douyin'])
   assert.deepEqual(memoryPlatforms({}), ['unknown'])
   assert.equal(s.mem.timeline({ platform: 'qq' }).length, 2)
-  s.mem.setNoMemory(A, true)
+  await s.mem.setNoMemory(A, true)
   assert.deepEqual(s.mem.platformStats(), [{ platform: 'douyin', episodes: 0, gists: 0, seen: 1 }])
 })
 

@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { normalize, mergeFromPanel, saveConfig, loadConfig } from '../../src/core/config/index.ts'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
-import { createMemoryStorage } from '../../packages/modules/memory/engine/store/store.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
+import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
+import { testDatabase } from '../helpers/database.js'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -118,28 +119,24 @@ test('越界输入离开时恢复编辑前的配额', () => {
   assert.equal(ui.input().props.value, 3000)
 })
 
-for (const backend of ['sqlite', 'json']) {
-  test(`${backend}：面板提高容量后旧 2000 条自动记忆不会在新增时被淘汰`, (t) => {
+{
+  test('面板提高容量后旧 2000 条自动记忆不会在新增时被淘汰', async t => {
     const dir = isolatedDir(t)
     const now = Date.now()
     const items = Array.from({ length: 2000 }, (_, i) => ({ id: `auto-${i}`, text: `自动记忆 ${i}`, about: 'existing', source: 'auto', at: now - i, importance: 0.5 }))
-    const seedLog = { info() {}, warn() {}, debug() {} }
-    // 回退标记只在「库还在」时有效：先建一个已初始化的空库，再写 JSON 和标记，模拟真实的写失败回退状态
-    if (backend === 'json') createMemoryStorage({ directory: dir, log: seedLog }).load()
-    writeFileSync(join(dir, 'memories.json'), JSON.stringify({ items }))
-    if (backend === 'json') writeFileSync(join(dir, 'memory-json-fallback.json'), '{}')
-    const storage = createMemoryStorage({ directory: dir, log: seedLog })
-    t.after(() => storage.close())
-    assert.equal(storage.status().backend, backend)
+    writeFileSync(join(dir,'memories.json'),JSON.stringify({items}))
+    const db = await testDatabase(t)
+    const repository = await openPersonaMemories(db,[{scope:'',dir}])
+    const storage = repository.open('')
     const cfg = normalize({ memory: { capacity: { auto: 4000, event: 1200, diary: 800 } } })
     const hub = { chatLogDays: () => [], chatLogOf: () => [], speakersOf: () => [] }
-    const memory = createMemoryStore({ dsh: {}, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } })
-    const result = memory.add({ source: 'auto', text: '这是新添加的记忆', about: 'new-user', importance: 0.8 })
+    const memory = createMemoryStore({ storage,dsh: {}, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } })
+    const result = await storage.run(()=>memory.add({ source: 'auto', text: '这是新添加的记忆', about: 'new-user', importance: 0.8 }))
     assert.equal(result.ok, true)
     const saved = storage.load().items
     assert.equal(saved.length, 2001)
     assert.ok(saved.some((m) => m.id === 'auto-0'))
     assert.ok(saved.some((m) => m.id === 'auto-1999'))
-    assert.equal(createMemoryStore({ dsh: {}, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } }).list('').length, 2001)
+    assert.equal(createMemoryStore({ storage,dsh: {}, getConfig: () => cfg, hub, log: { info() {}, warn() {}, debug() {} } }).list('').length, 2001)
   })
 }
