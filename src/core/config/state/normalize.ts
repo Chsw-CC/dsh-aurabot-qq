@@ -1,3 +1,4 @@
+import { proxyOptions } from '../github-mirrors.ts'
 import { resolveConsoleHost } from '../console-addresses.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
@@ -78,6 +79,12 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   migrateOneBot(c)
   if (isObj(raw?.imageGen) && raw.imageGen.apiKey && !raw.imageGen.baseUrl) c.imageGen.baseUrl = ''
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
+  const market = isObj(c.ext?.market) ? c.ext.market : undefined
+  c.github = proxyOptions(isObj(raw?.github) ? raw.github : market)
+  if (market) {
+    const { proxyEnabled, proxies, ...settings } = market
+    c.ext = { ...c.ext, market: settings }
+  }
   const rawMemory = isObj(raw?.memory) ? raw.memory : {} as RawConfig
   c.enabled = bool(c.enabled, false)
   c.debug = bool(c.debug, false)
@@ -133,7 +140,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
   c.security.lanFileDirectory = typeof c.security.lanFileDirectory === 'string' ? c.security.lanFileDirectory.trim() : ''
   c.security.dangerConfirm = bool(c.security.dangerConfirm, true)
-  c.security.downloadMaxMB = num(c.security.downloadMaxMB, 50, 1, 2048)
+  delete (c.security as RawConfig).downloadMaxMB
   c.security.ssrfMode = c.security.ssrfMode === 'loose' ? 'loose' : 'strict'
   // 浏览器后端开关（老配置没有 browser 段也要补出默认值）
   if (!isObj(c.browser)) c.browser = structuredClone(DEFAULTS.browser)
@@ -142,7 +149,9 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.browser.idleMinutes = num(c.browser.idleMinutes, 10, 1, 1440)
   c.update = { unstable: c.update?.unstable === true }
   c.files.enabled = bool(c.files.enabled, true)
-  c.files.maxMB = num(c.files.maxMB, 50, 1, BIG)
+  const legacyDownloadLimit = isObj(raw?.security) ? raw.security.downloadMaxMB : undefined
+  const configuredLimit = isObj(raw?.files) ? raw.files.maxMB : undefined
+  c.files.maxMB = num(configuredLimit == null || configuredLimit === 50 ? legacyDownloadLimit ?? configuredLimit : configuredLimit, 50, 1, 2048)
   c.files.imageByPath = bool(c.files.imageByPath, true)
   c.files.dirs = (Array.isArray(c.files.dirs) ? c.files.dirs : String(c.files.dirs || '').split(/[\n,，;；]+/))
     .map((s) => String(s).trim()).filter((s) => /^([a-zA-Z]:[\\/]|\/)/.test(s)).slice(0, 20)
@@ -306,11 +315,11 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (!c.memory.consolidateTimes.length) c.memory.consolidateTimes = ['04:00', '16:00']
   if (!isObj(c.chat)) c.chat = structuredClone(DEFAULTS.chat)
   c.chat.triggers = { ...DEFAULTS.chat.triggers, ...c.chat.triggers }
-  for (const key of Object.keys(DEFAULTS.chat.triggers)) c.chat.triggers[key] = bool(c.chat.triggers[key], true)
+  for (const key of Object.keys(DEFAULTS.chat.triggers)) c.chat.triggers[key] = bool(c.chat.triggers[key], DEFAULTS.chat.triggers[key])
   c.chat.seedHistory = bool(c.chat.seedHistory, true)
   c.chat.seedHistoryCount = num(c.chat.seedHistoryCount, 20, 1, BIG)
   // 'auto' = 按本轮有无工具调用来决定（纯对话轮分条发、带工具的轮合并正文）
-  c.chat.everyStep = c.chat.everyStep === 'auto' ? 'auto' : bool(c.chat.everyStep, false)
+  c.chat.everyStep = typeof c.chat.everyStep === 'boolean' ? c.chat.everyStep : 'auto'
   // 近似去重阈值：面板给的是 0–1，配置被手改出界（负数 / >1）时会让「相似度 ≥ 阈值」恒真或恒假，这里收一下。
   const dupRaw = c.chat.dupSimilarity as unknown
   c.chat.dupSimilarity = dupRaw === undefined || dupRaw === null || dupRaw === ''

@@ -1,4 +1,4 @@
-export const defaultMediaLimits = { receiveImages: true, maxImageMB: 16, maxImages: 8 }
+export const defaultMediaLimits = { maxImages: 8 }
 
 function bounded(value: unknown, fallback: number, max: number) {
   const n = Number(value)
@@ -7,8 +7,10 @@ function bounded(value: unknown, fallback: number, max: number) {
 
 export function mediaLimits(value?: Partial<typeof defaultMediaLimits>) {
   return {
-    receiveImages: value?.receiveImages !== false,
-    maxImageMB: bounded(value?.maxImageMB, defaultMediaLimits.maxImageMB, 64),
     maxImages: bounded(value?.maxImages, defaultMediaLimits.maxImages, 16),
   }
+}
+
+export function fileLimitBytes(config: { files?: { maxMB?: number } }) {
+  return bounded(config.files?.maxMB, 50, 2048) * 1048576
 }

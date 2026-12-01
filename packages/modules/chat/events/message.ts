@@ -67,7 +67,7 @@ export function createIncomingMessages({
     if (msg.userId === activity.selfId) return
     const limits = mediaLimits(cfg.media)
     const incoming = msg.media
-    const accepted = new Set(limits.receiveImages ? incoming.slice(0, limits.maxImages) : [])
+    const accepted = new Set(incoming.slice(0, limits.maxImages))
     msg.images = msg.images.filter(seg => accepted.has(seg))
     msg.stickers = msg.stickers.filter(seg => accepted.has(seg))
     const now = Date.now()
@@ -241,7 +241,7 @@ export function createIncomingMessages({
 
     const triggers = cfg.chat?.triggers || {}
     const poke = session.trigger === 'poke' || (session.elements?.length && session.elements.every(el => el.type === 'poke'))
-    if (poke ? triggers.poke === false : msg.kind === 'private' && triggers.private === false) {
+    if (poke ? triggers.poke !== true : msg.kind === 'private' && triggers.private === false) {
       logIncoming()
       return
     }

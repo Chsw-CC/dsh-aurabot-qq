@@ -44,11 +44,14 @@ mkdirSync(dataDir, { recursive: true })
 
 const OWNER = '10000001'
 const BOT = '20000002'
+const { startMockOneBot } = await import('../helpers/mock-onebot.js')
+const mock = await startMockOneBot({ selfId: BOT })
 writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
   enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
   model: { provider: 'p', model: 'blind', reasoningEffort: '' },
   allow: { private: [], groups: [] },
-  onebot: {},
+  modules: { 'adapter-onebot': { enabled: true } },
+  ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
   voice: { enabled: false }, merge: { enabled: false },
 }))
 
@@ -78,14 +81,16 @@ await new Promise((r) => setTimeout(r, 400))
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const sendImage = async () => {
-  await api.hub.onMessage({
+  const previous = fake.turns.length
+  mock.push({
     post_type: 'message', message_type: 'private', sub_type: 'friend',
     self_id: Number(BOT), user_id: Number(OWNER), time: Math.floor(Date.now() / 1000),
     message_id: Math.floor(Math.random() * 1e6),
     message: [{ type: 'image', data: { sub_type: 0, file: 'base64://' + PNG.toString('base64') } }],
     sender: { user_id: Number(OWNER), nickname: '主人' },
   })
-  await wait(1500)
+  for (let n=0; n<100 && previous === fake.turns.length; n++) await wait(100)
+  assert.ok(fake.turns.length > previous)
 }
 
 test('聊天模型直接得到图片，旧的视觉开关不改写发言', async () => {
@@ -100,10 +105,10 @@ test('模型支持看图：图片照常交给她', async () => {
   assert.equal(fake.turns.at(-1).images, 1, '支持看图就该拿到图')
 })
 
-after(() => fake.dispose())
+after(async () => { fake.dispose(); await mock.close() })
 
-test('关闭接收图片时，同一消息仍触发文字回合', async () => {
+test('旧配置关闭接收图片也会将图片交给回合', async () => {
   api.setConfig({ ...api.getConfig(), media: { receiveImages: false } })
   await sendImage()
-  assert.equal(fake.turns.at(-1).images, 0)
+  assert.equal(fake.turns.at(-1).images, 1)
 })

@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
-import { mediaLimits } from '../../../src/core/message/media/limits.ts'
+import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { imageSize, mimeOf, stickerSizeOk } from '../../../src/core/message/media/inspect.ts'
 import { fetchImage } from '../../../src/core/net/index.ts'
 import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
@@ -159,7 +159,6 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
 
   /** 收一张表情。seg 必须已经过 isStickerSegment 严格判定。 */
   async function collect(el: Element, from: string, current = () => true) {
-    if (!mediaLimits(getConfig().media).receiveImages) return { ok: false, reason: '已关闭接收图片' }
     const cfg = getConfig().stickers
     if (getConfig().debug) return { ok: false, reason: '调试模式，不收表情' } // 调试不往表情库里添东西
     if (!cfg.enabled || !cfg.collect) return { ok: false, reason: '偷表情关着' }
@@ -169,7 +168,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     const account = source()
     let buf
     try {
-      buf = await readSticker(el, mediaLimits(getConfig().media).maxImageMB * 1048576, account)
+      buf = await readSticker(el, fileLimitBytes(getConfig()), account)
     } catch (error) {
       return { ok: false, reason: '下载失败：' + error.message }
     }
@@ -342,7 +341,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
       const named = []
       for (const url of urls) {
         let buf
-        try { buf = await fetchImage(url, { maxBytes: mediaLimits(getConfig().media).maxImageMB * 1048576, allowLocal: false }) } catch (error) { failed++; continue }
+        try { buf = await fetchImage(url, { maxBytes: fileLimitBytes(getConfig()), allowLocal: false }) } catch (error) { failed++; continue }
         if (disposed || !account.active()) break
         const md5 = createHash('md5').update(buf).digest('hex')
         if (loadLibrary().items.some((i) => i.md5 === md5)) { existed++; continue }

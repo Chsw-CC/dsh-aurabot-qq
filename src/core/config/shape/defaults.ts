@@ -1,6 +1,7 @@
 // 配置的唯一形状来源：默认值 + 由它派生的类型。
 // 这里只放数据与类型，不放读写与归一化（那些在 ./index.ts）。
 
+import { proxyOptions } from '../github-mirrors.ts'
 import { defaultMediaLimits } from '../../message/media/limits.ts'
 import type { KeyPools } from '../state/key-pool.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
@@ -42,6 +43,7 @@ export interface NoticeWorkspace { approval?: boolean; question?: boolean }
 
 export const DEFAULTS = {
   ...GLOBAL_CONFIG_DEFAULTS,
+  github: proxyOptions(),
   consoleNetwork: { ...consoleNetworkDefaults },
   enabled: true, // 接入机器人后允许平台连接
   debug: false, // 调试：不写记忆/流水，只在日志里看；debug 日志只写进日志
@@ -67,7 +69,7 @@ export const DEFAULTS = {
   files: { enabled: true, maxMB: 50, imageByPath: true, dirs: [] as string[] },
   // 危险命令确认（默认开）：她在私聊里执行删根目录/格式化/关机/下载后直接执行等
   // 终端命令前，先私聊问主人，回复「确认」才执行；超时或「取消」就拦下。
-  security: { downloadMaxMB: 50, dangerConfirm: true, ssrfMode: 'loose', lanFileDirectory: '' },
+  security: { dangerConfirm: true, ssrfMode: 'loose', lanFileDirectory: '' },
   // 浏览器（全局）：useDshSidebar = 需要浏览器的模块（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）
   // 连 DSH 侧边浏览器的共享实例（ego，画面在 DSH 右侧实时可见），不为每个模块各开一个独立窗口。
   browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10 },
@@ -118,7 +120,7 @@ export const DEFAULTS = {
   persona: { current: 'dafeiyu', bindings: [] as PersonaBinding[] },
   personaLook: { visionModel: { provider: '', model: '' } }, // 留空跟随聊天模型
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
-  group: { ...DEFAULT_GROUP_POLICY, overrides: {} as Record<string, unknown>, ownerTools: 'off', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
+  group: { ...DEFAULT_GROUP_POLICY, overrides: {} as Record<string, unknown>, ownerTools: 'owner', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
   inboundAccess: defaultInboundAccess,
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {
@@ -231,7 +233,7 @@ export const DEFAULTS = {
   //   enabled：正则剥离，默认开——纯字符串处理，零延迟零成本，必须默认生效；
   //   modelFallback：正则剥完仍像有标签残渣时，再问一次模型兜底改写（要花 token 与延迟，默认关）；
   //   modelMaxChars / modelTimeoutMs：兜底的文本长度上限与单次超时；超时或失败一律退回正则结果。
-  chat: { triggers: { private: true, mention: true, quote: true, name: true, poke: true }, seedHistory: true, seedHistoryCount: 20, everyStep: false, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
+  chat: { triggers: { private: true, mention: true, quote: true, name: true, poke: false }, seedHistory: true, seedHistoryCount: 20, everyStep: 'auto' as const, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
   // 原话档案独立于摘要记忆；默认关闭，由使用者明确开启并管理保留期限。
   conversationContext: { enabled: false },
   memory: {

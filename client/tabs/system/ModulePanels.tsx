@@ -320,18 +320,12 @@ function Market({ st, toast, reload, go }) {
   const [regUrl, setRegUrl] = useState('')
   const [regDef, setRegDef] = useState('')
   const [regSources, setRegSources] = useState([])
-  const [proxyEnabled, setProxyEnabled] = useState(true)
-  const [proxySources, setProxySources] = useState([])
-  const [proxies, setProxies] = useState([])
   const [regMode, setRegMode] = useState('')
   const loadReg = () =>
     get('/panel/market/registry').then((r) => {
       if (!r.ok) return
       setRegUrl(r.registryUrl || '')
       setRegDef(r.default || '')
-      setProxyEnabled(r.proxyEnabled !== false)
-      setProxySources(r.proxySources || [])
-      setProxies(r.proxies || [])
       setRegMode('')
       if (Array.isArray(r.sources) && r.sources.length) setRegSources(r.sources)
     })
@@ -376,7 +370,7 @@ function Market({ st, toast, reload, go }) {
     setBusy('reg')
     try {
       const value = typeof override === 'string' ? override : String(regUrl).trim()
-      const r = await post('/panel/market/registry', { registryUrl: value, proxyEnabled, proxies })
+      const r = await post('/panel/market/registry', { registryUrl: value })
       if (!r.ok) toast(r.message || '没成功', 'err')
       else {
         toast(r.message || '保存好了', 'ok')
@@ -685,34 +679,6 @@ function Market({ st, toast, reload, go }) {
             )}
           </div>
         </Row>
-        {regPreset !== 'local' && (
-          <Row
-            label="并行使用下载代理"
-            hint="公开 GitHub 地址同时尝试直连和所选代理，采用首个通过校验的结果。"
-          >
-            <Switch on={proxyEnabled} onChange={setProxyEnabled} title="使用代理访问和下载插件" />
-          </Row>
-        )}
-        {regPreset !== 'local' && proxyEnabled && (
-          <Row label="代理线路">
-            <div className="ab-flex" style={{ flexWrap: 'wrap' }}>
-              {proxySources.map(({ id, label }) => (
-                <label key={id} className="ab-market-proxy">
-                  <input
-                    type="checkbox"
-                    checked={proxies.includes(id)}
-                    onChange={(e) =>
-                      setProxies((previous) =>
-                        e.target.checked ? [...previous, id] : previous.filter((key) => key !== id),
-                      )
-                    }
-                  />
-                  {' ' + label}
-                </label>
-              ))}
-            </div>
-          </Row>
-        )}
         <div className="ab-flex" style={{ marginTop: 8 }}>
           <Btn small disabled={busy === 'reg'} onClick={() => saveReg()}>
             {busy === 'reg' ? '保存中…' : '保存市场设置'}

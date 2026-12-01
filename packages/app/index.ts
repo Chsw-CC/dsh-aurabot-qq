@@ -25,7 +25,6 @@ import { registerModuleRoutes } from './panel/system/modules.ts'
 import { registerContributors } from './panel/system/contributors.ts'
 import { registerBridgeRoutes } from './panel/platform/open-api.ts'
 import { consoleListener } from './panel/system/listener.ts'
-import { registerSettingsAssistant } from './panel/agent/settings-assistant.ts'
 import { registerModelRoutes } from './panel/agent/models.ts'
 import { registerAvatarRoutes } from './panel/platform/avatar.ts'
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -131,7 +130,7 @@ export function apply(ctx) {
   const getConfig = () => cfg
   const personaMemoryRuntime = createPersonaMemoryRuntime({ getConfig, selfIdOf: chatId => { const room = roomOf(chatId); return room ? botRegistry.get(room.botId, room.platform)?.selfId ?? '' : '' } })
   setLanFileDirectory(() => getConfig().security.lanFileDirectory)
-  setDownloadLimit(() => getConfig().security.downloadMaxMB * 1024 ** 2)
+  setDownloadLimit(() => getConfig().files.maxMB * 1024 ** 2)
   setSsrpMode(() => (getConfig().security && getConfig().security.ssrfMode === 'loose' ? 'loose' : 'strict'))
   const secrets = () => {
     registerSecret(cfg.voice?.fishApiKey)
@@ -621,7 +620,6 @@ export function apply(ctx) {
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
   registerBridgeRoutes({ http, getConfig, bridge })
-  registerSettingsAssistant({ http, getConfig, mods, generate })
   registerModelRoutes({ http, listModels, generate, getConfig })
   const { avatarInfo } = registerAvatarRoutes({ http, ROOT, log })
 

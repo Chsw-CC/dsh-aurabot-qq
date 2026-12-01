@@ -64,6 +64,7 @@ function Group({ draft, setDraft, st }) {
           </Btn>
         </div>
         <ChatSettingsForm
+          perRoom
           draft={roomSettings(draft, editing)}
           setDraft={update}
         />
@@ -141,7 +142,7 @@ function Group({ draft, setDraft, st }) {
   )
 }
 
-function ChatSettingsForm({ draft, setDraft }) {
+function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
   const f = useField(draft, setDraft)
   // 「更多设置（N 项）」子折叠卡：只直显少量高频项，其余收进来（复用 Card 的折叠不渲染 children）
   const more = (title, items) =>
@@ -216,7 +217,7 @@ function ChatSettingsForm({ draft, setDraft }) {
           ].map(([key, label]) => (
             <Row key={key} label={label}>
               {f.sw('chat.triggers.' + key, {
-                on: draft.chat?.triggers?.[key] !== false,
+                on: draft.chat?.triggers?.[key] ?? (key !== 'poke'),
                 title: label,
               })}
             </Row>
@@ -438,11 +439,11 @@ function ChatSettingsForm({ draft, setDraft }) {
           >
             {f.choices('group.ownerTools', [
               { value: 'off', label: '谁都不行' },
-              { value: 'owner', label: '只有主人' },
+              { value: 'owner', label: '管理员及主人（权限 ≥ 4）' },
               {
                 value: 'members',
                 label: '任何人',
-                desc: '群成员可读取本群上传的文件。主人可使用本机命令和文件工具。',
+                desc: '群成员可读取本群上传的文件。管理员及主人可使用本机命令和文件工具。',
               },
             ])}
           </Row>,
@@ -462,16 +463,11 @@ function ChatSettingsForm({ draft, setDraft }) {
         <Row key="fe" label="允许发文件" hint="关了之后ta不能发任何本机文件。">
           {f.sw('files.enabled')}
         </Row>,
-        <Row label="接收聊天图片">{f.sw('media.receiveImages')}</Row>,
-        <Row label="接收图片大小上限">
-          {f.num('media.maxImageMB', { min: 1, max: 64 })}
-          <span className="ab-muted">{' MB'}</span>
-        </Row>,
         <Row label="单条消息最多接收">
           {f.num('media.maxImages', { min: 1, max: 16 })}
           <span className="ab-muted">{' 张图片'}</span>
         </Row>,
-        <Row key="d" label="单个文件最大">
+        !perRoom && <Row key="d" label="单个文件大小上限" hint="发送与接收文件共用此上限，包括图片及插件通过框架下载的文件。">
           {f.num('files.maxMB', { min: 1, max: 2048 })}
           <span className="ab-muted">{' MB'}</span>
         </Row>,
@@ -489,7 +485,7 @@ function ChatSettingsForm({ draft, setDraft }) {
         >
           {f.sw('files.imageByPath')}
         </Row>,
-      ])}
+      ].filter(Boolean))}
     </div>
   )
 }

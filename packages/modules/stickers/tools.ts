@@ -2,7 +2,7 @@ import { canCollectSticker } from '../../../src/chat/policy/rules/sticker.ts'
 import { readFileSync } from 'node:fs'
 import { defineTool, int, str, toolResultSchema, type DefineToolOptions, type ToolArgs } from '../../../src/tools/index.ts'
 import { fetchImage } from '../../../src/core/net/index.ts'
-import { mediaLimits } from '../../../src/core/message/media/limits.ts'
+import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { readSticker } from '../../../src/core/message/media/sticker.ts'
 import { imageSize } from '../../../src/core/message/media/inspect.ts'
 import type { stickerLibraries } from './library.ts'
@@ -113,7 +113,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         if (!seg) return { ok: false, message: '这张表情已经拿不到了（超过 30 分钟，或者这一轮里没有这张）' }
         let buf
         try {
-          buf = await readSticker(seg, mediaLimits(ctx.root.config.media).maxImageMB * 1048576, connection)
+          buf = await readSticker(seg, fileLimitBytes(ctx.root.config), connection)
         } catch (error) {
           return { ok: false, message: '这张表情下载失败了：' + error.message }
         }
@@ -166,7 +166,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
 
           sender = pick.userId
           try {
-            buf = await readSticker(pick.element, mediaLimits(ctx.root.config.media).maxImageMB * 1048576, connection)
+            buf = await readSticker(pick.element, fileLimitBytes(ctx.root.config), connection)
           } catch (error) {
             return { ok: false, message: '这张表情下载失败了：' + error.message }
           }
@@ -199,7 +199,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
         if (!ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人可以导入图片' }
         let buf
         try {
-          buf = await fetchImage(String(source), { maxBytes: mediaLimits(ctx.root.config.media).maxImageMB * 1048576 })
+          buf = await fetchImage(String(source), { maxBytes: fileLimitBytes(ctx.root.config) })
         } catch (error) {
           return { ok: false, message: '这张图取不下来：' + error.message }
         }

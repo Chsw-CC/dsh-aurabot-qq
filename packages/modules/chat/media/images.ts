@@ -2,7 +2,7 @@ import { elementBytes, type MediaResolver } from '../../../../src/core/net/index
 import { findFfmpeg, findSharp, shrinkImage, shrinkWithSharp } from '../../../../src/core/message/media/img.ts'
 import { gifFrames } from '../../../../src/core/message/media/inspect.ts'
 import { mimeOf } from '../../../../src/core/message/media/inspect.ts'
-import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
+import { fileLimitBytes, mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { MODEL_IMAGE_BYTES } from '../context/context.ts'
 
 const sameMedia = (a, b) => a === b || Boolean(a && b && a.type === b.type && JSON.stringify(a.attrs) === JSON.stringify(b.attrs))
@@ -33,11 +33,10 @@ export function createImageReader({ bot, getConfig, log, recentMediaOf, currentM
     const account = currentMedia()
     const out = []
     const limits = mediaLimits(getConfig().media)
-    if (!limits.receiveImages) return out
     for (const el of [...msg.stickers, ...msg.images].slice(0, limits.maxImages)) {
       if (!account || currentMedia() !== account) return []
       try {
-        const raw = await elementBytes(el, bot(), { maxBytes: limits.maxImageMB * 1048576 })
+        const raw = await elementBytes(el, bot(), { maxBytes: fileLimitBytes(getConfig()) })
         const frames = gifFrames(raw)
         const buf = await fitForModel(raw)
         const mime = mimeOf(buf)

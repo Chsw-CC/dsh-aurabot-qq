@@ -1,3 +1,4 @@
+import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { importWorkspaceFile } from './import-file.ts'
 import { groupOwnerTools } from '../../../src/chat/policy/rules/access.ts'
 import { authorizedGroup, receivesGroupMemory } from '../../../src/chat/memory-sharing.ts'
@@ -146,7 +147,7 @@ export function apply(ctx, config) {
     }))
     tools.push(defineTool({
       name: 'read_file',
-      description: '读取当前聊天的文本文件，或查看以文件形式发送的 JPG、PNG 图片（2MB 以内）。按当前群的文件工具权限使用。name 填文件名，不填就读最新的一个。',
+      description: '读取当前聊天的文本文件，或查看以文件形式发送的 JPG、PNG 图片（配置大小上限以内）。按当前群的文件工具权限使用。name 填文件名，不填就读最新的一个。',
       properties: { name: str('可选：文件名，不填就读最新的') },
       required: [],
       render: (_args, value) => {
@@ -161,7 +162,7 @@ export function apply(ctx, config) {
         const want = String(name || '').trim()
         const file = want ? list.findLast((f) => f.name === want) || list.findLast((f) => f.name.includes(want)) : list.at(-1)
         if (!file) return { ok: false, message: `没找到「${want}」，最近的文件有：${list.map((f) => f.name).join('、')}` }
-        return readChatFile({ bot, chat, file, dsh: ctx.harness, canPreview: () => ctx.root.config.media?.receiveImages !== false })
+        return readChatFile({ bot, chat, file, dsh: ctx.harness, maxBytes: fileLimitBytes(ctx.root.config), canPreview: () => true })
       },
     }))
     if (session?.authority >= 4 && ctx.root.config.files?.enabled) tools.push(defineTool({

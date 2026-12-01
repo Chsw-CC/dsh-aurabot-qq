@@ -1,7 +1,7 @@
+import { GITHUB_MIRRORS } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField } from '../system/schema-field.ts'
-import { SettingsAssistant } from './SettingsAssistant.tsx'
 import { GlobalModel } from '../../../packages/modules/llm/web/client.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -141,51 +141,6 @@ function ResetData({ toast }) {
   )
 }
 
-function SettingsTree() {
-  const [snapshot, setSnapshot] = useState(null)
-  const [opened, setOpened] = useState(false)
-  useEffect(() => {
-    if (!opened) return
-    let active = true
-    get('/panel/settings-tree').then((result) => {
-      if (active) setSnapshot(result)
-    })
-    return () => {
-      active = false
-    }
-  }, [opened])
-  function branch(label, value) {
-    if (!value || typeof value !== 'object')
-      return <div key={label}>{label + ' · ' + String(value ?? '—')}</div>
-    return (
-      <details key={label}>
-        <summary>{label}</summary>
-        <div className="ab-global-tree-entry">{Object.entries(value).map(([k, v]) => branch(k, v))}</div>
-      </details>
-    )
-  }
-  return (
-    <Card title="配置总表">
-      <details onToggle={(e) => setOpened(e.currentTarget.open)}>
-        <summary>查看已保存的配置</summary>
-        {opened &&
-          (snapshot?.ok
-            ? [
-                branch('全局设置', snapshot.global),
-                ...Object.entries(snapshot.plugins).map(([id, plugin]: [string, any]) =>
-                  branch(plugin.name + ' · ' + id, {
-                    开关: plugin.state,
-                    框架配置: plugin.sections,
-                    插件配置: plugin.settings,
-                  }),
-                ),
-              ]
-            : snapshot?.message || '正在读取…')}
-      </details>
-    </Card>
-  )
-}
-
 function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
   const [network, setNetwork] = useState(null)
   useEffect(() => {
@@ -195,14 +150,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
   return (
     <div className="ab-grid">
       <style>{styles}</style>
-      <SettingsAssistant st={st} toast={toast} refresh={reloadAccounts} />
-      <SettingsTree />
-      <Card title="文件下载">
-        <Row label="单个文件下载上限" hint="聊天附件与插件通过框架下载的文件共用此上限。">
-          {f.num('security.downloadMaxMB', { min: 1, max: 2048 })}
-          <span className="ab-muted">{' MB'}</span>
-        </Row>
-      </Card>
       <GlobalModel st={st} draft={draft} setDraft={setDraft} toast={toast} save={save} go={go} />
       <Card title="网络访问" desc="DSH 管理控制台监听。下方选择用于 AuraBot 内网管理和跟随该设置的插件服务。">
         <Row label="DSH 监听地址">
@@ -215,6 +162,21 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
             onChange={(host) => setDraft(setPath(draft, 'consoleNetwork.host', host))}
           />
         </Row>
+      </Card>
+      <Card title="GitHub 下载镜像">
+        <Row label="并行使用镜像" hint="插件市场和模型下载共用。直连与所选镜像并行，使用第一个通过校验的文件。">
+          {f.sw('github.proxyEnabled')}
+        </Row>
+        {draft.github?.proxyEnabled && <Row label="镜像线路">
+          <div className="ab-github-mirrors">{GITHUB_MIRRORS.map(({ id, label }) => (
+            <label key={id}>
+              <input type="checkbox" checked={draft.github.proxies.includes(id)}
+                onChange={event => setDraft(setPath(draft, 'github.proxies', event.target.checked
+                  ? [...draft.github.proxies, id] : draft.github.proxies.filter(value => value !== id)))} />
+              {label}
+            </label>
+          ))}</div>
+        </Row>}
       </Card>
       <Card title="主人" desc="绑定平台机器人与主人账号。">
         <Row label="主人">

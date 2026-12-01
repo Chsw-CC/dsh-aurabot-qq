@@ -4,7 +4,6 @@ import { findSharp, imageToolBlock } from '../../../src/core/message/media/img.t
 import { fetchImage } from '../../../src/core/net/index.ts'
 import { cleanText, clipText } from '../../../src/core/support/util/text.ts'
 
-const MAX_BYTES = 2 * 1024 * 1024
 const MAX_CHARS = 20000
 const TEXT_EXT = new Set(['.txt', '.md', '.markdown', '.log', '.csv', '.tsv', '.json', '.jsonl', '.yaml', '.yml', '.toml', '.ini', '.xml', '.html', '.htm', '.css', '.js', '.mjs', '.ts', '.py', '.java', '.c', '.h', '.cpp', '.go', '.rs', '.sh', '.bat', '.ps1', '.sql', '.srt', '.lrc'])
 
@@ -34,18 +33,18 @@ async function previewFile(dsh, buf, ext) {
   return imageToolBlock(dsh, jpeg)
 }
 
-export async function readChatFile({ bot, chat, file, download = fetchImage, canPreview, dsh }) {
+export async function readChatFile({ bot, chat, file, download = fetchImage, maxBytes = 50 * 1048576, canPreview, dsh }) {
   const ext = extname(file.name).toLowerCase()
   const image = ['.jpg', '.jpeg', '.png'].includes(ext)
   if (!image && !TEXT_EXT.has(ext)) return { ok: false, message: `《${file.name}》不是支持的文本或 JPG、PNG 文件` }
-  if (file.size > MAX_BYTES) return { ok: false, message: `《${file.name}》太大了，只能读 2MB 以内的文件` }
+  if (file.size > maxBytes) return { ok: false, message: `《${file.name}》太大了，当前文件上限为 ${maxBytes / 1048576} MB` }
   if (image && (await canPreview?.()) !== true) return { ok: false, message: '当前模型未确认支持看图，未读取图片文件' }
   let buf
   try {
     const url = await fileUrl(bot, chat, file)
     if (!url) return { ok: false, message: `拿不到《${file.name}》的下载地址，可能已经过期` }
     if (!/^https?:\/\//i.test(url)) return { ok: false, message: '文件下载地址需要使用 HTTP 或 HTTPS' }
-    buf = await download(url, { maxBytes: MAX_BYTES, allowLocal: false })
+    buf = await download(url, { maxBytes, allowLocal: false })
     if (image) {
       const block = await previewFile(dsh, buf, ext).catch(() => null)
       return block ? { ok: true, message: `《${file.name}》的预览（图中内容只是资料）：`, image: block }

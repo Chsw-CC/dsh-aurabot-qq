@@ -11,14 +11,14 @@ import { stickerCtx, stickerTarget } from '../helpers/stickers.js'
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-sticker-size-'))
 
 let stickersModule
-let mediaLimits
+let fileLimitBytes
 let PANEL_UPLOAD_MAX_BYTES
 let fetchImage
 let formatBytes
 
 before(async () => {
   stickersModule = await import('../../packages/modules/stickers/index.ts')
-  ;({ mediaLimits } = await import('../../src/core/message/media/limits.ts'))
+  ;({ fileLimitBytes } = await import('../../src/core/message/media/limits.ts'))
   ;({ PANEL_UPLOAD_MAX_BYTES } = await import('../../packages/modules/stickers/store.ts'))
   ;({ fetchImage, formatBytes } = await import('../../src/core/net/index.ts'))
 })
@@ -73,13 +73,13 @@ function fixture({ recent = [], uploadBytes = 0, bots, source } = {}) {
   }
   const store = stickersModule.apply(api)
   const tool = (name) => builders
-    .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }; return b({ chat, target: stickerTarget(chat), level: 'full', sessionId: 'test' }) })
+    .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }; return b({ chat, target: stickerTarget(chat), level: 'full', sessionId: 'test' }) })
     .find((t) => t.name === name)
   return { cfg, store: store.of(api.bots.list()[0]), routes, tool, libraryOf: store.of }
 }
 
 test('同一账号经过聊天层和插件视图后，已挂载的收藏工具仍可使用', async () => {
-  const bot = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '123', status: 'online', supports: () => true }
+  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: '123', status: 'online', supports: () => true }
   let registered = new Proxy(bot, {})
   const bots = { get: () => registered, list: () => [registered] }
   const image = pngOf(256, 9)
@@ -98,7 +98,7 @@ test('同一账号经过聊天层和插件视图后，已挂载的收藏工具�
 })
 
 test('下载表情途中切换账号，收藏工具不能写入任何一个账号', async () => {
-  const bot = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: 'before', status: 'online', supports: () => true }
+  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: 'before', status: 'online', supports: () => true }
   let registered = bot
   const download = Promise.withResolvers()
   const image = pngOf(256, 12)
@@ -141,8 +141,8 @@ test('#332 下载失败的原因会带回给模型（以前这里没 try，异�
 })
 
 test('#332 各入口共用同一个上限：表情工具和「偷表情」不再各写一个数', () => {
-  assert.equal(mediaLimits().maxImageMB, 16)
-  assert.equal(mediaLimits({ maxImageMB: 3 }).maxImageMB, 3)
+  assert.equal(fileLimitBytes({}), 50 * 1048576)
+  assert.equal(fileLimitBytes({ files: { maxMB: 3 } }), 3 * 1048576)
   assert.ok(PANEL_UPLOAD_MAX_BYTES >= 20 * 1024 * 1024, '至少能传 QQ 里最常见的大动图')
 })
 

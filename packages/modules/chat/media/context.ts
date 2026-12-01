@@ -1,7 +1,7 @@
 import { createImageReader } from './images.ts'
 import { createQuoteResolver } from '../format/quote.ts'
 import { elementBytes } from '../../../../src/core/net/index.ts'
-import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
+import { fileLimitBytes, mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { GROUP_IMAGE_MAX, GROUP_IMAGE_WINDOW_MS } from '../context/group-media.ts'
 import { createGroupPromptBuilder } from '../context/group-prompt.ts'
 
@@ -78,9 +78,7 @@ export function createMessageMedia({
           ? '当前聊天没有可用的引用图片，请引用带图的消息再试'
           : '当前聊天最近半小时没有收到图片，请先发一张图',
       )
-    const limits = mediaLimits(getConfig().media)
-    if (!limits.receiveImages) throw Error('已关闭接收图片')
-    const bytes = await elementBytes(element, bot(), { maxBytes: limits.maxImageMB * 1048576, allowLocal: false })
+    const bytes = await elementBytes(element, bot(), { maxBytes: fileLimitBytes(getConfig()), allowLocal: false })
     if (!sourceAccount || currentMedia() !== sourceAccount) throw Error('读取图片期间登录账号已改变')
     return bytes
   }

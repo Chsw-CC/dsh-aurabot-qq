@@ -1178,6 +1178,7 @@ function AurabotPage() {
       'modelConfirmed',
       'commandPrefixes',
       'consoleNetwork',
+      'github',
       'owners',
       'wakeWords',
       'ownerName',

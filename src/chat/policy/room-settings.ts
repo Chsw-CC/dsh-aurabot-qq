@@ -32,6 +32,14 @@ export function normalizeRoomSettings(value: unknown) {
     } catch { return false }
   }).map(([key, patch]) => {
     const { merge: retired, ...settings } = patch
+    if (object(settings.files)) {
+      const { maxMB: retiredLimit, ...files } = settings.files
+      settings.files = files
+    }
+    if (object(settings.media)) {
+      const { receiveImages, maxImageMB, ...media } = settings.media
+      settings.media = media
+    }
     return [key, settings]
   }))
 }
@@ -73,6 +81,7 @@ export function roomSettings<T extends Settings>(base: T, key?: string): T {
   if (!object(patch)) return base
   const result: Settings = { ...base }
   for (const key of sections) if (object(patch[key])) result[key] = apply(base[key] || {}, patch[key])
+  if (object(result.files) && object(base.files)) result.files = { ...result.files, maxMB: base.files.maxMB }
   if (object(patch.group) && key && object(base.group?.overrides)) {
     const [, , id] = JSON.parse(key)
     if (Object.hasOwn(base.group.overrides, id)) {
