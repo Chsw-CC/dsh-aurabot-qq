@@ -1,3 +1,4 @@
+import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -5,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 import { createHub } from '../helpers/hub.js'
 import { apply } from '../../packages/modules/memory/index.ts'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
@@ -88,10 +89,10 @@ function oldState() {
   }
 }
 
-test('删除一个人清理整套记忆及引用，别人的事实只提名字仍保留', (t) => {
+test('删除一个人清理整套记忆及引用，别人的事实只提名字仍保留', async (t) => {
   const f = fixture(t, oldState())
   f.rows.push(row(A), row(B), row(A, { chatId: `private:${A}#qq/adapter-onebot` }))
-  assert.equal(f.memory.deletePerson(A).ok, true)
+  assert.equal((await f.memory.deletePerson(A)).ok, true)
   const s = f.state()
   for (const key of ['profiles', 'dirtyProfiles']) assert.equal(s[key]?.[A], undefined, key)
   for (const key of ['shortTerm', 'insights', 'insightNames', 'styles']) assert.equal(s[key]?.[privateChat(A).chatId], undefined, key)
@@ -107,11 +108,11 @@ test('删除一个人清理整套记忆及引用，别人的事实只提名字�
   assert.equal(f.memory.personaOverview().some((p) => p.qq === A), false)
 })
 
-test('主人不能删除、不能停止记忆，旧数据里的错误标记也不屏蔽主人', (t) => {
+test('主人不能删除、不能停止记忆，旧数据里的错误标记也不屏蔽主人', async (t) => {
   const f = fixture(t, { items: [], profiles: { [OWNER]: { text: '主人', noMemory: true } } })
   const before = f.state()
-  assert.equal(f.memory.deletePerson(OWNER).ok, false)
-  assert.equal(f.memory.setNoMemory(OWNER, true).ok, false)
+  assert.equal((await f.memory.deletePerson(OWNER)).ok, false)
+  assert.equal((await f.memory.setNoMemory(OWNER, true)).ok, false)
   assert.equal(f.memory.remembers(OWNER), true)
   assert.deepEqual(f.state(), before)
 })
@@ -126,7 +127,7 @@ test('删除打断正在跑的提炼，事实、画像、关系都不能写回�
   f.model.beforeExtract = async () => { entered(); await wait }
   const running = f.memory.consolidate({ includeToday: true })
   await started
-  f.memory.deletePerson(A)
+  await f.memory.deletePerson(A)
   release()
   await running
   assert.equal(f.state().items.length, 0)
@@ -141,11 +142,11 @@ test('删除打断正在跑的提炼，事实、画像、关系都不能写回�
 test('不再记住保留旧数据但不提炼、不注入、不召回、不生成摘要和跟进；流水照常', async (t) => {
   const f = fixture(t, oldState())
   f.cfg.speakUp.allow = [A]
-  f.memory.setNoMemory(A, true)
+  await f.memory.setNoMemory(A, true)
   const old = f.state().profiles[A]
   assert.equal(old.noMemory, true)
   assert.equal(old.text, '画画朋友')
-  assert.equal(f.memory.noteVia({ via: 'test-chat', chatId: privateChat(A).chatId, who: 'user', text: '我还喜欢画画' }).ok, true)
+  assert.equal((await f.memory.noteVia({ via: 'test-chat', chatId: privateChat(A).chatId, who: 'user', text: '我还喜欢画画' })).ok, true)
   assert.ok(f.rows.some((r) => r.uid === A && r.text === '我还喜欢画画' && !r.forgottenAt))
   assert.equal(f.memory.add({ about: A, text: '不应该写入' }).ok, false)
   assert.equal(f.memory.setProfile(A, '不应该写入'), false)
@@ -184,12 +185,12 @@ test('不再记住在提炼途中开启也会撤销在途结果', async (t) => {
 test('撤销恢复后续提炼；讨厌标签与不再记住分别设置', async (t) => {
   const f = fixture(t)
   f.memory.savePersonaPerson(A, { tags: ['讨厌'] })
-  f.memory.setNoMemory(A, true)
+  await f.memory.setNoMemory(A, true)
   assert.equal(f.memory.dislikes(A), true)
   f.memory.savePersonaPerson(A, { tags: ['朋友'] })
   assert.equal(f.memory.remembers(A), false)
   f.memory.savePersonaPerson(A, { tags: ['讨厌'] })
-  f.memory.setNoMemory(A, false)
+  await f.memory.setNoMemory(A, false)
   assert.equal(f.memory.remembers(A), true)
   assert.equal(f.memory.dislikes(A), true)
   f.rows.push(row(A, { chatId: `private:${A}#qq/adapter-onebot` }))
@@ -199,14 +200,14 @@ test('撤销恢复后续提炼；讨厌标签与不再记住分别设置', async
   assert.match(f.memory.contextFor(privateChat(A), ''), /画友/)
 })
 
-test('开启时可同时删除已有记忆，重建 store 后 noMemory 标记仍在', (t) => {
+test('开启时可同时删除已有记忆，重建 store 后 noMemory 标记仍在', async (t) => {
   const f = fixture(t, oldState())
-  f.memory.setNoMemory(A, true, { deleteExisting: true })
+  await f.memory.setNoMemory(A, true, { deleteExisting: true })
   assert.deepEqual(f.state().profiles[A], { noMemory: true })
   assert.ok(f.state().items.every((m) => m.about !== A))
   const reloaded = createMemoryStore({ getConfig: () => f.cfg, hub: f.hub, log })
   assert.equal(reloaded.remembers(A), false)
-  assert.equal(reloaded.setNoMemory(A, false).ok, true)
+  assert.equal((await reloaded.setNoMemory(A, false)).ok, true)
   assert.equal(reloaded.remembers(A), true)
 })
 
@@ -275,10 +276,12 @@ test('真实 hub 在静默路径也记录 @ 和回复证据，QQ 好友使用同
   const f = fixture(t)
   const fake = createFakeDsh({ brain: async () => '好' })
   f.cfg.stickers.enabled = false
-  const hub = createHub({ dsh: fake.ctx, selfId: BOT, getConfig: () => f.cfg, log, isMuted: () => true, onebot: { connected: true, call: async (action) => action === 'get_friend_list' ? [{ user_id: Number(B) }] : action === 'get_msg' ? { message_type: 'group', group_id: 777, message_id: 42, sender: { user_id: Number(BOT) }, message: [] } : {} } })
+  f.cfg.inboundAccess.groups.push({platform:'qq',botId:'adapter-onebot',id:'777'})
+  const db = await testDatabase(t)
+  const hub = createHub({ services:name=>name === 'database' ? db : undefined, dsh: fake.ctx, selfId: BOT, getConfig: () => f.cfg, log, isMuted: () => true, onebot: { connected: true, call: async (action) => action === 'get_friend_list' ? [{ user_id: Number(B) }] : action === 'get_msg' ? { message_type: 'group', group_id: 777, message_id: 42, sender: { user_id: Number(BOT) }, message: [] } : {} } })
   t.after(() => { hub.dispose(); fake.dispose() })
   const memory = createMemoryStore({ getConfig: () => f.cfg, hub, log })
-  memory.setNoMemory(A, true)
+  await memory.setNoMemory(A, true)
   const event = (uid, segments) => ({ post_type: 'message', message_type: 'group', group_id: 777, self_id: Number(BOT), user_id: Number(uid), message_id: 123, sender: { user_id: Number(uid), nickname: uid }, message: [...segments, { type: 'text', data: { text: '你好，画画吗' } }] })
   await hub.onMessage(event(A, [{ type: 'at', data: { qq: BOT } }]))
   await hub.onMessage(event('30000003', [{ type: 'reply', data: { id: '42' } }]))
@@ -293,8 +296,8 @@ test('真实 hub 在静默路径也记录 @ 和回复证据，QQ 好友使用同
   await hub.capture(() => hub.deliver('group:777#qq/adapter-onebot', '你好呀', { autoReply: { uid: '30000005', mid: '501' } }))
   assert.equal(memory.isAcquainted('30000005'), true)
   assert.ok(hub.chatLogOf(day()).some((r) => r.who === 'bot' && r.interaction?.includes('30000005')))
-  memory.setNoMemory(A, false)
-  memory.deletePerson(A)
+  await memory.setNoMemory(A, false)
+  await memory.deletePerson(A)
   assert.ok(hub.chatLogOf(day()).filter((r) => r.uid === A).every((r) => r.forgottenAt))
 })
 
@@ -306,19 +309,21 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
   const register = (path, handler) => routes.set(path, handler)
   const effects = []
   t.after(() => effects.reverse().forEach(dispose => dispose()))
-  apply({ chat: f.hub, http: { body: async req => req, query: req => req }, config: {}, logger: log,
+  const database = await testDatabase(t)
+  const state = async () => (await database.get('persona_memory', {scope:''}))[0].state
+  await apply({ database, chat: f.hub, config: {}, logger: log,
     root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
     private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},
-    effect: dispose => effects.push(dispose), server: { get: register, post: register }, tool(fn) { toolFactory = fn } }, {})
+    effect: dispose => effects.push(dispose), server: { get: register, post: register, body: async req => req, query: req => req }, tool(fn) { toolFactory = fn } }, {})
   const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-onebot' }, sessionId: '' }).find((tool) => tool.name === 'remember')
   assert.equal((await remember.execute({ text: '路过的阿甲喜欢茶' })).ok, false, '模型的记事工具也不能给路过群友建人物记忆')
   assert.equal((await routes.get('/persona/person/no-memory')({ qq: A, enabled: true })).ok, true)
-  assert.equal(f.state().profiles[A].noMemory, true)
+  assert.equal((await state()).profiles[A].noMemory, true)
   assert.equal((await routes.get('/persona/person/delete')({ qq: OWNER })).ok, false)
   assert.equal((await routes.get('/persona/person/delete')({ qq: A })).ok, true)
-  assert.equal(f.state().profiles[A], undefined)
+  assert.equal((await state()).profiles[A], undefined)
   const client = readClientSource()
   const deleteAction = client.slice(client.indexOf('const forgetPerson ='), client.indexOf('const toggleNoMemory ='))
-  assert.equal((deleteAction.match(/confirm\(/g) || []).length, 2)
+  assert.equal((deleteAction.match(/confirmAction\(/g) || []).length, 2)
   for (const label of ['所有群', '所有标签', '所有状态', '不再记住', '删除这个人', '只记住有交集的人']) assert.ok(client.includes(label), label)
 })

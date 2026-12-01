@@ -9,7 +9,7 @@ process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-injection-'))
 
 const { normalize } = await import('../../src/core/config/index.ts')
 const { rulesText } = await import('../../src/persona/personas.ts')
-const { createMemoryStore } = await import('../../packages/modules/memory/engine/index.ts')
+const { createMemoryStore } = await import('../helpers/memory-engine.js')
 
 const owner = '10000001'
 const stranger = '30000003'

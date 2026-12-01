@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { normalize, publicConfig, mergeFromPanel, saveConfig, loadConfig } from '../../../src/core/config/index.ts'
 import { initUsage, closeUsage, usageReport } from '../../../src/core/llm/usage/usage.ts'
 import { createVectorIndex } from '../../../packages/modules/memory/engine/vector/index.ts'
-import { buildIndex, createMemoryStore, memoryLine, search } from '../../../packages/modules/memory/engine/index.ts'
+import { buildIndex, createMemoryStore, memoryLine, search } from '../../helpers/memory-engine.js'
 import memoryModule from '../../../packages/modules/memory/index.ts'
 import { cleanupDir } from '../../helpers/cleanup.js'
 
@@ -189,7 +189,7 @@ test('向量命中同样受群聊、人物和失效权限限制，传闻保留�
   assert.equal(s.calls.length, 0, '新增记忆不会立即请求')
   await mem.tick()
   assert.equal(mem.stats().vector, 9)
-  mem.handleCommand({ kind: 'private', userId: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` }, '忘掉小猫走丢')
+  await mem.handleCommand({ kind: 'private', userId: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` }, '忘掉小猫走丢')
   assert.equal(mem.stats().vector, 8)
   const hits = await mem.vectorHits('宠物')
   assert.ok(hits.some((h) => h.id === mine), '索引确实命中主人的记忆，后续权限过滤必须将其排除')

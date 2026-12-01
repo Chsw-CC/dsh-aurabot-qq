@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createTransport } from '../../packages/app/runtime/transport.ts'
 import { currentPersona, personaNow, personaDataDir } from '../../src/persona/personas.ts'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 import { removeSeededOwnerFacts } from '../../packages/modules/memory/owner-facts.ts'
 
 test('同一位主人并发发来私聊和群聊，各自的提示词取对应角色卡', async t => {

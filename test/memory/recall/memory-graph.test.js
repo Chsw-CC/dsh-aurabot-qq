@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../../src/core/config/index.ts'
-import { createMemoryStore } from '../../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../../helpers/memory-engine.js'
 import { writeMemoryState } from '../../helpers/memory-state.js'
 import {
   brightness, brightnessLabel, buildEdges, layoutGraph3d, regionOf, grams, similarity,

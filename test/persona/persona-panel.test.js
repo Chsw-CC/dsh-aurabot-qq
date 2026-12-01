@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
 import { normalize } from '../../src/core/config/index.ts'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 import { readMemoryState } from '../helpers/memory-state.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -298,19 +298,19 @@ test('私聊里有相处经验时画像同名字段不重复；群里的个人�
   assert.match(text, /性格：安静/)
 })
 
-test('说忘掉时相处经验和说话习惯里的也一起忘', (t) => {
+test('说忘掉时相处经验和说话习惯里的也一起忘', async (t) => {
   const s = setup(t)
   const mem = s.make()
   mem.setInsights('qq:424242', ['别提奶茶店', '别太正经'])
   mem.setStyle('qq:424242', ['爱说奶茶店的梗', '爱用叠字'])
-  const r = mem.handleCommand({ kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }, '忘掉奶茶店')
+  const r = await mem.handleCommand({ kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }, '忘掉奶茶店')
   assert.equal(r.ok, true)
   assert.deepEqual(mem.personaPerson('424242').insights.map((x) => x.text), ['别太正经'])
   assert.deepEqual(mem.personaPerson('424242').styles, ['爱用叠字'])
 })
 
 test('人物关系：只认本人或主人说的，别人传的和规则都不记', async () => {
-  const { normalizeRelation } = await import('../../packages/modules/memory/engine/index.ts')
+  const { normalizeRelation } = await import('../helpers/memory-engine.js')
   const names = new Map([['111', '小明'], ['222', '路人'], ['999', '主人']])
   const base = { chatId: 'group:1#qq/adapter-onebot', names, owner: '999' }
   assert.equal(normalizeRelation({ subj: '小明', pred: '的女朋友是', obj: '阿花', speaker: '111' }, base).subj, '小明')
@@ -363,13 +363,13 @@ test('查群印象：群里只看当前群，别人私聊看不了，主人能�
   assert.match(mem.lookupChat(owner).message, /777/)
 })
 
-test('人物关系进常驻上下文，说忘掉时一起忘', (t) => {
+test('人物关系进常驻上下文，说忘掉时一起忘', async (t) => {
   const s = setup(t)
   const mem = s.make()
   mem.saveRelation(relation({ chatId: 'private:424242#qq/adapter-onebot', obj: '奶茶店老板' }))
   const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }
   assert.match(mem.contextFor(chat, 's'), /人物关系.*奶茶店老板/)
-  mem.handleCommand(chat, '忘掉奶茶店')
+  await mem.handleCommand(chat, '忘掉奶茶店')
   assert.doesNotMatch(mem.contextFor(chat, 's'), /奶茶店老板/)
 })
 
@@ -452,7 +452,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     assert.match(result.message, /QQ 历史里的新消息/)
     assert.doesNotMatch(result.message, /旧消息|没有时间/)
     assert.equal((await api.hub.recentMessagesOf(chatId)).at(-1).text, '你好')
-    memory.setNoMemory(BOB, true)
+    await memory.setNoMemory(BOB, true)
     assert.equal((await fake.call('/persona/person/reset', { qq: BOB }, headers)).json().ok, true)
     assert.equal(memory.remembers(BOB), false)
     assert.equal((await fake.call('/persona/person/reset', { qq: OWNER }, headers)).json().ok, true)
