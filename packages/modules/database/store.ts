@@ -1,32 +1,59 @@
-import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'minato'
+import { importLegacyTables } from '../../../src/core/store/migrations/sqlite.ts'
 
-export function openIdentityGroups(path: string) {
-  const db = new DatabaseSync(path)
-  db.exec('PRAGMA busy_timeout=3000')
-  db.exec(`PRAGMA foreign_keys=ON;
-    CREATE TABLE IF NOT EXISTS identity_groups(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
-    CREATE TABLE IF NOT EXISTS linked_accounts(platform TEXT NOT NULL,id TEXT NOT NULL,
-      groupId INTEGER NOT NULL REFERENCES identity_groups(id) ON DELETE CASCADE,PRIMARY KEY(platform,id));`)
+interface IdentityGroup { id: number; name: string }
+interface LinkedAccount { platform: string; id: string; groupId: number }
+declare module 'minato' {
+  interface Tables {
+    identity_group: IdentityGroup
+    linked_account: LinkedAccount
+  }
+}
+
+export async function openIdentityGroups(db: Database, legacyFile: string) {
+  db.extend('identity_group', { id: 'unsigned', name: 'string' }, { primary: 'id', autoInc: true, unique: ['name'] })
+  db.extend('linked_account', { platform: 'string', id: 'string', groupId: 'unsigned' }, { primary: ['platform','id'] })
+  await db.prepared()
+  await importLegacyTables(db, legacyFile, 'identity-groups-v1', {
+    identity_groups: (row, tx) => tx.create('identity_group', { id: row.id, name: row.name }),
+    linked_accounts: (row, tx) => tx.create('linked_account', { platform: row.platform, id: row.id, groupId: row.groupId }),
+  })
+
   return {
-    groups() {
-      return db.prepare('SELECT id,name FROM identity_groups ORDER BY name').all().map(row=>({...row,
-        accounts:db.prepare('SELECT platform,id FROM linked_accounts WHERE groupId=? ORDER BY platform,id').all(row.id)}))
+    async groups() {
+      const groups = await db.get('identity_group', {}, { sort: { name: 'asc' } })
+      const accounts = await db.get('linked_account', {}, { sort: { platform: 'asc', id: 'asc' } })
+      const members = new Map<number, { platform: string; id: string }[]>()
+      for (const { groupId, platform, id } of accounts) {
+        const group = members.get(groupId) ?? []
+        group.push({ platform, id })
+        members.set(groupId, group)
+      }
+      return groups.map(group => ({ ...group, accounts: members.get(group.id) ?? [] }))
     },
-    changeGroup(action:string, groupId:number, name:string, platform:string, id:string) {
-      if (action==='create' || action==='rename') {
-        if(typeof name!=='string' || !name.trim() || name.length>128)throw Error('请输入 1 至 128 字的身份名称')
-        if(action==='create')db.prepare('INSERT INTO identity_groups(name) VALUES(?)').run(name.trim())
-        else db.prepare('UPDATE identity_groups SET name=? WHERE id=?').run(name.trim(),groupId)
-      } else if(action==='link'){
-        if(!db.prepare('SELECT 1 FROM users WHERE platform=? AND id=? LIMIT 1').get(platform,id))throw Error('请选择已登记的用户账号')
-        db.prepare('INSERT INTO linked_accounts VALUES(?,?,?) ON CONFLICT(platform,id) DO UPDATE SET groupId=excluded.groupId').run(platform,id,groupId)
-      } else if(action==='unlink') db.prepare('DELETE FROM linked_accounts WHERE platform=? AND id=? AND groupId=?').run(platform,id,groupId)
-      else if(action==='delete')db.prepare('DELETE FROM identity_groups WHERE id=?').run(groupId)
-      else throw Error('未知的身份分组操作')
+    async changeGroup(action: string, groupId: number, name: string, platform: string, id: string) {
+      await db.withTransaction(async tx => {
+        if (action === 'create' || action === 'rename') {
+          if (typeof name !== 'string' || !name.trim() || name.length > 128) throw Error('请输入 1 至 128 字的身份名称')
+          if (action === 'create') await tx.create('identity_group', { name: name.trim() })
+          else await tx.set('identity_group', { id: groupId }, { name: name.trim() })
+        } else if (action === 'link') {
+          if (!(await tx.get('identity_group', { id: groupId })).length) throw Error('请选择已存在的身份分组')
+          if (!(await tx.get('user' as never, { platform, id } as never, { limit: 1 })).length) throw Error('请选择已登记的用户账号')
+          await tx.upsert('linked_account', [{ platform, id, groupId }])
+        } else if (action === 'unlink') {
+          await tx.remove('linked_account', { platform, id, groupId })
+        } else if (action === 'delete') {
+          await tx.remove('linked_account', { groupId })
+          await tx.remove('identity_group', { id: groupId })
+        } else throw Error('未知的身份分组操作')
+      })
     },
-    linked(platform:string,id:string,destination:string) {
-      return db.prepare('SELECT platform,id FROM linked_accounts WHERE groupId=(SELECT groupId FROM linked_accounts WHERE platform=? AND id=?) AND platform=? ORDER BY id').all(platform,id,destination)
+    async linked(platform: string, id: string, destination: string) {
+      const [source] = await db.get('linked_account', { platform, id })
+      return source ? db.get('linked_account', { groupId: source.groupId, platform: destination }, {
+        fields: ['platform', 'id'], sort: { id: 'asc' },
+      }) : []
     },
-    close:()=>db.close(),
   }
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
+import { openDatabase } from '../../packages/modules/database/transfer.ts'
 import { openIdentityGroups } from '../../packages/modules/database/store.ts'
 import { apply as applyChatTools } from '../../packages/modules/chat-tools/index.ts'
 import { normalize } from '../../src/core/config/index.ts'
@@ -78,14 +79,16 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.ok(!cfg.owners.some(row=>row.userId==='admin'))
 })
 
-test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权限',t=>{
+test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权限',async t=>{
   const root=mkdtempSync(join(tmpdir(),'aurabot-db-'))
   const path=join(root,'identity.sqlite')
   const cfg=normalize({owners:[{platform:'qq',botId:'q',userId:'same'}]})
   const directory=createIdentityDirectory(()=>path,()=>cfg)
   directory.initialize()
-  let db=openIdentityGroups(path)
-  t.after(()=>{db.close();directory.close();cleanupDir(root)})
+  const open = () => openDatabase({ path: join(root,'app.sqlite') }, path, directory)
+  let runtime = await open()
+  let db = await openIdentityGroups(runtime.service, path)
+  t.after(async ()=>{await runtime.close();directory.close();cleanupDir(root)})
   for(const [platform,botId] of [['qq','q'],['telegram','t']]){
     directory.observe({platform,botId},{type:'private',userId:'same',channelId:'same',userName:'花开富贵'})
   }
@@ -94,13 +97,13 @@ test('数据库迁移、筛选、昵称编辑与跨平台关联互不转移权�
   assert.equal(directory.nickname(key),'小明的爸爸')
   assert.equal(directory.list('users','qq','q','',30,0).rows[0].name,'花开富贵')
   assert.throws(()=>directory.setLevel({...key,platform:'telegram',botId:'t'},5))
-  db.changeGroup('create',0,'真实管理员','','')
-  const group=db.groups()[0].id
-  for(const p of ['qq','telegram'])db.changeGroup('link',group,'',p,'same')
-  assert.deepEqual(db.linked('qq','same','telegram').map(r=>r.id),['same'])
+  await db.changeGroup('create',0,'真实管理员','','')
+  const group=(await db.groups())[0].id
+  for(const p of ['qq','telegram'])await db.changeGroup('link',group,'',p,'same')
+  assert.deepEqual((await db.linked('qq','same','telegram')).map(r=>r.id),['same'])
   assert.equal(directory.level({...key,platform:'telegram',botId:'t'}),1)
-  db.close();db=openIdentityGroups(path)
-  assert.equal(db.groups()[0].accounts.length,2)
-  db.changeGroup('unlink',group,'','telegram','same')
-  assert.equal(db.linked('qq','same','telegram').length,0)
+  await runtime.close(); runtime = await open(); db = await openIdentityGroups(runtime.service, path)
+  assert.equal((await db.groups())[0].accounts.length,2)
+  await db.changeGroup('unlink',group,'','telegram','same')
+  assert.equal((await db.linked('qq','same','telegram')).length,0)
 })
