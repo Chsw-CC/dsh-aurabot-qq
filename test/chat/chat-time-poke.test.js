@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), 'aurabot-time-poke-'))
 process.env.AURABOT_WORKSPACE = join(root, 'workspace')
 const { createHub } = await import('../helpers/hub.js')
 const OWNER = '10000001', BOT = '20000002', GROUP = '30000003'
-const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
+const CHAT = `private:${OWNER}#qq/adapter-onebot`
 const deferred = () => {
   let resolve
   const promise = new Promise(r => { resolve = r })
@@ -43,7 +43,7 @@ function setup(t, { brain = async () => '收到啦', hooks, patch = {}, call, se
     writeFileSync(join(dataDir, 'chatlog', seedLog.day + '.jsonl'), seedLog.rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   }
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { groups: [GROUP], private: [] }, merge: { enabled: false },
+    chat: { triggers: { poke: true } }, allow: { groups: [GROUP], private: [] }, merge: { enabled: false },
     group: { interjectChance: 0, quietHours: [0, 0] },
     voice: { enabled: false }, stickers: { enabled: false, collect: false, reactChance: 0 },
     model: { vision: 'on' }, ...patch })

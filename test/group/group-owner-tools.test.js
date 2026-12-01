@@ -11,12 +11,12 @@ import { readClientSource } from '../helpers/client-source.js'
 
 import { hubSource } from '../helpers/hub-source.js'
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8')
-const GROUP = { kind: 'group', chatId: 'group:100200300#qq/adapter-qq-onebot-v11', groupId: '100200300', userId: '100200300' }
-const OTHER_GROUP = { kind: 'group', chatId: 'group:200300400#qq/adapter-qq-onebot-v11', groupId: '200300400' }
+const GROUP = { kind: 'group', chatId: 'group:100200300#qq/adapter-onebot', groupId: '100200300', userId: '100200300' }
+const OTHER_GROUP = { kind: 'group', chatId: 'group:200300400#qq/adapter-onebot', groupId: '200300400' }
 const cfgWith = (group) => normalize({ owners: [{ platform: 'qq', userId: '10001' }], allow: { groups: ['100200300', '200300400'] }, group })
 
-test('groupOwnerTools：默认关，群聊才有效，私聊一律 off', () => {
-  assert.equal(groupOwnerTools(normalize({}), GROUP), 'off')
+test('groupOwnerTools：默认仅管理员，群聊才有效，私聊一律 off', () => {
+  assert.equal(groupOwnerTools(normalize({}), GROUP), 'owner')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'owner' }), GROUP), 'owner')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'members' }), GROUP), 'members')
   assert.equal(groupOwnerTools(cfgWith({ ownerTools: 'all' }), GROUP), 'off', 'all 模式已移除，写 all 一律按 off')
@@ -35,7 +35,7 @@ test('groupOwnerTools：ownerToolsGroups 非空时只对列出的群生效', () 
 test('levelFor：开了本机工具的群给 group-full，其余群仍旧 social', () => {
   assert.equal(levelFor(cfgWith({ ownerTools: 'owner' }), GROUP), 'group-full')
   assert.equal(levelFor(cfgWith({ ownerTools: 'all' }), GROUP), 'social', 'all 不再抬档')
-  assert.equal(levelFor(normalize({ owners: [{ platform: 'qq', userId: '10001' }] }), GROUP), 'social')
+  assert.equal(levelFor(normalize({ owners: [{ platform: 'qq', userId: '10001' }] }), GROUP), 'group-full')
   assert.equal(levelFor(normalize({ owners: [{ platform: 'qq', userId: '10001' }], ownerLevel: 'full' }), { kind: 'private', userId: '10001' }), 'full')
   assert.equal(levelFor(normalize({ owners: [{ platform: 'qq', userId: '10001' }], ownerLevel: 'full' }), { kind: 'private', userId: '20002' }), 'social')
 })
@@ -47,10 +47,10 @@ test('presetFor：group-full 走专用 preset，不能落到 private', () => {
   assert.equal(presetFor('full', normalize({ longTasks: true })), 'aurabot-private-long')
 })
 
-test('配置归一化：默认 off，非法值回落 off，群号列表收成数组', () => {
-  assert.equal(DEFAULTS.group.ownerTools, 'off')
+test('配置归一化：默认仅管理员，非法值回落 off，群号列表收成数组', () => {
+  assert.equal(DEFAULTS.group.ownerTools, 'owner')
   assert.deepEqual(DEFAULTS.group.ownerToolsGroups, [])
-  assert.equal(normalize({}).group.ownerTools, 'off')
+  assert.equal(normalize({}).group.ownerTools, 'owner')
   assert.equal(normalize({ group: { ownerTools: 'owner' } }).group.ownerTools, 'owner')
   assert.equal(normalize({ group: { ownerTools: 'yes' } }).group.ownerTools, 'off')
   assert.equal(normalize({ group: { ownerTools: true } }).group.ownerTools, 'off')
@@ -125,7 +125,7 @@ test('闸门：群里非主人说话时本机工具被收走', async () => {
   const fake = createFakeDsh({ brain: () => '好' })
   const log = { info () {}, warn () {}, debug () {}, error () {} }
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, onebot: { call: async () => ({}) }, buildTools: () => [] })
-  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: OTHER, nickname: '别人' }
+  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-onebot`, groupId: G, userId: OTHER, nickname: '别人' }
 
   // 真实消息管线：别人的消息进来，装上去的本机工具必须被 restrict 收走
   await hub.pushToSession(chat, [{ type: 'text', text: '跑个 pwd' }], OTHER, { queryText: '跑个 pwd' })
@@ -155,7 +155,7 @@ test('工具闸：新会话第一条消息就按说话人判定（首轮不再�
   const OTHER = '30003'
   const G = '100200300'
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: [G] }, longTasks: false, group: { ownerTools: 'owner' } })
-  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: OWNER, nickname: '主人' }
+  const chat = { kind: 'group', chatId: `group:${G}#qq/adapter-onebot`, groupId: G, userId: OWNER, nickname: '主人' }
   const build = () => {
     const fake = createFakeDsh({ brain: () => '好' })
     const log = { info () {}, warn () {}, debug () {}, error () {} }

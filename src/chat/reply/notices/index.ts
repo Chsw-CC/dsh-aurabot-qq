@@ -10,6 +10,7 @@ export function noticeText(ev, { selfId, platform, botId, name = (id) => String(
   const say = (text) => ({ chatId, text })
   const op = ev.operatorId
   switch (ev.action) {
+    case 'poke': return ev.userId && ev.targetId ? say(who(ev.userId) + '戳了戳' + who(ev.targetId)) : null
     case 'recall':
       if (ev.type === 'private') return say('对方撤回了一条消息')
       if (String(op) === self) return null

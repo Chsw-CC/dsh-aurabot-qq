@@ -18,7 +18,7 @@ export function createNoticeHandler (deps: NoticeHandlerDeps) {
     const account = deps.bot()
     const groupId = ev.type === 'private' ? '' : String(ev.channelId)
     const names = new Map<string, string>()
-    for (const id of new Set([ev.userId, ev.operatorId].filter(Boolean))) {
+    for (const id of new Set([ev.userId, ev.operatorId, ev.targetId].filter(Boolean))) {
       try {
         const name = await deps.userName(String(id), groupId)
         names.set(String(id), (name || '用户') + '(' + id + ')')

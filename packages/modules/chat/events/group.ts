@@ -9,6 +9,7 @@ export interface GroupEventDeps {
   bot: () => any
   userName(userId: string, guildId?: string): Promise<string>
   authority?: (session: {type: string; channelId: string; userId: string}) => number
+  recordNotice: (event: any) => Promise<void>
   hooks: any
   lastPoker: Map<string, string>
   groupResponseMode: (cfg: any, groupId: string, where?: any) => string
@@ -45,20 +46,20 @@ export function createGroupEvents (deps: GroupEventDeps) {
   async function onPoke(ev) {
     if (deps.isDisposed()) return
     const self = account().selfId
-    if (String(ev.targetId) !== self) return
     const chat = chatOf(ev)
     if (!acceptsInbound(deps.getConfig().inboundAccess, account(), { type: chat.kind, channelId: String(ev.channelId), userId: chat.userId })) return
+    if (String(ev.targetId) !== self || chat.userId === self) return deps.recordNotice(ev)
+    const target = { platform: account().platform, botId:account().id, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
+    if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke !== true) return deps.recordNotice(ev)
     if (deps.hooks?.poke) {
       try { if (await deps.hooks.poke({ ...ev, chatId: chat.chatId })) return } catch (error) {}
     }
     if (deps.isDisposed()) return
-    if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return
-    const target = { platform: account().platform, botId:account().id, type: ev.type, id: chat.kind === 'private' ? chat.userId : String(ev.channelId) }
-    if (roomSettings(deps.getConfig(), chatSettingsKey(target)).chat?.triggers?.poke === false) return
+    if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return deps.recordNotice(ev)
     const poker = chat.userId
     if (!poker || poker === self) return
     deps.lastPoker.set(chat.chatId, poker)
-    if (Date.now() - (pokeAt.get(chat.chatId) || 0) < 20_000) return
+    if (Date.now() - (pokeAt.get(chat.chatId) || 0) < 20_000) return deps.recordNotice(ev)
     pokeAt.set(chat.chatId, Date.now())
     let nickname = poker
     try {
