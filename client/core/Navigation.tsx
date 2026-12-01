@@ -452,9 +452,9 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, 
           {indicator('workbench')}
           <h3 onContextMenu={(e) => toggleContext(e, 'workbench')}>工作台</h3>
           {resetMenu('workbench')}
-          {apps.slice(0, 5).map((id) => item(id, 'workbench'))}
+          {apps.slice(0, overflow.length ? 4 : 5).map((id) => item(id, 'workbench'))}
           {overflow.length > 0 && (
-            <MoreApps active={overflow.includes(cur.id)} route={cur.id}>
+            <MoreApps entry={item(apps[4], 'workbench')} active={overflow.includes(cur.id)} route={cur.id}>
               {overflow.map((id) => item(id, 'workbench'))}
             </MoreApps>
           )}

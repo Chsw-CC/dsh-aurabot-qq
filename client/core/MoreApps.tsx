@@ -1,14 +1,16 @@
 import React from './ui/react.ts'
 import { useEffect, useRef, useState } from './ui/react.ts'
 
-export function MoreApps({ children, active, route }) {
-  const trigger = useRef(null),
+export function MoreApps({ entry, children, active, route }) {
+  const row = useRef(null),
+    trigger = useRef(null),
     panel = useRef(null),
     timer = useRef(null)
   const [open, setOpen] = useState(false)
   const cancelClose = () => clearTimeout(timer.current)
   const hide = () => panel.current?.hidePopover()
   const leave = (event) => {
+    cancelClose()
     if (event.pointerType === 'mouse')
       timer.current = setTimeout(() => {
         if (!panel.current?.contains(document.activeElement)) hide()
@@ -17,14 +19,27 @@ export function MoreApps({ children, active, route }) {
   function show() {
     cancelClose()
     const menu = panel.current,
-      anchor = trigger.current.getBoundingClientRect()
+      anchor = row.current.getBoundingClientRect()
+    menu.style.removeProperty('max-height')
     menu.showPopover()
-    const x =
-      anchor.right + menu.offsetWidth + 4 <= window.innerWidth
-        ? anchor.right + 4
-        : window.innerWidth - menu.offsetWidth - 8
-    menu.style.left = Math.max(8, x) + 'px'
-    menu.style.top = Math.max(8, Math.min(anchor.top, window.innerHeight - menu.offsetHeight - 8)) + 'px'
+    const gap = 4, edge = 8
+    const width = menu.offsetWidth
+    const fitsRight = anchor.right + gap + width <= window.innerWidth - edge
+    const fitsLeft = anchor.left - gap - width >= edge
+    let x = anchor.right + gap
+    let y = anchor.top
+    if (!fitsRight && fitsLeft) x = anchor.left - gap - width
+    if (!fitsRight && !fitsLeft) {
+      x = anchor.right - width
+      const below = window.innerHeight - edge - anchor.bottom - gap
+      const above = anchor.top - gap - edge
+      const openBelow = below >= menu.offsetHeight || below >= above
+      const available = openBelow ? below : above
+      menu.style.maxHeight = Math.min(menu.offsetHeight, Math.max(0, available)) + 'px'
+      y = openBelow ? anchor.bottom + gap : anchor.top - gap - menu.offsetHeight
+    }
+    menu.style.left = Math.max(edge, Math.min(x, window.innerWidth - width - edge)) + 'px'
+    menu.style.top = Math.max(edge, Math.min(y, window.innerHeight - menu.offsetHeight - edge)) + 'px'
   }
   useEffect(() => {
     const menu = panel.current
@@ -39,20 +54,31 @@ export function MoreApps({ children, active, route }) {
     }
   }, [route])
   return (
-    <div className="v2-item v2-more">
+    <div
+      ref={row}
+      className="v2-more"
+      data-active-more={active || undefined}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse' && !event.buttons) show()
+      }}
+      onPointerLeave={leave}
+      onBlur={(event) => {
+        if (event.relatedTarget && !row.current.contains(event.relatedTarget)) hide()
+      }}
+    >
+      {entry}
       <button
+        className="v2-more-toggle"
         type="button"
         ref={trigger}
         title="更多应用"
+        aria-label="更多应用"
         aria-expanded={open}
         aria-controls="ab-more-apps"
-        data-active-more={active || undefined}
-        onPointerEnter={(e) => {
-          if (e.pointerType === 'mouse') show()
-        }}
-        onPointerLeave={leave}
-        onClick={(e) => {
-          if (open && (e.nativeEvent as PointerEvent).pointerType !== 'mouse') hide()
+        popoverTarget="ab-more-apps"
+        onClick={(event) => {
+          event.preventDefault()
+          if (panel.current.matches(':popover-open')) hide()
           else show()
         }}
         onKeyDown={(e) => {
@@ -63,10 +89,9 @@ export function MoreApps({ children, active, route }) {
           }
         }}
       >
-        <span className="v2-symbol" aria-hidden>
-          ⋯
-        </span>
-        <span className="v2-label">更多</span>
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <path d="m6 3.5 4.5 4.5L6 12.5" />
+        </svg>
       </button>
       <div
         ref={panel}

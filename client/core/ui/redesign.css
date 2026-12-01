@@ -34,6 +34,12 @@
 .ab-root .v2-nav .v2-item .v2-status[data-status=pending]{background:#f4bd26;box-shadow:0 0 0 2px color-mix(in srgb,#f4bd26 26%,transparent);animation:v2-pending 1s ease-in-out infinite alternate}
 @keyframes v2-pending{to{opacity:.32}}
 .v2-group-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms ease}.v2-group-body[data-open]{grid-template-rows:1fr}.v2-group-body>div{min-height:0;overflow:hidden}
+.v2-more{position:relative;display:flex;align-items:center}
+.v2-more>.v2-item{flex:1}
+.v2-more>.v2-more-toggle{align-self:stretch;display:grid;place-items:center;width:32px;flex:none;border-radius:6px;color:var(--sub)}
+.v2-more>.v2-more-toggle:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--acc);background:var(--acc-wash)}
+.v2-nav[data-collapsed] .v2-more-toggle{position:absolute;right:0;bottom:0;width:16px;height:18px}
+.v2-nav[data-collapsed] .v2-more-toggle svg{width:10px}
 .v2-more-menu{position:fixed;inset:auto;margin:0;box-sizing:border-box;width:min(14rem,calc(100vw - 16px));max-height:min(14rem,65dvh);overflow:auto;border:1px solid var(--hair2);border-radius:12px;padding:4px;color:var(--ink);background:var(--panel);box-shadow:0 8px 24px #0002}
 .v2-nav[data-collapsed] .v2-more-menu .v2-label{display:inline}.v2-nav[data-collapsed] .v2-more-menu .v2-item>button{justify-content:flex-start;width:100%}
 @media(prefers-reduced-motion:reduce){.ab-root .v2-nav .v2-item .v2-status[data-status=pending]{animation:none;outline:1px dotted var(--warn);outline-offset:2px}}
