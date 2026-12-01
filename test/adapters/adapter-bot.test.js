@@ -1,4 +1,4 @@
-// S4：所有平台共用的出站处理——试运行闸门、`<voice>` 合成、元素按能力降级。
+// S4：所有平台共用的出站处理——试运行闸门、`<voice>` 合成、元素交由适配器渲染。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
@@ -34,7 +34,7 @@ test('试运行：一条都不发，只记日志', async () => {
   assert.match(logs[0], /总开关关着（demo 适配器没真发）/)
 })
 
-test('能力降级：纯文本平台上的文件与图片变成人话，路径不丢', async () => {
+test('纯文本适配器也收到完整的文件和图片，可自行决定渲染', async () => {
   const { bot, sent } = fakeBot(['text'])
   const wrapped = wrapAdapterBot(bot, { allowed: () => true, log: () => {} })
   await wrapped.sendMessage('c1', [
@@ -42,11 +42,9 @@ test('能力降级：纯文本平台上的文件与图片变成人话，路径�
     { type: 'file', attrs: { url: 'file:///D:/demo/LICENSE' } },
     { type: 'image', attrs: { url: 'https://example.com/a.png' } },
   ])
-  const text = toText(sent[0].content)
-  assert.match(text, /文件给你/)
-  assert.match(text, /\[文件\] file:\/\/\/D:\/demo\/LICENSE/)
-  assert.match(text, /\[图片\]/)
-  assert.equal(sent[0].content.some((item) => item.type === 'file'), false, '发不了的元素不能原样交给适配器')
+  assert.deepEqual(sent[0].content.map(item => item.type), ['text', 'file', 'image'])
+  assert.equal(sent[0].content[1].attrs.url, 'file:///D:/demo/LICENSE')
+  assert.equal(sent[0].content[2].attrs.url, 'https://example.com/a.png')
 })
 
 test('支持语音的平台：<voice>文字</voice> 先合成成语音再发', async () => {

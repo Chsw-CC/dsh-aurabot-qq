@@ -176,6 +176,16 @@ export abstract class Bot implements BotLike {
   }
 }
 
+// Published adapters may extend a separately bundled copy of Bot.
+const baseMethod = Symbol.for('@aurabot/plugin-api/base-bot-method')
+for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(Bot.prototype))) {
+  if (name !== 'constructor' && typeof descriptor.value === 'function') Object.defineProperty(descriptor.value, baseMethod, { value: true })
+}
+
+export function isBaseBotMethod(value: unknown): boolean {
+  return typeof value === 'function' && Object.hasOwn(value, baseMethod)
+}
+
 /** 测试桩 / 调试用：补齐资源 API，调用即抛错，只有 getSelf 返回 id。 */
 export function botApiStubs(id = ''): Pick<
   BotLike,

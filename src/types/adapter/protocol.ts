@@ -1,6 +1,9 @@
 import type { BotLike, Channel, Guild, GuildMember, Message, User } from './bot.ts'
 
 export interface Login {
+  sn?: number
+  adapter?: string
+  features?: string[]
   platform: string
   user: User
   status: 0 | 1 | 2 | 3 | 4
@@ -16,6 +19,7 @@ export interface NativeApi {
 }
 
 export interface ProtocolMethods {
+  supportsEvent(event: string): boolean | undefined
   supportsApi(method: string): boolean
   getLogin(): Promise<Login>
   editMessage(channelId: string, messageId: string, content: unknown): Promise<void>

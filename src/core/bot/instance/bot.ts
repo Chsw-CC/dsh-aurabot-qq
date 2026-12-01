@@ -8,6 +8,7 @@ import { protocolMethods } from './protocol.ts'
 
 export interface WrapAdapterBotOptions {
   instanceId?: string
+  inboundEvents?: readonly string[]
   allowed: () => boolean
   log: (message: string) => void
   error?: (message:string)=>void
@@ -51,6 +52,10 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
   const overrides = {
     ...(options.instanceId && { id: options.instanceId }),
     supports,
+    supportsEvent: (event: string) => {
+      if (['login-added', 'login-updated', 'login-removed'].includes(event)) return true
+      return bot.supportsEvent?.(event) ?? options.inboundEvents?.includes(event)
+    },
     sendMessage: (channelId: string, content: unknown, sendOptions?: SendOptions) =>
       send('sendMessage', channelId, content, sendOptions),
     sendPrivateMessage: (userId: string, content: unknown, sendOptions?: SendOptions) =>
