@@ -1,12 +1,13 @@
-// 测试通过真实存储边界读写状态，不再假定运行后的记忆一定落在 memories.json。
-import { createMemoryStorage } from '../../packages/modules/memory/engine/store/store.ts'
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {dataDir} from '../../src/core/store/index.ts'
 
-const log = { warn() {} }
-export function readMemoryState(directory) {
-  const store = createMemoryStorage({ directory, log })
-  try { return store.load() } finally { store.close() }
+// Isolated domain tests inject synchronous state. Provider tests use real database services.
+export function readMemoryState(dir=dataDir()) {
+  const file = join(dir,'memories.json')
+  return existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : {items:[]}
 }
-export function writeMemoryState(directory, state) {
-  const store = createMemoryStorage({ directory, log })
-  try { store.load(); store.save(state) } finally { store.close() }
+export function writeMemoryState(dir,state) {
+  mkdirSync(dir,{recursive:true})
+  writeFileSync(join(dir,'memories.json'),JSON.stringify(state))
 }

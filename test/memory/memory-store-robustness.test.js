@@ -4,14 +4,10 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import * as nodeModule from 'node:module'
-import { spawnSync } from 'node:child_process'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore, COMPRESS } from '../../packages/modules/memory/engine/index.ts'
-import { createMemoryStorage, MEMORY_SCHEMA } from '../../packages/modules/memory/engine/store/store.ts'
-import { createBackup, stageRestore, applyPendingRestore } from '../../packages/app/backup/backup.ts'
-import { createModules } from '../../src/core/module/index.ts'
-import * as memoryModule from '../../packages/modules/memory/index.ts'
+import { testDatabase } from '../helpers/database.js'
+import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
 
 let Database
 try { ({ DatabaseSync: Database } = await import('node:sqlite')) } catch {}
@@ -35,26 +31,6 @@ function setup(t, state, json = false) {
   })
   return dir
 }
-function storage(t, dir, options = {}) {
-  const store = createMemoryStorage({ directory: dir, log, ...options })
-  t.after(() => store.close())
-  return store
-}
-const migratedFiles = (dir) => readdirSync(dir).filter((n) => /^memories\.migrated-.*\.json$/.test(n))
-function databaseState(dir) {
-  const db = new Database(join(dir, 'memory.sqlite'))
-  try {
-    const state = Object.fromEntries(db.prepare('SELECT key, json FROM kv').all().map((r) => [r.key, JSON.parse(r.json)]))
-    const meta = new Map(db.prepare('SELECT key, json FROM meta').all().map((r) => [r.key, JSON.parse(r.json)]))
-    for (const table of ['items', 'gists']) {
-      const order = meta.get(`${table}:order`) || []
-      const rows = new Map(db.prepare(`SELECT id, json FROM ${table}`).all().map((r) => [r.id, JSON.parse(r.json)]))
-      if (meta.get('collections').includes(table)) state[table] = order.map((id) => rows.get(id))
-    }
-    return state
-  } finally { db.close() }
-}
-// 只有业务测试平移时间；迁移、往返和备份测试都使用未经改动的原始 fixture。
 function recentFixture(version) {
   const delta = Date.now() - BASE
   const shift = (value, key = '') => {
@@ -65,7 +41,7 @@ function recentFixture(version) {
   }
   return shift(fixture(version))
 }
-function business(cfg, rows = [], answer = () => '[]') {
+function business(storage,cfg, rows = [], answer = () => '[]') {
   const calls = []
   const today = dayKey()
   const dsh = { get: () => null, llm: { async *stream({ system, messages }) {
@@ -75,225 +51,62 @@ function business(cfg, rows = [], answer = () => '[]') {
     yield { type: 'finish', reason: { kind: 'completed' } }
   } } }
   const hub = { chatLogDays: () => rows.length ? [today] : [], chatLogOf: () => rows, deleteChatLog: () => {}, speakersOf: () => [] }
-  return { mem: createMemoryStore({ dsh, getConfig: () => cfg, hub, log }), calls }
+  return { mem: createMemoryStore({ storage,dsh, getConfig: () => cfg, hub, log }), calls }
 }
 const compressionCalls = (calls) => calls.filter((c) => c.system.includes('下面是你记得的一些具体的事'))
 
-for (const broken of [false, true]) {
-  test(`模块启动即处理旧数据，${broken ? 'SQLite 打不开仍能启动' : '无需第一条聊天就完成迁移'}`, { skip: !Database }, async (t) => {
+for (const driver of ['sqlite','records']) {
+  test(driver+' 人格记忆迁移、并发冲突和回滚', async t => {
+    const db = await testDatabase(t,driver)
     const original = fixture('legacy-store')
-    const dir = setup(t, original)
-    if (broken) writeFileSync(join(dir, 'memory.sqlite'), 'broken sqlite')
-    const warnings = []
-    let cfg = normalize({})
-    const host = createModules({
-      ctx: {}, core: { hub: {}, http: {} }, getConfig: () => cfg, setConfig: next => { cfg = next },
-      logger: { child: () => ({ ...log, warn: message => warnings.push(message) }) },
-      version: 'test', builtins: [{ ...memoryModule, id: 'memory' }],
+    const dir = setup(t,original)
+    const roots = [{scope:'persona',dir}]
+    const repository = await openPersonaMemories(db,roots)
+    const a = repository.open('persona'), b = repository.open('persona')
+    const stale = Promise.withResolvers()
+    const writing = a.run(async()=>{
+      a.save({...a.load(),custom:'迟到的操作'})
+      await stale.promise
     })
-    t.after(() => host.dispose())
-    await host.boot()
-    const mem = host.use('memory')
-    assert.equal(mem.list('').length, original.items.length)
-    assert.equal(mem.setAutoRecall(false).ok, true)
-    assert.equal(cfg.memory.recallMode, 'trigger')
-    assert.equal(cfg.ext.memory?.memory, undefined)
-    assert.equal(migratedFiles(dir).length, broken ? 0 : 1)
-    assert.equal(warnings.length, broken ? 1 : 0)
-    assert.deepEqual(storage(t, dir).load(), original)
-    host.stop('memory')
-    assert.throws(() => mem.list(''), /已关闭/)
+    await b.run(()=>b.save({...b.load(),custom:'已提交'}))
+    stale.resolve()
+    await assert.rejects(writing,/更新/)
+    assert.deepEqual(a.load(),{...original,custom:'已提交'})
+    assert.throws(()=>a.run(()=>{a.save({items:[]});throw Error('中断')}),/中断/)
+    const restart = await openPersonaMemories(db,roots)
+    assert.deepEqual(restart.open('persona').load(),{...original,custom:'已提交'})
+    assert.deepEqual(JSON.parse(readFileSync(join(dir,'memories.json'))),original)
   })
 }
-
-test('实际拦截动态 import node:sqlite：模块仍可加载并使用 JSON', { skip: typeof nodeModule.registerHooks !== 'function' }, (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const moduleUrl = new URL('../../packages/modules/memory/engine/store/store.ts', import.meta.url).href
-  const script = `
-    import { registerHooks } from 'node:module';
-    import assert from 'node:assert/strict';
-    import { readFileSync } from 'node:fs';
-    registerHooks({ resolve(specifier, context, next) {
-      if (specifier === 'node:sqlite') throw new Error('simulated missing node:sqlite');
-      return next(specifier, context);
-    } });
-    const { createMemoryStorage } = await import(${JSON.stringify(moduleUrl)});
-    const warnings = [];
-    const store = createMemoryStorage({ log: { warn: (text) => warnings.push(text) } });
-    const expected = JSON.parse(readFileSync(${JSON.stringify(join(dir, 'memories.json'))}, 'utf8'));
-    assert.deepEqual(store.load(), expected);
-    store.save(expected);
-    assert.equal(store.status().backend, 'json');
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /simulated missing/);
-  `
-  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', env: { ...process.env, AURABOT_DATA_DIR: dir }, timeout: 15000 })
-  assert.equal(child.status, 0, child.stderr || child.error?.message)
-})
-
-// 包装真实 SQLite，仅在指定语句处制造故障；事务、回滚、磁盘内容仍由真实引擎执行。
-function faultDatabase(control) {
-  return class {
-    constructor(file) { this.db = new Database(file) }
-    exec(sql) { return this.db.exec(sql) }
-    close() { this.db.close() }
-    prepare(sql) {
-      const statement = this.db.prepare(sql)
-      return {
-        run(...args) {
-          if (control.armed && /^(INSERT|UPDATE|DELETE)\b/.test(sql) && ++control.writes === control.failAt) throw new Error('模拟写入中断')
-          return statement.run(...args)
-        },
-        get(...args) {
-          const row = statement.get(...args)
-          if (control.badCount && sql.includes('count(*)') && sql.includes('FROM items')) return { ...row, count: row.count + 1 }
-          return row
-        },
-        all: (...args) => statement.all(...args),
-      }
-    }
-  }
-}
-
-test('迁移写到一半失败仍读原 JSON，下次重启可从原文件重新迁移', { skip: !Database }, (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const control = { armed: true, writes: 0, failAt: 3 }
-  const store = storage(t, dir, { Database: faultDatabase(control) })
-  assert.deepEqual(store.load(), original)
-  assert.equal(control.writes, 3)
-  assert.equal(store.status().backend, 'json')
-  assert.equal(existsSync(join(dir, 'memory.sqlite')), false)
-  assert.equal(migratedFiles(dir).length, 0)
-  assert.deepEqual(storage(t, dir).load(), original)
-})
-
-test('上次导入中断留下临时库，下次仍从原 JSON 重新导入', { skip: !Database }, (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  writeFileSync(join(dir, 'memory.sqlite.migrating'), 'interrupted database')
-  writeFileSync(join(dir, 'memory.sqlite.migrating-wal'), 'interrupted wal')
-  assert.deepEqual(storage(t, dir).load(), original)
-  assert.equal(existsSync(join(dir, 'memory.sqlite.migrating')), false)
-  assert.equal(migratedFiles(dir).length, 1)
-})
-
-test('未来 schema 不被降级覆盖，旧库保留并 warn 后读取 JSON 备份', { skip: !Database }, (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  storage(t, dir).load()
-  const db = new Database(join(dir, 'memory.sqlite'))
-  db.exec('PRAGMA user_version = 999')
-  db.close()
-  const warnings = []
-  const store = storage(t, dir, { log: { warn: (s) => warnings.push(s) } })
-  assert.deepEqual(store.load(), original)
-  assert.equal(store.status().backend, 'json')
-  assert.match(warnings[0], /999/)
-  const check = new Database(join(dir, 'memory.sqlite'))
-  try { assert.equal(check.prepare('PRAGMA user_version').get().user_version, 999) } finally { check.close() }
-})
-
-test('打开 SQLite 失败仍可启动，原 JSON 保留且只 warn 一次', (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const warnings = []
-  const store = storage(t, dir, { Database: class { constructor() { throw new Error('打不开数据库') } }, log: { warn: (s) => warnings.push(s) } })
-  assert.deepEqual(store.load(), original)
-  store.save(original)
-  assert.equal(warnings.length, 1)
-  assert.equal(store.status().backend, 'json')
-  assert.equal(migratedFiles(dir).length, 0)
-})
-
-test('迁移核对条数失败时不切换，不改名 JSON，也不遗留可被误用的主库', { skip: !Database }, (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const warnings = []
-  const store = storage(t, dir, { Database: faultDatabase({ badCount: true }), log: { warn: (s) => warnings.push(s) } })
-  assert.deepEqual(store.load(), original)
-  assert.equal(store.status().backend, 'json')
-  assert.equal(existsSync(join(dir, 'memory.sqlite')), false)
-  assert.equal(existsSync(join(dir, 'memories.json')), true)
-  assert.equal(migratedFiles(dir).length, 0)
-  assert.match(warnings[0], /条数不一致/)
-  assert.deepEqual(storage(t, dir).load(), original, '正常引擎下次可以重新迁移')
-})
-
-test('重复或缺失 id 的旧条目不得合并丢失，留在 JSON', { skip: !Database }, (t) => {
-  const original = fixture('legacy-store')
-  original.items.push({ ...original.items[0], text: '同 id 的另一段原文' }, { text: '没有 id 的原文' })
-  const dir = setup(t, original)
-  const store = storage(t, dir)
-  assert.deepEqual(store.load(), original)
-  assert.equal(store.status().backend, 'json')
-  assert.equal(migratedFiles(dir).length, 0)
-})
-
-test('SQLite 中途写失败：已写的行也回滚；新状态完整写 JSON，重启继续 JSON', { skip: !Database }, (t) => {
-  const original = { ...fixture('legacy-store'), gists: [{ id: 'g1', text: '原梗概' }] }
-  const dir = setup(t, original)
-  const warnings = []
-  const control = { armed: false, writes: 0, failAt: 3 }
-  const store = storage(t, dir, { Database: faultDatabase(control), log: { warn: (s) => warnings.push(s) } })
-  const next = store.load()
-  next.items[0].text = '改动一'
-  next.items[1].text = '改动二'
-  next.gists[0].text = '改动三'
-  next.profiles['30000001'].text = '新画像'
-  control.armed = true
-  store.save(next)
-  assert.equal(control.writes, 3, '真正写了两行后才抛错')
-  assert.deepEqual(databaseState(dir), original, '磁盘 SQLite 必须仍为上一版完整状态')
-  assert.deepEqual(store.load(), next, '本轮使用完整 JSON 新状态')
-  assert.equal(store.status().backend, 'json')
-  assert.equal(warnings.length, 1)
-  assert.equal(existsSync(join(dir, 'memory-json-fallback.json')), true)
-  assert.deepEqual(storage(t, dir).load(), next, '重启不得误切回旧 SQLite')
-})
-
-test('SQLite 只写变化行；items/gists/kv 的删除、顺序、未知顶层字段也能往返', { skip: !Database }, (t) => {
-  const initial = { ...fixture('legacy-store'), gists: [{ id: 'g1', text: '梗概甲' }, { id: 'g2', text: '梗概乙' }], legacyTop: { keep: true } }
-  const dir = setup(t, initial)
-  const store = storage(t, dir)
-  store.load()
-  const db = new Database(join(dir, 'memory.sqlite'))
+test('旧库读取未检查点的 WAL，并保留条目顺序、空集合及自定义字段',async t=>{
+  const db = await testDatabase(t)
+  const dir = setup(t)
+  const legacy = new Database(join(dir,'memory.sqlite'))
   try {
-    db.exec('CREATE TABLE audit (collection TEXT, operation TEXT, id TEXT)')
-    for (const table of ['items', 'gists', 'kv']) {
-      const key = table === 'kv' ? 'key' : 'id'
-      for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
-        const ref = operation === 'DELETE' ? 'old' : 'new'
-        db.exec(`CREATE TRIGGER audit_${table}_${operation} AFTER ${operation} ON ${table} BEGIN INSERT INTO audit VALUES ('${table}', '${operation}', ${ref}.${key}); END`)
-      }
-    }
-    const state = store.load()
-    store.save(state)
-    assert.equal(db.prepare('SELECT count(*) AS n FROM audit').get().n, 0, '原样 save 不写任何状态行')
-    state.items[0].hits++
-    state.gists[0].text = '梗概甲修改'
-    state.profiles['30000001'].text += '（补充）'
-    store.save(state)
-    assert.deepEqual(db.prepare('SELECT collection, operation, id FROM audit').all().map((r) => ({ ...r })), [
-      { collection: 'items', operation: 'UPDATE', id: state.items[0].id },
-      { collection: 'gists', operation: 'UPDATE', id: 'g1' },
-      { collection: 'kv', operation: 'UPDATE', id: 'profiles' },
-    ])
-    db.exec('DELETE FROM audit')
-    state.items.splice(1, 1)
-    state.items.reverse()
-    state.gists.splice(0, 1)
-    delete state.styles
-    delete state.legacyTop
-    store.save(state)
-    assert.equal(db.prepare("SELECT count(*) AS n FROM audit WHERE collection IN ('items', 'gists') AND operation = 'UPDATE'").get().n, 0, '删条目和重排不重写文字没变的行')
-    assert.deepEqual(store.load(), state)
-    store.close()
-    assert.deepEqual(storage(t, dir).load(), state)
-  } finally { db.close() }
+    legacy.exec('PRAGMA journal_mode=WAL; PRAGMA user_version=1; CREATE TABLE items(id PRIMARY KEY,json); CREATE TABLE gists(id PRIMARY KEY,json); CREATE TABLE kv(key PRIMARY KEY,json); CREATE TABLE meta(key PRIMARY KEY,json)')
+    legacy.prepare('INSERT INTO meta VALUES(?,?)').run('collections',JSON.stringify(['items','gists']))
+    legacy.prepare('INSERT INTO meta VALUES(?,?)').run('items:order',JSON.stringify(['b','a']))
+    for (const id of ['a','b']) legacy.prepare('INSERT INTO items VALUES(?,?)').run(id,JSON.stringify({id}))
+    legacy.prepare('INSERT INTO kv VALUES(?,?)').run('custom',JSON.stringify({value:4}))
+    const repo = await openPersonaMemories(db,[{scope:'',dir}])
+    assert.deepEqual(repo.open('').load(),{items:[{id:'b'},{id:'a'}],gists:[],custom:{value:4}})
+  } finally { legacy.close() }
 })
-
+test('损坏及未来版本不覆盖旧库。带恢复标记时以旧 JSON 为准',async t=>{
+  const db = await testDatabase(t),dir = setup(t)
+  const file = join(dir,'memory.sqlite'),roots=[{scope:'',dir}]
+  const legacy = new Database(file)
+  legacy.exec('PRAGMA user_version=99')
+  legacy.close()
+  await assert.rejects(openPersonaMemories(db,roots),/版本/)
+  writeFileSync(join(dir,'memory-json-fallback.json'),'{}')
+  await assert.rejects(openPersonaMemories(db,roots),/找不到/)
+  writeFileSync(join(dir,'memories.json'),JSON.stringify({items:[{id:'a'},{id:'a'}]}))
+  await assert.rejects(openPersonaMemories(db,roots),/重复/)
+  writeFileSync(join(dir,'memories.json'),JSON.stringify({items:[{id:'a'}]}))
+  const restored = await openPersonaMemories(db,roots)
+  assert.deepEqual(restored.open('').load(),{items:[{id:'a'}]})
+})
 for (const backend of ['json', 'sqlite']) {
   test(`${backend}：升级后的有效压缩每次最多两簇、每簇八条，手动/导入/core 不标过时`, { skip: backend === 'sqlite' && !Database }, async (t) => {
     const state = recentFixture('legacy-store')
@@ -309,12 +122,13 @@ for (const backend of ['json', 'sqlite']) {
     state.items.push({ ...template, id: 'numeric-core', source: 'auto', tier: 0, text: '数字永久档也一直保留', chatId: 'group:700#qq/adapter-onebot' })
     const dir = setup(t, state, backend === 'json')
     const cfg = normalize({ owners: [{ platform: 'qq', userId: '10000001' }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: -1 } })
-    const { mem, calls } = business(cfg, [], ({ system }) => system.includes('下面是你记得的一些具体的事') ? '{"text":"朋友们相处融洽，常常一起练习手作"}' : '[]')
-    const store = storage(t, dir)
+    const db = await testDatabase(t,backend === 'json' ? 'records' : 'sqlite')
+    const store = (await openPersonaMemories(db,[{scope:'',dir}])).open('')
+    const { mem, calls } = business(store,cfg, [], ({ system }) => system.includes('下面是你记得的一些具体的事') ? '{"text":"朋友们相处融洽，常常一起练习手作"}' : '[]')
     for (let run = 0; run < 2; run++) {
       const before = store.load()
       const previousCalls = compressionCalls(calls).length
-      const result = await mem.consolidate({ includeToday: true })
+      const result = await store.run(()=>mem.consolidate({ includeToday: true }))
       assert.equal(result.ok, true, result.message)
       assert.ok(result.compressed > 0 && result.compressed <= COMPRESS.maxCallsPerRun)
       assert.ok(compressionCalls(calls).length - previousCalls <= COMPRESS.maxCallsPerRun)
@@ -327,82 +141,3 @@ for (const backend of ['json', 'sqlite']) {
     }
   })
 }
-
-test('备份主库和 WAL 使用同一份快照；备份期间产生的新写入不混入，恢复后内容完整', { skip: !Database }, async (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const store = storage(t, dir)
-  store.load()
-  // 留着连接并关闭自动 checkpoint，确保被备份的更新确实只在 WAL 中。
-  const db = new Database(join(dir, 'memory.sqlite'))
-  let closed = false
-  t.after(() => { if (!closed) db.close() })
-  db.exec('PRAGMA wal_autocheckpoint = 0')
-  const expected = structuredClone(original)
-  expected.items[0].text = '只存在 WAL 中的新原文'
-  db.prepare('UPDATE items SET json = ? WHERE id = ?').run(JSON.stringify(expected.items[0]), expected.items[0].id)
-  assert.ok(existsSync(join(dir, 'memory.sqlite-wal')))
-  let changed = false
-  const backup = await createBackup({ onProgress() {
-    if (changed) return
-    changed = true
-    const later = { ...expected.items[0], text: '打包进行中才写入的下一版' }
-    db.prepare('UPDATE items SET json = ? WHERE id = ?').run(JSON.stringify(later), later.id)
-  } })
-  assert.deepEqual(backup.skipped, [])
-  await stageRestore(backup.file)
-  assert.ok(existsSync(join(dir, '.restore', 'memory.sqlite')))
-  assert.ok(existsSync(join(dir, '.restore', 'memory.sqlite-wal')))
-  assert.equal(existsSync(join(dir, '.restore', 'memory.sqlite-shm')), false)
-  db.close(); closed = true
-  applyPendingRestore(991)
-  assert.deepEqual(storage(t, dir).load(), expected)
-  assert.ok(existsSync(join(dir, 'backups', 'pre-restore-991', 'memory.sqlite')))
-})
-
-test('回退后的 JSON 和权威后端标记也一起备份，恢复时不误读旧 SQLite', { skip: !Database }, async (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const control = { armed: false, writes: 0, failAt: 2 }
-  const store = storage(t, dir, { Database: faultDatabase(control) })
-  const expected = store.load()
-  expected.items[0].text = '回退时保存的新原文'
-  expected.items[1].text = '同一版的第二条新原文'
-  control.armed = true
-  store.save(expected)
-  const backup = await createBackup({ onProgress() {
-    const later = structuredClone(expected)
-    later.items[0].text = '备份开始后的改动'
-    store.save(later)
-  } })
-  await stageRestore(backup.file)
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, '.restore', 'memories.json'), 'utf8')), expected)
-  assert.ok(existsSync(join(dir, '.restore', 'memory-json-fallback.json')))
-  applyPendingRestore(993)
-  const restored = storage(t, dir)
-  assert.deepEqual(restored.load(), expected)
-  assert.equal(restored.status().backend, 'json')
-  assert.deepEqual(databaseState(dir), original)
-})
-
-test('恢复只有 JSON 的旧备份：现有库/WAL/SHM/回退标记留底，再按正常流程迁移', { skip: !Database }, async (t) => {
-  const original = fixture('legacy-store')
-  const dir = setup(t, original)
-  const oldBackup = await createBackup()
-  const store = storage(t, dir)
-  store.load()
-  const newer = store.load()
-  newer.items[0].text = '恢复前的新电脑内容'
-  store.save(newer)
-  store.close()
-  // 恢复时还要移走残留 sidecar；不把它们接到恢复后的新库上。
-  writeFileSync(join(dir, 'memory.sqlite-wal'), 'obsolete wal')
-  writeFileSync(join(dir, 'memory.sqlite-shm'), 'obsolete shm')
-  writeFileSync(join(dir, 'memory-json-fallback.json'), '{}')
-  await stageRestore(oldBackup.file)
-  applyPendingRestore(992)
-  assert.equal(existsSync(join(dir, 'memory.sqlite')), false)
-  for (const name of ['memory.sqlite', 'memory.sqlite-wal', 'memory.sqlite-shm', 'memory-json-fallback.json']) assert.ok(existsSync(join(dir, 'backups', 'pre-restore-992', name)), name)
-  assert.deepEqual(storage(t, dir).load(), original)
-  assert.equal(migratedFiles(dir).length, 2, '原迁移备份和这次旧备份迁移的留底都保留')
-})
