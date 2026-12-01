@@ -682,7 +682,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const previous = beforeExt[id]
       const next = nextExt[id]
       const registrationChanged = (isObj(previous) ? previous.registerCommands : undefined) !== (isObj(next) ? next.registerCommands : undefined)
-      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && live.get(id)?.def?.reloadOnConfig !== true) continue
+      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && (live.get(id)?.def ?? definitions.get(id) ?? builtinDefs.get(id))?.reloadOnConfig !== true) continue
       await reload(id).catch(() => {})
     }
     probes.refresh()

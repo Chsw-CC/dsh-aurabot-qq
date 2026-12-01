@@ -142,7 +142,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       settings: Array.isArray(aurabot.settings) ? aurabot.settings.filter((field) =>
         typeof field?.key === 'string' && /^[\w-]+$/.test(field.key) &&
         !['constructor', 'prototype', '__proto__'].includes(field.key) &&
-        ['text', 'textarea', 'number', 'boolean', 'select', 'password', 'object', 'array'].includes(field.type),
+        ['text', 'textarea', 'number', 'boolean', 'select', 'password', 'object', 'array', 'date', 'path', 'dict', 'tuple', 'variant', 'constant', 'bitset'].includes(field.type),
       ) : [],
       panel: str(aurabot.panel, str(pkg.dsh?.client?.panel, DEFAULT_PANEL)),
       reloadOnConfig: aurabot.reloadOnConfig === true,

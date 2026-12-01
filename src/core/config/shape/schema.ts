@@ -7,20 +7,43 @@
 //     maxMinutes: Schema.natural().min(4).max(30).default(10),
 //   })
 
-export type FieldType = 'text' | 'textarea' | 'number' | 'boolean' | 'select' | 'password' | 'object' | 'array'
+export type FieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'select'
+  | 'password'
+  | 'object'
+  | 'array'
+  | 'date'
+  | 'path'
+  | 'dict'
+  | 'tuple'
+  | 'bitset'
+  | 'variant'
+  | 'constant'
 
 export interface SettingsField {
   key: string
   label?: string
   type: FieldType
-  role?: 'table' | 'radio' | 'link' | 'regex' | 'qq-bot' | 'time'
+  role?: string
+  collapsed?: boolean
+  disabled?: boolean
+  path?: PathOptions
+  branches?: SettingsField[]
+  when?: Record<string, unknown>
+  section?: string
+  literal?: unknown
+  flags?: Record<string, number>
   rows?: [number, number]
   default?: unknown
   hint?: string
   min?: number
   max?: number
   step?: number
-  options?: Array<{ value: string; label: string }>
+  options?: Array<{ value: string | number | boolean; label: string }>
   fields?: SettingsField[]
   item?: SettingsField
   required?: boolean
@@ -36,7 +59,40 @@ export interface ValidateResult<T> {
   error?: string
 }
 
-type Kind = 'boolean' | 'string' | 'number' | 'union' | 'array' | 'object'
+interface SwitchValue<T> {
+  $switch: { branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>; default: T }
+}
+
+export interface PathOptions {
+  filters?: string[]
+  allowCreate?: boolean
+}
+type Input = SchemaNode<any> | StringConstructor | NumberConstructor | BooleanConstructor
+type Output<S> =
+  S extends SchemaNode<infer T>
+    ? T
+    : S extends StringConstructor
+      ? string
+      : S extends NumberConstructor
+        ? number
+        : S extends BooleanConstructor
+          ? boolean
+          : S
+type Kind =
+  | 'date'
+  | 'path'
+  | 'tuple'
+  | 'dict'
+  | 'bitset'
+  | 'constant'
+  | 'intersect'
+  | 'transform'
+  | 'boolean'
+  | 'string'
+  | 'number'
+  | 'union'
+  | 'array'
+  | 'object'
 
 export class SchemaNode<T = unknown> {
   readonly kind: Kind
@@ -59,6 +115,48 @@ export class SchemaNode<T = unknown> {
   private members: unknown[] = []
   private item: SchemaNode | undefined
   private shape: Record<string, SchemaNode> | undefined
+
+  private folded = false
+  collapse(value = true): this {
+    this.folded = value
+    return this
+  }
+  private locked = false
+  private increment?: number
+  private regex?: RegExp
+  private branches: SchemaNode[] = []
+  private pathOptions?: PathOptions
+  private flags?: Record<string, number>
+  private mapper?: (value: any) => unknown
+
+  disabled(value = true): this {
+    this.locked = value
+    return this
+  }
+  step(value: number): this {
+    this.increment = value
+    return this
+  }
+  pattern(value: RegExp): this {
+    this.regex = value
+    return this
+  }
+  alternatives(nodes: SchemaNode[]): this {
+    this.branches = nodes
+    return this
+  }
+  paths(options: PathOptions): this {
+    this.pathOptions = options
+    return this
+  }
+  bits(flags: Record<string, number>): this {
+    this.flags = Object.fromEntries(Object.entries(flags).filter(([, n]) => typeof n === 'number'))
+    return this
+  }
+  map(fn: (value: any) => unknown): this {
+    this.mapper = fn
+    return this
+  }
 
   constructor(kind: Kind) {
     this.kind = kind
@@ -106,13 +204,11 @@ export class SchemaNode<T = unknown> {
   }
 
   role(name: string, options?: { rows?: [number, number] }): this {
-    if (this.kind === 'string' && (name === 'link' || name === 'qq-bot' || name === 'time')) this.fieldRole = name
-    if (name === 'regex' && this.kind === 'array' && this.item?.kind === 'string') this.fieldRole = 'regex'
-    if (name === 'table' && this.kind === 'array') this.fieldRole = 'table'
-    if (name === 'radio' && this.kind === 'union') this.fieldRole = 'radio'
+    this.fieldRole = name || undefined
     if (name === 'textarea' && options?.rows) {
       const [min, max] = options.rows
-      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) throw Error('textarea 的行数范围无效')
+      if (!Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min)
+        throw Error('textarea 的行数范围无效')
       this.rows = [min, max]
     }
     if (name === 'secret') this.isSecret = true
@@ -154,7 +250,14 @@ export class SchemaNode<T = unknown> {
   }
 
   get defaultValue(): unknown {
-    if (this.hasDefault) return this.fallback
+    if (this.hasDefault) return structuredClone(this.fallback)
+    if (this.kind === 'constant') return this.members[0]
+    if (this.kind === 'tuple') return this.branches.map((node) => node.defaultValue)
+    if (this.kind === 'intersect') return this.defaults()
+    if (this.kind === 'dict') return {}
+    if (this.kind === 'bitset') return 0
+    if (this.kind === 'path') return ''
+    if (this.kind === 'union' && this.branches.length) return this.branches[0].defaultValue
     if (this.kind === 'boolean') return false
     if (this.kind === 'number') return this.lower ?? 0
     if (this.kind === 'string') return ''
@@ -170,28 +273,115 @@ export class SchemaNode<T = unknown> {
 
   /** object 形态的全部默认值 */
   defaults(): Record<string, unknown> {
+    if (this.kind === 'intersect') {
+      const values = Object.assign(
+        {},
+        ...this.branches.filter((n) => n.kind === 'object').map((n) => n.defaults()),
+      )
+      return Object.assign(
+        values,
+        ...this.branches.filter((n) => n.kind === 'union').map((n) => n.validate(values).value),
+      )
+    }
     if (this.kind !== 'object' || !this.shape) return {}
     const out: Record<string, unknown> = {}
     for (const [key, node] of Object.entries(this.shape)) out[key] = node.defaultValue
     return out
   }
 
-  validate(input: unknown): ValidateResult<T> {
+  validate(input: unknown, checkPath?: (path: string, options: PathOptions) => void): ValidateResult<T> {
     const missing = input === undefined || input === null
     if (missing) {
       if (this.isRequired && !this.hasDefault) return { ok: false, error: '必填项为空' }
       return { ok: true, value: this.defaultValue as T }
     }
     switch (this.kind) {
+      case 'constant':
+        return input === this.members[0] ? { ok: true, value: input as T } : { ok: false, error: '值不匹配' }
+      case 'date': {
+        if (input === '' && !this.isRequired) return { ok: true, value: undefined }
+        const date = new Date(input as string)
+        return Number.isFinite(date.getTime()) ? { ok: true, value: date as T } : { ok: false, error: '日期无效' }
+      }
+      case 'path': {
+        if (typeof input !== 'string' || (input && !validPickerPath(input)))
+          return { ok: false, error: '请选择插件目录中的路径' }
+        if (!input && this.isRequired) return { ok: false, error: '请选择文件或目录' }
+        const filters = this.pathOptions?.filters
+        if (
+          input &&
+          filters?.length &&
+          !filters.includes('directory') &&
+          !filters.includes('file') &&
+          !filters.some((ext) => input.toLowerCase().endsWith(ext.toLowerCase()))
+        )
+          return { ok: false, error: '不支持此文件类型' }
+        if (input && checkPath) {
+          try {
+            checkPath(input, this.pathOptions || {})
+          } catch (error) {
+            return { ok: false, error: error.message }
+          }
+        }
+        return { ok: true, value: input as T }
+      }
+      case 'bitset': {
+        const flags = this.flags || {}
+        const mask = Object.values(flags).reduce((a, b) => a | b, 0)
+        const n =
+          Array.isArray(input) && input.every((k) => typeof k === 'string' && Object.hasOwn(flags, k))
+            ? input.reduce((a, k) => a | flags[k], 0)
+            : input
+        return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && (n & mask) === n
+          ? { ok: true, value: n as T }
+          : { ok: false, error: '位集选项无效' }
+      }
+      case 'transform': {
+        const result = this.item!.validate(input, checkPath)
+        if (!result.ok) return { ok: false, error: result.error }
+        try {
+          return { ok: true, value: this.mapper!(result.value) as T }
+        } catch (error) {
+          return { ok: false, error: String(error) }
+        }
+      }
+      case 'intersect': {
+        if (!isPlainObject(input)) return { ok: false, error: '要对象' }
+        const value = {}
+        for (const node of this.branches) {
+          const r = node.validate({ ...input, ...value }, checkPath)
+          if (!r.ok) return { ok: false, error: r.error }
+          Object.assign(value, r.value)
+        }
+        return { ok: true, value: value as T }
+      }
+      case 'dict':
+      case 'tuple': {
+        const tuple = this.kind === 'tuple'
+        if (tuple ? !Array.isArray(input) || input.length !== this.branches.length : !isPlainObject(input))
+          return { ok: false, error: tuple ? '元组长度不符' : '要字典' }
+        const entries = []
+        for (const [key, value] of Object.entries(input)) {
+          if (['__proto__', 'constructor', 'prototype'].includes(key)) return { ok: false, error: '无效字典键' }
+          const r = (tuple ? this.branches[Number(key)] : this.item!).validate(value, checkPath)
+          if (!r.ok) return { ok: false, error: key + '：' + r.error }
+          entries.push([key, r.value])
+        }
+        return { ok: true, value: (tuple ? entries.map((e) => e[1]) : Object.fromEntries(entries)) as T }
+      }
       case 'boolean':
         if (typeof input === 'boolean') return { ok: true, value: input as T }
         if (input === 'true' || input === 1) return { ok: true, value: true as T }
         if (input === 'false' || input === 0) return { ok: true, value: false as T }
         return { ok: false, error: '要 true / false' }
       case 'string':
-        if (this.isRequired && typeof input === 'string' && !input.trim()) return { ok: false, error: '必填项为空' }
+        if (this.isRequired && typeof input === 'string' && !input.trim())
+          return { ok: false, error: '必填项为空' }
+        if (typeof input === 'string' && this.regex && !new RegExp(this.regex).test(input))
+          return { ok: false, error: '格式不匹配' }
         if (typeof input === 'string') return { ok: true, value: input as T }
-        if (typeof input === 'number') return { ok: true, value: String(input) as T }
+        if (typeof input === 'number' && !this.regex && !this.isRequired)
+          return { ok: true, value: String(input) as T }
         return { ok: false, error: '要文本' }
       case 'number': {
         const n = typeof input === 'number' ? input : Number(input)
@@ -202,6 +392,19 @@ export class SchemaNode<T = unknown> {
         return { ok: true, value: n as T }
       }
       case 'union': {
+        if (this.branches.length) {
+          const exact = this.branches.filter(
+            (n) =>
+              n.kind === typeof input ||
+              (n.kind === 'constant' && n.members[0] === input) ||
+              (n.kind === 'array' && Array.isArray(input)),
+          )
+          for (const node of [...exact, ...this.branches.filter((n) => !exact.includes(n))]) {
+            const r = node.validate(input, checkPath)
+            if (r.ok) return r as ValidateResult<T>
+          }
+          return { ok: false, error: '不符合任何可选类型' }
+        }
         const values = this.memberValues()
         if (values.includes(input)) return { ok: true, value: input as T }
         return { ok: false, error: `只能是 ${values.join(' / ')}` }
@@ -211,7 +414,7 @@ export class SchemaNode<T = unknown> {
         if (!this.item) return { ok: true, value: input as T }
         const out: unknown[] = []
         for (const [i, v] of input.entries()) {
-          const r = this.item.validate(v)
+          const r = this.item.validate(v, checkPath)
           if (!r.ok) return { ok: false, error: `第 ${i + 1} 项：${r.error}` }
           out.push(r.value)
         }
@@ -222,7 +425,7 @@ export class SchemaNode<T = unknown> {
         if (!this.shape) return { ok: true, value: input as T }
         const out: Record<string, unknown> = {}
         for (const [key, node] of Object.entries(this.shape)) {
-          const r = node.validate((input as Record<string, unknown>)[key])
+          const r = node.validate((input as Record<string, unknown>)[key], checkPath)
           if (!r.ok) return { ok: false, error: `${key}：${r.error}` }
           out[key] = r.value
         }
@@ -235,7 +438,24 @@ export class SchemaNode<T = unknown> {
 
   toJSONSchema(): Record<string, any> {
     const schema: Record<string, any> = {}
-    if (this.kind === 'union') schema.enum = this.memberValues()
+    if (this.kind === 'constant') schema.const = this.members[0]
+    else if (this.kind === 'union' && this.branches.length)
+      schema.anyOf = this.branches.map((n) => n.toJSONSchema())
+    else if (this.kind === 'intersect') schema.allOf = this.branches.map((n) => n.toJSONSchema())
+    else if (this.kind === 'tuple')
+      Object.assign(schema, {
+        type: 'array',
+        prefixItems: this.branches.map((n) => n.toJSONSchema()),
+        minItems: this.branches.length,
+        maxItems: this.branches.length,
+      })
+    else if (this.kind === 'dict')
+      Object.assign(schema, { type: 'object', additionalProperties: this.item!.toJSONSchema() })
+    else if (this.kind === 'bitset') schema.type = 'integer'
+    else if (this.kind === 'path') schema.type = 'string'
+    else if (this.kind === 'date') Object.assign(schema, { type: 'string', format: 'date-time' })
+    else if (this.kind === 'transform') Object.assign(schema, this.item!.toJSONSchema())
+    else if (this.kind === 'union') schema.enum = this.memberValues()
     else schema.type = this.intOnly ? 'integer' : this.kind
     if (this.kind === 'object') {
       const fields = Object.entries(this.shape || {})
@@ -243,7 +463,7 @@ export class SchemaNode<T = unknown> {
       schema.required = fields.filter(([, node]) => node.isRequired && !node.hasDefault).map(([name]) => name)
       schema.additionalProperties = false
     }
-    if (this.item) schema.items = this.item.toJSONSchema()
+    if (this.kind === 'array' && this.item) schema.items = this.item.toJSONSchema()
     if (this.desc) schema.description = this.desc
     if (this.hasDefault) schema.default = this.fallback
     if (this.lower !== undefined) schema.minimum = this.lower
@@ -253,6 +473,20 @@ export class SchemaNode<T = unknown> {
 
   /** 面板表单：object 展开成字段数组 */
   toSettings(prefix = ''): SettingsField[] {
+    if (this.kind === 'intersect')
+      return this.branches.flatMap((node) => {
+        if (node.kind !== 'union')
+          return node.toSettings(prefix).map((field) => ({ ...field, section: node.desc || undefined }))
+        return node.branches.flatMap((branch) => {
+          const fields = branch.toSettings(prefix)
+          const when = Object.fromEntries(
+            fields.filter((f) => f.type === 'constant').map((f) => [f.key, f.literal]),
+          )
+          return fields
+            .filter((f) => f.type !== 'constant')
+            .map((f) => ({ ...f, when, section: branch.desc || undefined }))
+        })
+      })
     if (this.kind !== 'object' || !this.shape) return []
     const fields: SettingsField[] = []
     for (const [key, node] of Object.entries(this.shape)) {
@@ -268,22 +502,40 @@ export class SchemaNode<T = unknown> {
       type: this.fieldType(),
     }
     if (this.hasDefault && !this.containsSecret()) field.default = this.fallback
-    if (this.kind === 'object') field.fields = this.toSettings()
+    if (this.folded) field.collapsed = true
+    if (this.locked) field.disabled = true
+    if (this.kind === 'constant') field.literal = this.members[0]
+    if (this.pathOptions) field.path = this.pathOptions
+    if (this.flags) field.flags = this.flags
+    if (this.branches.length && this.kind !== 'intersect')
+      field.branches = this.branches.filter((n) => n.kind !== 'transform' && !n.isHidden).map((n) => n.toField(''))
+    if (this.kind === 'object' || this.kind === 'intersect') field.fields = this.toSettings()
     if (this.fieldRole) field.role = this.fieldRole
     if (this.rows) field.rows = [...this.rows]
     if (this.item) field.item = this.item.toField('')
     if (this.intOnly) field.step = 1
+    if (this.increment !== undefined) field.step = this.increment
     if (this.desc) field.hint = this.desc
     if (this.upper !== undefined) field.max = this.upper
     if (this.lower !== undefined) field.min = this.lower
-    if (this.kind === 'union') {
+    if (this.kind === 'union' && !this.branches.length) {
       field.options = this.members.map((m) => {
         if (isPlainObject(m) && 'value' in m) {
           const item = m as { value: string; label?: string }
-          return { value: String(item.value), label: item.label ?? String(item.value) }
+          return { value: item.value, label: item.label ?? String(item.value) }
         }
-        return { value: String(m), label: String(m) }
+        return { value: m as string | number | boolean, label: String(m) }
       })
+    }
+    if (this.kind === 'union' && field.type === 'select' && this.branches.length) {
+      field.options = this.branches
+        .filter((n) => !n.isHidden)
+        .map((n) => ({
+          value: n.members[0] as string,
+          label: n.label || n.desc || String(n.members[0]),
+          disabled: n.locked,
+        }))
+      delete field.branches
     }
     if (this.isRequired) field.required = true
     if (this.visibilityKey) field.visibleWhen = this.visibilityKey
@@ -294,11 +546,28 @@ export class SchemaNode<T = unknown> {
   }
 
   private containsSecret(): boolean {
-    return this.isSecret || Boolean(this.item?.containsSecret()) || Object.values(this.shape || {}).some(node => node.containsSecret())
+    return (
+      this.isSecret ||
+      this.branches.some((node) => node.containsSecret()) ||
+      Boolean(this.item?.containsSecret()) ||
+      Object.values(this.shape || {}).some((node) => node.containsSecret())
+    )
   }
 
   private fieldType(): FieldType {
     if (this.containsSecret()) return 'password'
+    if (this.kind === 'intersect') return 'object'
+    if (this.kind === 'union' && this.branches.length)
+      return this.branches.every((n) => n.kind === 'constant') ? 'select' : 'variant'
+    if (
+      this.kind === 'date' ||
+      this.kind === 'path' ||
+      this.kind === 'dict' ||
+      this.kind === 'tuple' ||
+      this.kind === 'bitset' ||
+      this.kind === 'constant'
+    )
+      return this.kind
     if (this.kind === 'object' || this.kind === 'array') return this.kind
     if (this.kind === 'boolean') return 'boolean'
     if (this.kind === 'number') return 'number'
@@ -318,15 +587,85 @@ export const Schema = {
   number: () => new SchemaNode<number>('number'),
   natural: () => new SchemaNode<number>('number').min(0).integer(),
   percent: () => new SchemaNode<number>('number').min(0).max(1),
-  union: <T extends readonly unknown[]>(values: T) => new SchemaNode<T[number]>('union').of(...values),
-  array: <S extends SchemaNode>(item: S) => new SchemaNode<unknown[]>('array').items(item),
-  object: <S extends Record<string, SchemaNode>>(shape: S) =>
-    new SchemaNode<Record<string, unknown>>('object').fields(shape),
+  date: () => new SchemaNode<Date>('date'),
+  path: (options: PathOptions = {}) => new SchemaNode<string>('path').paths(options),
+  const: <T = undefined>(value?: T) => new SchemaNode<T>('constant').of(value),
+  bitset: (flags: Record<string, number>) => new SchemaNode<number>('bitset').bits(flags),
+  computed: <S extends Input>(item: S) => {
+    const condition = Schema.object({
+      $eq: Schema.tuple([Schema.object({ $: String }), Schema.union([Number, Boolean, String])]),
+    })
+    const rule = Schema.object({
+      $switch: Schema.object({
+        branches: Schema.array(Schema.object({ case: condition.required(), then: from(item) })),
+        default: from(item),
+      }).required(),
+    }).title('按会话条件取值')
+    return new SchemaNode('union').alternatives([from(item), rule])
+  },
+  resolve<T>(value: T | SwitchValue<T>, session: object): T {
+    if (!isPlainObject(value) || !Object.hasOwn(value, '$switch')) return value as T
+    const config = (value as unknown as SwitchValue<T>).$switch
+    for (const branch of config.branches) {
+      const [field, expected] = branch.case.$eq
+      if (Object.hasOwn(session, field.$) && session[field.$] === expected) return branch.then
+    }
+    return config.default
+  },
+  dict: <S extends Input>(item: S) => new SchemaNode<Record<string, Output<S>>>('dict').items(from(item)),
+  tuple: <S extends readonly Input[]>(items: S) => new SchemaNode('tuple').alternatives(items.map(from)),
+  intersect: (items: Input[]) =>
+    new SchemaNode<Record<string, unknown>>('intersect').alternatives(items.map(from)),
+  transform: <S extends Input, T>(item: S, fn: (value: Output<S>) => T) =>
+    new SchemaNode<T>('transform').items(from(item)).map(fn),
+  union: <T extends readonly unknown[]>(values: T) => {
+    const node = new SchemaNode<Output<T[number]>>('union')
+    return values.some((v) => isSchema(v) || typeof v === 'function')
+      ? node.alternatives(
+          values.map((v) => (isSchema(v) || typeof v === 'function' ? from(v as Input) : Schema.const(v))),
+        )
+      : node.of(...values)
+  },
+  array: <S extends Input>(item: S) => new SchemaNode<Output<S>[]>('array').items(from(item)),
+  object: <S extends Record<string, Input>>(shape: S) =>
+    new SchemaNode<Record<string, unknown>>('object').fields(
+      Object.fromEntries(Object.entries(shape).map(([k, v]) => [k, from(v)])),
+    ),
+}
+
+function from(value: Input): SchemaNode {
+  if (isSchema(value)) return value
+  if (value === String) return Schema.string().required()
+  if (value === Number) return Schema.number().required()
+  if (value === Boolean) return Schema.boolean().required()
+  throw new TypeError('无效的配置构型')
+}
+
+export function validPickerPath(value: string): boolean {
+  return (
+    value.startsWith('data/files/') &&
+    value
+      .slice(11)
+      .split('/')
+      .every(
+        (part) =>
+          part &&
+          part !== '.' &&
+          part !== '..' &&
+          !/[<>:"|?*\\\x00-\x1f]/.test(part) &&
+          !/[ .]$/.test(part) &&
+          !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part),
+      )
+  )
 }
 
 export function isSchema(value: unknown): value is SchemaNode {
   if (value instanceof SchemaNode) return true
   if (!value || typeof value !== 'object') return false
   const node = value as Partial<SchemaNode>
-  return typeof node.validate === 'function' && typeof node.toSettings === 'function' && typeof node.defaults === 'function'
+  return (
+    typeof node.validate === 'function' &&
+    typeof node.toSettings === 'function' &&
+    typeof node.defaults === 'function'
+  )
 }

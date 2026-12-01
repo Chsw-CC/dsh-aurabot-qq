@@ -7,6 +7,11 @@ export interface SchemaField<T> {
   min(value: number): this
   max(value: number): this
   role(value: string, options?: { rows?: [number, number] }): this
+  collapse(value?: boolean): this
+  disabled(value?: boolean): this
+  step(value: number): this
+  integer(): this
+  pattern(value: RegExp): this
   required(value?: boolean): this
   visibleWhen(key: string): this
   hidden(value?: boolean): this
@@ -21,14 +26,39 @@ export declare const h: ElementFactory
 export declare const Schema: SchemaFactory
 
 export interface SchemaFactory {
-    string(): SchemaField<string>
-    boolean(): SchemaField<boolean>
-    number(): SchemaField<number>
-    natural(): SchemaField<number>
-    percent(): SchemaField<number>
-    union<T>(values: readonly T[]): SchemaField<T>
-    array<T>(item: SchemaField<T>): SchemaField<T[]>
-    object<S extends Record<string, SchemaField<any>>>(shape: S): SchemaField<{ [K in keyof S]: S[K] extends SchemaField<infer T> ? T : never }>
+  string(): SchemaField<string>
+  boolean(): SchemaField<boolean>
+  number(): SchemaField<number>
+  natural(): SchemaField<number>
+  percent(): SchemaField<number>
+  const<T = undefined>(value?: T): SchemaField<T>
+  date(): SchemaField<Date>
+  bitset(flags: Record<string, number>): SchemaField<number>
+  path(options?: { filters?: string[]; allowCreate?: boolean }): SchemaField<string>
+  union<const S extends readonly unknown[]>(values: S): SchemaField<Output<S[number]>>
+  tuple<const S extends readonly Input[]>(items: S): SchemaField<{ [K in keyof S]: Output<S[K]> }>
+  dict<S extends Input>(item: S): SchemaField<Record<string, Output<S>>>
+  intersect<S extends Input>(items: readonly S[]): SchemaField<Record<string, unknown>>
+  transform<S extends Input, T>(item: S, convert: (value: Output<S>) => T): SchemaField<T>
+  computed<S extends Input>(item: S): SchemaField<Output<S> | SwitchValue<Output<S>>>
+  resolve<T>(value: T | SwitchValue<T>, session: object): T
+  array<S extends Input>(item: S): SchemaField<Output<S>[]>
+  object<S extends Record<string, Input>>(shape: S): SchemaField<{ [K in keyof S]: Output<S[K]> }>
+}
+
+type Input = SchemaField<any> | StringConstructor | NumberConstructor | BooleanConstructor
+type Output<S> =
+  S extends SchemaField<infer T>
+    ? T
+    : S extends StringConstructor
+      ? string
+      : S extends NumberConstructor
+        ? number
+        : S extends BooleanConstructor
+          ? boolean
+          : S
+interface SwitchValue<T> {
+  $switch: { branches: Array<{ case: { $eq: [{ $: string }, string | number | boolean] }; then: T }>; default: T }
 }
 
 declare global {

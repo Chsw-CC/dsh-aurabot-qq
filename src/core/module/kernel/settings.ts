@@ -1,3 +1,6 @@
+import { realpathSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { dataDir } from '../../store/index.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { instanceSettings } from '../../config/plugin-settings.ts'
 import { isSchema, Schema } from '../../config/shape/schema.ts'
@@ -6,10 +9,20 @@ import type { ModuleDef } from '../loader.ts'
 
 const commandFlag = Schema.boolean().default(false)
 
-function normalized(def: ModuleDef, input: RawConfig): RawConfig {
+function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyFiles = false): RawConfig {
   const merged = deepMerge(def.defaults ?? {}, input)
   if (!isSchema(def.config)) return merged
-  const checked = def.config.validate(merged)
+  const checked = def.config.validate(merged, verifyFiles ? (path, options) => {
+    const home = realpathSync(dataDir('modules-data', def.id, ...(instance ? ['instances',instance] : [])))
+    const file = join(home,path.slice('data/'.length))
+    if (realpathSync(file) !== file) throw Error('路径包含目录链接')
+    const info = statSync(file)
+    const filters = options.filters || []
+    if (info.isDirectory() ? !filters.includes('directory') : !info.isFile() ||
+        filters.length > 0 && !filters.includes('file') && !filters.some(ext=>ext.startsWith('.') && file.toLowerCase().endsWith(ext.toLowerCase()))) {
+      throw Error('路径类型与配置项不符')
+    }
+  } : undefined)
   if (!checked.ok || !isObj(checked.value)) throw new TypeError(checked.error || '插件配置应为对象')
   const value = checked.value
   if (def.settings?.some(field => field.key === 'registerCommands') && !Object.hasOwn(value, 'registerCommands')) {
@@ -33,7 +46,7 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
   const fields = def.settings ?? []
   const base = instanceSettings(next, fields)
   const result = isDeepStrictEqual(base, instanceSettings(previous, fields))
-    ? { ...next } : { ...next, ...normalizedOverrides(base, normalized(def, base)) }
+    ? { ...next } : { ...next, ...normalizedOverrides(base, normalized(def, base, undefined, true)) }
   if (Array.isArray(next.instances)) {
     result.instances = next.instances.map(row => {
       if (!isObj(row) || !isObj(row.config)) return row
@@ -42,7 +55,7 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
       const resolved = instanceSettings(result, fields, id)
       const prior = Array.isArray(previous.instances) && previous.instances.some(r => isObj(r) && (r.id ?? r.name) === id)
       if (prior && isDeepStrictEqual(resolved, instanceSettings(previous, fields, id))) return row
-      return { ...row, config: normalizedOverrides(row.config, normalized(def, resolved)) }
+      return { ...row, config: normalizedOverrides(row.config, normalized(def, resolved, id, true)) }
     })
   }
   return result
@@ -66,7 +79,7 @@ export function pluginSettings(def: ModuleDef, instance: string | undefined, rea
     if (!isObj(patch) || Object.hasOwn(patch, 'instances')) throw new TypeError('请提交当前实例的配置字段')
     const previous = read()
     const candidate = deepMerge(instanceSettings(previous, def.settings ?? [], instance), patch)
-    const value = normalized(def, candidate)
+    const value = normalized(def, candidate, instance, true)
     if (isSchema(def.config) && Object.keys(patch).some(key => !Object.hasOwn(value, key)))
       throw new TypeError('含有插件未声明的配置项')
     const changes = normalizedOverrides(patch, value)
