@@ -70,7 +70,7 @@ export function apply(ctx: PluginContext) {
       await reply.send(transcript && !transcript.startsWith('[语音未能识别') ? '你是不是在说“' + transcript + '”？' : '这条语音没有识别出文字。')
     })
   }
-  return { ...asr, async testService() {
+  return { ...asr, checkService: service.active, async testService() {
     const result = await service.recognize({ read: async () => readFileSync(probePath(ROOT, 'assets/service-probe.wav')) })
     if (!result.text.trim()) throw Error('测试语音没有得到转写文本。')
   } }

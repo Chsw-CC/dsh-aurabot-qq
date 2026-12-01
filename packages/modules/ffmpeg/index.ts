@@ -40,7 +40,7 @@ export function apply(ctx: PluginContext) {
       return { ok: true, path: file }
     } catch (error) { return { ok: false, message: error instanceof Error ? error.message : '下载失败' } }
   })
-  return { ...service, serviceReady: () => Boolean(path()), async testService() {
+  return { ...service, checkService: () => Boolean(path()), async testService() {
     const file = path()
     if (!file) throw Error('未找到 FFmpeg')
     await verify(file)

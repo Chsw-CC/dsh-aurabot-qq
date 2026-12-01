@@ -11,5 +11,5 @@ export const description = '生成视频，按当前会话确认并投递'
 export function apply(ctx: PluginContext) {
   const service = videoService(ctx)
   registerVideoTool(ctx, service, videoReview(ctx))
-  return { testService: () => service.generate('蓝色圆点缓慢向右移动', { seconds: 4 }) }
+  return { checkService: service.ready, testService: () => service.generate('蓝色圆点缓慢向右移动', { seconds: 4 }) }
 }

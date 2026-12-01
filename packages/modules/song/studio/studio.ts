@@ -679,6 +679,12 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
 
   return {
     status,
+    configured() {
+      if (local?.active('song') || renderer()?.render) return true
+      const p = P()
+      return [p.python, p.separatorExe, p.ffmpeg, p.rmvpe, p.contentvec, join(p.applio, 'core.py')].every(file => existsSync(file)) &&
+        separatorReady(p.separatorModels, cfg().separatorModel) && listVoices(p.models).length > 0
+    },
     dispose() { lifetime.abort(); queue.length = 0; failNoticed.clear() },
     convertSpeech,
     install: () => { runInstall(); return { ok: true, message: '开始安装，要下载好几个 GB，可能要十几分钟' } },

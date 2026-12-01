@@ -89,7 +89,7 @@ export function apply(ctx: PluginContext) {
   ctx.provide('puppeteer', service)
   ctx.provide('browser', { status })
   return {
-    status, serviceReady: () => status().found,
+    status, checkService: () => status().found,
     async testService() {
       const browser = await service.launch({ headless: true })
       try { await browser.version() } finally { await browser.close() }
