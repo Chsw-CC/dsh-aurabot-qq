@@ -15,8 +15,8 @@ import { readClientSource } from '../helpers/client-source.js'
 const OWNER = '10000001', A = '30000001', B = '30000002', BOT = '20000001'
 const log = { info() {}, warn() {}, debug() {}, error() {} }
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
-const privateChat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-qq-onebot-v11` })
-const row = (uid, extra = {}) => ({ t: Date.now() - 600_000, chatId: 'group:777#qq/adapter-qq-onebot-v11', uid, who: uid === A ? '阿甲' : '阿乙', text: '我喜欢画画', ...extra })
+const privateChat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-onebot` })
+const row = (uid, extra = {}) => ({ t: Date.now() - 600_000, chatId: 'group:777#qq/adapter-onebot', uid, who: uid === A ? '阿甲' : '阿乙', text: '我喜欢画画', ...extra })
 const extraction = (qq = A) => ({
   facts: [{ text: '阿甲喜欢画画', about: '阿甲', about_qq: qq, speaker: qq, status: 'fact', tier: 2 }],
   people: [{ qq, alias: { text: '画友', speaker: qq }, style: { text: '说话简短', speaker: qq } }],
@@ -39,7 +39,7 @@ function fixture(t, initial = { items: [] }) {
     logChat(chatId, who, text, uid = '', opts = {}) { rows.push(row(uid, { chatId, who, text, t: opts.at || Date.now(), ...opts })); return true },
     forgetChatLog(qq) {
       let marked = 0
-      for (const r of rows) if (!r.forgottenAt && (r.chatId === `private:${qq}#qq/adapter-qq-onebot-v11` || (r.who !== 'bot' && r.uid === qq))) { r.forgottenAt = Date.now(); marked++ }
+      for (const r of rows) if (!r.forgottenAt && (r.chatId === `private:${qq}#qq/adapter-onebot` || (r.who !== 'bot' && r.uid === qq))) { r.forgottenAt = Date.now(); marked++ }
       return marked
     },
   }
@@ -69,7 +69,7 @@ function oldState() {
   const now = Date.now()
   return {
     items: [
-      { id: 'a', text: '阿甲下周有面试', about: A, speaker: A, chatId: `private:${A}#qq/adapter-qq-onebot-v11`, at: now, tier: 3, related: ['b'], followUp: { at: now, tries: 1, question: '面试顺利吗' } },
+      { id: 'a', text: '阿甲下周有面试', about: A, speaker: A, chatId: `private:${A}#qq/adapter-onebot`, at: now, tier: 3, related: ['b'], followUp: { at: now, tries: 1, question: '面试顺利吗' } },
       { id: 'b', text: '阿乙提到阿甲的名字，也想去画画', about: B, aboutName: '阿乙', speaker: B, at: now, related: ['a'], followUp: { at: now, tries: 0, question: '画画了吗' } },
     ],
     profiles: { [A]: { name: '阿甲', alias: '甲甲', text: '画画朋友', tags: ['讨厌', '朋友'], tagsBy: 'owner' }, [B]: { text: '阿乙的档案' } },
@@ -83,14 +83,14 @@ function oldState() {
     insightNames: { [privateChat(A).chatId]: '阿甲', [privateChat(B).chatId]: '阿乙' },
     styles: { [privateChat(A).chatId]: ['爱用叠字'], [privateChat(B).chatId]: ['爱用短句'] },
     shortTerm: { [privateChat(A).chatId]: { text: '聊面试', through: now }, [privateChat(B).chatId]: { text: '聊画画', through: now } },
-    gists: [{ id: 'ga', kind: 'gist', about: A, chatId: `private:${A}#qq/adapter-qq-onebot-v11`, text: '聊面试' }, { id: 'gb', kind: 'gist', about: B, text: '聊画画' }],
-    gistParts: { yesterday: { 'group:777#qq/adapter-qq-onebot-v11': { parts: ['阿甲聊过面试'] } } },
+    gists: [{ id: 'ga', kind: 'gist', about: A, chatId: `private:${A}#qq/adapter-onebot`, text: '聊面试' }, { id: 'gb', kind: 'gist', about: B, text: '聊画画' }],
+    gistParts: { yesterday: { 'group:777#qq/adapter-onebot': { parts: ['阿甲聊过面试'] } } },
   }
 }
 
 test('删除一个人清理整套记忆及引用，别人的事实只提名字仍保留', (t) => {
   const f = fixture(t, oldState())
-  f.rows.push(row(A), row(B), row(A, { chatId: `private:${A}#qq/adapter-qq-onebot-v11` }))
+  f.rows.push(row(A), row(B), row(A, { chatId: `private:${A}#qq/adapter-onebot` }))
   assert.equal(f.memory.deletePerson(A).ok, true)
   const s = f.state()
   for (const key of ['profiles', 'dirtyProfiles']) assert.equal(s[key]?.[A], undefined, key)
@@ -173,7 +173,7 @@ test('不再记住保留旧数据但不提炼、不注入、不召回、不生�
 
 test('不再记住在提炼途中开启也会撤销在途结果', async (t) => {
   const f = fixture(t)
-  f.rows.push(row(A, { chatId: `private:${A}#qq/adapter-qq-onebot-v11` }))
+  f.rows.push(row(A, { chatId: `private:${A}#qq/adapter-onebot` }))
   f.model.beforeExtract = () => f.memory.setNoMemory(A, true)
   await f.memory.consolidate({ includeToday: true })
   assert.equal(f.state().items.length, 0)
@@ -192,7 +192,7 @@ test('撤销恢复后续提炼；讨厌标签与不再记住分别设置', async
   f.memory.setNoMemory(A, false)
   assert.equal(f.memory.remembers(A), true)
   assert.equal(f.memory.dislikes(A), true)
-  f.rows.push(row(A, { chatId: `private:${A}#qq/adapter-qq-onebot-v11` }))
+  f.rows.push(row(A, { chatId: `private:${A}#qq/adapter-onebot` }))
   await f.memory.consolidate({ includeToday: true })
   assert.ok(f.state().items.some((m) => m.about === A))
   assert.equal(f.state().profiles[A].alias, '画友')
@@ -237,7 +237,7 @@ for (const evidence of ['at', 'reply', 'replied', 'friend', 'allow', 'private'])
     const f = fixture(t)
     if (evidence === 'friend') f.friends.add(A)
     if (evidence === 'allow') f.cfg.allow.private = [A]
-    f.rows.push(row(A, evidence === 'private' ? { chatId: `private:${A}#qq/adapter-qq-onebot-v11` } : ['at', 'reply'].includes(evidence) ? { interaction: [A] } : {}))
+    f.rows.push(row(A, evidence === 'private' ? { chatId: `private:${A}#qq/adapter-onebot` } : ['at', 'reply'].includes(evidence) ? { interaction: [A] } : {}))
     if (evidence === 'replied') f.rows.push(row('', { who: 'bot', text: '你画得不错', interaction: [A] }))
     assert.equal(f.memory.isAcquainted(A), true)
     assert.equal((await f.memory.consolidate({ includeToday: true })).ok, true)
@@ -252,7 +252,7 @@ test('profileOnlyAcquainted 默认开、可关闭，老画像和无互动字段�
   const f = fixture(t, { items: [], profiles: { [B]: { text: '老朋友画像' } } })
   assert.equal(f.memory.remembers(B), true)
   assert.match(f.memory.contextFor(privateChat(B), ''), /老朋友画像/)
-  f.rows.push(row(B, { chatId: `private:${B}#qq/adapter-qq-onebot-v11`, uid: undefined }))
+  f.rows.push(row(B, { chatId: `private:${B}#qq/adapter-onebot`, uid: undefined }))
   assert.equal(f.memory.isAcquainted(B), true)
   f.rows.push(row(A))
   f.cfg.memory.profileOnlyAcquainted = false
@@ -290,7 +290,7 @@ test('真实 hub 在静默路径也记录 @ 和回复证据，QQ 好友使用同
   assert.equal(memory.isAcquainted('30000003'), true)
   assert.equal(memory.isAcquainted('30000004'), false)
   assert.equal(memory.isAcquainted(B), true)
-  await hub.capture(() => hub.deliver('group:777#qq/adapter-qq-onebot-v11', '你好呀', { autoReply: { uid: '30000005', mid: '501' } }))
+  await hub.capture(() => hub.deliver('group:777#qq/adapter-onebot', '你好呀', { autoReply: { uid: '30000005', mid: '501' } }))
   assert.equal(memory.isAcquainted('30000005'), true)
   assert.ok(hub.chatLogOf(day()).some((r) => r.who === 'bot' && r.interaction?.includes('30000005')))
   memory.setNoMemory(A, false)
@@ -310,7 +310,7 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
     root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
     private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},
     effect: dispose => effects.push(dispose), server: { get: register, post: register }, tool(fn) { toolFactory = fn } }, {})
-  const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-qq-onebot-v11' }, sessionId: '' }).find((tool) => tool.name === 'remember')
+  const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-onebot' }, sessionId: '' }).find((tool) => tool.name === 'remember')
   assert.equal((await remember.execute({ text: '路过的阿甲喜欢茶' })).ok, false, '模型的记事工具也不能给路过群友建人物记忆')
   assert.equal((await routes.get('/persona/person/no-memory')({ qq: A, enabled: true })).ok, true)
   assert.equal(f.state().profiles[A].noMemory, true)

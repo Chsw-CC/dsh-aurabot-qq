@@ -12,8 +12,8 @@ import { personaScope } from '../../src/persona/personas.ts'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 
-const BOT = '20000002', OWNER = '10000001', CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
-const OTHER_CHAT = 'private:10000003#qq/adapter-qq-onebot-v11', GROUP = 'group:30000004#qq/adapter-qq-onebot-v11'
+const BOT = '20000002', OWNER = '10000001', CHAT = `private:${OWNER}#qq/adapter-onebot`
+const OTHER_CHAT = 'private:10000003#qq/adapter-onebot', GROUP = 'group:30000004#qq/adapter-onebot'
 const PERSONA = 'dafeiyu', OTHER_PERSONA = 'beta-other'
 
 function moduleFixture(dir, id) {
@@ -46,7 +46,7 @@ async function setup(t, { connect = false, safeMode = false } = {}) {
   writeFileSync(join(root, 'config.json'), JSON.stringify({
     enabled: connect, setupDone: true, safeMode, owners: [{ platform: 'qq', userId: String(OWNER) }],
     persona: { current: PERSONA, dataOwner: PERSONA },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock?.httpUrl, wsUrl: mock?.wsUrl, httpToken: mock?.token, wsToken: mock?.token } },
+    ext: { 'adapter-onebot': { httpUrl: mock?.httpUrl, wsUrl: mock?.wsUrl, httpToken: mock?.token, wsToken: mock?.token } },
     modules: { bili: { enabled: false } }, memory: { enabled: true, auto: false },
   }))
   const app = apply(fake.ctx)

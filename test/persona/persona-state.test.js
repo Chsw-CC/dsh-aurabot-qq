@@ -23,7 +23,7 @@ before(async () => {
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
-    ext: { purpose: { enabled: true }, 'adapter-qq-onebot-v11': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
+    ext: { purpose: { enabled: true }, 'adapter-onebot': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
   }))
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../packages/app/index.ts')
@@ -43,7 +43,7 @@ const use = async (id) => {
 const shokoDir = (...parts) => join(dataDir, 'persona-data', 'shoko', ...parts)
 // 「心里想要」附在本轮消息末尾（和心情一样），不进系统提示词，免得它一变整段缓存失效
 const turn = async () => {
-  const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }, sessionId: 's' })
+  const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }, sessionId: 's' })
   return content.map((c) => c.text).join('\n')
 }
 const drives = (dir, need) => {
@@ -80,7 +80,7 @@ test('「心里想要」附在本轮消息末尾，不进系统提示词；后�
   await use('dafeiyu')
   drives(dataDir, 'connect')
   for (const kind of ['private', 'social', 'group_owner']) assert.doesNotMatch(fake.variables.get(`aurabot_rules_${kind}`)(), /心里比较想要/, kind)
-  const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }, sessionId: 's' })
+  const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }, sessionId: 's' })
   assert.match(content.at(-1).text, /你最近心里比较想要：陪/, '放在最后')
   const system = [{ type: 'text', text: '后台任务' }]
   assert.deepEqual(await api.modules.filter('prompt', system, { chat: { kind: 'system', chatId: 'system:diary' }, sessionId: 's' }), system)

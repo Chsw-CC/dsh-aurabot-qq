@@ -36,7 +36,7 @@ function setup(t) {
       { id: 'alice-hearsay', text: '听说阿明喜欢爬山', about: ALICE, speaker: BOB, status: 'hearsay', tier: 1, at: now - 400, saidAt: now - 400 },
       { id: 'alice-old', text: '阿明也许喜欢看球', about: ALICE, status: 'guess', tier: 3, invalidAt: now - 200, at: now - 600 },
       { id: 'bob', text: '阿杰喜欢种花', about: BOB, aboutName: '阿杰', speaker: BOB, at: now - 900 },
-      { id: 'unrelated', text: '群里聊了天气', about: '', scope: 'group', chatId: 'group:777#qq/adapter-qq-onebot-v11', at: now - 100 },
+      { id: 'unrelated', text: '群里聊了天气', about: '', scope: 'group', chatId: 'group:777#qq/adapter-onebot', at: now - 100 },
     ],
     profiles: {
       [OWNER]: { text: '主人的小档案', name: '主人', at: now - 100 },
@@ -44,15 +44,15 @@ function setup(t) {
     },
     dirtyProfiles: { [ALICE]: true },
     chats: {
-      'group:777#qq/adapter-qq-onebot-v11': { vibe: '热闹', topics: '画画', impression: '很友好', updatedAt: now - 300, extra: '保留' },
-      'group:888#qq/adapter-qq-onebot-v11': { vibe: '安静', topics: '', impression: '', updatedAt: now - 100 },
-      [`private:${ALICE}#qq/adapter-qq-onebot-v11`]: { vibe: '旧格式私聊', updatedAt: now },
+      'group:777#qq/adapter-onebot': { vibe: '热闹', topics: '画画', impression: '很友好', updatedAt: now - 300, extra: '保留' },
+      'group:888#qq/adapter-onebot': { vibe: '安静', topics: '', impression: '', updatedAt: now - 100 },
+      [`private:${ALICE}#qq/adapter-onebot`]: { vibe: '旧格式私聊', updatedAt: now },
     },
     gists: [
-      { id: 'alice-gist', kind: 'gist', chatId: 'group:777#qq/adapter-qq-onebot-v11', about: ALICE, level: 1, text: '我记得阿明喜欢画画', at: now - 100, saidAt: now - 500 },
-      { id: 'owner-impression', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, level: 2, text: '主人关心我', at: now - 300, saidAt: now - 400 },
-      { id: 'group-gist', kind: 'gist', chatId: 'group:777#qq/adapter-qq-onebot-v11', about: '', scope: 'group', level: 1, text: '寒潮围巾话题热闹', at: now - 500, saidAt: now - 200 },
-      { id: 'charlie-gist', kind: 'gist', chatId: `private:${CHARLIE}#qq/adapter-qq-onebot-v11`, about: CHARLIE, level: 1, text: '我和朋友聊过旅行', at: now - 700, saidAt: now - 600 },
+      { id: 'alice-gist', kind: 'gist', chatId: 'group:777#qq/adapter-onebot', about: ALICE, level: 1, text: '我记得阿明喜欢画画', at: now - 100, saidAt: now - 500 },
+      { id: 'owner-impression', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, level: 2, text: '主人关心我', at: now - 300, saidAt: now - 400 },
+      { id: 'group-gist', kind: 'gist', chatId: 'group:777#qq/adapter-onebot', about: '', scope: 'group', level: 1, text: '寒潮围巾话题热闹', at: now - 500, saidAt: now - 200 },
+      { id: 'charlie-gist', kind: 'gist', chatId: `private:${CHARLIE}#qq/adapter-onebot`, about: CHARLIE, level: 1, text: '我和朋友聊过旅行', at: now - 700, saidAt: now - 600 },
       { id: 'other-kind', kind: 'other', text: '不属于梗概', at: now },
     ],
   }
@@ -128,28 +128,28 @@ test('群印象按更新时间排列，支持部分修改、清空和重启后�
   const s = setup(t)
   const mem = s.make()
   const chats = mem.chats()
-  assert.deepEqual(chats.map((c) => c.chatId), ['group:888#qq/adapter-qq-onebot-v11', 'group:777#qq/adapter-qq-onebot-v11'])
+  assert.deepEqual(chats.map((c) => c.chatId), ['group:888#qq/adapter-onebot', 'group:777#qq/adapter-onebot'])
   assert.equal(chats[1].name, '绘画群')
-  assert.equal(mem.saveChat('group:777#qq/adapter-qq-onebot-v11', { vibe: '轻松', topics: '音乐' }).ok, true)
+  assert.equal(mem.saveChat('group:777#qq/adapter-onebot', { vibe: '轻松', topics: '音乐' }).ok, true)
   let state = s.state()
   assert.equal(state.rev, 8)
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].vibe, '轻松')
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].impression, '很友好')
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].extra, '保留')
-  assert.equal(s.make().chats().find((c) => c.chatId === 'group:777#qq/adapter-qq-onebot-v11').topics, '音乐')
-  const group = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-qq-onebot-v11' }
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].vibe, '轻松')
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].impression, '很友好')
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].extra, '保留')
+  assert.equal(s.make().chats().find((c) => c.chatId === 'group:777#qq/adapter-onebot').topics, '音乐')
+  const group = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' }
   assert.match(mem.contextFor(group), /轻松；音乐；很友好/)
-  assert.equal(mem.saveChat('group:777#qq/adapter-qq-onebot-v11', { vibe: '', topics: '', impression: '' }).ok, true)
+  assert.equal(mem.saveChat('group:777#qq/adapter-onebot', { vibe: '', topics: '', impression: '' }).ok, true)
   assert.doesNotMatch(mem.contextFor(group), /这个群的印象/)
   state = s.state()
   assert.equal(state.rev, 9)
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].vibe, '')
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].topics, '')
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].impression, '')
-  assert.equal(state.chats['group:777#qq/adapter-qq-onebot-v11'].extra, '保留')
-  assert.equal(mem.saveChat('group:777#qq/adapter-qq-onebot-v11', { vibe: '又热闹了' }).ok, true, '清空后仍能编辑')
-  assert.equal(mem.saveChat(`private:${ALICE}#qq/adapter-qq-onebot-v11`, { vibe: '不允许' }).ok, false)
-  assert.equal(mem.saveChat('group:888#qq/adapter-qq-onebot-v11', { unexpected: '不允许' }).ok, false)
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].vibe, '')
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].topics, '')
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].impression, '')
+  assert.equal(state.chats['group:777#qq/adapter-onebot'].extra, '保留')
+  assert.equal(mem.saveChat('group:777#qq/adapter-onebot', { vibe: '又热闹了' }).ok, true, '清空后仍能编辑')
+  assert.equal(mem.saveChat(`private:${ALICE}#qq/adapter-onebot`, { vibe: '不允许' }).ok, false)
+  assert.equal(mem.saveChat('group:888#qq/adapter-onebot', { unexpected: '不允许' }).ok, false)
   assert.equal(s.state().rev, 10)
 })
 
@@ -157,9 +157,9 @@ test('梗概按发生时间排序，可按聊天、层级和人物筛选；删�
   const s = setup(t)
   const mem = s.make()
   assert.deepEqual(mem.gists().map((g) => g.id), ['group-gist', 'owner-impression', 'alice-gist', 'charlie-gist'])
-  assert.deepEqual(mem.gists({ chatId: 'group:777#qq/adapter-qq-onebot-v11', level: '1' }).map((g) => g.id), ['group-gist', 'alice-gist'])
+  assert.deepEqual(mem.gists({ chatId: 'group:777#qq/adapter-onebot', level: '1' }).map((g) => g.id), ['group-gist', 'alice-gist'])
   assert.deepEqual(mem.gists({ about: OWNER, level: 2 }).map((g) => g.id), ['owner-impression'])
-  const recall = () => mem.recall('寒潮围巾', { where: 'group:777#qq/adapter-qq-onebot-v11', groupChatId: 'group:777#qq/adapter-qq-onebot-v11', shown: false })
+  const recall = () => mem.recall('寒潮围巾', { where: 'group:777#qq/adapter-onebot', groupChatId: 'group:777#qq/adapter-onebot', shown: false })
   assert.ok(recall().some((hit) => hit.it.id === 'group-gist'))
   assert.equal(mem.deleteGist('group-gist').ok, true)
   assert.equal(s.state().rev, 8)
@@ -193,8 +193,8 @@ test('人物和记忆面板路由接到同一份 store', async (t) => {
   assert.equal((await call('/persona/person/save', { body: { qq: ALICE, alias: '小明' } })).ok, true)
   assert.equal((await call('/profiles')).list.find((p) => p.qq === ALICE).alias, '小明')
   assert.equal((await call('/memory/chats')).list.length, 2)
-  assert.equal((await call('/memory/chats/save', { body: { chatId: 'group:777#qq/adapter-qq-onebot-v11', vibe: '欢快' } })).ok, true)
-  assert.equal((await call('/memory/gists', { query: { chatId: 'group:777#qq/adapter-qq-onebot-v11', level: '1' } })).list.length, 2)
+  assert.equal((await call('/memory/chats/save', { body: { chatId: 'group:777#qq/adapter-onebot', vibe: '欢快' } })).ok, true)
+  assert.equal((await call('/memory/gists', { query: { chatId: 'group:777#qq/adapter-onebot', level: '1' } })).list.length, 2)
   assert.equal((await call('/memory/gists/delete', { body: { id: 'alice-gist' } })).ok, true)
   assert.deepEqual((await call('/persona/person', { query: { qq: ALICE } })).gists, [])
   assert.equal((await call('/memory/update', { body: { id: 'alice-fact', text: '阿明现在喜欢雕塑' } })).ok, true)
@@ -262,7 +262,7 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   assert.match(text(fact), /一条事实/)
   assert.match(text(fact), /琐碎/)
   assert.match(text(fact), /听说/)
-  const line = panel.GistLine({ list: [{ id: '2', text: '主人爱我', level: 2, chatId: 'private:123#qq/adapter-qq-onebot-v11', at: 1 }], toast() {}, onChanged() {}, showFrom: true })
+  const line = panel.GistLine({ list: [{ id: '2', text: '主人爱我', level: 2, chatId: 'private:123#qq/adapter-onebot', at: 1 }], toast() {}, onChanged() {}, showFrom: true })
   assert.match(text(line), /主人爱我/)
   assert.match(text(line), /私聊 123/)
 
@@ -273,12 +273,12 @@ test('相处经验归到人物和群下面；只有经验的人和群也列得�
   const mem = s.make()
   mem.setInsights('qq:424242', ['别太正经'])
   mem.setStyle('qq:424242', ['爱用叠字'])
-  mem.setInsights('group:555#qq/adapter-qq-onebot-v11', ['这群爱玩梗'])
+  mem.setInsights('group:555#qq/adapter-onebot', ['这群爱玩梗'])
   assert.ok(mem.personaOverview().some((p) => p.qq === '424242'))
   const detail = mem.personaPerson('424242')
   assert.deepEqual(detail.insights.map((x) => x.text), ['别太正经'])
   assert.deepEqual(detail.styles, ['爱用叠字'])
-  const group = mem.chats().find((c) => c.chatId === 'group:555#qq/adapter-qq-onebot-v11')
+  const group = mem.chats().find((c) => c.chatId === 'group:555#qq/adapter-onebot')
   assert.deepEqual(group.insights.map((x) => x.text), ['这群爱玩梗'])
 })
 
@@ -286,7 +286,7 @@ test('私聊里有相处经验时画像同名字段不重复；群里的个人�
   const s = setup(t)
   const mem = s.make()
   mem.savePersonaPerson('424242', { text: '老朋友', style: '话少', handle: '慢慢聊', persona: '安静' })
-  const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-qq-onebot-v11' }
+  const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }
   assert.match(mem.contextFor(chat, 's'), /说话方式：话少/)
   mem.setInsights('qq:424242', ['别太正经'])
   mem.setStyle('qq:424242', ['爱用叠字'])
@@ -302,7 +302,7 @@ test('说忘掉时相处经验和说话习惯里的也一起忘', (t) => {
   const mem = s.make()
   mem.setInsights('qq:424242', ['别提奶茶店', '别太正经'])
   mem.setStyle('qq:424242', ['爱说奶茶店的梗', '爱用叠字'])
-  const r = mem.handleCommand({ kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-qq-onebot-v11' }, '忘掉奶茶店')
+  const r = mem.handleCommand({ kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }, '忘掉奶茶店')
   assert.equal(r.ok, true)
   assert.deepEqual(mem.personaPerson('424242').insights.map((x) => x.text), ['别太正经'])
   assert.deepEqual(mem.personaPerson('424242').styles, ['爱用叠字'])
@@ -311,7 +311,7 @@ test('说忘掉时相处经验和说话习惯里的也一起忘', (t) => {
 test('人物关系：只认本人或主人说的，别人传的和规则都不记', async () => {
   const { normalizeRelation } = await import('../../packages/modules/memory/engine/index.ts')
   const names = new Map([['111', '小明'], ['222', '路人'], ['999', '主人']])
-  const base = { chatId: 'group:1#qq/adapter-qq-onebot-v11', names, owner: '999' }
+  const base = { chatId: 'group:1#qq/adapter-onebot', names, owner: '999' }
   assert.equal(normalizeRelation({ subj: '小明', pred: '的女朋友是', obj: '阿花', speaker: '111' }, base).subj, '小明')
   assert.deepEqual([normalizeRelation({ subj: '主人', pred: '是', obj: '小明', speaker: '111' }, base).subj, normalizeRelation({ subj: '主人', pred: '是', obj: '小明', speaker: '111' }, base).obj], ['小明', '主人'], '说话人被写成宾语时要翻回主语')
   assert.equal(normalizeRelation({ subj: '小明', pred: '的女朋友是', obj: '阿花', speaker: '222' }, base), null)
@@ -320,7 +320,7 @@ test('人物关系：只认本人或主人说的，别人传的和规则都不�
   assert.equal(normalizeRelation({ subj: '小明', pred: '', obj: '阿花', speaker: '111' }, base), null)
 })
 
-const relation = (over) => ({ id: 'r' + Math.random(), subj: '小明', subjQq: '424242', pred: '的女朋友是', obj: '阿花', objQq: '', chatId: 'group:777#qq/adapter-qq-onebot-v11', speaker: '424242', at: 1, ...over })
+const relation = (over) => ({ id: 'r' + Math.random(), subj: '小明', subjQq: '424242', pred: '的女朋友是', obj: '阿花', objQq: '', chatId: 'group:777#qq/adapter-onebot', speaker: '424242', at: 1, ...over })
 
 test('人物关系：同一对人只留最新的，别的聊天看不到，主人私聊都看得到', (t) => {
   const s = setup(t)
@@ -328,9 +328,9 @@ test('人物关系：同一对人只留最新的，别的聊天看不到，主�
   mem.saveRelation(relation())
   mem.saveRelation(relation({ pred: '的前女友是' }))
   assert.deepEqual(mem.personaPerson('424242')?.relations?.map((r) => r.text) ?? [], ['小明 的前女友是 阿花'])
-  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
-  const here = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-qq-onebot-v11' }
-  const there = { kind: 'group', groupId: '888', chatId: 'group:888#qq/adapter-qq-onebot-v11' }
+  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
+  const here = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' }
+  const there = { kind: 'group', groupId: '888', chatId: 'group:888#qq/adapter-onebot' }
   assert.match(mem.lookupPerson(owner, '424242').message, /前女友/)
   assert.match(mem.lookupPerson(here, '424242', ['424242']).message, /前女友/)
   assert.doesNotMatch(mem.lookupPerson(there, '424242', ['424242']).message, /前女友/)
@@ -343,8 +343,8 @@ test('查人物：别人查不到主人，也看不到不在场的人的小档�
   const s = setup(t)
   const mem = s.make()
   mem.savePersonaPerson('424242', { text: '私聊里说过的心事', persona: '安静' })
-  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
-  const group = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-qq-onebot-v11' }
+  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
+  const group = { kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' }
   assert.match(mem.lookupPerson(owner, '424242').message, /心事/)
   assert.match(mem.lookupPerson(group, '424242', ['424242']).message, /心事/, '本人在说话就能看自己的')
   assert.match(mem.lookupPerson(group, '424242', ['1']).message, /没什么印象/, '这个群里没见过的人查不到')
@@ -355,9 +355,9 @@ test('查人物：别人查不到主人，也看不到不在场的人的小档�
 test('查群印象：群里只看当前群，别人私聊看不了，主人能查任意群', (t) => {
   const s = setup(t)
   const mem = s.make()
-  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
-  assert.match(mem.lookupChat({ kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-qq-onebot-v11' }, '888').message, /热闹/)
-  assert.equal(mem.lookupChat({ kind: 'private', userId: '5', chatId: 'private:5#qq/adapter-qq-onebot-v11' }).ok, false)
+  const owner = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
+  assert.match(mem.lookupChat({ kind: 'group', groupId: '777', chatId: 'group:777#qq/adapter-onebot' }, '888').message, /热闹/)
+  assert.equal(mem.lookupChat({ kind: 'private', userId: '5', chatId: 'private:5#qq/adapter-onebot' }).ok, false)
   assert.match(mem.lookupChat(owner, '777').message, /热闹/)
   assert.match(mem.lookupChat(owner).message, /777/)
 })
@@ -365,8 +365,8 @@ test('查群印象：群里只看当前群，别人私聊看不了，主人能�
 test('人物关系进常驻上下文，说忘掉时一起忘', (t) => {
   const s = setup(t)
   const mem = s.make()
-  mem.saveRelation(relation({ chatId: 'private:424242#qq/adapter-qq-onebot-v11', obj: '奶茶店老板' }))
-  const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-qq-onebot-v11' }
+  mem.saveRelation(relation({ chatId: 'private:424242#qq/adapter-onebot', obj: '奶茶店老板' }))
+  const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }
   assert.match(mem.contextFor(chat, 's'), /人物关系.*奶茶店老板/)
   mem.handleCommand(chat, '忘掉奶茶店')
   assert.doesNotMatch(mem.contextFor(chat, 's'), /奶茶店老板/)
@@ -375,7 +375,7 @@ test('人物关系进常驻上下文，说忘掉时一起忘', (t) => {
 test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊走新会话', async (t) => {
   const s = setup(t)
   const dir = process.env.AURABOT_DATA_DIR
-  const chatId = `private:${ALICE}#qq/adapter-qq-onebot-v11`
+  const chatId = `private:${ALICE}#qq/adapter-onebot`
   const gateway = await startMockOneBot({ selfId: '20000002' })
   t.after(() => gateway.close())
   const onebot = { wsUrl: gateway.wsUrl, wsToken: gateway.token, httpUrl: gateway.httpUrl, httpToken: gateway.token }
@@ -384,7 +384,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [chatId]: { sessionId: oldSession, sessions: { live: oldSession, debug: debugSession } } } }))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { private: [ALICE, BOB] }, workspaceDir: join(dir, 'workspace'),
-    ext: { 'adapter-qq-onebot-v11': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
+    ext: { 'adapter-onebot': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
   const fake = createFakeDsh({ brain: async () => '' })
   try {
     const { apply } = await import('../../packages/app/index.ts')
@@ -402,8 +402,8 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     memory.saveRelation({ ...relation({ subjQq: ALICE }), id: 'alice-relation' })
     memory.saveRelation({ ...relation({ subjQq: BOB, obj: '另一个人' }), id: 'bob-relation' })
     api.hub.logChat(chatId, '用户', '清理前的私聊', ALICE, { at: s.now - 1000 })
-    api.hub.logChat('group:777#qq/adapter-qq-onebot-v11', '用户', '清理前的群发言', ALICE, { at: s.now - 1000 })
-    api.hub.logChat('group:777#qq/adapter-qq-onebot-v11', '其他人', '其他人的群发言', BOB, { at: s.now - 1000 })
+    api.hub.logChat('group:777#qq/adapter-onebot', '用户', '清理前的群发言', ALICE, { at: s.now - 1000 })
+    api.hub.logChat('group:777#qq/adapter-onebot', '其他人', '其他人的群发言', BOB, { at: s.now - 1000 })
     const headers = { 'content-type': 'application/json' }
     assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, { ...headers, host: 'evil.example' })).status, 403)
     assert.equal((await fake.call(`/persona/person/reset?qq=${ALICE}`)).json().ok, false)
@@ -415,7 +415,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     assert.deepEqual(api.hub.recentMessagesOf(chatId), [])
     assert.deepEqual(memory.personaPerson(BOB).insights.map((entry) => entry.text), ['其他人的经验'])
     assert.ok(memory.gists().some((entry) => entry.id === 'group-gist'))
-    assert.equal(memory.chats().find((entry) => entry.chatId === 'group:777#qq/adapter-qq-onebot-v11').impression, '很友好')
+    assert.equal(memory.chats().find((entry) => entry.chatId === 'group:777#qq/adapter-onebot').impression, '很友好')
     assert.deepEqual(api.getConfig().allow.private, [ALICE, BOB])
     assert.equal(api.hub.chatOfSession(oldSession), '')
     assert.deepEqual(fake.ctx.workspaceRegistry.archivedSessionIds, [oldSession, debugSession])
@@ -429,7 +429,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     api.hub.logChat(chatId, '用户', '清理后新消息', ALICE, { at: cutoff + 1000 })
     assert.equal(rows().at(-1).text, '清理后新消息')
     assert.equal(api.hub.logChat(chatId, '用户', '旧消息迟到', ALICE, { at: cutoff - 1 }), false)
-    assert.deepEqual(api.hub.filterHistory('group:777#qq/adapter-qq-onebot-v11', [
+    assert.deepEqual(api.hub.filterHistory('group:777#qq/adapter-onebot', [
       { userId: ALICE, createdAt: cutoff - 1, content: '旧群消息' },
       { userId: BOB, createdAt: cutoff - 1, content: '其他人的群消息' },
     ]).map((message) => message.content), ['其他人的群消息'])
