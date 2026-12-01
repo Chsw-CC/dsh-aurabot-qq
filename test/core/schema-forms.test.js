@@ -1,0 +1,104 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Schema, validPickerPath } from '../../src/core/config/shape/schema.ts'
+import { registerSchemaFiles } from '../../packages/app/panel/system/schema-files.ts'
+import { dataDir } from '../../src/core/store/index.ts'
+
+test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
+  const s = Schema.object({
+    path: Schema.path({ filters: ['.wav'], allowCreate: true }).required(),
+    slots: Schema.dict(Schema.tuple([String, Number])),
+    at: Schema.date(),
+    mask: Schema.bitset({ read: 1, write: 2 }).default(1).disabled(),
+  })
+  for (const path of [
+    '../secret.wav',
+    'data/files/../secret.wav',
+    'data/files/NUL.wav',
+    'data/files/c:x.wav',
+    'data/files/a\\b.wav',
+    'data/files/a.mp3',
+    '',
+  ])
+    assert.equal(s.validate({ path }).ok, false, path)
+  const r = s.validate({
+    path: 'data/files/样本.WAV',
+    slots: { a: ['点', 4] },
+    mask: ['read', 'write'],
+    at: '2026-10-12T09:00:00Z',
+  })
+  assert.ok(r.ok, r.error)
+  assert.equal(r.value.mask, 3)
+  assert.ok(r.value.at instanceof Date)
+  assert.equal(s.validate({ path: 'data/files/a.wav', slots: { bad: ['点'] } }).ok, false)
+  assert.equal(s.toSettings()[3].disabled, true)
+  assert.equal(validPickerPath('data/files/demo/file.wav'), true)
+})
+
+test('条件分组、联合类型、旧配置转换、按会话求值', () => {
+  const config = Schema.intersect([
+    Schema.object({ type: Schema.union(['a', 'b']).default('a') }).description('基础'),
+    Schema.union([
+      Schema.object({ type: Schema.const('a').required(), n: Schema.number().default(4) }),
+      Schema.object({
+        type: Schema.const('b').required(),
+        words: Schema.union([Schema.array(String), Schema.transform(String, (s) => [s])]),
+      }),
+    ]),
+  ])
+  assert.deepEqual(config.defaults(), { type: 'a', n: 4 })
+  assert.deepEqual(config.validate({ type: 'b', words: '你好' }).value, { type: 'b', words: ['你好'] })
+  assert.deepEqual(config.toSettings().find((f) => f.key === 'words').when, { type: 'b' })
+  assert.deepEqual(Schema.union([Number, String]).validate('10').value, '10')
+  const rule = { $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 5 }], default: 2 } }
+  const s = Schema.computed(Number)
+  assert.deepEqual(s.validate(rule).value, rule)
+  assert.equal(Schema.resolve(rule, { platform: 'qq' }), 5)
+  assert.equal(Schema.resolve(rule, { platform: 'sandbox' }), 2)
+})
+
+test('真实文件选择器按字段和实例处理上传、目录、过滤与同名文件', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'aura-schema-'))
+  const old = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  t.after(async () => {
+    if (old === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = old
+    await rm(root, { recursive: true, force: true })
+  })
+  const id = 'schema-file-test'
+  // Use the same data root resolver the plugin context uses.
+  const fields = Schema.object({
+    audio: Schema.path({ filters: ['.wav', 'directory'], allowCreate: true }),
+    read: Schema.path(),
+  }).toSettings()
+  let run
+  registerSchemaFiles(
+    {
+      route: (p, f) => {
+        run = f
+      },
+      query: (req) => req.query,
+      readRaw: async (req) => req.body,
+    },
+    { status: () => [{ id, settings: fields, instances: [{ id: 'second' }] }] },
+  )
+  const request = (method, extras = {}, body = Buffer.from('audio')) =>
+    run({ method, body, query: { id, field: '["audio"]', instance: 'second', ...extras } })
+  await request('POST', { action: 'mkdir', name: 'samples' })
+  const upload = () => request('POST', { dir: 'samples', action: 'upload', name: 'hello.wav' })
+  const [a, b] = await Promise.all([upload(), upload()])
+  assert.notEqual(a.path, b.path)
+  assert.equal((await request('GET', { dir: 'samples' })).entries.length, 2)
+  assert.equal(
+    (await readFile(join(dataDir('modules-data', id, 'instances', 'second'), a.path.slice(5)))).toString(),
+    'audio',
+  )
+  assert.deepEqual((await request('GET', { instance: '' })).entries, [])
+  await assert.rejects(request('POST', { action: 'upload', name: 'x.exe' }))
+  await assert.rejects(request('POST', { action: 'upload', name: 'x.wav', field: '["read"]' }))
+  await assert.rejects(request('GET', { dir: '..' }))
+})

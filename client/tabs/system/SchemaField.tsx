@@ -1,3 +1,4 @@
+import { SchemaPath, PickerScope } from './SchemaPath.tsx'
 import React from '../../core/ui/react.ts'
 import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { RegexTools } from '../../../packages/modules/outbound-filter/web/client.ts'
@@ -8,6 +9,12 @@ interface Field {
   key: string
   type: string
   label?: string
+  branches?: Field[]
+  flags?: Record<string, number>
+  literal?: unknown
+  collapsed?: boolean
+  disabled?: boolean
+  required?: boolean
   role?: string
   rows?: [number, number]
   hint?: string
@@ -16,7 +23,7 @@ interface Field {
   max?: number
   step?: number
   default?: unknown
-  options?: (string | { value: string; label?: string })[]
+  options?: (string | { value: string | number | boolean; label?: string; disabled?: boolean })[]
   item?: Field
   fields?: Field[]
   visibleWhen?: string
@@ -24,18 +31,40 @@ interface Field {
 }
 interface Props {
   field: Field
-  accounts?: { id: string; platform: string; selfId?: string; appId?: string; nickname?: string; enabled?: boolean }[]
+  accounts?: {
+    id: string
+    platform: string
+    selfId?: string
+    appId?: string
+    nickname?: string
+    enabled?: boolean
+  }[]
   value: unknown
   onChange: (value: unknown) => void
+  moduleId?: string
+  instanceId?: string
+  stepKey?: string | number | null
   saved?: boolean
 }
 
-export function fieldVisible(field: { hidden?: boolean; visibleWhen?: string }, siblings: object): boolean {
-  return !field.hidden && (!field.visibleWhen || siblings[field.visibleWhen] === true)
+export function fieldVisible(
+  field: { when?: Record<string, unknown>; hidden?: boolean; visibleWhen?: string },
+  siblings: object,
+): boolean {
+  return (
+    !field.hidden &&
+    Object.entries(field.when || {}).every(([k, v]) => siblings[k] === v) &&
+    (!field.visibleWhen || siblings[field.visibleWhen] === true)
+  )
 }
 
 function initial(field: Field): unknown {
   if (field.default !== undefined) return structuredClone(field.default)
+  if (field.type === 'dict') return {}
+  if (field.type === 'bitset') return 0
+  if (field.type === 'constant') return field.literal
+  if (field.type === 'tuple') return field.branches.map(initial)
+  if (field.type === 'variant') return field.branches?.length ? initial(field.branches[0]) : ''
   if (field.item) return []
   if (field.fields) return Object.fromEntries(field.fields.map((f) => [f.key, initial(f)]))
   if (field.type === 'boolean' || field.type === 'switch') return false
@@ -47,29 +76,212 @@ function initial(field: Field): unknown {
   return ''
 }
 
-export function SchemaField({ field, value, onChange, saved = false, accounts = [] }: Props) {
+export function SchemaField({
+  field,
+  value,
+  onChange,
+  saved = false,
+  accounts = [],
+  moduleId,
+  instanceId,
+  stepKey,
+}: Props) {
+  const parent = React.useContext(PickerScope)
+  const scope = moduleId
+    ? { id: moduleId, instance: instanceId, trail: [field.key] }
+    : parent && { ...parent, trail: [...parent.trail, stepKey === undefined ? field.key : stepKey] }
   const reset = () => onChange(saved && field.type === 'password' ? null : initial(field))
-  return (
+  const control = (
     <ResetValue
       label={field.label || field.key}
       onReset={reset}
       modified={
-        saved ||
-        (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
+        saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
       }
     >
       <FieldInput field={field} value={value} onChange={onChange} saved={saved} accounts={accounts} />
     </ResetValue>
   )
+  const content = field.collapsed ? (
+    <details>
+      <summary>{field.label || field.key}</summary>
+      {control}
+    </details>
+  ) : (
+    control
+  )
+  return (
+    <PickerScope.Provider value={scope}>
+      {field.disabled ? (
+        <fieldset disabled className="ab-schema-disabled">
+          {content}
+        </fieldset>
+      ) : (
+        content
+      )}
+    </PickerScope.Provider>
+  )
 }
 
 function FieldInput({ field, value, onChange, saved, accounts }: Props) {
+  const scope = React.useContext(PickerScope)
   const groupName = useId()
   const label = field.label || field.key
   let input
+  if (field.type === 'path') return <SchemaPath field={field} value={value} onChange={onChange} />
+  if (field.type === 'constant') return <span>{String(field.literal)}</span>
+  if (field.type === 'variant')
+    return <Variant field={field} value={value} onChange={onChange} accounts={accounts} />
+  if (field.type === 'tuple') {
+    const tuple = Array.isArray(value) ? value : (initial(field) as unknown[])
+    return (
+      <div className="ab-flex">
+        {field.branches.map((f, i) => (
+          <SchemaField
+            key={i}
+            stepKey={i}
+            field={f}
+            accounts={accounts}
+            value={tuple[i]}
+            onChange={(v) => onChange(tuple.map((old, j) => (i === j ? v : old)))}
+          />
+        ))}
+      </div>
+    )
+  }
+  if (field.type === 'dict') {
+    const pairs = Object.entries(value || {})
+    return (
+      <div className={field.role === 'table' ? 'ab-schema-dict-table' : 'ab-schema-list'}>
+        {pairs.map(([k, v], i) => (
+          <div className="ab-flex" key={k}>
+            <input
+              className="ab-input"
+              aria-label="键"
+              defaultValue={k}
+              onBlur={(e) => {
+                const key = e.target.value
+                if (
+                  !key ||
+                  Object.hasOwn(Object(value), key) ||
+                  ['constructor', '__proto__', 'prototype'].includes(key)
+                ) {
+                  e.target.value = k
+                  return
+                }
+                onChange(Object.fromEntries(pairs.map((entry, j) => (i === j ? [key, v] : entry))))
+              }}
+            />
+            <SchemaField
+              stepKey={null}
+              field={field.item}
+              accounts={accounts}
+              value={v}
+              onChange={(next) => onChange({ ...Object(value), [k]: next })}
+            />
+            <Btn small onClick={() => onChange(Object.fromEntries(pairs.filter(([name]) => name !== k)))}>
+              移除
+            </Btn>
+          </div>
+        ))}
+        <Btn
+          small
+          onClick={() => {
+            let i = 1
+            while (Object.hasOwn(Object(value), 'key' + i)) i++
+            onChange({ ...Object(value), ['key' + i]: initial(field.item) })
+          }}
+        >
+          添加属性
+        </Btn>
+      </div>
+    )
+  }
+  if (field.flags || (field.item?.options && ['checkbox', 'select'].includes(field.role))) {
+    const flags = field.flags
+    const choices = flags
+      ? Object.entries(flags).map(([label, value]) => ({ label, value }))
+      : field.item.options.map((o) => (typeof o === 'string' ? { label: o, value: o } : o))
+    const selected = flags
+      ? choices.filter((c) => (Number(value) & Number(c.value)) === Number(c.value)).map((c) => c.value)
+      : Array.isArray(value)
+        ? value
+        : []
+    const update = (list) => onChange(flags ? list.reduce((n, v) => n | Number(v), 0) : list)
+    if (field.role === 'select')
+      return (
+        <select
+          className="ab-select"
+          multiple
+          aria-label={label}
+          value={selected.map(String)}
+          onChange={(e) =>
+            update(
+              Array.from(
+                e.target.selectedOptions,
+                (opt: HTMLOptionElement) => choices.find((c) => String(c.value) === opt.value).value,
+              ),
+            )
+          }
+        >
+          {choices.map((c) => (
+            <option key={String(c.value)} value={String(c.value)}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      )
+    return (
+      <div className="ab-flex">
+        {choices.map((c) => (
+          <label key={String(c.value)}>
+            <input
+              type="checkbox"
+              checked={selected.includes(c.value)}
+              onChange={(e) =>
+                update(e.target.checked ? [...selected, c.value] : selected.filter((v) => v !== c.value))
+              }
+            />
+            {c.label}
+          </label>
+        ))}
+      </div>
+    )
+  }
   if (field.item) {
     const item = field.item
     const rows = Array.isArray(value) ? value : []
+    if (field.role === 'table' && !item.fields) {
+      return (
+        <div className="ab-schema-table">
+          <table className="ab-table">
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>
+                  <td>
+                    <SchemaField
+                      stepKey={null}
+                      accounts={accounts}
+                      field={item}
+                      value={row}
+                      onChange={(v) => onChange(rows.map((old, j) => (i === j ? v : old)))}
+                    />
+                  </td>
+                  <td>
+                    <Btn small onClick={() => onChange(rows.filter((_, j) => i !== j))}>
+                      移除
+                    </Btn>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Btn small onClick={() => onChange([...rows, initial(item)])}>
+            添加一项
+          </Btn>
+        </div>
+      )
+    }
     if (field.role === 'table' && item.fields) {
       const columns = item.fields.filter((column) => !column.hidden)
       const renderRow = (row, index) => {
@@ -80,7 +292,9 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
           return (
             <td key={column.key}>
               {fieldVisible(column, data) && (
-                <SchemaField accounts={accounts} field={column} value={data[column.key]} onChange={update} />
+                <PickerScope.Provider value={{ ...scope, trail: [...(scope?.trail || []), null] }}>
+                  <SchemaField accounts={accounts} field={column} value={data[column.key]} onChange={update} />
+                </PickerScope.Provider>
               )}
             </td>
           )
@@ -120,6 +334,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
         {rows.map((row, index) => (
           <div key={index} className="ab-schema-item">
             <SchemaField
+              stepKey={null}
               accounts={accounts}
               field={{
                 ...item,
@@ -146,9 +361,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
         <Btn small onClick={() => onChange([...rows, initial(item)])}>
           ＋ 添加一项
         </Btn>
-        {field.role === 'regex' && (
-          <RegexTools patterns={rows} append={(rule) => onChange([...rows, rule])} />
-        )}
+        {field.role === 'regex' && <RegexTools patterns={rows} append={(rule) => onChange([...rows, rule])} />}
       </div>
     )
   } else if (field.fields) {
@@ -175,7 +388,9 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
     const rows = accounts.filter((row) => row.platform === 'qq' && isAccountEnabled(row))
     const options = rows.map((row) => ({
       value: row.id,
-      label: accountName(row, rows) + (row.selfId && (!row.appId || row.nickname) ? ' · ' + (row.appId || row.selfId) : ''),
+      label:
+        accountName(row, rows) +
+        (row.selfId && (!row.appId || row.nickname) ? ' · ' + (row.appId || row.selfId) : ''),
     }))
     if (value && !options.some((option) => option.value === value))
       options.push({ value: String(value), label: String(value) + '（当前不可用）' })
@@ -192,28 +407,29 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
         {(field.options || []).map((option) => {
           const choice = typeof option === 'string' ? { value: option, label: option } : option
           return (
-            <label key={choice.value} className="ab-radio-option">
+            <label key={String(choice.value)} className="ab-radio-option">
               <input
+                disabled={choice.disabled}
                 type="radio"
                 name={groupName}
                 checked={choice.value === (value ?? initial(field))}
                 onChange={() => onChange(choice.value)}
               />
-              {choice.label || choice.value}
+              {choice.label ?? String(choice.value)}
             </label>
           )
         })}
       </div>
     )
   } else if (field.type === 'select') {
-    const options = (field.options || []).map((o) => (typeof o === 'string' ? { value: o, label: o } : { ...o, label: o.label ?? o.value }))
+    const options = (field.options || []).map((o) =>
+      typeof o === 'string' ? { value: o, label: o } : { ...o, label: o.label ?? String(o.value) },
+    )
     input = (
       <Select
         value={value ?? initial(field)}
         options={options}
-        compact={
-          options.length > 0 && options.every((option) => String(option.label || option.value).length <= 6)
-        }
+        compact={options.length > 0 && options.every((option) => String(option.label || option.value).length <= 6)}
         onChange={onChange}
       />
     )
@@ -241,13 +457,38 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
             : undefined
         }
         aria-label={label}
-        type={number ? 'number' : secret ? 'password' : field.role === 'time' ? 'time' : 'text'}
-        value={String(value ?? '')}
+        required={field.required}
+        type={
+          number
+            ? field.role === 'slider'
+              ? 'range'
+              : 'number'
+            : secret
+              ? 'password'
+              : field.type === 'date' || field.role === 'datetime'
+                ? 'datetime-local'
+                : ['time', 'date', 'color'].includes(field.role)
+                  ? field.role
+                  : 'text'
+        }
+        value={
+          field.type === 'date' && value && Number.isFinite(Date.parse(String(value)))
+            ? localDateTime(new Date(String(value)))
+            : String(value ?? '')
+        }
         min={field.min}
         max={field.max}
         step={field.step}
         placeholder={secret && saved ? '已保存，留空保留' : field.placeholder}
-        onChange={(e) => onChange(number && e.target.value !== '' ? Number(e.target.value) : e.target.value)}
+        onChange={(e) =>
+          onChange(
+            number && e.target.value !== ''
+              ? Number(e.target.value)
+              : field.type === 'date' && e.target.value
+                ? new Date(e.target.value).toISOString()
+                : e.target.value,
+          )
+        }
       />
     )
   }
@@ -261,13 +502,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
       <div className="ab-link-field">
         {input}
         {href && (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={'访问' + label}
-            title="访问链接"
-          >
+          <a href={href} target="_blank" rel="noopener noreferrer" aria-label={'访问' + label} title="访问链接">
             ↗
           </a>
         )}
@@ -283,4 +518,62 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
     )
   }
   return input
+}
+
+function localDateTime(date: Date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19)
+}
+
+function matches(field: Field, value: unknown): boolean {
+  if (field.type === 'constant') return value === field.literal
+  if (field.fields)
+    return (
+      !!value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      field.fields.every((f) => f.type !== 'constant' || value[f.key] === f.literal)
+    )
+  if (field.type === 'dict') return !!value && typeof value === 'object' && !Array.isArray(value)
+  if (field.item || field.type === 'tuple') return Array.isArray(value)
+  if (field.type === 'boolean' || field.type === 'number') return typeof value === field.type
+  return typeof value === 'string'
+}
+function Variant({ field, value, onChange, accounts }: Props) {
+  const branches = field.branches || []
+  const [chosen, setChosen] = React.useState(-1)
+  const index =
+    branches[chosen] && matches(branches[chosen], value)
+      ? chosen
+      : Math.max(
+          0,
+          branches.findIndex((f) => matches(f, value)),
+        )
+  const branch = branches[index]
+  if (branches.length === 1)
+    return <SchemaField stepKey={0} accounts={accounts} field={branch} value={value} onChange={onChange} />
+  return (
+    branch && (
+      <div className="ab-schema-list">
+        <select
+          aria-label={field.label || '选择类型'}
+          className="ab-select"
+          value={index}
+          onChange={(e) => {
+            const next = Number(e.target.value)
+            setChosen(next)
+            onChange(initial(branches[next]))
+          }}
+        >
+          {branches.map((f, i) => (
+            <option key={i} value={i} disabled={f.disabled}>
+              {f.label || String(f.literal ?? f.type)}
+            </option>
+          ))}
+        </select>
+        {branch.type !== 'constant' && (
+          <SchemaField stepKey={index} accounts={accounts} field={branch} value={value} onChange={onChange} />
+        )}
+      </div>
+    )
+  )
 }
