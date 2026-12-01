@@ -11,7 +11,7 @@ import { bundleAdapters } from './bundle-adapters.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 运行时资产：编译产物里也要有一份（内置模块模板 .mjs、翻唱下载脚本 .py、类型声明 .d.ts）。
-const COPY_EXT = new Set(['.json', '.yml', '.yaml', '.md', '.txt', '.html', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.wav', '.mp3', '.py', '.mjs'])
+const COPY_EXT = new Set(['.json', '.yml', '.yaml', '.md', '.txt', '.tpl', '.html', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.wav', '.mp3', '.py', '.mjs'])
 const isDecl = (name) => name.endsWith('.d.ts')
 
 function tsc(project, outDir) {
