@@ -29,7 +29,7 @@ test('默认都关着；生成模板（带说明，不覆盖已有的）', () =>
   writeFileSync(r.path, '// 我改过的')
   assert.equal(local.template('tts').created, false, '已有的不覆盖')
   assert.equal(readFileSync(r.path, 'utf8'), '// 我改过的')
-  assert.equal(local.active('tts'), false, '开关没开不接管')
+  assert.equal(local.active('tts'), true, '存在脚本即接管')
   const st = local.status().find((x) => x.slot === 'tts')
   assert.equal(st.exists, true)
   assert.match(st.prompt, /README-本地接口\.md/)
@@ -79,8 +79,7 @@ test('生图：脚本返回 Buffer / base64 / 文件都认；接管后不需要�
   writeFileSync(local.pathOf('image'), `export default async ({ prompt, size }) => ({ base64: Buffer.from(prompt + '|' + size).toString('base64') })`)
   const { createImageGen } = await import('../../packages/modules/imagegen/engine.ts')
   const gen = createImageGen({ getConfig: () => cfg, log, local })
-  assert.equal(gen.enabled(), false)
-  cfg.local.image = true
+  assert.equal(cfg.local.image, false)
   assert.equal(gen.enabled(), true, '没填在线服务也能画')
   cfg.imageGen.stylePrompt = '水彩'
   assert.equal(String(await gen.generate('小鱼')), '水彩，小鱼|' + cfg.imageGen.size)
@@ -107,18 +106,38 @@ test('模型文件能读就放行，不存在的跳过', async () => {
   await studio.ensureReadable([join(d, 'a.ckpt'), join(d, 'missing.ckpt')], 1, 1)
 })
 
-test('社区语音沿用自定义服务开关，卸载后原脚本立即恢复', async () => {
-  const conf = normalize({})
-  const local = L.createLocal({ getConfig: () => conf, log })
-  local.template('tts')
-  writeFileSync(local.pathOf('tts'), 'export default async () => "original.wav"')
-  const provider = { name: '社区语音', run: async ({ text }) => text + '.wav' }
-  const remove = local.registerTts(provider)
-  assert.throws(() => local.registerTts(provider), /已有/)
-  await assert.rejects(local.call('tts', { text: '测试' }), /开启语音合成/)
-  conf.local.tts = true
-  assert.equal(await local.call('tts', { text: '测试' }), '测试.wav')
-  assert.equal(local.status().find(s => s.slot === 'tts').provider, provider.name)
-  remove()
-  assert.equal(await local.call('tts', {}), 'original.wav')
+test('五种脚本存在即接管，可替换模板，修改后的文件不会被旧删除请求移除', async () => {
+  const local = L.createLocal({ getConfig: () => normalize({}), log })
+  for (const {slot} of local.status()) {
+    if (local.active(slot)) local.remove(slot, local.digest(slot))
+    assert.equal(local.active(slot), false)
+    local.template(slot)
+    assert.equal(local.active(slot), true)
+    const source = 'export default () => "ok"'
+    const hash = local.install(slot, source)
+    assert.equal(await local.call(slot, {}), 'ok')
+    writeFileSync(local.pathOf(slot), '// 我改过的')
+    assert.equal(local.remove(slot, hash).ok, false)
+    assert.throws(() => local.install(slot, source), /已有其他/)
+    assert.equal(local.remove(slot, local.digest(slot)).ok, true)
+    assert.equal(local.active(slot), false)
+  }
+  assert.throws(() => local.pathOf('../config'), /未知/)
+})
+
+test('外部直接放入和删除文件会通知服务层', async () => {
+  const local = L.createLocal({ getConfig: () => cfg, log })
+  const { unlinkSync } = await import('node:fs')
+  const changed = expected => new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => { off(); reject(Error('等待文件变化超时')) }, 5000)
+    const off = local.watch(() => {
+      if (local.active('asr') === expected) { clearTimeout(timeout); off(); resolve() }
+    })
+  })
+  const added = changed(true)
+  writeFileSync(local.pathOf('asr'), 'export default () => "external"')
+  await added
+  const removed = changed(false)
+  unlinkSync(local.pathOf('asr'))
+  await removed
 })

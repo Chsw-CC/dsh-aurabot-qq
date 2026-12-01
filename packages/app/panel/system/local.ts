@@ -7,6 +7,7 @@ export function registerLocalRoutes({ http, local, openFolder, getConfig }) {
 
   route('/local/status', async () => ({ ok: true, dir: local.dir(), list: local.status(), ffmpeg: findFfmpeg(getConfig().local.ffmpegPath) }))
   route('/local/template', async (req) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用生成模板按钮' }
     const slot = String((await readBody(req)).slot || '')
     if (!local.has(slot))
       return { ok: false, message: '没有这一项' }

@@ -2,21 +2,24 @@ import React from '../../../core/ui/react.ts'
 import { useState, useEffect } from '../../../core/ui/react.ts'
 import { get, post } from '../../../core/api/api.ts'
 import { copy } from '../../../core/ui/format.ts'
-import { Btn, Card, Empty, Row, useField } from '../../../core/ui/ui.ts'
+import { Btn, Card, Empty, Row, Switch, useField } from '../../../core/ui/ui.ts'
 import { ScriptTakeover } from '../../../core/ui/script-takeover.ts'
 import styles from './panel.css'
 function LocalApi({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   const [st, setSt] = useState(null)
   const [busy, setBusy] = useState('')
+  const [deleting, setDeleting] = useState(null)
   const [img, setImg] = useState('')
-  const load = () => get('/local/status').then(setSt)
+  const load = () => get('/local/status').then(r => { if (r.ok) setSt(r) })
   useEffect(() => {
     load()
+    const timer = window.setInterval(() => { if (!document.hidden) load() }, 3000)
+    return () => window.clearInterval(timer)
   }, [])
-  const act = async (path, slot, label) => {
+  const act = async (path, slot, label, extra = {}) => {
     setBusy(slot + label)
-    const r = await post(path, { slot })
+    const r = await post(path, { slot, ...extra })
     setBusy('')
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.image) setImg(r.image)
@@ -27,7 +30,7 @@ function LocalApi({ draft, setDraft, toast }) {
       <style>{styles}</style>
       <Card
         title="本地接口"
-        desc="想用自己电脑上的模型或服务（GPT-SoVITS 语音、SD WebUI / ComfyUI 画图、自己训练的 so-vits-svc 音色、本地语音识别……）？在这里生成一个脚本模板，照注释改，或者点「复制给 DSH 的话」粘给 DSH，让它帮你改。脚本放在插件数据目录的 local 文件夹里，插件升级不会覆盖；改完保存就生效，不用重启。每一项要打开开关才会用，开启后优先调用本地脚本，执行结果和错误显示在对应项目下。"
+        desc="把下列文件放入脚本目录即可启用对应服务。可以自行编辑模板，也可以使用社区插件提供的脚本。移除文件后，框架恢复使用其他可用服务。"
       >
         <div className="ab-flex">
           <code className="ab-small ab-script-directory">{st ? st.dir : '…'}</code>
@@ -65,53 +68,31 @@ function LocalApi({ draft, setDraft, toast }) {
         <Empty icon="⏳" text="加载中…" />
       ) : (
         st.list.map((x) => (
-          <Card key={x.slot} title={x.title + '（' + (x.provider || x.file) + '）'} right={f.sw('local.' + x.slot)}>
+          <Card key={x.slot} title={x.title + '（' + x.file + '）'} right={
+            <Switch on={x.active} label={x.title} disabled={!!busy} onChange={on =>
+              on ? act('/local/template', x.slot, 't') : setDeleting(x)} />
+          }>
             <div className="ab-flex" style={{ marginBottom: 8 }}>
-              <span className="ab-small" style={{ color: x.active ? 'var(--ab-ok)' : 'var(--ab-muted)' }}>
-                {x.provider ? (x.active ? '当前由 ' + x.provider + ' 提供' : '开启后使用 ' + x.provider) : x.active && !x.exists ? (
-                  '等待配置本地脚本'
-                ) : x.active ? (
-                  <ScriptTakeover script={x} />
-                ) : !x.exists ? (
-                  '还没有这个脚本'
-                ) : !x.enabled ? (
-                  '脚本已经有了，开关没开（用内置方式）'
-                ) : (
-                  '用内置方式'
-                )}
-              </span>
-              {x.last ? (
-                <span className="ab-small" style={{ color: x.last.ok ? 'var(--ab-ok)' : 'var(--ab-err)' }}>
-                  {' · 上次' + (x.last.ok ? '成功，' + x.last.message : '出错：' + x.last.message)}
-                </span>
-              ) : null}
+              {x.active ? <ScriptTakeover script={x} /> : <span className="ab-muted">尚未安装脚本</span>}
+              {x.last && <span className="ab-small">{'上次' + (x.last.ok ? '成功，' : '出错：') + x.last.message}</span>}
             </div>
             <div className="ab-flex">
-              {x.exists || x.provider ? null : (
-                <Btn
-                  small
-                  kind="primary"
-                  disabled={!!busy}
-                  onClick={() => act('/local/template', x.slot, 't')}
-                >
-                  生成模板
-                </Btn>
-              )}
-              {!x.provider && <Btn
-                small
-                onClick={() => {
-                  navigator.clipboard.writeText(x.prompt)
-                  toast('复制好了，粘给 DSH，再把【】里那句换成你的情况', 'ok')
-                }}
-              >
-                复制给 DSH 的话
-              </Btn>}
-              {(x.provider ? x.active : x.exists) && (x.slot === 'tts' || x.slot === 'image') ? (
+              {x.active ? <Btn small disabled={!!busy} onClick={() => setDeleting(x)}>删除此自定义脚本</Btn> :
+                <Btn small disabled={!!busy} onClick={() => act('/local/template', x.slot, 't')}>生成模板</Btn>}
+              <Btn small onClick={() => copy(x.prompt, toast)}>复制给 DSH 的话</Btn>
+              {x.active && (x.slot === 'tts' || x.slot === 'image') &&
                 <Btn small disabled={!!busy} onClick={() => act('/local/test', x.slot, 'x')}>
                   {busy === x.slot + 'x' ? '正在试…' : '试一下'}
-                </Btn>
-              ) : null}
+                </Btn>}
             </div>
+            {deleting?.slot === x.slot && <div role="alert" className="ab-flex">
+              <span>注意：删除可能导致此服务功能丢失。将删除 {x.file}。</span>
+              <Btn small onClick={() => setDeleting(null)}>取消</Btn>
+              <Btn small disabled={!!busy} onClick={() => {
+                setDeleting(null)
+                act('/local/delete', x.slot, 'd', { digest: deleting.digest, confirmed: true })
+              }}>确认删除</Btn>
+            </div>}
             {x.slot === 'video' ? (
               <Row label="最多等多久" hint="超过设定时长仍未生成时，结束本次请求。">
                 {f.num('local.videoTimeoutMin', { min: 1 })}

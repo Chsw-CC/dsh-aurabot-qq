@@ -54,7 +54,22 @@ export function createLocal({ getConfig, log }) {
   const stat = (slot: string) => lstatSync(pathOf(slot), { throwIfNoEntry: false, bigint: true })
   const active = (slot: string) => definitions.has(slot) && stat(slot)?.isFile() === true
   const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
-  const digest = (slot: string) => active(slot) ? hash(readFileSync(pathOf(slot))) : ''
+  const fingerprints = new Map<string, { revision: string; hash: string }>()
+  function digest(slot: string) {
+    const file = stat(slot)
+    if (!file?.isFile()) return ''
+    const revision = [file.ino, file.mtimeNs, file.ctimeNs, file.size].join('-')
+    const cached = fingerprints.get(slot)
+    if (cached?.revision === revision) return cached.hash
+    try {
+      const value = hash(readFileSync(pathOf(slot)))
+      fingerprints.set(slot, { revision, hash: value })
+      return value
+    } catch (error) {
+      if (error.code === 'ENOENT') return ''
+      throw error
+    }
+  }
 
   function watch(listener: () => void) {
     listeners.add(listener)
