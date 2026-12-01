@@ -27,7 +27,7 @@ function onebot() {
 test('OneBot：getSelf / getGuild / getChannel 落到对应 action', async () => {
   const { bot, calls } = onebot()
 
-  assert.deepEqual(await bot.getSelf(), { id: '10000', name: '大肥鱼', raw: { user_id: '10000', nickname: '大肥鱼' } })
+  assert.deepEqual(await bot.getSelf(), { id: '10000', name: '大肥鱼', avatar: 'https://q1.qlogo.cn/g?b=qq&nk=10000&s=100', raw: { user_id: '10000', nickname: '大肥鱼' } })
 
   const guild = await bot.getGuild('7788')
   assert.equal(guild.name, '摸鱼群')
@@ -91,4 +91,24 @@ test('基类：平台没实现的接口抛 UnsupportedApiError，不静默返回
   assert.deepEqual(await bot.getSelf(), { id: 'mini' })
   await assert.rejects(bot.deleteReaction('c', 'm', '👍'), (error) => error.code === 'UNSUPPORTED_API')
   await assert.rejects(bot.updateMessage('c', 'm', 'x'), (error) => /不支持 updateMessage/.test(error.message))
+})
+
+test('OneBot approvals, ban duration, recall and unsupported edit use the current instance', async () => {
+  const { bot: raw, calls } = onebot()
+  const logs = []
+  const bot = wrapAdapterBot(raw, { allowed: () => true, log: msg => logs.push(msg) })
+  await bot.handleFriendRequest('friend', true)
+  await bot.handleGuildRequest('invitation', false, 'reason')
+  await bot.handleGuildMemberRequest('application', true)
+  await bot.muteGuildMember('g', 'u', 1500)
+  await bot.deleteMessage('g', 'm')
+  assert.deepEqual(calls.map(c => c.action), ['set_friend_add_request', 'set_group_add_request',
+    'set_group_add_request', 'set_group_ban', 'delete_msg'])
+  assert.deepEqual(calls[1].params, { flag: 'invitation', sub_type: 'invite', approve: false, reason: 'reason' })
+  assert.equal(calls[2].params.sub_type, 'add')
+  assert.equal(calls[3].params.duration, 2)
+  assert.equal(bot.supportsApi('editMessage'), false)
+  await bot.editMessage('g', 'm', 'text')
+  assert.equal(calls.length, 5)
+  assert.match(logs.at(-1), /未实现 editMessage/)
 })

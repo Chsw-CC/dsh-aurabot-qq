@@ -36,6 +36,7 @@ const disconnectOf = new WeakMap<BotLike, () => void>()
 export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {}): AdapterSpec {
   return {
     platform: 'qq',
+    events: ['message-created', 'guild-member-added', 'guild-member-updated', 'guild-member-removed'],
     name: defaults.name || 'QQ 官方机器人',
     capabilities: ['text', 'markdown', 'quote'],
 

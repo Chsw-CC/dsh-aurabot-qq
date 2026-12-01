@@ -79,6 +79,7 @@ export async function apply(ctx: PluginContext, settings: Settings) {
   let receive: (() => Promise<void>) | undefined
   await ctx.adapter({
     name, platform: 'telegram',
+    events: ['message-created', 'message-updated', 'guild-added', 'guild-removed', 'guild-member-added', 'guild-member-removed'],
     async connect(_, runtime) {
       const signal = runtime.signal ? AbortSignal.any([runtime.signal, controller.signal]) : controller.signal
       const api = telegramApi(settings.token, settings.endpoint, signal)

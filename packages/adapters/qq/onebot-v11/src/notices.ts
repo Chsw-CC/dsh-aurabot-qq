@@ -79,6 +79,9 @@ export function oneBotNotice(payload: unknown, sn: number) {
       ...common, type: event.sub_type === 'invite' ? 'guild-request' : 'guild-member-request', member: { user }, message,
     }
   }
+  if (event.post_type === 'notice' && event.notice_type === 'friend_add' && user) {
+    return { ...common, type: 'friend-added', channel: { id: user.id, type: 1 } }
+  }
   if (event.post_type !== 'notice' || !guild || !user) return
   const self = user.id === id('self_id')
   switch (event.notice_type) {

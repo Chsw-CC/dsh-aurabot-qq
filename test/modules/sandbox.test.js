@@ -56,9 +56,10 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
   assert.equal(message.channelId, 'sandbox-1')
   assert.equal(message.userId, 'u1')
   assert.equal(message.content, '你好')
-  assert.deepEqual(notices.map(n => n.type), ['guild-member-added'])
-  assert.equal(notices[0].data.member.user.id, 'u1')
-  assert.equal(message.sn, notices[0].data.sn + 1)
+  assert.deepEqual(notices.map(n => n.type), ['login-added', 'guild-member-added'])
+  assert.equal(notices[0].data.login.user.id, handle.bot.selfId)
+  assert.equal(notices[1].data.member.user.id, 'u1')
+  assert.equal(message.sn, notices[1].data.sn + 1)
 
   await handle.bot.sendMessage('sandbox-1', '<text>收到啦</text>')
   const state = await waitFor(async () => {
@@ -66,6 +67,14 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
     return data.messages.some((m) => m.direction === 'out' && m.content.includes('收到啦')) ? data : null
   })
   assert.ok(state.messages.length >= 2)
+  const out = state.messages.find(m => m.direction === 'out')
+  assert.equal(handle.bot.supportsApi('editMessage'), true)
+  assert.equal(handle.bot.supportsApi('createReaction'), false)
+  await handle.bot.editMessage('sandbox-1', out.id, '已修改')
+  assert.equal((await handle.bot.getMessage('sandbox-1', out.id)).content, '已修改')
+  await handle.bot.deleteMessage('sandbox-1', out.id)
+  const afterRecall = await fetch(server.url + '/_sandbox/state').then(r => r.json())
+  assert.equal(afterRecall.messages.some(m => m.id === out.id), false)
 
   await postJson(`${server.url}/_sandbox/send`, { text: '私聊你', kind: 'private', userName: '小红', userId: 'u9' })
   const dm = await waitFor(() => inbound[1])

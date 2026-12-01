@@ -9,6 +9,22 @@ import { toText } from '../../../src/core/message/element/element.ts'
 import { fromSatori } from '../../../src/core/message/satori/satori.ts'
 import { servePage } from './page.ts'
 import type { SandboxMessage } from './protocol.ts'
+const sandboxFeatures = [
+  'message.create',
+  'user.channel.create',
+  'user.get',
+  'friend.list',
+  'guild.get',
+  'guild.list',
+  'guild.member.list',
+  'channel.get',
+  'channel.list',
+  'message.get',
+  'message.list',
+  'message.delete',
+  'message.update',
+]
+
 export type { SandboxMessage } from './protocol.ts'
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -273,7 +289,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       case 'guild.list':
         return [guild]
       case 'guild.member.list':
-        return [botUser, ...[...users.values()].map((u) => ({ ...u }))]
+        return [botUser, ...users.values()].map(user => ({ user }))
       case 'channel.get': {
         const id = String(body.channel_id || 'sandbox-1')
         return channels.get(id) || { id, name: id, type: 0 }
@@ -306,9 +322,6 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         broadcast(message.channelId, `event: change\ndata: ${change}\n\n`)
         return deleted ? {} : result
       }
-      case 'reaction.create':
-      case 'reaction.delete':
-        return {}
       default:
         return null
     }
@@ -582,7 +595,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
               conn.authed = true
               socket.write(frame(JSON.stringify({
                 op: 4,
-                body: { logins: [{ user: { id: selfId, name: selfName, is_bot: true }, platform, status: 1 }] },
+                body: { logins: [{ user: { id: selfId, name: selfName, is_bot: true }, platform, status: 1, features: sandboxFeatures }] },
               })))
             } else if (packet.op === 1) {
               socket.write(frame(JSON.stringify({ op: 2 })))

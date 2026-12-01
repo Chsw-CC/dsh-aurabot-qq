@@ -48,6 +48,7 @@ export function apply(ctx: PluginContext, config: Config) {
   ctx.setInterval(2000, () => warmup.probe().catch(() => {}))
   const spec: AdapterSpec = {
     platform: 'qq',
+    events: ['message-created', 'message-deleted', 'poke', 'guild-added', 'guild-removed', 'guild-member-added', 'guild-member-removed', 'guild-member-updated', 'guild-request', 'guild-member-request', 'friend-request', 'friend-added'],
     name,
     async connect(_, runtime) {
       let sn = 0

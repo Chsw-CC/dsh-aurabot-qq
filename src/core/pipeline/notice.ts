@@ -1,7 +1,7 @@
 import type { BotLike } from '../../types/adapter/bot.ts'
 
 const resourceEvents = new Set([
-  'guild-added', 'guild-updated', 'guild-removed', 'guild-request', 'friend-request',
+  'guild-added', 'guild-updated', 'guild-removed', 'guild-request', 'friend-request', 'friend-added',
   'guild-member-added', 'guild-member-updated', 'guild-member-removed', 'guild-member-request',
   'guild-role-created', 'guild-role-updated', 'guild-role-deleted', 'message-deleted', 'message-updated',
   'reaction-added', 'reaction-removed', 'interaction/button', 'interaction/command', 'poke',
