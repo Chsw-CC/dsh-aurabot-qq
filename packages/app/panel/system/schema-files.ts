@@ -1,5 +1,6 @@
-import { lstat, mkdir, readdir, realpath, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, realpath, open, link, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileLimitBytes } from '../../../../src/core/message/media/limits.ts'
 import { randomUUID } from 'node:crypto'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { validPickerPath, type SettingsField } from '../../../../src/core/config/shape/schema.ts'
@@ -17,7 +18,7 @@ function fieldAt(fields: SettingsField[], selector: string) {
   return field
 }
 
-export function registerSchemaFiles(http, mods) {
+export function registerSchemaFiles(http, mods, getConfig) {
   http.route('/modules/schema-files', async (req) => {
     const q = http.query(req)
     const mod = mods.status().find((m) => m.id === q.id)
@@ -59,15 +60,31 @@ export function registerSchemaFiles(http, mods) {
       return { ok: true }
     }
     if (q.action !== 'upload' || !accepts(name)) throw Error('不支持此文件类型')
-    const bytes = await http.readRaw(req, 32 * 1024 * 1024)
-    if (!bytes.length) throw Error('文件为空')
+    const limit = fileLimitBytes(getConfig())
+    const pending = join(home, '.upload-' + randomUUID())
+    const handle = await open(pending, 'wx', 0o600)
     let stored = name
     try {
-      await writeFile(join(directory, stored), bytes, { flag: 'wx', mode: 0o600 })
-    } catch (e) {
-      if (e.code !== 'EEXIST') throw e
-      stored = randomUUID() + '-' + name
-      await writeFile(join(directory, stored), bytes, { flag: 'wx', mode: 0o600 })
+      let size = 0
+      for await (const chunk of req) {
+        const bytes = Buffer.from(chunk)
+        size += bytes.length
+        if (size > limit) throw Error('文件超过大小上限（' + limit / 1048576 + ' MB）')
+        await handle.writeFile(bytes)
+      }
+      if (!size) throw Error('文件为空')
+      await handle.close()
+      // Publish the complete file in one operation, without replacing an existing selection.
+      try {
+        await link(pending, join(directory, stored))
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error
+        stored = randomUUID() + '-' + name
+        await link(pending, join(directory, stored))
+      }
+    } finally {
+      await handle.close()
+      await unlink(pending)
     }
     return { ok: true, path: ['data/files', folder, stored].filter(Boolean).join('/') }
   })

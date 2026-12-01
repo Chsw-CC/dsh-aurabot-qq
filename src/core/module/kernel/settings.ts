@@ -2,15 +2,15 @@ import { realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { dataDir } from '../../store/index.ts'
 import { isDeepStrictEqual } from 'node:util'
-import { instanceSettings } from '../../config/plugin-settings.ts'
+import { instanceSettings, mergePluginSettings } from '../../config/plugin-settings.ts'
 import { isSchema, Schema } from '../../config/shape/schema.ts'
-import { deepMerge, isObj, type RawConfig } from '../../config/state/shared.ts'
+import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import type { ModuleDef } from '../loader.ts'
 
 const commandFlag = Schema.boolean().default(false)
 
 function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyFiles = false): RawConfig {
-  const merged = deepMerge(def.defaults ?? {}, input)
+  const merged = mergePluginSettings(def.defaults ?? {}, input, def.settings ?? [])
   if (!isSchema(def.config)) return merged
   const checked = def.config.validate(merged, verifyFiles ? (path, options) => {
     const home = realpathSync(dataDir('modules-data', def.id, ...(instance ? ['instances',instance] : [])))
@@ -78,16 +78,16 @@ export function pluginSettings(def: ModuleDef, instance: string | undefined, rea
   function update(patch: unknown) {
     if (!isObj(patch) || Object.hasOwn(patch, 'instances')) throw new TypeError('请提交当前实例的配置字段')
     const previous = read()
-    const candidate = deepMerge(instanceSettings(previous, def.settings ?? [], instance), patch)
+    const candidate = mergePluginSettings(instanceSettings(previous, def.settings ?? [], instance), patch, def.settings ?? [])
     const value = normalized(def, candidate, instance, true)
     if (isSchema(def.config) && Object.keys(patch).some(key => !Object.hasOwn(value, key)))
       throw new TypeError('含有插件未声明的配置项')
     const changes = normalizedOverrides(patch, value)
-    if (!instance) return normalizePluginEdit(def, previous, deepMerge(previous, changes))
+    if (!instance) return normalizePluginEdit(def, previous, mergePluginSettings(previous, changes, def.settings ?? []))
     const rows = Array.isArray(previous.instances) ? previous.instances : []
     const index = rows.findIndex(row => isObj(row) && (row.id ?? row.name) === instance)
     if (index < 0) throw new Error('插件实例已移除')
-    return { ...previous, instances: rows.map((row, i) => i === index ? { ...row, config: deepMerge(row.config ?? {}, changes) } : row) }
+    return { ...previous, instances: rows.map((row, i) => i === index ? { ...row, config: mergePluginSettings(row.config ?? {}, changes, def.settings ?? []) } : row) }
   }
   return { settings, update }
 }

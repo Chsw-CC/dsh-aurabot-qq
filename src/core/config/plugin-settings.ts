@@ -1,7 +1,24 @@
 import { deepMerge, isObj, type RawConfig } from './state/shared.ts'
 
-type Field = { key: string; type?: string }
+type Field = { key: string; type?: string; fields?: readonly Field[] }
 export type PluginFields = ReadonlyMap<string, readonly Field[]>
+
+// A dictionary or a union branch is edited as one value. Merging its old keys would undo deletions.
+function restoreCompositeFields(target: RawConfig, patch: RawConfig, fields: readonly Partial<Field>[]) {
+  for (const field of fields) {
+    if (!Object.hasOwn(patch,field.key)) continue
+    const value = patch[field.key]
+    if (field.type === 'dict' || field.type === 'variant') target[field.key] = structuredClone(value)
+    else if (field.fields && isObj(value) && isObj(target[field.key]))
+      restoreCompositeFields(target[field.key] as RawConfig,value,field.fields)
+  }
+}
+
+export function mergePluginSettings(base: RawConfig, patch: unknown, fields: readonly Partial<Field>[]) {
+  const result = deepMerge(base,patch)
+  if (isObj(patch)) restoreCompositeFields(result,patch,fields)
+  return result
+}
 
 export function instanceSettings(settings: RawConfig | undefined, fields: readonly Partial<Field>[], instance?: string) {
   const base = { ...settings }
@@ -10,7 +27,7 @@ export function instanceSettings(settings: RawConfig | undefined, fields: readon
   for (const field of fields) if (field.key && field.type === 'password') delete base[field.key]
   const rows = Array.isArray(settings?.instances) ? settings.instances : []
   const own = rows.find(row => isObj(row) && (row.id ?? row.name) === instance)
-  return deepMerge(base, own?.config)
+  return mergePluginSettings(base, own?.config, fields)
 }
 
 function view(config: RawConfig, fields: readonly Field[]): RawConfig {
@@ -62,6 +79,7 @@ export function restorePluginSettings(next: Record<string, RawConfig>, previous:
     if (!fields || !isObj(patch) || !isObj(next[id])) continue
     const old = previous[id] ?? {}
     const config = next[id] = structuredClone(next[id])
+    restoreCompositeFields(config,patch,fields)
     restore(config, old, fields)
     if (!Array.isArray(patch.instances) || !Array.isArray(config.instances)) continue
     const prior = new Map((Array.isArray(old.instances) ? old.instances : []).filter(isObj).map(row => [row.id ?? row.name, row.config]))
