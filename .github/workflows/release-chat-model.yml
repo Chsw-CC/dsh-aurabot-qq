@@ -1,0 +1,20 @@
+name: Attach chat model to release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload model and license
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          for name in model.onnx vocab.txt LICENSE.txt README.md; do
+            cp "models/debouncer-small/$name" "$RUNNER_TEMP/debouncer-small-$name"
+          done
+          gh release upload "$TAG" "$RUNNER_TEMP"/debouncer-small-* --clobber

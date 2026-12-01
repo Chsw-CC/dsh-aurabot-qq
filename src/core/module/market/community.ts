@@ -66,7 +66,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   let progress: Progress | null = null
   const registry = () => registryUrl || String(getConfig().ext?.market?.registryUrl || process.env.AURABOT_REGISTRY_URL || REGISTRY_URL).trim()
 
-  const transport = () => proxyOptions(getConfig().ext?.market)
+  const transport = () => proxyOptions(getConfig().github)
   async function loadIndex(force: boolean) {
     const url = registry()
     const options = transport()

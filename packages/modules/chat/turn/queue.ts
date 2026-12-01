@@ -95,9 +95,9 @@ export function createTurnQueue({
     if (!latest) return
     void (async () => {
       try {
-        const score = await classify(text, current)
+        const score = await classify(text, current, getConfig().github)
         if (!current() || score === undefined) return
-        const tail = previous && shortFragment && !explicitEnding && score >= 0.8 ? await classify(latest, current) : score
+        const tail = previous && shortFragment && !explicitEnding && score >= 0.8 ? await classify(latest, current, getConfig().github) : score
         if (!current() || tail === undefined) return
         state.readyAt = Math.min(score, tail) < 0.8 ? incomplete : received + 450
         log.debug?.(`连发判断 ${chat.chatId}：完整度 ${Math.min(score, tail).toFixed(3)}`)

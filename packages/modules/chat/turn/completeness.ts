@@ -5,24 +5,27 @@ import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
 import { tempRoot } from '../../../../src/core/store/temp.ts'
 import { buildTokenizer } from '../../../../src/core/llm/wordpiece.ts'
 
-// 句子完整性判断使用 AstrBot 消息防抖插件的 Small 模型：https://github.com/advent259141/astrbot_plugin_debounce
-const repo = 'https://modelscope.cn/models/advent259141/astrbot_debouncer_small/resolve/master/'
+import { ROOT } from '../../../../src/core/support/util/root.ts'
+import type { GithubMirrorOptions } from '../../../../src/core/config/github-mirrors.ts'
+import { fetchMarketBytes } from '../../../../src/core/module/market/transport.ts'
+
+const origin = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
-async function modelAsset(path: string, sha: string) {
-  const directory = ensureDir(dataDir('module-homes', 'chat', 'models', 'debouncer-small'))
-  const dest = join(directory, path.split('/').at(-1)!)
-  const cached = await readFile(dest).catch(() => null)
-  if (cached && hash(cached) === sha) return cached
-  // Reuse verified assets from installations that cached this model in the OS temp directory.
-  const old = await readFile(join(tempRoot(), 'debouncer-small', sha)).catch(() => null)
-  let bytes = old
-  if (!old || hash(old) !== sha) {
-    const response = await fetch(repo + path, { signal: AbortSignal.timeout(30_000) })
-    if (!response.ok) throw new Error('模型下载失败 HTTP ' + response.status)
-    bytes = Buffer.from(await response.arrayBuffer())
+async function modelAsset(name: string, sha: string, mirrors: GithubMirrorOptions) {
+  const bundled = await readFile(join(ROOT, 'models', 'debouncer-small', name)).catch(() => null)
+  if (bundled && hash(bundled) === sha) return bundled
+  const dest = join(ensureDir(dataDir('module-homes', 'chat', 'models', 'debouncer-small')), name)
+  for (const file of [dest, join(tempRoot(), 'debouncer-small', sha)]) {
+    const bytes = await readFile(file).catch(() => null)
+    if (bytes && hash(bytes) === sha) return bytes
   }
-  if (!bytes || hash(bytes) !== sha) throw new Error('模型文件校验失败')
+  const bytes = await fetchMarketBytes(fetch, [
+    origin + '/releases/latest/download/debouncer-small-' + name,
+    'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-v2/beta/models/debouncer-small/' + name,
+  ], mirrors, 'archive', 60_000, name === 'model.onnx' ? 16 * 1024 ** 2 : 512 * 1024, data => {
+    if (hash(data) !== sha) throw Error('模型文件校验失败')
+  })
   const temp = dest + '.' + randomUUID()
   try {
     await writeFile(temp, bytes)
@@ -33,12 +36,12 @@ async function modelAsset(path: string, sha: string) {
   return bytes
 }
 
-async function loadClassifier() {
+async function loadClassifier(mirrors: GithubMirrorOptions) {
   const ort = await import('onnxruntime-web/wasm')
   ort.env.wasm.numThreads = 1
   const [model, vocabulary] = await Promise.all([
-    modelAsset('model/model.onnx', '07b3b3fcfa3bed4f06cdf6acb0a0e31c1c5cc479c0347a40ed6856eca44347f9'),
-    modelAsset('tokenizer/vocab.txt', '45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c'),
+    modelAsset('model.onnx', '07b3b3fcfa3bed4f06cdf6acb0a0e31c1c5cc479c0347a40ed6856eca44347f9', mirrors),
+    modelAsset('vocab.txt', '45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c', mirrors),
   ])
   const tokenize = buildTokenizer(vocabulary.toString('utf8'))
   const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'] })
@@ -56,9 +59,9 @@ let retryAfter = 0
 
 let inference = Promise.resolve()
 
-export async function completionScore(text: string, current = () => true) {
+export async function completionScore(text: string, current = () => true, mirrors: GithubMirrorOptions = {}) {
   if (Date.now() < retryAfter) return undefined
-  loading ??= loadClassifier().catch(error => {
+  loading ??= loadClassifier(mirrors).catch(error => {
     loading = undefined
     retryAfter = Date.now() + 60_000
     throw error

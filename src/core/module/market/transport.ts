@@ -1,21 +1,10 @@
 import { createHash } from 'node:crypto'
 import { REGISTRY_URL } from './catalog.ts'
 
-export const MARKET_PROXIES = [
-  { id: 'edgeone', label: 'EdgeOne', base: 'https://edgeone.gh-proxy.com/' },
-  { id: 'hk', label: '香港', base: 'https://hk.gh-proxy.com/' },
-  { id: 'ghproxy', label: 'GH Proxy', base: 'https://gh-proxy.com/' },
-  { id: 'llkk', label: 'LLKK', base: 'https://gh.llkk.cc/' },
-  { id: 'apifox', label: 'Apifox', base: 'https://web-proxy.apifox.cn/api/v1/request' },
-]
+import { GITHUB_MIRRORS, proxyOptions, type GithubMirrorOptions } from '../../config/github-mirrors.ts'
+export { proxyOptions } from '../../config/github-mirrors.ts'
 
-interface Options { proxyEnabled?: boolean; proxies?: string[] }
-export function proxyOptions(settings: Options = {}) {
-  const proxies = MARKET_PROXIES.filter(p => !Array.isArray(settings.proxies) || settings.proxies.includes(p.id))
-  return { proxyEnabled: settings.proxyEnabled !== false, proxies: proxies.map(p => p.id) }
-}
-
-export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], options: Options, kind: 'index' | 'archive', timeout: number, limit: number,
+export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], options: GithubMirrorOptions, kind: 'index' | 'archive', timeout: number, limit: number,
   validate: (bytes: Buffer) => void, onProgress?: (size: number) => void) {
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeout)])
@@ -63,7 +52,7 @@ export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], op
       if (blob !== await oid) throw Error('代理索引与 GitHub 清单不一致')
       validate(bytes)
     }
-    for (const p of MARKET_PROXIES.filter(p => selected.proxies.includes(p.id))) {
+    for (const p of GITHUB_MIRRORS.filter(p => selected.proxies.includes(p.id))) {
       if (p.id === 'apifox') tasks.push(request(p.base, { method: 'POST', headers: { 'api-u': url, 'api-o0': 'method=GET', 'content-type': 'application/json' }, body: '{}' }, verify))
       else tasks.push(request(p.base + url, {}, verify))
     }
