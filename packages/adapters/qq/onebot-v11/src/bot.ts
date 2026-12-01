@@ -191,7 +191,18 @@ export class OneBotBot extends Bot {
     return this.projectMessage(info, channel, type, forwardBudget())
   }
 
+  async getMessagePage(channelId: string, query: MessageQuery = {}) {
+    const limit = Math.max(1, Math.min(Math.trunc(query.limit || 20), 100))
+    const history = await this.getMessageList(channelId, { ...query, limit: Math.min(limit + 2, 100), order: 'asc' })
+    const preceding = history.filter(message => message.id !== query.next)
+    const data = preceding.slice(-limit)
+    const oldest = data[0]?.id
+    const prev = oldest && (preceding.length > limit || history.length === 100) ? oldest : undefined
+    return { data: query.order === 'desc' ? data.reverse() : data, prev }
+  }
+
   async getMessageList(channelId: string, query: MessageQuery = {}): Promise<Message[]> {
+    if (query.direction && query.direction !== 'before') throw Error('OneBot 仅支持向前翻阅历史')
     const id = String(channelId)
     const count = Math.max(1, Math.min(Number(query.limit) || 20, 100))
     const direct = query.address === 'user' || query.channelType === 'private'
@@ -209,7 +220,7 @@ export class OneBotBot extends Bot {
     const budget = forwardBudget()
     const resultRows: Message[] = []
     for (const item of rows) resultRows.push(await this.projectMessage(item, channelId, direct ? 'private' : 'group', budget))
-    return resultRows
+    return resultRows.sort((a,b) => (query.order === 'desc' ? -1 : 1) * ((a.createdAt ?? 0) - (b.createdAt ?? 0)))
   }
 
   private async projectMessage(raw, channel: string, channelType: Message['channelType'], budget: ReturnType<typeof forwardBudget>) {

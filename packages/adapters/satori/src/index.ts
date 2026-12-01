@@ -194,16 +194,23 @@ class SatoriBot extends Bot {
   }
 
   async getMessageList(channelId: string, query: MessageQuery = {}): Promise<Message[]> {
+    return (await this.getMessagePage(channelId, query)).data
+  }
+
+  async getMessagePage(channelId: string, query: MessageQuery = {}) {
     const revision = this.loginRevision
     const channel = query.address === 'user' ? await this.directChannel(channelId) : String(channelId)
     this.checkLogin(revision)
     const raw = await this.api('message.list', {
       channel_id: channel,
       next: query.next,
+      direction: query.direction,
+      order: query.order,
       limit: query.limit,
     })
     this.checkLogin(revision)
-    return rowsOf(raw).map((item) => mapMessage(item, channel))
+    return { data: rowsOf(raw).map(item => mapMessage(item, channel)),
+      ...(typeof raw?.next === 'string' && { next: raw.next }), ...(typeof raw?.prev === 'string' && { prev: raw.prev }) }
   }
 
   async deleteMessage(channelId: string, messageId: string): Promise<void> {

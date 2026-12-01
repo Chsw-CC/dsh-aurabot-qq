@@ -80,7 +80,14 @@ export interface Message {
   raw?: unknown
 }
 
+export interface MessagePage {
+  data: Message[]
+  prev?: string
+  next?: string
+}
+
 export interface MessageQuery {
+  direction?: 'before' | 'after' | 'around'
   /** 默认使用频道 ID。按私聊用户 ID 查询时，由适配器解析直聊频道。 */
   address?: 'channel' | 'user'
   channelType?: Message['channelType']
@@ -121,6 +128,7 @@ export interface BotLike {
   getChannelList(guildId: string): Promise<Channel[]>
 
   getMessage(channelId: string, messageId: string): Promise<Message>
+  getMessagePage(channelId: string, query?: MessageQuery): Promise<MessagePage>
   getMessageList(channelId: string, query?: MessageQuery): Promise<Message[]>
   deleteMessage(channelId: string, messageId: string | readonly string[]): Promise<void>
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>

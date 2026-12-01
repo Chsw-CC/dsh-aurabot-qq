@@ -10,6 +10,7 @@ import type {
   Guild,
   GuildMember,
   Message,
+  MessagePage,
   MessageQuery,
   SendOptions,
   User,
@@ -28,6 +29,7 @@ export type {
   Guild,
   GuildMember,
   Message,
+  MessagePage,
   MessageQuery,
   SendOptions,
   User,
@@ -126,9 +128,12 @@ export abstract class Bot implements BotLike {
     throw new UnsupportedApiError(this, 'getMessage')
   }
 
+  async getMessagePage(channelId: string, query?: MessageQuery): Promise<MessagePage> {
+    return { data: await this.getMessageList(channelId, query) }
+  }
+
   async getMessageList(channelId: string, query?: MessageQuery): Promise<Message[]> {
-    void channelId
-    void query
+    if (this.getMessagePage !== Bot.prototype.getMessagePage) return (await this.getMessagePage(channelId, query)).data
     throw new UnsupportedApiError(this, 'getMessageList')
   }
 
@@ -184,6 +189,7 @@ export function botApiStubs(id = ''): Pick<
   | 'getChannel'
   | 'getChannelList'
   | 'getMessage'
+  | 'getMessagePage'
   | 'getMessageList'
   | 'deleteMessage'
   | 'updateMessage'
@@ -207,6 +213,7 @@ export function botApiStubs(id = ''): Pick<
     getChannel: fail('getChannel'),
     getChannelList: fail('getChannelList'),
     getMessage: fail('getMessage'),
+    getMessagePage: fail('getMessagePage'),
     getMessageList: fail('getMessageList'),
     deleteMessage: fail('deleteMessage'),
     updateMessage: fail('updateMessage'),

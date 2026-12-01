@@ -48,6 +48,20 @@ export function openHistory(file = ':memory:') {
       db.exec('COMMIT')
     } catch (error) { db.exec('ROLLBACK'); throw error }
   }
+  function slice(limit: number, cursor: string, channel: string, after: boolean) {
+    const where = [], params: Array<string | number> = []
+    if (channel) { where.push('channel=?'); params.push(channel) }
+    if (cursor) {
+      where.push('seq ' + (after ? '>' : '<') + ' (SELECT seq FROM messages WHERE id=?' + (channel ? ' AND channel=?' : '') + ')')
+      params.push(cursor)
+      if (channel) params.push(channel)
+    }
+    const sql = 'SELECT body FROM messages' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY seq ' + (after ? 'ASC' : 'DESC') + ' LIMIT ?'
+    const rows = db.prepare(sql).all(...params, limit + 1)
+    const messages = rows.slice(0, limit).map(decode)
+    if (!after) messages.reverse()
+    return { messages, more: rows.length > limit }
+  }
   return {
     save: (m: SandboxMessage) => write(m.id, m),
     get(channel: string, id: string) {
@@ -56,16 +70,25 @@ export function openHistory(file = ':memory:') {
     },
     remove: (id: string) => write(id),
     page(limit: number, before = '', channel = '') {
-      const where = [], params: Array<string | number> = []
-      if (channel) { where.push('channel=?'); params.push(channel) }
-      if (before) {
-        where.push('seq < (SELECT seq FROM messages WHERE id=?' + (channel ? ' AND channel=?' : '') + ')')
-        params.push(before)
-        if (channel) params.push(channel)
+      const { messages, more } = slice(limit, before, channel, false)
+      return { messages, hasEarlier: more }
+    },
+    messageList(channel: string, limit: number, cursor: string, direction: string, order: string) {
+      const after = direction === 'after'
+      if ((after || direction === 'around') && !cursor) throw Error('此查询方向需要消息游标')
+      let data: SandboxMessage[]
+      if (direction === 'around') {
+        const center = db.prepare('SELECT body FROM messages WHERE channel=? AND id=?').get(channel, cursor)
+        if (!center) return { data: [] }
+        const older = slice(Math.floor((limit - 1) / 2), cursor, channel, false).messages
+        data = [...older, decode(center), ...slice(limit - 1 - older.length, cursor, channel, true).messages]
+      } else {
+        data = slice(limit, cursor, channel, after).messages
       }
-      const sql = 'SELECT body FROM messages' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY seq DESC LIMIT ?'
-      const rows = db.prepare(sql).all(...params, limit + 1)
-      return { messages: rows.slice(0, limit).reverse().map(decode), hasEarlier: rows.length > limit }
+      const first = data[0]?.id, last = data.at(-1)?.id
+      const older = first && slice(1, first, channel, false).messages.length ? first : undefined
+      const newer = last && slice(1, last, channel, true).messages.length ? last : undefined
+      return { data: order === 'desc' ? data.reverse() : data, prev: older, next: newer }
     },
     channels: () => db.prepare('SELECT body FROM channels').all().map(row => JSON.parse(String(row.body)) as Channel),
     users: () => db.prepare('SELECT body FROM users').all().map(row => JSON.parse(String(row.body)) as User),

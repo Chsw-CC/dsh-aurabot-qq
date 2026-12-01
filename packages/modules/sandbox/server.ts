@@ -284,9 +284,10 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       }
       case 'message.list': {
         const channel = String(body.channel_id || '')
-        if (!channel) return []
+        if (!channel) return { data: [] }
         const limit = Math.max(1, Math.min(MAX_MESSAGES, Math.floor(Number(body.limit)) || 20))
-        return history.page(limit, String(body.next || ''), channel).messages.map(resource)
+        const page = history.messageList(channel, limit, String(body.next || ''), body.direction || 'before', body.order || 'asc')
+        return { ...page, data: page.data.map(resource) }
       }
       case 'message.delete':
       case 'message.update': {

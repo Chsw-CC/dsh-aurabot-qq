@@ -19,6 +19,7 @@ export type {
   GuildMember,
   Message,
   MessageQuery,
+  MessagePage,
   SendOptions,
   User,
 } from './adapter/bot.ts'

@@ -204,6 +204,8 @@ for (const bot of ctx.bots.list()) {
 }
 ```
 
+使用 `bot.getMessagePage(channelId, query)` 可读取 Satori 风格分页结果 `{ data, prev?, next? }`。游标、方向和排序由适配器实现。`getMessageList` 返回本页消息数组。
+
 群和私聊可能共用编号的平台，用 `bot.getChannel(channelId, session.type)` 或 `bot.getMessageList(channelId, { channelType: session.type })` 指明类型。直接读取 `session.channelId` 时使用频道 ID。手里只有私聊用户 ID 时，调用 `bot.getMessageList(userId, { address: 'user', channelType: 'private', limit: 30 })`；适配器会使用当前登录账号的直聊频道。
 
 ## 消息元素

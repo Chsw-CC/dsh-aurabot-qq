@@ -3,8 +3,8 @@ export type { TableData, RecordBackend, NativeBackend } from '../../src/types/pl
 // Public plugin-specific contracts extend the same platform types used by AuraBot.
 import type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'
 export type { Element, ElementSource, Selector, ElementFactory } from '../../src/types/core/element.ts'
-import type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, FileRef } from '../../src/types/adapter/bot.ts'
-export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, FileRef } from '../../src/types/adapter/bot.ts'
+import type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from '../../src/types/adapter/bot.ts'
+export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from '../../src/types/adapter/bot.ts'
 import type { Target } from '../../src/types/core/target.ts'
 export type { Target } from '../../src/types/core/target.ts'
 import type { MessageQuote } from '../../src/types/core/session.ts'
@@ -36,7 +36,8 @@ export declare abstract class Bot {
   getChannel(channelId: string, type?: Message['channelType']): Promise<Channel>
   getChannelList(guildId: string): Promise<Channel[]>
   getMessage(channelId: string, messageId: string): Promise<Message>
-  getMessageList(id: string, query?: { address?: 'channel' | 'user'; channelType?: Message['channelType']; limit?: number; next?: string; order?: 'asc' | 'desc' }): Promise<Message[]>
+  getMessagePage(id: string, query?: MessageQuery): Promise<MessagePage>
+  getMessageList(id: string, query?: MessageQuery): Promise<Message[]>
   deleteMessage(channelId: string, messageId: string | readonly string[]): Promise<void>
   updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message>
   /** 平台原生调用：QQ 是 OneBot action，Telegram 是 Bot API 方法名。不支持的平台抛错。 */
