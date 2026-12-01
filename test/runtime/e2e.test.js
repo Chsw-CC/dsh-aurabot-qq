@@ -7,7 +7,7 @@ import { join, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { storeOf } from '../helpers/chatlog.mjs'
+import { rowsOfRoot } from '../helpers/chatlog.mjs'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { stickerBot, stickerHome } from '../helpers/stickers.js'
 
@@ -1074,17 +1074,17 @@ test('面板保存设置后，已挂载会话的工具清单立即刷新（不�
 })
 
 test('每日整理：往日的临时流水整理后清空，今天的保留', async () => {
-  const { storeOf } = await import('../helpers/chatlog.mjs')
-  const store = storeOf(dataDir)
+  const {messageLogOf} = await import('../../src/core/store/messages.ts')
+  const store = await messageLogOf(api.modules.services.get('database'),'',join(dataDir,'chatlog'))
   for (const [i, text] of ['你好', '我喜欢吃辣', '周末一起打游戏吧', '好呀'].entries()) {
-    store.append('2026-01-01', { t: i, chatId: `private:${OWNER}#qq/adapter-onebot`, who: i % 2 ? 'bot' : 'xiaoming', text })
+    await store.append('2026-01-01', { t: i, chatId: `private:${OWNER}#qq/adapter-onebot`, who: i % 2 ? 'bot' : 'xiaoming', text })
   }
   const r = (await fake.call('/memory/extract', {})).json()
   assert.equal(r.ok, true, r.message)
-  assert.equal(store.days().includes('2026-01-01'), false, '往日的流水被清空')
+  assert.equal((await store.days()).includes('2026-01-01'), false, '往日的流水被清空')
   const today = new Date()
   const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  assert.equal(store.days().includes(key), true, '今天的流水保留')
+  assert.equal((await store.days()).includes(key), true, '今天的流水保留')
 })
 
 test('表情包只在控制台修改名称、标签和删除', async () => {
@@ -1423,7 +1423,7 @@ test('语音发出去、补发表情失败：这一轮不算没发出去（补�
   const day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
   const bots = () => {
     try {
-      return storeOf(dataDir).read(day).filter((x) => x.who === 'bot')
+      return rowsOfRoot(dataDir).filter(row => new Date(row.t).toLocaleDateString('sv-SE') === day).filter((x) => x.who === 'bot')
     } catch { return [] }
   }
   try {

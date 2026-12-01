@@ -10,7 +10,7 @@ import { stickerBot, stickerHome } from '../helpers/stickers.js'
 process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-debug-'))
 
 const { normalize } = await import('../../src/core/config/index.ts')
-const { createMemoryStore } = await import('../../packages/modules/memory/engine/index.ts')
+const { createMemoryStore } = await import('../helpers/memory-engine.js')
 const { createStickerStore } = await import('../../packages/modules/stickers/store.ts')
 
 const logs = []

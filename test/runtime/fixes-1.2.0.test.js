@@ -7,7 +7,7 @@ import { join } from 'node:path'
 
 import { chatToolsFor } from '../helpers/chat-tools.js'
 import { qqBot } from '../helpers/hub.js'
-import { createMemoryStore } from '../../packages/modules/memory/engine/index.ts'
+import { createMemoryStore } from '../helpers/memory-engine.js'
 import { matchSticker, pickForReply } from '../../packages/modules/stickers/store.ts'
 import { createImageGen } from '../../packages/modules/imagegen/engine.ts'
 import { askModel } from '../../src/core/llm/index.ts'
@@ -259,7 +259,7 @@ test('模型一直没有正文：只调用两次并返回空字符串', async ()
 })
 
 test('桌宠行为回执只留 3 天，别的记忆不受影响（#138）', async () => {
-  const { shouldForget } = await import('../../packages/modules/memory/engine/index.ts')
+  const { shouldForget } = await import('../helpers/memory-engine.js')
   const now = Date.now()
   const day = 86400_000
   assert.equal(shouldForget({ source: 'pet', at: now - 2 * day }, now), false)

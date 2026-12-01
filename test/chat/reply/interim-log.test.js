@@ -1,3 +1,4 @@
+import {testDatabase} from '../../helpers/database.js'
 // 分条发出的中间段（chat.everyStep）记账：只记一次、失败不记、多段按顺序发（#214 review）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +13,7 @@ import { cleanupDir } from '../../helpers/cleanup.js'
 const SID = 'session-test-1'
 const CHAT = 'private:1#qq/adapter-onebot'
 
-function setup(t, { fails = false } = {}) {
+async function setup(t, { fails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-interim-log-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -26,7 +27,8 @@ function setup(t, { fails = false } = {}) {
     voice: { enabled: false },
     stickers: { enabled: false },
   })
-  const hub = createHub({
+  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
+  const hub = createHub({ services:name=>name === 'database' ? database : undefined,
     dsh: {},
     stickers: { match: () => null, segmentFor: () => null, pickForReply: () => null, markUsed: () => {} },
     getConfig: () => cfg,
@@ -69,7 +71,7 @@ function chatlogTexts(dir) {
 }
 
 test('中间段只记一次：deliver 记账后不再重复记', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   const session = { id: SID }
   s.hub.onSessionEvent(session, step(1, 1, '第一段话'))
   s.hub.onSessionEvent(session, step(1, 2, '第二段话'))
@@ -81,7 +83,7 @@ test('中间段只记一次：deliver 记账后不再重复记', async (t) => {
 })
 
 test('中间段发送失败就不记流水：没发出去的话不算说过', async (t) => {
-  const s = setup(t, { fails: true })
+  const s = await setup(t, { fails: true })
   const session = { id: SID }
   s.hub.onSessionEvent(session, step(1, 1, '这段发不出去'))
   s.hub.onSessionEvent(session, step(1, 2, '这段也发不出去'))
@@ -92,7 +94,7 @@ test('中间段发送失败就不记流水：没发出去的话不算说过', as
 })
 
 test('多段按顺序发：前一段发完才发下一段', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   const session = { id: SID }
   s.hub.onSessionEvent(session, step(1, 1, '甲段'))
   s.hub.onSessionEvent(session, step(1, 2, '乙段'))

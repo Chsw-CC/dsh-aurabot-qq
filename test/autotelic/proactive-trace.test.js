@@ -1,3 +1,4 @@
+import {testDatabase} from '../helpers/database.js'
 // 主动发出的话（刷B站分享 / 群分享）要在目标聊天留痕：
 //   真发成功后写聊天流水（who=bot, proactive=<proactiveCause>）+ 记进「别处说过」桥接；
 //   dry-run、总开关关闭、发送失败都不记——没说出口的话不能算说过。
@@ -11,7 +12,7 @@ import { rowsOf } from '../helpers/chatlog.mjs'
 import { normalize } from '../../src/core/config/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-function setup(t, { enabled = true, onebotCall = null, files = null } = {}) {
+async function setup(t, { enabled = true, onebotCall = null, files = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-proactive-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -23,7 +24,8 @@ function setup(t, { enabled = true, onebotCall = null, files = null } = {}) {
     stickers: { enabled: false },
     ...(files ? { files } : {}),
   })
-  const hub = createHub({
+  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
+  const hub = createHub({ services:name=>name === 'database' ? database : undefined,
     dsh: {},
     getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
@@ -49,7 +51,7 @@ function chatlogRows(dir) {
 }
 
 test('主动发送成功：聊天流水有 bot 行（带 proactive），桥接记下原文', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   const r = await s.hub.sendText('private:10001#qq/adapter-onebot', '刷到个视频，挺有意思的\nhttps://b23.tv/abc', undefined, undefined, undefined, { proactive: true, proactiveCause: 'bili' })
   assert.equal(r.message_id, 42)
   assert.equal(s.calls.length, 1)
@@ -63,21 +65,21 @@ test('主动发送成功：聊天流水有 bot 行（带 proactive），桥接�
 })
 
 test('不带 proactive 的发送（聊天回合自己回复）不重复记账', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   await s.hub.sendText('private:10001#qq/adapter-onebot', '普通回复')
   assert.deepEqual(s.hub.saidElsewhereOf('private:10001#qq/adapter-onebot'), [])
   assert.equal(chatlogRows(s.dir).filter((x) => x.who === 'bot').length, 0)
 })
 
 test('总开关关闭：同样不记', async (t) => {
-  const s = setup(t, { enabled: false })
+  const s = await setup(t, { enabled: false })
   await s.hub.sendText('private:10001#qq/adapter-onebot', '发不出去的话', undefined, undefined, undefined, { proactive: true, proactiveCause: 'bili' })
   assert.equal(s.calls.length, 0)
   assert.deepEqual(s.hub.saidElsewhereOf('private:10001#qq/adapter-onebot'), [])
 })
 
 test('发送失败：不记（失败的话不能算说过）', async (t) => {
-  const s = setup(t, { onebotCall: async () => { throw new Error('网关 500') } })
+  const s = await setup(t, { onebotCall: async () => { throw new Error('网关 500') } })
   const r = await s.hub.sendText('private:10001#qq/adapter-onebot', '发失败的话', undefined, undefined, undefined, { proactive: true, proactiveCause: 'bili' })
   assert.equal(r, null)
   assert.deepEqual(s.hub.saidElsewhereOf('private:10001#qq/adapter-onebot'), [])
@@ -85,7 +87,7 @@ test('发送失败：不记（失败的话不能算说过）', async (t) => {
 })
 
 test('群分享：发到群成功后群会话也有留痕，proactiveCause 能区分来源', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   await s.hub.sendText('group:644343678#qq/adapter-onebot', '这条挺有意思，分享给你们', undefined, undefined, undefined, { proactive: true, proactiveCause: 'bili-groupshare' })
   assert.equal(s.calls[0].action, 'send_group_msg')
   assert.deepEqual(s.hub.saidElsewhereOf('group:644343678#qq/adapter-onebot'), ['这条挺有意思，分享给你们'])
@@ -99,14 +101,14 @@ test('主动发图：留痕记成 [图片]（路径直发）', async (t) => {
   const png = join(dir, 'shot.png')
   writeFileSync(png, 'not-a-real-png')
   t.after(() => cleanupDir(dir))
-  const s = setup(t, { files: { imageByPath: true } })
+  const s = await setup(t, { files: { imageByPath: true } })
   const r = await s.hub.sendImage('private:10001#qq/adapter-onebot', png, undefined, undefined, { proactive: true, proactiveCause: 'bili' })
   assert.equal(r.message_id, 42)
   assert.deepEqual(s.hub.saidElsewhereOf('private:10001#qq/adapter-onebot'), ['[图片]'])
 })
 
 test('桥接只留最近 5 条（和 noteSaid / deliver 一致的窗口）', async (t) => {
-  const s = setup(t)
+  const s = await setup(t)
   for (let i = 1; i <= 7; i++) {
     await s.hub.sendText('private:10001#qq/adapter-onebot', `第 ${i} 条`, undefined, undefined, undefined, { proactive: true, proactiveCause: 'bili' })
   }
@@ -125,7 +127,9 @@ test('重启后从聊天流水回捞：换一个 hub 实例也认得上一条主
     cleanupDir(dir)
   })
   const cfg = normalize({ enabled: true, workspaceDir: dir, voice: { enabled: false }, stickers: { enabled: false } })
+  const database = await testDatabase(t,'sqlite',join(dir,'database.sqlite'))
   const mk = () => createHub({
+    services:name=>name === 'database' ? database : undefined,
     dsh: {},
     getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
