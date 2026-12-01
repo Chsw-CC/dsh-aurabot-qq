@@ -12,6 +12,12 @@ export function registerLocalRoutes({ http, local, openFolder, getConfig }) {
       return { ok: false, message: '没有这一项' }
     return local.template(slot)
   })
+  route('/local/delete', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用删除按钮' }
+    const { slot, digest, confirmed } = await readBody(req)
+    if (!local.has(slot) || confirmed !== true || typeof digest !== 'string') return { ok: false, message: '请确认要删除的脚本' }
+    return local.remove(slot, digest)
+  })
   route('/local/open', async () => openFolder(local.dir()))
   route('/local/test', async (req) => {
     const slot = String((await readBody(req)).slot || '')

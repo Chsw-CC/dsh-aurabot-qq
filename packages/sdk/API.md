@@ -126,7 +126,7 @@ export function apply(ctx: Context) {
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
-| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，停用时 ctx.http 为 null。返回 Fetch Response。按调用插件或实例 ID 匹配 HTTP 代理。公开 GitHub 文件的 GET 下载默认与全局选中的镜像竞速，返回最先通过校验的完整响应。携带鉴权信息、分段下载或其他请求方法时使用原地址。 |
+| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，返回 Fetch Response。首次请求会登记插件名称及实例 ID。控制台可为各实例开启、关闭或删除 HTTP(S)、SOCKS4/4a、SOCKS5/5h 代理。公开 GitHub 文件默认与全局选中的镜像竞速；鉴权请求和分段下载使用原地址。 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
 | `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
@@ -319,6 +319,10 @@ export async function apply(ctx, config) {
 - 日志在 `<数据目录>/logs/`。
 
 交互式指令可调用 `await session.prompt(30000)` 等待同一机器人、会话、发送者的下一条文字。传入 `{ question: "请发送动图", elements: true }` 可先登记等待，再发送提示并取得原始消息元素，交给 `h.select(reply, "image")` 选图。`ctx.ffmpeg.run` 启动的进程也会在调用方或 FFmpeg 插件停用时取消。指令和中间件的等待会随插件实例停用或重载而结束。需要中断插件发起的下载或子进程时，将框架提供的 `ctx.signal` 传给对应 API。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
+
+### QQ 语音编码
+
+启用内置的「Silk 注册」服务后，`await ctx.silk(absolutePath)` 返回腾讯 SILK 音频的本地绝对路径。符合要求的单声道 PCM16 WAV 可以直接编码，其他支持的音频格式由 FFmpeg 解码。插件可以用返回的路径构造语音消息。服务停用时 `ctx.silk` 为 `null`。
 
 ### 浏览器服务
 

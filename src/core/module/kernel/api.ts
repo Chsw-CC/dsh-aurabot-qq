@@ -179,6 +179,7 @@ export function createApi(deps: ApiDeps) {
       assertActive: writable('插件接口', () => {}),
       id,
       instanceId: rec.key,
+      displayName: def.name || id,
       source,
       // 模块自己的文件夹（读自己带的数据文件用这个；import.meta.url 指向的是加载快照）
       dir: rec.dir || join(BUILTIN_DIR, id),

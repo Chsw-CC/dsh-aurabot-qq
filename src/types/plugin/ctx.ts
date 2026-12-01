@@ -339,6 +339,7 @@ export interface PluginContext extends ScopeFactory {
   readonly database: import('minato').Database | null
   readonly model: import('minato').Database | null
   readonly ffmpeg: FfmpegService | null
+  readonly silk: ((absolutePath: string) => Promise<string>) | null
   readonly instanceId: string
   readonly id: string
   readonly version: string

@@ -33,6 +33,7 @@ export interface OneBotBotInit {
   id?: string
   /** `<voice>要念的话</voice>` 出站时用它合成音频；不传就按原样发文字。 */
   speak?: VoiceResolver
+  recordFile?: VoiceResolver
   log?: { warn: (...args: any[]) => void }
 }
 
@@ -46,6 +47,7 @@ export class OneBotBot extends Bot {
   private self: string
   private readonly key: string
   private readonly speak?: VoiceResolver
+  private readonly recordFile?: VoiceResolver
   private readonly log?: { warn: (...args: any[]) => void }
   private state: BotStatus = 'registered'
   private lastError = ''
@@ -59,6 +61,7 @@ export class OneBotBot extends Bot {
     this.self = init.selfId ?? ''
     this.key = init.id || init.selfId || 'onebot'
     this.speak = init.speak
+    this.recordFile = init.recordFile
     this.log = init.log
   }
 
@@ -318,16 +321,27 @@ export class OneBotBot extends Bot {
       const elements = normalize(content as ElementSource)
       const resolved = this.speak && needsVoiceResolve(elements) ? await resolveVoice(elements, this.speak, this.log) : elements
       const segments = toOneBot(degrade(resolved, cap => this.supports(cap)))
-      if (segments.some(seg => seg.type === 'poke')) {
+      message = segments
+    }
+    if (Array.isArray(message) && this.recordFile) {
+      const converted = []
+      for (const seg of message) {
+        if (seg?.type === 'record' && typeof seg.data?.file === 'string') {
+          converted.push({ ...seg, data: { ...seg.data, file: await this.recordFile(seg.data.file) } })
+        } else converted.push(seg)
+      }
+      message = converted
+    }
+    if (markup && Array.isArray(message)) {
+      if (message.some(seg => seg.type === 'poke')) {
         const receipts: unknown[] = []
-        for (const step of planPokes(action, target, segments)) {
+        for (const step of planPokes(action, target, message)) {
           receipts.push(step.action === 'send_poke'
             ? await sendPoke(step.params, call)
             : await call(step.action, step.params, 0))
         }
         return receipts.length === 1 ? receipts[0] : receipts
       }
-      message = segments
     }
     if (message === '' || Array.isArray(message) && !message.length) return { ok: false, skipped: true }
     return call(action, { ...target, message })

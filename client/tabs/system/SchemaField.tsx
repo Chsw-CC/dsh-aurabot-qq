@@ -24,7 +24,7 @@ interface Field {
 }
 interface Props {
   field: Field
-  accounts?: { id: string; platform: string; selfId?: string; enabled?: boolean }[]
+  accounts?: { id: string; platform: string; selfId?: string; appId?: string; nickname?: string; enabled?: boolean }[]
   value: unknown
   onChange: (value: unknown) => void
   saved?: boolean
@@ -175,7 +175,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
     const rows = accounts.filter((row) => row.platform === 'qq' && isAccountEnabled(row))
     const options = rows.map((row) => ({
       value: row.id,
-      label: accountName(row, rows) + (row.selfId ? ' · ' + row.selfId : ''),
+      label: accountName(row, rows) + (row.selfId && (!row.appId || row.nickname) ? ' · ' + (row.appId || row.selfId) : ''),
     }))
     if (value && !options.some((option) => option.value === value))
       options.push({ value: String(value), label: String(value) + '（当前不可用）' })

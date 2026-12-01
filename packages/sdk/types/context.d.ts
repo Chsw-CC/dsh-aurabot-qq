@@ -97,6 +97,7 @@ export interface Ctx {
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void
   } | null
+  readonly silk: ((absolutePath: string) => Promise<string>) | null
   readonly ffmpeg: {
     path(): string
     run(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; cwd?: string }): Promise<{ stdout: Uint8Array; stderr: Uint8Array }>

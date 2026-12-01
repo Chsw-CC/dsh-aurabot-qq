@@ -3,6 +3,7 @@ import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
+import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { createHttp } from '../../http.ts'
@@ -14,6 +15,7 @@ import { instanceSettings, publicPluginSettings } from '../../../../src/core/con
 import { INSTANCE_RE, instanceKey } from '../../../../src/core/module/loader.ts'
 type Data = Record<string, unknown>
 interface Options {
+  qqScans?: ReturnType<typeof qqScanSessions>
   pairing?: OwnerPairing
   http: ReturnType<typeof createHttp>
   mods: ReturnType<typeof createModules>
@@ -26,7 +28,7 @@ function record(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
 }
 const fail = (message: string) => ({ ok: false, message })
-export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError }: Options) {
+export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions() }: Options) {
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
@@ -41,6 +43,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       catalog = mods.adapterCatalog.list()
       catalogRevision = revision
     }
+    const appIds = new Map<string, string>()
     const configured = new Set<string>()
     const disabled = new Set<string>()
     for (const adapter of catalog) {
@@ -53,6 +56,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         configured.add(instance)
         if (enabled === false || item.enabled === false) disabled.add(instance)
         const settings = record(item.config)
+        if (adapter.id === 'adapter-qq-official' && settings.appId) appIds.set(instance, String(settings.appId))
         const platform = String(settings.platform || base.platform || adapter.platforms.find(p => p !== '*') || '')
         const existing = rows.find(row => row.instance === instance)
         if (existing) {
@@ -62,9 +66,26 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         rows.push({ instance, platform, id: instance, selfId: '', status: 'offline', reason: item.enabled === false || !enabled ? '已停用' : '等待连接' })
       }
     }
-    return rows.map(row => ({ ...row, instanceScoped: cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }))
+    return rows.map(row => {
+      const appId = appIds.get(row.instance)
+      return { ...row, ...(appId && { appId, nickname: row.nickname === row.selfId ? undefined : row.nickname }), instanceScoped: cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }
+    })
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
+  http.route('/panel/qq-official/scan', async req => {
+    if (req.method !== 'POST') return fail('请使用 POST')
+    const { action, ticket, requestId } = await http.readBody(req)
+    if (action === 'start') return { ok: true, ticket: qqScans.start(String(requestId || ''), scanTicket =>
+      connectAccount({ adapterId: 'adapter-qq-official', platform: 'qq', phase: 'connect', newAccount: true, revise: true, requestId, scanTicket })) }
+    if (typeof ticket !== 'string') return fail('缺少扫码会话')
+    if (action === 'cancel') { qqScans.cancel(ticket); return { ok: true } }
+    if (action === 'status') {
+      const scan = qqScans.status(ticket)
+      const connection = scan.instance && connections().find(row => row.instance === scan.instance)
+      return { ok: true, ...scan, connection: connection?.status, reason: connection?.reason, enabled: getConfig().enabled }
+    }
+    return fail('无效的扫码操作')
+  })
   http.route('/panel/adapters', () => {
     const cfg = getConfig()
     const installed = mods.adapterCatalog.list()
@@ -158,7 +179,9 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
   })
   http.route('/panel/connect', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
-    const body = record(await http.readBody(req))
+    return connectAccount(record(await http.readBody(req)))
+  })
+  async function connectAccount(body: Data) {
     const { adapterId, platform } = body
     if (body.instance !== undefined && typeof body.instance !== 'string') return fail('实例名无效')
     let instance = typeof body.instance === 'string' ? body.instance : ''
@@ -172,6 +195,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       return fail('平台与适配器不匹配')
     const requestId = body.requestId
     if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9]{32}$/i.test(requestId))) return fail('无效的接入请求')
+    if (body.phase !== undefined && (body.newAccount !== true || !requestId || !['connect', 'persona'].includes(String(body.phase)))) return fail('接入步骤无效')
     let setupModel: { provider: string; model: string } | undefined
     if (body.setupModel !== undefined) {
       const { provider, model } = record(body.setupModel)
@@ -182,7 +206,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     }
     if (body.newAccount === true) {
       if (body.ownerIds !== undefined && (!Array.isArray(body.ownerIds) || body.ownerIds.length > 0)) return fail('请在机器人上线后通过私聊绑定主人')
-      if (typeof body.persona !== 'string' || !listPersonas().some(card => card.id === body.persona)) return fail('请选择可用的角色卡')
+      if (body.phase !== 'connect' && (typeof body.persona !== 'string' || !listPersonas().some(card => card.id === body.persona))) return fail('请选择可用的角色卡')
     }
     if (instance && (!adapter.reusable || !INSTANCE_RE.test(instance)))
       return fail('此适配器不支持该实例名')
@@ -194,7 +218,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     )
       return fail('适配器配置应为对象')
     const input = { ...record(body.settings) }
-    if (body.newAccount === true && id === 'adapter-onebot' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
+    if (body.phase !== 'persona' && body.newAccount === true && id === 'adapter-onebot' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
     const keys = new Set(adapter.fields.map((f) => f.key))
     if (Object.keys(input).some((key) => !keys.has(key))) return fail('含有适配器未声明的配置项')
     if (keys.has('platform')) input.platform = platform
@@ -204,15 +228,44 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       adapter.fields.some(f => Object.hasOwn(old, f.key)) || cfg.modules[id]?.enabled === true)
     let revising = false
     if (body.newAccount === true && typeof requestId === 'string') {
+      const prior = rows.find(row => row.creationId === requestId || row.id === 'bot-' + requestId)
       const replay = cfg.modules[id]?.baseCreationId === requestId && !cfg.modules[id]?.baseDisabled ? id
-        : rows.some(row => row.id === 'bot-' + requestId) ? instanceKey(id, 'bot-' + requestId) : ''
+        : prior ? instanceKey(id, String(prior.id)) : ''
+      if (body.phase === 'persona' && replay && body.instanceKey === replay) {
+        const savedPlatform = record(prior?.config || old).platform
+        if (savedPlatform && savedPlatform !== platform) return fail('接入平台已改变')
+        const botId = oneBotAccountId(replay, cfg.modules[id]?.legacyOneBotInstances)
+        const bindings = cfg.persona.bindings.filter(b => !(b.platform === platform && b.botId === botId && !b.type))
+        bindings.push({ platform, botId, persona: String(body.persona) })
+        if (!isDeepStrictEqual(bindings, cfg.persona.bindings)) setConfig({ ...cfg, persona: { ...cfg.persona, bindings } })
+        return { ok: true, instance: replay, platform }
+      }
+      if (body.phase === 'persona') return fail('接入会话已改变，请返回连接参数重新确认')
       if (replay && !body.revise) return { ok: true, instance: replay, platform }
       if (replay) {
         if (body.revise && cfg.owners.some(owner => owner.platform === platform && owner.botId === oneBotAccountId(replay, cfg.modules[id]?.legacyOneBotInstances))) {
           return fail('此实例已经绑定主人，请到机器人页面管理已绑定的账号')
         }
         revising = true
-        instance = replay === id ? '' : 'bot-' + requestId
+        instance = replay === id ? '' : String(prior.id)
+      }
+    }
+    if (body.scanTicket !== undefined) {
+      if (id !== 'adapter-qq-official' || platform !== 'qq' || body.newAccount !== true ||
+        typeof requestId !== 'string' || typeof body.scanTicket !== 'string') return fail('扫码会话与适配器不匹配')
+      const credential = qqScans.credentials(body.scanTicket, requestId)
+      if (!credential) return fail('扫码授权尚未完成或已过期，请返回重新扫码')
+      Object.assign(input, credential)
+    }
+    if (id === 'adapter-qq-official' && body.newAccount === true) {
+      const appId = String(input.appId || '').trim()
+      if (!/^\d{1,40}$/.test(appId)) return fail('请填写数字格式的机器人 AppID')
+      input.appId = appId
+      if (revising && instance && String(record(rows.find(r => r.id === instance)?.config).appId) !== appId) return fail('更换机器人 AppID 请另行添加账号')
+      if (!revising) {
+        if ((!cfg.modules[id]?.baseDisabled && String(old.appId) === appId) || rows.some(r => String(record(r.config).appId) === appId))
+          return fail('这个 AppID 已有机器人实例，请在机器人账号中管理')
+        instance = appId
       }
     }
     if (body.newAccount === true && !revising && (baseTaken || rows.length > 0)) {
@@ -221,11 +274,16 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     }
     if (body.newAccount === true && !revising && instance && rows.some(row => row.id === instance)) return fail('实例名已被使用')
     const row = rows.find((r) => (r.id ?? r.name) === instance)
-    const changes = { ...row, id: instance, enabled: true, config: { ...record(row?.config), ...input } }
+    const changes = { ...row, ...(requestId && body.newAccount === true && { creationId: requestId }), id: instance, enabled: true, config: { ...record(row?.config), ...input } }
     const settings = instance
       ? { instances: row ? rows.map((r) => (r === row ? changes : r)) : [...rows, changes] }
       : input
-    const patch = { modules: { [id]: { enabled: true, ...(!instance && { baseDisabled: false, ...(typeof requestId === 'string' && { baseCreationId: requestId }) }) } }, ext: { [id]: settings } }
+    const moduleSwitch = {
+      enabled: true,
+      ...(instance && id === 'adapter-qq-official' && !old.appId && { baseDisabled: true }),
+      ...(!instance && { baseDisabled: false, ...(typeof requestId === 'string' && { baseCreationId: requestId }) }),
+    }
+    const patch = { modules: { [id]: moduleSwitch }, ext: { [id]: settings } }
     const next = mergeFromPanel(cfg, patch, new Map(mods.fields).set(id, adapter.fields))
     const result = adapter.validate(instanceSettings(next.ext[id], adapter.fields, instance))
     if (result && !result.ok) return fail(result.error || '适配器配置无效')
@@ -243,14 +301,17 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       }
       next.modules[id].instanceBotIds = [...new Set([...(cfg.modules[id]?.instanceBotIds || []), key])]
       const botId = oneBotAccountId(key, cfg.modules[id]?.legacyOneBotInstances)
-      const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === botId && !b.type))
-      next.persona = { ...next.persona, bindings: [...bindings, { platform, botId, persona: String(body.persona) }] }
+      if (body.phase !== 'connect') {
+        const bindings = (cfg.persona.bindings || []).filter(b => !(b.platform === platform && b.botId === botId && !b.type))
+        next.persona = { ...next.persona, bindings: [...bindings, { platform, botId, persona: String(body.persona) }] }
+      }
     }
     if (!isDeepStrictEqual(cfg, next)) setConfig(next)
-    else if (connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(id).catch(onReloadError)
+    else if (connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(key).catch(onReloadError)
 
+    if (typeof body.scanTicket === 'string' && body.phase !== 'connect') qqScans.cancel(body.scanTicket)
     const bot = connections().find((b) => b.instance === key && (!b.platform || b.platform === platform))
     return { ok: true, state: bot?.status || 'waiting', instance: key, platform }
-  })
+  }
   return connections
 }

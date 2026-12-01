@@ -27,8 +27,8 @@ export interface GatewaySocket {
 export type GatewaySocketFactory = (url: string) => GatewaySocket
 
 export interface QQGatewayOptions {
-  /** 默认 `wss://api.bot.qq.com/websocket`。 */
-  url?: string
+  /** 腾讯 /gateway 接口返回的 WebSocket 地址。 */
+  url: string
   /** 每次 IDENTIFY / RESUME 现取，token 会过期。 */
   token: () => Promise<string>
   intents: number
@@ -50,7 +50,6 @@ interface GatewayPayload {
   d?: any
 }
 
-const DEFAULT_URL = 'wss://api.bot.qq.com/websocket'
 
 /**
  * 一个网关连接。`connect()` 在收到 READY 后 resolve，失败或超时则 reject。
@@ -105,7 +104,7 @@ export class QQGateway {
       this.options.socketFactory ?? ((url) => new WebSocket(url) as unknown as GatewaySocket)
     let socket: GatewaySocket
     try {
-      socket = factory(this.options.url ?? DEFAULT_URL)
+      socket = factory(this.options.url)
     } catch (error) {
       this.rejectReady(asError(error))
       return

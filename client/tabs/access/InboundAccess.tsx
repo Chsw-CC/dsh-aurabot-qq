@@ -14,6 +14,7 @@ interface Account {
   id: string
   nickname?: string
   selfId?: string
+  appId?: string
 }
 const lists: { key: ListKey; title: string; target: string }[] = [
   { key: 'groups', title: '群与频道白名单', target: '群或频道 ID' },
@@ -59,7 +60,7 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
             <option value="">所有账号</option>
             {available.map((a) => (
               <option key={keyFor(a)} value={keyFor(a)}>
-                {[a.nickname, a.platform, a.selfId || a.id].filter(Boolean).join(' · ')}
+                {[a.nickname, a.platform, a.appId || a.selfId || a.id].filter(Boolean).join(' · ')}
               </option>
             ))}
           </select>
@@ -141,8 +142,8 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       botScopes.set(JSON.stringify([row.platform, row.id]), {
         platform: row.platform,
         botId: row.id,
-        name: row.nickname || row.id,
-        selfId: row.selfId,
+        name: row.nickname || row.appId || row.id,
+        selfId: row.appId || row.selfId,
       })
     }
   const displayedBots = [...botScopes.values()].filter(

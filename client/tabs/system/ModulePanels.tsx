@@ -1,4 +1,5 @@
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
+import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
@@ -1198,6 +1199,8 @@ function ExtPage({
           ) : null}
         </Card>
       ) : null}
+      {m.id === 'http' && <HttpRulesPanel rules={draftSettings.rules || []} modules={st.modules || []}
+        onChange={rules => setSettings({ rules })} />}
       {m.usage && <PluginUsage usage={m.usage} />}
       {m.panel ? (
         <ExtPanel

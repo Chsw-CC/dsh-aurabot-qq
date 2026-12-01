@@ -6,6 +6,8 @@ import { faceService, stickerService } from '../../../../../src/core/message/med
 import { createFaces } from './face/index.ts'
 import { stickerSource } from './stickers.ts'
 import { voiceSource } from './voice.ts'
+import { qqVoiceData } from '../../voice.ts'
+import { isAbsolute } from 'node:path'
 import { chatNotice, oneBotNotice } from './notices.ts'
 import { inboundOf, isMessageEvent } from './inbound.ts'
 import type { OneBotBot } from './bot.ts'
@@ -56,6 +58,8 @@ export function apply(ctx: PluginContext, config: Config) {
       const conn = createOneBotConnection({
         id: botId,
         expandForwards: config.expandForwards,
+        recordFile: async source => ctx.silk && (isAbsolute(source) || /^(?:file:|https?:\/\/|base64:\/\/|data:)/i.test(source))
+          ? 'base64://' + await qqVoiceData(ctx, source) : source,
         endpoint: () => config,
         expectedAccount: () => config.selfId || undefined,
         enabled: () => true,

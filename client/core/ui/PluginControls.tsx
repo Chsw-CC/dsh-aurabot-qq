@@ -172,7 +172,7 @@ export function PluginControls({
           <option value="">选择测试账号</option>
           {accounts.map((row) => (
             <option key={accountKey(row)} value={accountKey(row)}>
-              {row.platform + ' · ' + (row.nickname || row.selfId) + ' · ' + row.id}
+              {row.platform + ' · ' + (row.nickname || row.appId || row.selfId) + (row.appId ? '' : ' · ' + row.id)}
             </option>
           ))}
         </select>

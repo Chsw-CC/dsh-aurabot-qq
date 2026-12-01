@@ -49,6 +49,7 @@ interface KernelApi {
   assertActive?: () => void
   id: string
   instanceId?: string
+  displayName?: string
   version: string
   apiVersion: number
   dir?: string
@@ -171,6 +172,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     generateVideo: generation('generateVideo'),
   })
   getter('voice', () => services?.get('voice') ?? null)
+  getter('silk', () => services?.get('silk') ?? null)
   getter('sing', () => services?.get('sing') ?? null)
   getter('model', () => services?.get('database') ?? null)
   getter('database', () => services?.get('database') ?? null)
@@ -204,7 +206,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('chat', createChatFacade(api.core))
   getter('http', () => {
     const service = services?.get('http')
-    return service?.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http) ?? null
+    return service?.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http, api.displayName) ?? null
   })
   value('media', api.media)
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))

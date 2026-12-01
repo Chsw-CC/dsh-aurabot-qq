@@ -1,6 +1,7 @@
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
+import { QQScan, useQQScan } from './QQScan.tsx'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
@@ -9,6 +10,8 @@ import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
 import {
   AccountIdentity,
+  accountNumber,
+  adapterAccountName,
   adapterLabel,
   isAccountEnabled,
   STATUS_DOT,
@@ -110,10 +113,14 @@ export function ConnectGuide({
   const available = adapters.filter((a) => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find((a) => a.id === adapterId)
   const fields = adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
+  const [method, setMethod] = useState('appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr')
+  const officialQQ = adapter?.id === 'adapter-qq-official' && platform === 'qq'
+  const scanning = officialQQ && method === 'qr'
+  const scan = useQQScan(scanning && step >= 2, requestId)
   const valid = [
     platformIds.includes(platform),
     Boolean(adapter),
-    (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
+    scanning ? Boolean(scan.state.instance) : (adapterId !== 'adapter-onebot' || /^\d+$/.test(String(settings.selfId || '').trim())) &&
       (adapterId !== 'adapter-satori' || Boolean(settings.loginPlatform && settings.selfId)) &&
       fields.every((f) => !f.required || String(settings[f.key] ?? '').trim()),
     cards.some((card) => card.id === persona),
@@ -129,35 +136,35 @@ export function ConnectGuide({
   const advance = async () => {
     if (pending.current || !valid[step]) return
     setError('')
-    if (step < 2 || (step === 2 && cards.length !== 1)) {
+    if (step < 2) {
       if (step === 0 && !adapter) changeAdapter(available[0]?.id || '')
       setStep(step + 1)
-      return
-    }
-    if (!valid.every(Boolean)) {
-      setStep(valid.findIndex((ok) => !ok))
       return
     }
     pending.current = true
     setBusy(true)
     onBusy(true)
     try {
-      const r = await post('/panel/connect', {
-        adapterId,
-        platform,
-        persona,
-        requestId,
-        newAccount: true,
-        revise: Boolean(created),
-        settings,
-      })
+      const request = { adapterId, platform, requestId, newAccount: true }
+      let instance = created
+      if (step === 2) {
+        if (scanning) instance = scan.state.instance
+        else {
+          const connected = await post('/panel/connect', { ...request, phase: 'connect', settings, revise: Boolean(created) })
+          if (!connected.ok) { setError(connected.message || '无法保存连接参数'); return }
+          instance = connected.instance
+        }
+        setCreated(instance)
+        if (cards.length !== 1) { setStep(3); return }
+      }
+      const r = await post('/panel/connect', { ...request, phase: 'persona', instanceKey: instance, persona })
       if (!r.ok) {
         setError(r.message || '无法添加机器人')
         return
       }
       setCreated(r.instance)
       setStep(4)
-      toast(st.config.enabled ? '机器人与人格已保存，正在连接' : '已保存，开启机器人总开关后连接', 'ok')
+      toast('已保存机器人的人格', 'ok')
     } finally {
       pending.current = false
       setBusy(false)
@@ -212,7 +219,13 @@ export function ConnectGuide({
       {step === 4 && <PairNewBot instance={created} selfId={settings.selfId || ''} toast={toast} />}
       {step === 2 && (
         <div className="ab-schema-form">
-          {fields.map((f) => (
+          {officialQQ && <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
+            {option('qr', '手机 QQ 扫码', method, setMethod)}
+            {option('manual', '手动填写凭据', method, setMethod)}
+          </div>}
+          {scanning && <QQScan state={scan.state} retry={scan.retry} />}
+          {scanning && scan.state.instance && <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />}
+          {!scanning && fields.map((f) => (
             <Row key={f.key} label={f.label || f.key} hint={f.hint !== f.label ? f.hint : undefined}>
               <SchemaField
                 field={f}
@@ -239,6 +252,7 @@ export function ConnectGuide({
       )}
       {step === 3 && (
         <div className="ab-guide-fields">
+          <ConnectionProgress instance={created} enabled={st.config.enabled} />
           {cards.length > 6 && (
             <input
               className="ab-input"
@@ -289,15 +303,31 @@ export function ConnectGuide({
             ? '正在保存…'
             : step === 4
               ? '完成（可稍后绑定）'
-              : step === 3 || (step === 2 && cards.length === 1)
-                ? created
-                  ? '保存并连接'
-                  : '创建机器人'
-                : '下一步'}
+              : step === 3 ? '保存人格' : step === 2 && !scanning ? '连接并继续' : '下一步'}
         </Btn>
       </div>
     </div>
   )
+}
+
+function ConnectionProgress({ instance, enabled }) {
+  const { data, error, load } = useAdapters()
+  const [retrying, setRetrying] = useState(false)
+  const [message, setMessage] = useState('')
+  const row = data?.connections.find(bot => bot.instance === instance)
+  async function reconnect() {
+    setRetrying(true)
+    try {
+      const result = await post('/bots/reconnect', { instance })
+      setMessage(result.ok ? '' : result.message)
+      await load()
+    } finally { setRetrying(false) }
+  }
+  return <div>
+    <p role="status">{!enabled ? '已保存，开启机器人总开关后连接' :
+      error || (row?.status === 'online' ? '机器人已上线' : retrying ? '正在重试连接…' : message || row?.reason || '正在连接机器人…')}</p>
+    {enabled && (row?.status === 'error' || row?.status === 'offline') && <Btn small disabled={retrying} onClick={reconnect}>重试连接</Btn>}
+  </div>
 }
 
 function PairNewBot({ instance, selfId, toast }) {
@@ -349,7 +379,7 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
   }, [auto, hasOwner])
   return (
     <div className="ab-grid">
-      <b>{row.platform + ' · ' + (row.nickname || row.selfId) + '（' + row.selfId + '）'}</b>
+      <b>{row.platform + ' · ' + adapterAccountName(row, '', row.id)}</b>
       {current.map((o) => (
         <small key={o.userId}>{(o.role === 4 ? '管理员' : '拥有者') + ' · ' + o.userId}</small>
       ))}
@@ -375,7 +405,7 @@ export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
   const restart = async (row) => {
     if (
       !(await confirmAction(
-        '重新开始「' + (row.nickname || row.selfId || row.id) + '」的所有会话？该账号的旧会话会归档。',
+        '重新开始「' + (row.nickname || accountNumber(row) || row.id) + '」的所有会话？该账号的旧会话会归档。',
       ))
     )
       return
@@ -458,9 +488,9 @@ function BotList({ rows, owners, toast, reload, go }) {
         <div key={row.instance + ':' + row.platform + ':' + row.id} className="ab-list-row">
           <i className={cx('ab-dot', STATUS_DOT[row.status])} />
           <div className="ab-list-main">
-            <b>{row.nickname || row.selfId || row.instance || '未登录'}</b>
+            <b>{row.nickname || accountNumber(row) || row.instance || '未登录'}</b>
             <span className="ab-muted ab-small">
-              {[row.platform, row.selfId || '未登录', row.instance].filter(Boolean).join(' · ')}
+              {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance].filter(Boolean).join(' · ')}
             </span>
             {row.reason ? (
               <span className="ab-small" style={{ color: 'var(--ab-err)' }}>

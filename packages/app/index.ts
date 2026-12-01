@@ -13,6 +13,7 @@ import { registerDiagnostics } from './panel/platform/diagnostics.ts'
 import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
+import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
@@ -350,13 +351,20 @@ export function apply(ctx) {
     builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'identity-directory': directory, 'log-stream': logger, 'local-scripts': local } })
   const mediaServices = localMediaServices(local, getConfig)
   function refreshLocalServices() {
-    for (const { slot, name, service } of mediaServices) mods.services.setOverride(name, local.active(slot) ? service : null)
+    // Keep existing configuration readers in sync with the files used for dispatch.
+    for (const { slot, name, service } of mediaServices) {
+      const active = local.active(slot)
+      cfg.local[slot] = active
+      mods.services.setOverride(name, active ? service : null)
+    }
   }
+  ctx.effect(() => local.watch(refreshLocalServices), 'aurabot: 自定义脚本目录')
   refreshLocalServices()
   bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
   core.bridge = bridge
   core.modules = mods
-  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  const qqScans = qqScanSessions()
+  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
@@ -424,7 +432,7 @@ export function apply(ctx) {
   let unloaded = false
   const community = createCommunity({
     mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION,
-    httpTransport: () => mods.services.get('http')?.transport?.('market', 'market')
+    httpTransport: () => mods.services.get('http')?.transport?.('market', 'market', '模块市场')
       ?? { fetcher: fetch, mirrors: { proxyEnabled: false } },
   })
   mods.listen('bot/online', () => flushOutbox())
@@ -468,6 +476,7 @@ export function apply(ctx) {
 
   ctx.effect(() => () => {
     unloaded = true
+    qqScans.dispose()
     backup?.dispose()
     noticeRelay.dispose()
     dangerGuard?.dispose()

@@ -88,11 +88,15 @@
   "dependencies": {
     "@minatojs/driver-memory": "4.0.0",
     "@minatojs/driver-sqlite": "5.0.3",
+    "@tencent-connect/qqbot-connector": "1.2.0",
     "cordis": "4.0.0-rc.3",
     "minato": "4.0.1",
     "onnxruntime-web": "1.22.0",
     "puppeteer-core": "^24.43.1",
     "puppeteer-finder": "^1.1.1",
+    "qrcode": "^1.5.4",
+    "silk-wasm": "^3.7.1",
+    "socks": "^2.8.11",
     "undici": "^6.29.1",
     "ws": "^8.23.1"
   },

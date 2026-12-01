@@ -49,8 +49,10 @@ function createHarness() {
 
   const fetchImpl = async (url, init = {}) => {
     const path = new URL(String(url)).pathname
+    assert.equal(new URL(String(url)).hostname, path === '/app/getAppAccessToken' ? 'bots.qq.com' : 'api.sgroup.qq.com')
     requests.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null })
     if (path === '/app/getAppAccessToken') return jsonResponse({ access_token: 'tok-2', expires_in: 7200 })
+    if (path === '/users/@me') return jsonResponse({ id: 'bot-openid', username: '机器人资料昵称' })
     if (path === '/gateway') return jsonResponse({ url: 'wss://gateway.test/events' })
     if (path.endsWith('/messages')) return jsonResponse({ id: 'm-out', timestamp: '2026-11-26T08:00:00Z' })
     return jsonResponse({ message: 'not found' }, 404)
@@ -59,8 +61,6 @@ function createHarness() {
   const spec = createQQOfficialBotSpec({
     appId: 'app-2',
     clientSecret: 'secret-2',
-    tokenEndpoint: 'https://token.test/app/getAppAccessToken',
-    apiBase: 'https://api.test',
     fetchImpl,
     socketFactory: url => {
       assert.equal(url, 'wss://gateway.test/events')
@@ -93,6 +93,9 @@ test('官方机器人：群 @ 消息走 group_openid，回复带 msg_id 与递�
 
   assert.equal(bot.status, 'online')
   assert.equal(bot.selfId, 'bot-openid')
+  assert.equal((await bot.getSelf()).name, '机器人资料昵称')
+  bot.setSelfId('bot-openid', { username: '网关昵称' })
+  assert.equal((await bot.getSelf()).name, '网关昵称')
 
   harness.socket.push({
     op: 0,
@@ -143,7 +146,7 @@ test('官方机器人：单聊事件用 user_openid 当会话 id', async (t) => 
 
   await bot.sendPrivateMessage('user-openid-1', '你好呀')
   const send = harness.requests.at(-1)
-  assert.equal(send.url, 'https://api.test/v2/users/user-openid-1/messages')
+  assert.equal(send.url, 'https://api.sgroup.qq.com/v2/users/user-openid-1/messages')
   assert.equal(send.body.content, '你好呀')
 })
 

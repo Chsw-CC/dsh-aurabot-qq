@@ -85,7 +85,7 @@ function PrivatePermissions({ st, toast, reload }) {
     .filter((row) => row.status === 'online' && row.id)
     .map((row) => ({
       value: JSON.stringify([row.platform, row.id]),
-      label: row.platform + ' · ' + (row.selfId || row.id),
+      label: row.platform + ' · ' + (row.appId || row.selfId || row.id),
     }))
   const selectedAccount = accounts.some((row) => row.value === friendAccount)
     ? friendAccount

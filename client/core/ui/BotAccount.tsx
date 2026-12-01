@@ -31,20 +31,26 @@ export function adapterLabel(adapter: { id: string; name: string }) {
   return protocolLabels[adapter.id] || adapter.name
 }
 
+type BotIdentity = { nickname?: string; selfId?: string; appId?: string }
+
+export function accountNumber(row: BotIdentity | undefined) {
+  return row?.appId || row?.selfId || ''
+}
+
 export function adapterAccountName(
-  account: { nickname?: string; selfId?: string } | undefined,
+  account: BotIdentity | undefined,
   configuredId: string | undefined,
   fallback: string,
 ) {
   const nickname = account?.nickname?.trim()
-  const selfId = String(account?.selfId || configuredId || '').trim()
+  const selfId = String(accountNumber(account) || configuredId || '').trim()
   if (nickname && selfId && nickname !== selfId) return nickname + '（' + selfId + '）'
   return nickname || selfId || fallback
 }
 
 export function adapterSidebarLabel(
   id: string,
-  account: { nickname?: string; selfId?: string } | undefined,
+  account: BotIdentity | undefined,
   configuredId: string | undefined,
   fallback: string,
 ) {
@@ -52,19 +58,19 @@ export function adapterSidebarLabel(
   const shortName = moduleName.replace(/^adapter-/, '')
   const bot =
     account?.nickname?.trim() ||
-    String(account?.selfId || '').trim() ||
+    accountNumber(account).trim() ||
     String(configuredId || '').trim() ||
     fallback
   return shortName + '· ' + bot
 }
 
 export function accountName(row, rows) {
-  const name = row.nickname || row.selfId || row.instanceId || row.id || row.platform
+  const name = row.nickname || accountNumber(row) || row.instanceId || row.id || row.platform
   const duplicate = rows.some(
     (other) =>
       other !== row &&
       other.platform === row.platform &&
-      (other.nickname || other.selfId || other.instanceId || other.id) === name,
+      (other.nickname || accountNumber(other) || other.instanceId || other.id) === name,
   )
   if (!duplicate) return name
   const instance = String(row.instanceId || row.instance || row.id || '')
@@ -91,7 +97,7 @@ export function AccountIdentity({ row, rows }) {
       </span>
       <span className="ab-account-name">
         <b>{name}</b>
-        <small>{[row.platform, row.selfId || row.instanceId].filter(Boolean).join(' · ')}</small>
+        <small>{[row.platform, accountNumber(row) || row.instanceId].filter(Boolean).join(' · ')}</small>
       </span>
     </span>
   )
@@ -109,7 +115,7 @@ export function ownerChoices(targets, accounts) {
     )
     if (!bot) return []
     const value = JSON.stringify({ ...target, selfId: bot.selfId })
-    const identity = [accountName(bot, accounts), bot.platform, bot.selfId]
+    const identity = [accountName(bot, accounts), bot.platform, accountNumber(bot)]
       .filter((value, index, values) => values.indexOf(value) === index)
       .join(' · ')
     return [
@@ -117,7 +123,7 @@ export function ownerChoices(targets, accounts) {
         value,
         label: identity + ' → ' + target.id,
         optionLabel: accountName(bot, accounts),
-        desc: bot.platform + ' · ' + bot.selfId + ' → ' + target.id,
+        desc: bot.platform + ' · ' + accountNumber(bot) + ' → ' + target.id,
       },
     ]
   })

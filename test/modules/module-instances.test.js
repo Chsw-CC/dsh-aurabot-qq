@@ -1,6 +1,7 @@
 import { resolveChatModel } from '../../src/core/config/chat-model.ts'
 import { registerModuleRoutes } from '../../packages/app/panel/system/modules.ts'
 import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
+import { qqScanSessions } from '../../packages/adapters/qq/qq-official/src/qr.ts'
 // S8：一份插件多份配置。主实例仍是模块 id，额外实例是 `id@名字`，
 // 配置在 ext.<id>.instances，每个实例各跑一遍 apply、各有自己的设置/路由/数据目录。
 import { test } from 'node:test'
@@ -39,6 +40,7 @@ function fixture(t, ext = {}, builtins = [], core = {}) {
     modules,
     warnings,
     config: () => cfg,
+    setConfig(next) { cfg = next },
     setExt(next) { cfg = { ...cfg, ext: { ...cfg.ext, ...next } } },
     write(id, code) {
       cfg.modules[id] = { enabled: true }
@@ -169,6 +171,74 @@ test('添加机器人保存账号与人格，私聊验证后再绑定主人，�
   assert.deepEqual(cfg.owners, [])
   assert.deepEqual(cfg.inboundAccess.privateUsers, [])
   assert.equal((await create({ adapterId: 'multi-protocol', platform: 'another' })).ok, true)
+})
+
+test('扫码授权回调直接启动 AppID 实例，人格可并行保存，只有上线后才签发绑定码', async t => {
+  const { listPersonas } = await import('../../src/persona/personas.ts')
+  const { normalize } = await import('../../src/core/config/index.ts')
+  const id = 'adapter-qq-official'
+  const started = []
+  const ready = new Map()
+  const def = { id, kind: 'adapter', platforms: ['qq'], reusable: true,
+    config: Schema.object({ appId: Schema.string().required(), clientSecret: Schema.string().required().role('secret') }),
+    apply(ctx, settings) { started.push([ctx.instanceId, settings.appId]); ready.set(ctx.instanceId, false) } }
+  const f = fixture(t, {}, [def])
+  let cfg = normalize({ enabled: true })
+  f.setConfig(cfg)
+  await f.modules.boot()
+  let sync
+  const sessions = []
+  const qqScans = qqScanSessions((callbacks, options) => sessions.push({ callbacks, options }))
+  t.after(() => qqScans.dispose())
+  const routes = new Map()
+  registerConnectionRoutes({ qqScans, pairing: { issue: () => ({ code: '123456' }) },
+    http: { route: (path, fn) => routes.set(path, fn), readBody: req => req.body }, mods: f.modules,
+    adapterRegistry: { connections: () => Array.from(ready, ([instance, online]) => ({
+      instance, id: instance, selfId: online ? 'long-openid' : '', platform: 'qq', status: online ? 'online' : 'connecting',
+    })) }, getConfig: () => cfg, setConfig: next => { cfg = next; f.setConfig(cfg); sync = f.modules.sync() } })
+  const call = (path, body) => routes.get(path)({ method: 'POST', body })
+  const requestId = '1'.repeat(32)
+  const scan = (action, ticket) => call('/panel/qq-official/scan', { action, ticket, requestId })
+  const { ticket: old } = await scan('start')
+  const { ticket } = await scan('start')
+  assert.equal(sessions[0].options.signal.aborted, true)
+  const credential = [{ appId: '102131053', appSecret: 'test-secret', userOpenid: 'scanner' }]
+  sessions[0].callbacks.onSuccess(credential)
+  assert.equal((await scan('status', old)).phase, 'expired')
+  const body = { newAccount: true, adapterId: id, platform: 'qq', persona: listPersonas()[0].id, requestId, scanTicket: ticket }
+  assert.equal((await call('/panel/connect', body)).ok, false)
+  sessions[1].callbacks.onSuccess(credential)
+  await new Promise(resolve => setImmediate(resolve))
+  await sync
+  const state = await scan('status', ticket)
+  assert.equal(state.phase, 'authorized')
+  const instanceKey = id + '@102131053'
+  assert.equal(state.appId, '102131053')
+  assert.equal(state.instance, instanceKey)
+  assert.equal(state.connection, 'connecting')
+  assert.deepEqual(started, [[instanceKey, '102131053']])
+  assert.equal(cfg.persona.bindings.some(b => b.botId === instanceKey), false)
+  assert.ok(!JSON.stringify(state).includes('test-secret'))
+  assert.equal((await call('/panel/connect', { ...body, requestId: '2'.repeat(32) })).ok, false)
+  assert.equal(qqScans.credentials(ticket, requestId), undefined)
+  assert.equal(cfg.ext[id].instances[0].config.clientSecret, 'test-secret')
+  await scan('cancel', ticket)
+  const persona = { ...body, phase: 'persona', instanceKey }
+  delete persona.scanTicket
+  assert.equal((await call('/panel/connect', persona)).instance, instanceKey)
+  await sync
+  assert.equal((await call('/panel/connect', persona)).instance, instanceKey)
+  assert.equal(cfg.persona.bindings.find(b => b.botId === instanceKey)?.persona, body.persona)
+  assert.equal(started.length, 1)
+  const owner = { instance: instanceKey, platform: 'qq', botId: instanceKey, selfId: 'long-openid' }
+  assert.equal((await call('/panel/connect/owner', owner)).ok, false)
+  ready.set(instanceKey, true)
+  assert.equal((await call('/panel/connect/owner', owner)).code, '123456')
+  assert.deepEqual(cfg.owners, [])
+  assert.equal((await call('/panel/connections', {})).connections[0].appId, '102131053')
+  const duplicate = await call('/panel/connect', { ...body, scanTicket: undefined, requestId: '3'.repeat(32), settings: { appId: '102131053', clientSecret: 'new-secret' } })
+  assert.match(duplicate.message, /已有机器人实例/)
+  assert.equal(cfg.ext[id].instances.length, 1)
 })
 
 test('reusable 插件：ext.<id>.instances 里的每个实例各跑一遍 apply', async (t) => {

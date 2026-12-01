@@ -2,7 +2,8 @@
 // 插件升级不会动这个文件夹；脚本改完保存就生效（按修改时间重新加载），不用重启。
 // 开启的接口由本地脚本接管，执行错误会记录在接口状态里。
 
-import { existsSync, mkdirSync, copyFileSync, statSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, copyFileSync, lstatSync, readFileSync, writeFileSync, renameSync, unlinkSync, rmSync, watchFile, unwatchFile, constants } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dataDir } from '../core/store/index.ts'
@@ -40,31 +41,69 @@ export const fileOf = (r) => (typeof r === 'string' ? r : r?.file || r?.output |
 export function createLocal({ getConfig, log }) {
   type Slot = typeof SLOTS.tts
   const definitions = new Map<string, Slot>(Object.entries(SLOTS))
-  function register(id: string, spec: Slot) {
-    if (definitions.has(id)) throw Error('本地接口已注册：' + id)
-    definitions.set(id, spec)
-    return () => { if (definitions.get(id) === spec) definitions.delete(id) }
-  }
-  type TtsProvider = { name: string; run(args: { text: string; outDir: string }): Promise<string> }
-  let ttsProvider: TtsProvider | undefined
-  function registerTts(provider: TtsProvider) {
-    if (ttsProvider) throw Error('已有自定义语音提供方：' + ttsProvider.name)
-    ttsProvider = provider
-    return () => { if (ttsProvider === provider) ttsProvider = undefined }
-  }
   const dir = () => dataDir('local')
   const outDir = () => dataDir('local', 'out')
-  const pathOf = (slot) => join(dir(), definitions.get(slot).file)
-  const last: Record<string, any> = {} // slot → { ok, at, message }
+  const pathOf = (slot: string) => {
+    const spec = definitions.get(slot)
+    if (!spec) throw Error('未知自定义脚本')
+    return join(dir(), spec.file)
+  }
+  const last: Record<string, any> = {}
+  const listeners = new Set<() => void>()
+  const changed = () => { for (const listener of listeners) listener() }
+  const stat = (slot: string) => lstatSync(pathOf(slot), { throwIfNoEntry: false, bigint: true })
+  const active = (slot: string) => definitions.has(slot) && stat(slot)?.isFile() === true
+  const hash = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
+  const digest = (slot: string) => active(slot) ? hash(readFileSync(pathOf(slot))) : ''
 
-  /** 这一项现在由本地脚本接管吗。 */
-  function active(slot) {
-    return definitions.has(slot) && Boolean(getConfig().local?.[slot])
+  function watch(listener: () => void) {
+    listeners.add(listener)
+    const paths = [...definitions.keys()].map(pathOf)
+    for (const file of paths) watchFile(file, { persistent: false, interval: 500 }, listener)
+    return () => {
+      listeners.delete(listener)
+      for (const file of paths) unwatchFile(file, listener)
+    }
   }
 
-  const load = (slot) => {
+  function install(slot: string, source: string, previousDigest = '') {
     const file = pathOf(slot)
-    return import(pathToFileURL(file).href + '?v=' + statSync(file).mtimeMs)
+    const spec = definitions.get(slot)!
+    mkdirSync(dir(), { recursive: true })
+    const existing = stat(slot)
+    const next = hash(source)
+    if (existing) {
+      if (!existing.isFile()) throw Error('该路径不是常规脚本文件')
+      const before = digest(slot)
+      if (before === next) return next
+      if (before !== previousDigest && before !== hash(readFileSync(resolve(TEMPLATES, spec.source))))
+        throw Error('已有其他自定义脚本。如需替换，请先在自定义服务删除原脚本。')
+      const tmp = file + '.' + randomUUID() + '.tmp'
+      try {
+        writeFileSync(tmp, source, { flag: 'wx' })
+        if (digest(slot) !== before) throw Error('脚本刚被修改，请刷新后重试')
+        renameSync(tmp, file)
+      } finally { rmSync(tmp, { force: true }) }
+    } else {
+      writeFileSync(file, source, { flag: 'wx' })
+    }
+    delete last[slot]
+    changed()
+    return next
+  }
+
+  function remove(slot: string, expected: string) {
+    if (!expected || digest(slot) !== expected) return { ok: false, message: '脚本已变化或被删除，请刷新后重试' }
+    unlinkSync(pathOf(slot))
+    delete last[slot]
+    changed()
+    return { ok: true, message: '已删除此自定义脚本' }
+  }
+
+  const load = (slot: string) => {
+    const file = stat(slot)
+    if (!file?.isFile()) throw Error('请先生成并配置本地脚本 ' + definitions.get(slot)!.file)
+    return import(pathToFileURL(pathOf(slot)).href + '?v=' + [file.ino, file.mtimeNs, file.ctimeNs, file.size].join('-'))
   }
 
   /** 只读取脚本的能力声明，不执行生成函数。 */
@@ -83,10 +122,7 @@ export function createLocal({ getConfig, log }) {
     const timeoutMs = slot === 'video' ? (Number(getConfig().local?.videoTimeoutMin) || 20) * 60_000 : spec.timeoutMs
     try {
       // 带上修改时间：脚本改了就重新加载
-      const provider = slot === 'tts' ? ttsProvider : undefined
-      if (provider && !active(slot)) throw Error('请在自定义服务中开启语音合成')
-      if (!provider && !existsSync(pathOf(slot))) throw Error('请先生成并配置本地脚本 ' + spec.file)
-      const mod = provider ? { default: provider.run } : await load(slot)
+      const mod = await load(slot)
       if (slot === 'image' && args?.image && mod.supportsImage !== true && mod.supportsImages !== true) throw new Error('这个生图服务不支持参考图')
       if (slot === 'image' && args?.images?.length && mod.supportsImages !== true) throw Object.assign(new Error('这个生图服务仅支持单张参考图'), { code: 'SINGLE_REFERENCE_ONLY' })
       if (slot === 'image' && mod.supportsImages === true && args?.image && !args.images) args = { ...args, images: [args.image] }
@@ -116,7 +152,8 @@ export function createLocal({ getConfig, log }) {
     if (!existsSync(join(dir(), README))) copyFileSync(join(TEMPLATES, README), join(dir(), README))
     const dest = pathOf(slot)
     if (existsSync(dest)) return { ok: true, created: false, path: dest, message: '文件已经有了，没覆盖' }
-    copyFileSync(resolve(TEMPLATES, definitions.get(slot).source), dest)
+    copyFileSync(resolve(TEMPLATES, definitions.get(slot).source), dest, constants.COPYFILE_EXCL)
+    changed()
     return { ok: true, created: true, path: dest, message: '模板放好了，照里面的注释改，或者让 DSH 帮你改' }
   }
 
@@ -131,11 +168,11 @@ export function createLocal({ getConfig, log }) {
 
   function status() {
     return [...definitions].map(([slot, s]) => ({
-      slot, provider: slot === 'tts' ? ttsProvider?.name : undefined, title: s.title, file: s.file, path: pathOf(slot),
-      exists: existsSync(pathOf(slot)), enabled: Boolean(getConfig().local?.[slot]), active: active(slot),
+      slot, digest: digest(slot), title: s.title, file: s.file, path: pathOf(slot),
+      exists: active(slot), enabled: active(slot), active: active(slot),
       last: last[slot] || null, prompt: promptFor(slot),
     }))
   }
 
-  return { register, registerTts, has: id => definitions.has(id), active, call, supportsImage, referenceLimit, template, status, dir, pathOf }
+  return { watch, install, remove, digest, has: id => definitions.has(id), active, call, supportsImage, referenceLimit, template, status, dir, pathOf }
 }

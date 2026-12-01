@@ -11,11 +11,12 @@ import type { BotStatus, Capability, SendOptions } from '../../../../../src/type
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { renderQQText } from './common/render.ts'
+import { normalize, select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
 
 /** QQ 官方机器人 `POST /v2/groups/{group_openid}/messages` 的入参。 */
 export interface QQOfficialMessageParams {
   /** 文本内容；markdown 时放 markdown 源。 */
-  content: string
+  content?: string
   /** 0 文本 / 2 markdown / 3 ark / 7 富媒体。 */
   msg_type: 0 | 2 | 3 | 7
   /** 被动回复必填：收到的那条消息 id。 */
@@ -29,6 +30,7 @@ export interface QQOfficialMessageParams {
 
 export interface QQOfficialBotInit {
   api: QQOpenApi
+  voiceData?: (source: string) => Promise<string>
   selfId?: string
   id?: string
   log?: { warn: (...args: any[]) => void }
@@ -40,10 +42,12 @@ const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote']
 export class QQOfficialBot extends Bot {
   readonly platform = 'qq'
   private readonly api: QQOpenApi
+  private readonly voiceData?: QQOfficialBotInit['voiceData']
   private readonly key: string
   private readonly log?: { warn: (...args: any[]) => void }
   private readonly incoming = new AsyncLocalStorage<Pick<InboundMessage, 'type' | 'channelId' | 'messageId'>>()
   private readonly sequences = new Map<string, number>()
+  private profile: { name?: string; avatar?: string } = {}
   private self = ''
   private state: BotStatus = 'registered'
   private reason = ''
@@ -51,6 +55,7 @@ export class QQOfficialBot extends Bot {
   constructor(init: QQOfficialBotInit) {
     super()
     this.api = init.api
+    this.voiceData = init.voiceData
     this.self = init.selfId ?? ''
     this.key = init.id ?? 'qq-official-bot'
     this.log = init.log
@@ -72,8 +77,20 @@ export class QQOfficialBot extends Bot {
     return this.reason
   }
 
-  setSelfId(selfId: string): void {
+  setSelfId(selfId: string, user?: { username?: string; avatar?: string }): void {
     this.self = String(selfId)
+    this.profile = { name: user?.username?.trim(), avatar: user?.avatar }
+  }
+
+  override async getSelf() {
+    const id = this.self
+    if (id && !this.profile.name && this.state === 'online') {
+      try {
+        const me = await this.api.request<{ id: string; username?: string; avatar?: string }>('GET', '/users/@me')
+        if (this.self === id && me.id === id) this.profile = { name: me.username?.trim(), avatar: me.avatar || this.profile.avatar }
+      } catch { /* 部分机器人没有资料读取权限，控制台将显示 AppID。 */ }
+    }
+    return { id: this.self, ...this.profile }
   }
 
   markOnline(): void {
@@ -92,6 +109,7 @@ export class QQOfficialBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
+    if (capability === 'voice') return Boolean(this.voiceData)
     return CAPABILITIES.includes(capability)
   }
 
@@ -102,22 +120,53 @@ export class QQOfficialBot extends Bot {
   /** 群聊：`group_openid` 来自入站事件的 `group_openid`。 */
   async sendMessage(groupOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendMessage')
-    const body = this.buildBody('group', groupOpenId, content, options)
-    return this.api.request('POST', `/v2/groups/${encodeURIComponent(groupOpenId)}/messages`, body)
+    return this.deliver('group', groupOpenId, content, options)
   }
 
   /** 单聊：`user_openid` 来自入站事件的 `author.user_openid`。 */
   async sendPrivateMessage(userOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendPrivateMessage')
-    const body = this.buildBody('private', userOpenId, content, options)
-    return this.api.request('POST', `/v2/users/${encodeURIComponent(userOpenId)}/messages`, body)
+    return this.deliver('private', userOpenId, content, options)
   }
 
-  private buildBody(type: 'group' | 'private', id: string, content: unknown, options?: SendOptions): QQOfficialMessageParams {
-    const body: QQOfficialMessageParams = {
-      content: renderQQText(content, { supports: (capability) => this.supports(capability) }),
-      msg_type: 0,
+  private async deliver(type: 'group' | 'private', id: string, content: unknown, options?: SendOptions) {
+    const path = '/v2/' + (type === 'group' ? 'groups' : 'users') + '/' + encodeURIComponent(id)
+    const send = (body: QQOfficialMessageParams) => {
+      this.assertOnline('sendMessage')
+      return this.api.request('POST', path + '/messages', { ...body, ...this.replyFields(type, id, options) })
     }
+    const render = (part: unknown) => renderQQText(part, { supports: cap => this.supports(cap) })
+    if (!this.voiceData || !select(content as ElementSource, 'voice').length)
+      return send({ msg_type: 0, content: render(content) })
+    const receipts: unknown[] = []
+    let text = ''
+    const flush = async () => {
+      if (text.trim()) receipts.push(await send({ msg_type: 0, content: text }))
+      text = ''
+    }
+    const walk = async (elements: Element[]) => {
+      for (const el of elements) {
+        if (el.type === 'voice') {
+          const source = String(el.attrs.url || el.attrs.file || el.attrs.src || '')
+          if (!source) throw Error('QQ 语音元素缺少音频文件')
+          const data = await this.voiceData(source)
+          await flush()
+          const upload = await this.api.request<{file_info?: string}>('POST', path + '/files', {
+            file_type: 3, file_data: data, srv_send_msg: false,
+          })
+          if (!upload.file_info) throw Error('QQ 语音上传未返回 file_info')
+          receipts.push(await send({ msg_type: 7, media: { file_info: upload.file_info } }))
+        } else if (el.children && select(el.children, 'voice').length) await walk(el.children)
+        else text += render(el)
+      }
+    }
+    await walk(normalize(content as ElementSource))
+    await flush()
+    return receipts.length === 1 ? receipts[0] : receipts
+  }
+
+  private replyFields(type: 'group' | 'private', id: string, options?: SendOptions) {
+    const body: Pick<QQOfficialMessageParams, 'msg_id' | 'msg_seq'> = {}
     const incoming = this.incoming.getStore()
     const replyTo = options?.replyTo || (incoming?.type === type && incoming.channelId === id ? incoming.messageId : undefined)
     if (replyTo) {

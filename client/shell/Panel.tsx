@@ -1048,11 +1048,11 @@ function AurabotPage() {
     if (navGroupById(m.navGroup) || NAV_GROUPS.some((group) => group.tabs.includes('ext:' + m.id))) return ''
     return m.tab
   }
-  const accounts = new Map<string, { nickname?: string; selfId?: string }>(
+  const accounts = new Map<string, { nickname?: string; selfId?: string; appId?: string }>(
     (st.connections || []).map((row) => [row.instanceId, row]),
   )
   const baseAccountName = (id) =>
-    adapterAccountName(accounts.get(id), draft.ext?.[id]?.selfId, '未登录机器人')
+    adapterAccountName(accounts.get(id), draft.ext?.[id]?.appId || draft.ext?.[id]?.selfId, '未登录机器人')
   const pluginGroup = (m) => {
     const kind = m.navigationKind || m.kind
     if (kind === 'adapter') return 'adapters'
@@ -1071,7 +1071,7 @@ function AurabotPage() {
       label: m.kind === 'adapter' ? adapterLabel(m) + ' · ' + baseAccountName(m.id) : m.name,
       sidebarLabel:
         m.kind === 'adapter'
-          ? adapterSidebarLabel(m.id, accounts.get(m.id), draft.ext?.[m.id]?.selfId, baseAccountName(m.id))
+          ? adapterSidebarLabel(m.id, accounts.get(m.id), draft.ext?.[m.id]?.appId || draft.ext?.[m.id]?.selfId, baseAccountName(m.id))
           : undefined,
       ext: m.id,
       navGroup: pluginGroup(m),
@@ -1089,7 +1089,7 @@ function AurabotPage() {
       )
         ? ''
         : item.id
-      return adapterAccountName(account, item.config?.selfId, customId || '机器人 ' + (index + 1))
+      return adapterAccountName(account, item.config?.appId || item.config?.selfId, customId || '机器人 ' + (index + 1))
     })
     const baseName = isAdapter && accounts.has(m.id) ? baseAccountName(m.id) : undefined
     const prefix = isAdapter ? adapterLabel(m) : m.name
@@ -1106,7 +1106,7 @@ function AurabotPage() {
         label: prefix + ' · ' + name + suffix,
         navGroup: pluginGroup(m),
         sidebarLabel: isAdapter
-          ? adapterSidebarLabel(m.id, accounts.get(m.id + '@' + item.id), item.config?.selfId, name)
+          ? adapterSidebarLabel(m.id, accounts.get(m.id + '@' + item.id), item.config?.appId || item.config?.selfId, name)
           : undefined,
       }
     })
@@ -1419,7 +1419,7 @@ function AurabotPage() {
               }
             >
               {pageConnection.status === 'online'
-                ? '连接成功 · ' + (pageConnection.selfId || pageConnection.id)
+                ? '连接成功 · ' + (pageConnection.nickname || pageConnection.appId || pageConnection.selfId || pageConnection.id)
                 : (pageConnection.status === 'disabled' || pageConnection.reason === '已停用'
                     ? '正在启用适配器，等待连接…'
                     : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'}

@@ -9,6 +9,7 @@ interface ConnectionOptions {
   expectedAccount(): string | undefined
   enabled(): boolean
   speak?: VoiceResolver
+  recordFile?: VoiceResolver
   log: { info(message: string): void; warn(message: string, detail?: unknown): void; debug(message: string): void }
   onState(state: string, detail?: string): void
   onOnline(bot: OneBotBot): void
@@ -54,6 +55,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
     expandForwards: options.expandForwards,
     isConnected: () => client.isConnected(),
     speak: options.speak,
+    recordFile: options.recordFile,
     log: options.log,
     call: (action, params, opts) => options.enabled()
       ? client.call(action, params, opts)

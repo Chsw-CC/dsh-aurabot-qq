@@ -3,27 +3,34 @@ import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { githubDownload, type DownloadTransport } from '../../../src/core/net/github-download.ts'
 import { validGithubFile } from './github-file.ts'
-import { ProxyAgent } from 'undici'
+import type { Dispatcher } from 'undici'
+import { proxyDispatcher } from './proxy.ts'
+import { discoverRule, effectiveRule, type ProxyRule } from './rules.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
-export const name = 'http'
-export const description = '为插件发送 HTTP 请求。支持按插件配置 HTTP 代理，并为 GitHub 文件下载选择最快的有效线路。'
+export const name = 'HTTP 请求'
+export const description = '为插件发送 HTTP 请求。支持按实例配置 HTTP 或 SOCKS 代理，并为 GitHub 文件下载选择最快的有效线路。'
 export const kind = 'service'
 export const Config = Schema.object({
   githubProxy: Schema.boolean().default(true).title('是否在请求 GitHub 指令时使用代理')
     .description('下载 GitHub 公开文件时，同时请求官方地址和全局设置中选中的镜像，采用最先通过校验的结果。'),
   rules: Schema.array(Schema.object({
     plugin: Schema.string().required().description('插件或实例 ID'),
-    proxy: Schema.string().default('http://127.0.0.1:7890').required().description('HTTP 代理地址'),
-  })).role('table').default([]).title('插件代理规则').description('未添加或未匹配规则的插件默认直连。'),
+    proxy: Schema.string().default(''),
+    enabled: Schema.boolean().default(true),
+    moduleId: Schema.string(),
+    name: Schema.string(),
+    instanceOnly: Schema.boolean(),
+    inherit: Schema.boolean(),
+  })).default([]).hidden().title('插件代理规则'),
 })
 
 export function apply(ctx: PluginContext) {
-  const agents = new Map<string, ProxyAgent>()
+  const agents = new Map<string, Dispatcher>()
   const lifetime = new AbortController()
   const closeUnused = () => {
-    const kept = new Set((ctx.config.rules || []).map(row => row.proxy))
+    const kept = new Set((ctx.config.rules || []).filter(row => row.enabled !== false).map(row => row.proxy))
     for (const [url, agent] of agents) if (!kept.has(url)) {
       agents.delete(url)
       void agent.close()
@@ -36,31 +43,34 @@ export function apply(ctx: PluginContext) {
     agents.clear()
   })
   const service = {
-    transport(caller: string, instance: string): DownloadTransport {
-      const rules = ctx.config.rules || []
-      const rule = rules.find(row => row.plugin === instance) || rules.find(row => row.plugin === caller)
+    transport(caller: string, instance: string, displayName = caller): DownloadTransport {
       return {
         mirrors: ctx.config.githubProxy === false ? { proxyEnabled: false } : ctx.root?.config.github || {},
         fetcher(url, init) {
           const signal = init.signal ? AbortSignal.any([lifetime.signal, init.signal]) : lifetime.signal
-          if (!rule) return fetch(url, { ...init, signal })
+          signal.throwIfAborted()
+          const rules: ProxyRule[] = ctx.config.rules || []
+          const observed = discoverRule(rules, caller, instance, displayName)
+          if (observed !== rules) ctx.updateConfig?.({ rules: observed })
+          const rule = effectiveRule(observed, caller, instance)
+          if (!rule || rule.enabled === false) return fetch(url, { ...init, signal })
           let dispatcher = agents.get(rule.proxy)
           if (!dispatcher) {
-            dispatcher = new ProxyAgent(rule.proxy)
+            dispatcher = proxyDispatcher(rule.proxy)
             agents.set(rule.proxy, dispatcher)
           }
           return fetch(url, { ...init, dispatcher, signal } as RequestInit)
         },
       }
     },
-    fetch(caller: string, instance: string, url: string | URL, init: RequestInit = {}) {
-      return githubDownload(service.transport(caller, instance), String(url), init,
+    fetch(caller: string, instance: string, url: string | URL, init: RequestInit = {}, displayName = caller) {
+      return githubDownload(service.transport(caller, instance, displayName), String(url), init,
         async (response, _mirrored, racing) => racing ? validGithubFile(response, new URL(url)) : response)
     },
-    client(caller: string, instance: string, active, routeHelpers) {
+    client(caller: string, instance: string, active, routeHelpers, displayName = caller) {
       const request = (url: string | URL, init?: RequestInit) => {
         active?.()
-        return service.fetch(caller, instance, url, init)
+        return service.fetch(caller, instance, url, init, displayName)
       }
       // 旧版插件使用 http.body 等读取面板请求。
       return { ...routeHelpers, fetch: request,

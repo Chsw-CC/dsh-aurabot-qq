@@ -1,0 +1,59 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
+import { decode } from 'silk-wasm'
+import { buildWav } from '../../src/core/message/media/wav.ts'
+import { apply } from '../../packages/modules/silk/index.ts'
+import { qqVoiceData } from '../../packages/adapters/qq/voice.ts'
+import { QQOfficialBot } from '../../packages/adapters/qq/qq-official/src/bot.ts'
+import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
+
+test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录音段', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'aurabot-silk-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const ctx = { root: { config: {} }, signal: new AbortController().signal, tempDir: name => join(dir, name),
+    provide(name, service) { this[name] = service } }
+  const plugin = apply(ctx)
+  await plugin.testService()
+  const input = join(dir, 'tone.wav')
+  const wav = buildWav(Array.from({ length: 24000 }, (_, i) => Math.round(8000 * Math.sin(i * 0.1))), 24000)
+  await writeFile(input, wav)
+  const output = await ctx.silk(input)
+  assert.ok(isAbsolute(output))
+  assert.equal(await ctx.silk(input), output)
+  assert.equal(await ctx.silk(output), output)
+  await assert.rejects(ctx.silk('relative.wav'), /绝对路径/)
+  const silk = await readFile(output)
+  assert.equal(silk[0], 2)
+  assert.equal(silk.toString('ascii', 1, 10), '#!SILK_V3')
+  const pcm = await decode(silk, 24000)
+  assert.ok(Math.abs(pcm.duration - 1000) <= 40, '解码时长应接近输入的一秒音频')
+  assert.ok(pcm.data.some(byte => byte !== 0))
+  const voiceData = source => qqVoiceData(ctx, source)
+  const expected = silk.toString('base64')
+  assert.equal(await voiceData('base64://' + wav.toString('base64')), expected)
+  const sent = []
+  const api = { async request(method, path, body) {
+    sent.push({ method, path, body })
+    return path.endsWith('/files') ? { file_info: 'voice-info' } : { id: 'sent' }
+  } }
+  const bot = new QQOfficialBot({ api, voiceData })
+  bot.markOnline()
+  for (const [send, dest] of [['sendPrivateMessage', 'users'], ['sendMessage', 'groups']]) {
+    sent.length = 0
+    await bot[send]('target', [{ type: 'voice', attrs: { file: input } }], { replyTo: dest })
+    assert.deepEqual(sent, [
+      { method: 'POST', path: '/v2/' + dest + '/target/files', body: { file_type: 3, file_data: expected, srv_send_msg: false } },
+      { method: 'POST', path: '/v2/' + dest + '/target/messages', body: { msg_type: 7, media: { file_info: 'voice-info' }, msg_id: dest, msg_seq: 1 } },
+    ])
+  }
+  const onebot = new OneBotBot({ selfId: '1', isConnected: () => true, call: async (_, body) => sent.push(body),
+    recordFile: async file => 'base64://' + await voiceData(file) })
+  onebot.markOnline()
+  for (const message of [[{ type: 'record', data: { file: input } }], [{ type: 'voice', attrs: { url: input } }]]) {
+    await onebot.sendPrivateMessage('2', message)
+    assert.equal(sent.at(-1).message[0].data.file, 'base64://' + expected)
+  }
+})

@@ -9,6 +9,7 @@ import * as outboundFilter from './modules/outbound-filter/index.ts'
 import * as llm from './modules/llm/index.ts'
 import * as httpService from './modules/http/index.ts'
 import * as ffmpeg from './modules/ffmpeg/index.ts'
+import * as silk from './modules/silk/index.ts'
 import * as browser from './modules/browser/index.ts'
 import * as sqlite from './modules/database-sqlite/index.ts'
 import * as database from './modules/database/index.ts'
@@ -39,6 +40,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['http', httpService],
   ['browser', browser],
   ['ffmpeg', ffmpeg],
+  ['silk', silk],
   ['outbound-filter', outboundFilter],
   ['llm', llm],
   ['persona', persona],

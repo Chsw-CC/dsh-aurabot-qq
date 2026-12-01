@@ -1,3 +1,16 @@
 .ab-guide-intro {
   min-width: 0;
 }
+
+.ab-qq-scan {
+  display: grid;
+  justify-items: center;
+  gap: .5rem;
+  padding: 1rem;
+  text-align: center;
+}
+
+.ab-qq-scan img {
+  max-width: 100%;
+  height: auto;
+}
