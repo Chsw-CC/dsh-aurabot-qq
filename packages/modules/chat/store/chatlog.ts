@@ -2,7 +2,6 @@ import { isPrivateRoom } from '../../../../src/core/bot/room.ts'
 // 聊天流水：写一行、按天读、删一天、重启后回捞主动发言。
 // 只依赖传进来的取配置 / 取目录 / 清理规则，不碰 hub 的其他状态。
 
-import { mkdirSync } from 'node:fs'
 import type { MessageLog } from '../../../../src/core/store/messages.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { parseMemoryCommand } from '../../../../src/chat/memory-text.ts'
@@ -39,7 +38,9 @@ export interface ChatLogDeps {
   /** chatId → 已从流水回捞过的最大时间戳 */
   proactiveLogAt: Map<string, number>
   isBeforeMemoryReset: (chatId: string, uid?: string, at?: number) => boolean
-  openLog: (dir: string) => MessageLog
+  forgottenAt?: (row: Record<string,any>) => number
+  openLog: (persona?: string) => Promise<MessageLog>
+  snapshot: (pid?:string) => MessageLog | undefined
   chatDir: (pid?: string) => string
   chatMemoryCutoff: (chatId: string, uid?: string) => number
   cleaningFor: (chatId: string) => any
@@ -49,7 +50,7 @@ export function createChatLog(deps: ChatLogDeps) {
   const { getConfig, log, hooks, saidElsewhere, proactiveLogAt, isBeforeMemoryReset, openLog, chatDir, chatMemoryCutoff, cleaningFor } = deps
   let revision = 0
 
-  function logChat(chatId: string, who: string, text: string, uid = '', { via, at, interaction, originId, proactive, images, mid }: LogChatOptions = {}) {
+  async function logChat(chatId: string, who: string, text: string, uid = '', { via, at, interaction, originId, proactive, images, mid }: LogChatOptions = {}) {
     // 模块「模拟测试」的 simulation 上下文：只回放给面板看，不能写真实聊天流水。
     if (simulationStore.getStore() || isBeforeMemoryReset(String(chatId), uid, at ?? Date.now())) return false
     // 调试模式：不写聊天流水，只进插件日志。流水是长期记忆的原料，写了就等于把调试对话记进记忆。
@@ -66,12 +67,10 @@ export function createChatLog(deps: ChatLogDeps) {
       const timestamp = Number(at) > 0 && Number.isFinite(Number(at)) && Number.isFinite(new Date(Number(at)).getTime()) ? Number(at) : Date.now()
       const d = new Date(timestamp)
       const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-      const dir = chatDir()
-      mkdirSync(dir, { recursive: true })
       const forgotten = isPrivateRoom(chatId) && getConfig().memory?.enabled && getConfig().memory?.instantCommands !== false && parseMemoryCommand(text)?.action === 'forget'
       const pics = chatImageRefs(images)
       const row = { t: timestamp, chatId, who, ...deps.logIdentity?.(), ...(uid ? { uid: String(uid) } : {}), text: redact(String(text).slice(0, 500)), ...(mid ? { mid: String(mid) } : {}), ...(pics.length ? { images: pics } : {}), ...(via ? { via } : {}), ...(proactive ? { proactive } : {}), ...(interaction?.length ? { interaction: [...new Set(interaction.map(String))] } : {}), ...(forgotten ? { forgottenAt: Date.now() } : {}) }
-      openLog(dir).append(day, row)
+      await (await openLog()).append(day, row)
       revision++
       try { hooks?.journal?.({ ...row, ...(originId ? { originId } : {}) }) } catch (error) { log.warn('流水通知失败：', error.message) }
       return true
@@ -111,25 +110,27 @@ export function createChatLog(deps: ChatLogDeps) {
     saidElsewhere.set(chatId, [...(saidElsewhere.get(chatId) || []), { at: Date.now(), text: said.slice(0, 300) }].slice(-5))
   }
 
-  function chatLogDays(pid?: string) {
-    try { return openLog(chatDir(pid)).days() } catch (error) { return [] }
+  function chatLogDays(pid?:string) {
+    return deps.snapshot(pid)?.snapshotDays() ?? []
   }
 
-  function deleteChatLog(day: string, pid?: string) {
-    try { openLog(chatDir(pid)).remove(day); revision++ } catch (error) {}
+  async function deleteChatLog(day:string, pid?:string) {
+    await (await openLog(pid)).remove(day)
+    revision++
   }
 
-  function chatLogOf(day: string, pid?: string) {
-    try {
-      return openLog(chatDir(pid)).read(day).map((row) => {
-        const rowCutoff = chatMemoryCutoff(String(row.chatId || ''), row.uid)
-        if (rowCutoff && (Number(row.t) || 0) <= rowCutoff) return { ...row, text: '', forgottenAt: row.forgottenAt || rowCutoff }
-        return row
-      })
-    } catch (error) {
-      log.warn('读取聊天流水失败：', error.message)
-      return []
-    }
+  function visibleRows(rows:Record<string,any>[]) {
+    return rows.map(row => {
+      const cutoff = chatMemoryCutoff(String(row.chatId || ''), row.uid)
+      const hiddenAt = row.forgottenAt || ((Number(row.t) || 0) <= cutoff && cutoff) || deps.forgottenAt?.(row)
+      return hiddenAt ? { ...row, text:'', forgottenAt:hiddenAt } : row
+    })
+  }
+  function chatLogOf(day:string, pid?:string) {
+    return visibleRows(deps.snapshot(pid)?.snapshot(day) ?? [])
+  }
+  async function readChatLog(day:string, pid?:string) {
+    return visibleRows(await (await openLog(pid)).read(day))
   }
 
   // 重启后把「主动发出过」（带 proactive 标记）的 bot 行捞回来，同一个聊天只补一次。
@@ -142,7 +143,7 @@ export function createChatLog(deps: ChatLogDeps) {
       const d = new Date(Date.now() - n * 86400_000)
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     })
-    const rows = [...new Set(days)].flatMap((day) => chatLogOf(day))
+    const rows = [...new Set(days)].flatMap(day => chatLogOf(day))
       .filter((r) => r && r.chatId === chatId && r.who === 'bot' && r.proactive && !r.forgottenAt && Number(r.t) > since)
       .sort((a, b) => Number(a.t) - Number(b.t))
       .slice(-5)
@@ -152,7 +153,7 @@ export function createChatLog(deps: ChatLogDeps) {
   }
 
   return {
-    logChat, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog,
+    logChat, readChatLog, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog,
     bumpRevision: () => { revision++ },
     revision: () => revision,
   }

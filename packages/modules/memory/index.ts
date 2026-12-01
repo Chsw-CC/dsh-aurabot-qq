@@ -91,14 +91,14 @@ export function apply(ctx, config) {
   /** 当前人格之外、各有一个目录的人格。 */
   const others = () => personaDataRoots(ctx.root.config).filter(({ dir }) => dir !== personaDataDir(ctx.root.config, personaNow(ctx.root.config)))
 
-  function handleCommand(chat, text, explicit = false) {
-    const result = current().handleCommand(chat, text, explicit)
-    if (parseMemoryCommand(text)?.action === 'forget') for (const { id } of others()) storeOf(id).handleCommand(chat, text, explicit)
+  async function handleCommand(chat, text, explicit = false) {
+    const result = await current().handleCommand(chat, text, explicit)
+    if (parseMemoryCommand(text)?.action === 'forget') for (const { id } of others()) await storeOf(id).handleCommand(chat, text, explicit)
     return result
   }
-  function setNoMemory(qq, enabled, options) {
-    const result = current().setNoMemory(qq, enabled, options)
-    if (result?.ok !== false) for (const { id } of others()) storeOf(id).setNoMemory(qq, enabled, options)
+  async function setNoMemory(qq, enabled, options) {
+    const result = await current().setNoMemory(qq, enabled, options)
+    if (result?.ok !== false) for (const { id } of others()) await storeOf(id).setNoMemory(qq, enabled, options)
     noMemory = null
     return result
   }
@@ -136,15 +136,15 @@ export function apply(ctx, config) {
       }
       const text = (remember ? '记住：' : '忘掉：') + args
       if (!parseMemoryCommand(text)) return session.send('请描述一件具体的事，并省略密码等敏感信息。')
-      const result = writeRequest(session, text, true)
+      const result = await writeRequest(session, text, true)
       if (!result?.ok) return session.send(result?.message || '这条记忆请求没有生效。')
       return session.send(remember ? '记住了' : '已处理这条忘记请求')
     })
   }
-  privateChat.middleware((session, next) => {
+  privateChat.middleware(async (session, next) => {
     const cfg = ctx.root.config
     if (!handledRequests.has(session) && ctx.config.middlewareEnabled !== false && cfg.enabled && cfg.memory.enabled && cfg.memory.instantCommands !== false && parseMemoryCommand(session.content)) {
-      try { writeRequest(session, session.content) }
+      try { await writeRequest(session, session.content) }
       catch (error) { ctx.logger.warn('处理记忆请求失败：', error.message) }
     }
     return next()

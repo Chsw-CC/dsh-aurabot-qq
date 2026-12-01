@@ -177,7 +177,7 @@ export function createTurnSubmission({
         ...content,
       ]
     }
-    const earlier = saidElsewhere.get(chat.chatId) || proactiveFromChatLog(chat.chatId)
+    const earlier = saidElsewhere.get(chat.chatId) || await proactiveFromChatLog(chat.chatId)
     if (earlier?.length) {
       saidElsewhere.delete(chat.chatId)
 

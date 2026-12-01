@@ -93,9 +93,9 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   }
 
   const digest = (value) => createHash('sha256').update(JSON.stringify(value) ?? 'null').digest('hex')
-  function deleteLogAndProgress(day) {
+  async function deleteLogAndProgress(day) {
     if (shared.closed()) return false
-    hub.deleteChatLog(day)
+    await hub.deleteChatLog(day)
     if ((hub.chatLogDays() || []).includes(day)) return false
     const state = load()
     if (state.processed) delete state.processed[day]
@@ -239,7 +239,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         const expire = keepDays >= 0 && day < dayKey(new Date(Date.now() - keepDays * 86400_000))
         if (day < today && done === all.length && digest(hub.chatLogOf(day)) === digest(all) && (keepDays === 0 || expire)) {
           const ready = getConfig().memory.gistEnabled === false || await compressChatlog(day, all)
-          if (!ready || digest(hub.chatLogOf(day)) !== digest(all) || !deleteLogAndProgress(day)) {
+          if (!ready || digest(hub.chatLogOf(day)) !== digest(all) || !await deleteLogAndProgress(day)) {
             compressionPending = true
             if (batchBlocked) budgetExhausted = true
           }
@@ -489,7 +489,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         const rows = structuredClone(hub.chatLogOf(day))
         if (!await compressChatlog(day, rows)) break
         if (digest(hub.chatLogOf(day)) !== digest(rows)) continue
-        if (!deleteLogAndProgress(day)) break
+        if (!await deleteLogAndProgress(day)) break
       }
       await compressOld()
     } finally {
@@ -525,7 +525,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
         const days = keepDays > 0 ? keepDays : 14
         if (cfg.gistEnabled === false) {
           const cutoff = dayKey(new Date(Date.now() - days * 86400_000))
-          for (const day of hub.chatLogDays() || []) if (day < cutoff) deleteLogAndProgress(day)
+          for (const day of hub.chatLogDays() || []) if (day < cutoff) await deleteLogAndProgress(day)
         } else if (cfg.enabled) await cleanupWithoutExtraction(days)
       } else if (cfg.enabled && cfg.gistEnabled !== false) await cleanupWithoutExtraction(-1)
       return

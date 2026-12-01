@@ -116,7 +116,7 @@ export function createIncomingMessages({
     }
     if (!allowed.allowed) {
       if (shouldObserveGroup(cfg, msg) && msg.text.trim()) {
-        logChat(msg.chatId, msg.nickname, msg.text, msg.userId, {
+        await logChat(msg.chatId, msg.nickname, msg.text, msg.userId, {
           at: now,
           images: msg.images,
           mid: msg.messageId,
@@ -178,7 +178,7 @@ export function createIncomingMessages({
       pace = undefined
     } else if (muted) {
       log.debug(`${msg.chatId}：主人让她闭嘴中，不回`)
-      logIncoming()
+      await logIncoming()
       return
     }
     const dislikeChance = Math.max(0, Math.min(1, Number(cfg.memory?.dislikeSilence ?? 0.85) || 0))
@@ -188,7 +188,7 @@ export function createIncomingMessages({
       dislikes?.(msg.userId) &&
       random() < dislikeChance
     ) {
-      logIncoming()
+      await logIncoming()
       onActivity?.({
         kind: 'silent',
         chatId: msg.chatId,
@@ -225,7 +225,7 @@ export function createIncomingMessages({
       try {
         if (await hooks.message({ ...msg, session, raw: session.raw })) {
           if (isDisposed() || wasCleared()) return
-          logIncoming()
+          await logIncoming()
           return
         }
       } catch (error) {
@@ -235,14 +235,14 @@ export function createIncomingMessages({
     if (isDisposed() || wasCleared()) return
 
     if (msg.kind === 'group' && groupResponseMode(getConfig(), msg.groupId, msg) !== 'chat') {
-      logIncoming() // 响应模式不改变白名单群原有的文字记忆记录。
+      await logIncoming() // 响应模式不改变白名单群原有的文字记忆记录。
       return
     }
 
     const triggers = cfg.chat?.triggers || {}
     const poke = session.trigger === 'poke' || (session.elements?.length && session.elements.every(el => el.type === 'poke'))
     if (poke ? triggers.poke !== true : msg.kind === 'private' && triggers.private === false) {
-      logIncoming()
+      await logIncoming()
       return
     }
     let mode = 'must'
@@ -256,7 +256,7 @@ export function createIncomingMessages({
       const enabledCall = (msg.mentioned && triggers.mention !== false)
         || (quotedBot && triggers.quote !== false) || (wake && triggers.name !== false)
       if (!poke && called && !enabledCall) {
-        logIncoming()
+        await logIncoming()
         return
       }
       const pol = { ...pol0, wakeWords: triggers.name === false ? [] : pol0.wakeWords, interjectChance: Math.min(1, pol0.interjectChance * mood().chatty) }
@@ -310,7 +310,7 @@ export function createIncomingMessages({
       void maybeReact(msg)
       if (!decision.reply) {
         log.debug(`群 ${msg.groupId}：不回（${decision.reason}）`)
-        logIncoming()
+        await logIncoming()
 
         if (pending.has(msg.chatId)) await addGroupImages(msg, groupEntry)
         return
@@ -378,7 +378,7 @@ export function createIncomingMessages({
       for (const c of qImgs) content.push(c)
     }
     if (isDisposed() || wasCleared()) return
-    logIncoming(text)
+    await logIncoming(text)
     activity.lastChatAt = now
     if (msg.kind === 'private' && admin) activity.lastOwnerChatAt = now
     if (msg.kind === 'private') activity.lastPrivateAt.set(msg.userId, now)

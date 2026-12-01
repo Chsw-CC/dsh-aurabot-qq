@@ -1,3 +1,5 @@
+import { messageLogOf } from '../../../src/core/store/messages.ts'
+import { personaDataRoots, personaDataDir } from '../../../src/persona/personas.ts'
 import { drainUsage } from '../../../src/core/llm/usage/usage.ts'
 import { openDatabase } from './transfer.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
@@ -19,6 +21,10 @@ export async function apply(ctx:PluginContext) {
   const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
   ctx.effect(async () => { await drainUsage(); await close() })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
+  for (const {id} of personaDataRoots(ctx.root.config)) {
+    const directory = personaDataDir(ctx.root.config,id,'chatlog')
+    await messageLogOf(service,directory === dataDir('chatlog') ? '' : id,directory)
+  }
   ctx.provide('database', service)
   const panel = {access:'panel' as const}
   ctx.server.get('/database/tables', async () => ({ ok:true,tables:Object.keys(service.tables),groups:await database.groups() }),panel)
@@ -97,7 +103,11 @@ export async function apply(ctx:PluginContext) {
       }}))
     return tools
   })
-  return { migrate, async testService() {
+  return { migrate, async deletePersonaJournal(id:string) {
+    const directory = personaDataDir(ctx.root.config,id,'chatlog')
+    if (!id || directory === dataDir('chatlog')) throw Error('不能删除共享聊天流水')
+    await (await messageLogOf(service,id,directory)).clear()
+  }, async testService() {
     await service.get('user' as never, {}, { limit:1 })
     return { ok:true, message:'身份表查询成功' }
   } }

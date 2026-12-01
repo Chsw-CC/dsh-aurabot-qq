@@ -119,7 +119,7 @@ export function apply(ctx: Context) {
 | `ctx.bots.get(botId, platform).sendMessage(channelId, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
 | `ctx.broadcast(bot, channelIds, content)` | 批量发送，返回每个目标的结果 |
 | `ctx.proactive.submit(input)` / `statusOf(id)` | 主动消息排队，交给档位与预算决定何时发 |
-| `ctx.chatLog.read(target, day)` / `append(target, who, text, userId?)` | 日流水 |
+| `await ctx.chatLog.read(target, day)` / `await ctx.chatLog.append(target, who, text, userId?)` | 按会话读取当天的聊天流水。追加返回 Promise<boolean>，提交成功后才返回 true。 |
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
 | `ctx.server.get/post/put/patch/delete` + `ctx.server.body/raw/query/send` | 面板接口，默认走面板鉴权 |
 | `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |

@@ -172,8 +172,8 @@ export interface ChatLogRow {
 
 /** `ctx.chatLog`：她的聊天流水（只读当天 + 追加一条旁白）。 */
 export interface ChatLogFacade {
-  read(target: Target, day: string): ChatLogRow[]
-  append(target: Target, who: string, text: string, userId?: string): boolean
+  read(target: Target, day: string): Promise<ChatLogRow[]>
+  append(target: Target, who: string, text: string, userId?: string): Promise<boolean>
 }
 
 /** `ctx.chat`：她所在聊天的运行态。房间键用 roomKey(target)；没有聊天中枢时 available 为 false。 */
@@ -183,9 +183,9 @@ export interface ChatFacade {
   readonly lastBotToOwner: { at: number; text: string }
   lastPrivateAt(userId: string): number
   memoryResetAt(userId: string): number
-  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
-  deleteChatLog(day: string): void
-  forgetChatLog(userId: string, query?: string, room?: string): number | undefined
+  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): Promise<boolean>
+  deleteChatLog(day: string): Promise<void>
+  forgetChatLog(userId: string, query?: string, room?: string): Promise<number | undefined>
   chatLogRevision(): number
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; mid?: string; selfId?: string; personaId?: string; forgottenAt?: number }>

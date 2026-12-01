@@ -7,7 +7,7 @@ import { validFromOf, validUntilOf, parseMemoryCommand, looksLikeRuleMemory, mat
 
 export function createCommands(deps: Record<string, any>) {
   const { hintCache, load, save, bumpForgetVersion, currentForgetVersion, shortSwitch, profileKey, add, invalidateProfile, personKey, insightsOf, setInsights, styleOf, setStyle, generate, getConfig, hub, log } = deps
-  function handleCommand(chat, text, explicit = false) {
+  async function handleCommand(chat, text, explicit = false) {
     if (!getConfig().memory.enabled || (!explicit && getConfig().memory.instantCommands === false) || chat?.kind !== 'private' || !chat.userId || !sameRoomKind(chat.chatId, 'private', chat.userId)) return null
     const cmd = parseMemoryCommand(text)
     if (!cmd) return null
@@ -62,7 +62,7 @@ export function createCommands(deps: Record<string, any>) {
     invalidateProfile(s, qq)
     s.rev = (s.rev || 0) + 1
     save(s)
-    const marked = hub?.forgetChatLog?.(qq, cmd.text, chat.chatId) || 0
+    const marked = await hub?.forgetChatLog?.(qq, cmd.text, chat.chatId) || 0
     hintCache.tail = null
     return { ok: true, forgotten: count, marked }
   }

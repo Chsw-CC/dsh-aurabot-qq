@@ -195,12 +195,12 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     saveRecalls()
   }
 
-  function deletePerson(qq, { keepNoMemory = false } : DeletePersonOptions = {}) {
+  async function deletePerson(qq, { keepNoMemory = false } : DeletePersonOptions = {}) {
     const id = String(qq || '')
     if (!isChatId(id)) return { ok: false, message: '用户 ID 不对' }
     if (isOwner(id)) return { ok: false, message: '不能删除主人' }
     clearPersonMemory(id, { keepNoMemory })
-    const marked = hub?.forgetChatLog?.(id) || 0
+    const marked = await hub?.forgetChatLog?.(id) || 0
     return { ok: true, message: '已删除这个人的记忆', marked }
   }
 
@@ -212,7 +212,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     return { ok: true, message: '已清理 ' + qq + ' 的记忆，下次私聊将从新会话开始' }
   }
 
-  function setNoMemory(qq, enabled, { deleteExisting = false } : SetNoMemoryOptions = {}) {
+  async function setNoMemory(qq, enabled, { deleteExisting = false } : SetNoMemoryOptions = {}) {
     const id = String(qq || '')
     if (!isChatId(id) || typeof enabled !== 'boolean') return { ok: false, message: '用户 ID 或开关不对' }
     if (isOwner(id)) return { ok: false, message: '不能对主人设置不再记住' }
@@ -230,7 +230,7 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
     save(s)
     hintCache.tail = hintCache.cross = null
     if (enabled && deleteExisting) {
-      const result = deletePerson(id, { keepNoMemory: true })
+      const result = await deletePerson(id, { keepNoMemory: true })
       if (!result.ok) return result
     }
     return { ok: true, message: enabled ? '以后不再留下这个人的记忆' : '已恢复记住，以后的互动会照常留下记忆' }
@@ -638,12 +638,12 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   }
 
   // 同一会话切换消息来源后可立即刷新摘要。
-  function noteVia({ via, chatId: room, who, text, at } : NoteViaOptions = {}) {
+  async function noteVia({ via, chatId: room, who, text, at } : NoteViaOptions = {}) {
     const id = userOf(room)
     if (!id || typeof via !== 'string' || !via.trim() || typeof text !== 'string' || !text.trim() || !['user', 'bot'].includes(who) || typeof hub?.logChat !== 'function') return { ok: false }
     const name = who === 'bot' ? 'bot' : (isOwnerRoom(getConfig(), room) ? (getConfig().ownerName || '主人') : id)
     const previous = shortRows().filter((row) => row.chatId === room).at(-1)
-    const ok = hub.logChat(room, name, text, who === 'user' ? id : '', { via: via.trim(), at }) === true
+    const ok = await hub.logChat(room, name, text, who === 'user' ? id : '', { via: via.trim(), at }) === true
     if (ok && previous && (previous.via || '') !== via.trim() && (Number(at) || Date.now()) >= Number(previous.t)) shortSwitch.set(room, (shortSwitch.get(room) || 0) + 1)
     return { ok }
   }

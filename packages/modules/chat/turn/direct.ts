@@ -193,7 +193,7 @@ export function createDirectTurns({
       })
     }
     chat = validate()
-    logChat(chatId, chat.nickname, text || '[图片]', owner, { via: source, originId })
+    await logChat(chatId, chat.nickname, text || '[图片]', owner, { via: source, originId })
     activity.lastChatAt = Date.now()
     if (isOwnerRoom(getConfig(), chatId)) {
       activity.lastOwnerChatAt = activity.lastChatAt

@@ -377,9 +377,9 @@ export interface ChatFacade {
   readonly lastBotToOwner: { at: number; text: string }
   lastPrivateAt(userId: string): number
   memoryResetAt(userId: string): number
-  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): boolean
-  deleteChatLog(day: string): void
-  forgetChatLog(userId: string, query?: string, room?: string): number | undefined
+  logChat(room: string, who: string, text: string, userId?: string, options?: { via?: string; at?: number }): Promise<boolean>
+  deleteChatLog(day: string): Promise<void>
+  forgetChatLog(userId: string, query?: string, room?: string): Promise<number | undefined>
   chatLogRevision(): number
   chatLogDays(): string[]
   chatLogOf(day: string, persona?: string): Array<{ t: number; chatId: string; who: string; text: string; uid?: string; forgottenAt?: number }>
@@ -582,8 +582,8 @@ export interface Ctx {
   /** 后台会话在退避期时返回重试时间，否则 null。 */
   thinkCooldown(bot: Bot, channel: string | Pick<Target, 'type' | 'id'>, key?: string): Promise<{ retryAt: number; message?: string } | null>
   readonly chatLog: {
-    read(target: Target, day: string): Array<{ t: number; target: Target; who: string; text: string; userId?: string; forgottenAt?: number }>
-    append(target: Target, who: string, text: string, userId?: string): boolean
+    read(target: Target, day: string): Promise<Array<{ t: number; target: Target; who: string; text: string; userId?: string; forgottenAt?: number }>>
+    append(target: Target, who: string, text: string, userId?: string): Promise<boolean>
   }
   /** 工具执行时：这一轮说话的人是不是全是主人（sessionId 来自工具工厂的 where）。 */
   turnFromOwner(sessionId: string): boolean

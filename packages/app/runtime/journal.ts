@@ -12,22 +12,22 @@ interface JournalRow {
 }
 
 interface DailyLog {
-  chatLogOf(day: string): JournalRow[]
-  logChat(room: string, who: string, text: string, uid?: string): boolean | void
+  readChatLog(day: string): Promise<JournalRow[]>
+  logChat(room: string, who: string, text: string, uid?: string): Promise<boolean | void>
 }
 
 export const journalRoom = (target: Target) => roomKey(target)
 
 export function createPluginJournal(log: DailyLog): ChatLogFacade {
   return {
-    read(target, day) {
+    async read(target, day) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw Error('日期格式应为 YYYY-MM-DD')
       const room = journalRoom(target)
-      return log.chatLogOf(day).filter(row => row.chatId === room && !row.forgottenAt)
+      return (await log.readChatLog(day)).filter(row => row.chatId === room && !row.forgottenAt)
         .map(({ t, who, text, uid }) => ({ target: { ...target }, t, who, text, userId: uid }))
     },
-    append(target, who, text, userId) {
-      return log.logChat(journalRoom(target), who, text, userId) === true
+    async append(target, who, text, userId) {
+      return await log.logChat(journalRoom(target), who, text, userId) === true
     },
   }
 }

@@ -21,7 +21,6 @@ import {
 } from '../../../../src/persona/personas.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { closeMessageLogsUnder } from '../../../../src/core/store/messages.ts'
 import { rmSync } from 'node:fs'
 
 export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log }) {
@@ -133,12 +132,13 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     const id = safeId(b.id)
     if (id === safeId(getConfig().persona.current)) return { ok: false, message: '正在用的人格不能删' }
     if (getConfig().persona.bindings?.some(row => row.persona === id)) return { ok: false, message: '先在人格页的「配置单个会话的人格卡」中解除这张卡的绑定' }
-    deletePersona(id)
     // 连数据一起删：只删 persona-data/<id>/。根目录归数据归属人格（还没认领时大家共用），不能删。
     const dir = personaDataDir(getConfig(), id)
     if (b.withData && id && dir !== dataDir()) {
+      const database = use('database')
+      if (!database?.deletePersonaJournal) throw Error('请启用数据库后再删除人格数据')
+      await database.deletePersonaJournal(id)
       await use('memory')?.closePersona?.(id)
-      closeMessageLogsUnder(dir)
       try {
         rmSync(dir, { recursive: true, force: true })
       } catch (error) {
@@ -149,6 +149,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
         }
       }
     }
+    deletePersona(id)
     return { ok: true, list: listPersonas() }
   })
   route('/persona/use', async (req) => {

@@ -8,14 +8,21 @@ import { createConversationArchive } from '../recall.ts'
 import { createChatLog } from './chatlog.ts'
 import { bindDatabaseStore } from '../../../../src/core/store/database-binding.ts'
 import { openEvidenceStore } from '../../../../src/core/store/evidence.ts'
-import { createMessageLogScope } from '../../../../src/core/store/messages.ts'
+import { journalSnapshot, messageLogOf } from '../../../../src/core/store/messages.ts'
 
 let forgetRevision = 0
 
 export function createTimeline({ database, scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
-  const logs = createMessageLogScope()
+  const ownerOf = (pid?:string) => chatDir(pid) === dataDir('chatlog') ? '' : pid || getConfig().persona?.current || ''
+  function openLog(pid?:string) {
+    const db = database()
+    if (!db) throw Error('数据库服务未启用')
+    const directory = chatDir(pid)
+    const owner = ownerOf(pid)
+    return messageLogOf(db, owner, directory)
+  }
   const archives = new Map<string, ReturnType<typeof createConversationArchive>>()
   const evidence = bindDatabaseStore(database, db => openEvidenceStore(db, dataDir('conversation-context')))
   let closed = false
@@ -76,7 +83,12 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
   }
 
   const chatLog = createChatLog({
-    openLog: logs.open,
+    openLog,
+    forgottenAt: row => conversationRules().find(rule =>
+      row.t <= rule.at && (!rule.room || sameRoomAccount(row.chatId,rule.room)) &&
+      (sameRoomKind(row.chatId,'private',rule.qq) || (isSharedRoom(row.chatId) && row.uid === rule.qq)) &&
+      (!rule.query || matchesMemoryKeyword(row.text,rule.query)))?.at,
+    snapshot: pid => journalSnapshot(database(),ownerOf(pid)),
     logIdentity,
     getConfig,
     log,
@@ -92,11 +104,12 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
   const { logChat, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog } =
     chatLog
 
-  function restoreProactiveFromChatLog() {
+  async function restoreProactiveFromChatLog() {
     const cfg = getConfig()
-    for (const day of chatLogDays().slice(-3)) {
-      for (const row of chatLogOf(day)) {
+    for (const day of (await chatLogDays()).slice(-3)) {
+      for (const row of await chatLogOf(day)) {
         const room = roomOf(row.chatId)
+        if (closed) return
         if (room?.kind !== 'private' || room.platform !== scope.platform || room.botId !== scope.botId || row.forgottenAt) continue
         const at = Number(row.t)
         if (!Number.isFinite(at) || at <= 0) continue
@@ -111,7 +124,7 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     }
   }
 
-  function forgetChatLog(qq, query = '', room?: string) {
+  async function forgetChatLog(qq, query = '', room?: string) {
     if (room !== undefined && !sameRoomKind(room, 'private', qq)) throw new Error('忘记请求的用户与私聊会话不匹配')
     const rules = [...conversationRules(), { qq: String(qq), query: String(query), at: Date.now(), ...(room && { room }) }]
     writeJson(forgottenFile(), rules)
@@ -119,13 +132,13 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     forgottenRules = rules
     let marked = 0
     try {
-      const store = logs.open(chatDir())
-      for (const day of store.days()) {
-        marked += store.mutate(day, (row) => {
+      const store = await openLog()
+      for (const day of await store.days()) {
+        marked += await store.mutate(day, (row) => {
           const own =
             sameRoomKind(row.chatId, 'private', qq) ||
             (isSharedRoom(row.chatId) && String(row.uid || '') === String(qq))
-          if (!own || (room && !sameRoomAccount(room, row.chatId)) || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
+          if (row.t > rules.at(-1).at || !own || (room && !sameRoomAccount(room, row.chatId)) || row.forgottenAt || (query && !matchesMemoryKeyword(row.text, query))) return
           return { ...row, forgottenAt: Date.now() }
         })
       }
@@ -150,13 +163,12 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
       }
     }
   }
-  restoreProactiveFromChatLog()
+  void restoreProactiveFromChatLog().catch(error => log.warn('恢复聊天活动失败：',error.message))
   function closeLogs() {
     if (closed) return
     closed = true
     for (const archive of archives.values()) archive.close()
     archives.clear()
-    logs.close()
   }
   return { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs }
 }

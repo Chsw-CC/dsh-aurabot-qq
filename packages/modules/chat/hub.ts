@@ -748,6 +748,7 @@ export function createHub({
     localTranscribe,
     ensureWorkspace,
     chatLogOf,
+    readChatLog: chatLog.readChatLog,
     forgetChatLog,
     noteSaid,
     chatLogDays,

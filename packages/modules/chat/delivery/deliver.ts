@@ -307,7 +307,7 @@ export function createDeliver(deps: DeliverDeps) {
     }
     // 只把真的发出去的条目记成「她说过的话」。一条都没发出去时上面已经 return，这里不会再写空流水。
     const said = itemsToLine(sentItems, (q) => stickers.match(q))
-    if (said) logChat(chatId, 'bot', said, '', { interaction: [...interacted] })
+    if (said) await logChat(chatId, 'bot', said, '', { interaction: [...interacted] })
     // 部分失败要留痕：主人只看到「话说了一半」时，至少能在日志里看到少了几段。
     const unattempted = items.length - sentItems.length
     if (failures.length && unattempted > 0) {

@@ -30,7 +30,7 @@ export function createNoticeHandler (deps: NoticeHandlerDeps) {
       name: (id) => names.get(String(id)) || String(id), ownMessage: (id) => deps.sentIds.has(String(id)), faceName: deps.faces.nameOf,
     })
     if (!note) return
-    deps.logChat(note.chatId, '系统', `【系统】${note.text}`)
+    await deps.logChat(note.chatId, '系统', `【系统】${note.text}`)
     deps.noticesFor.set(note.chatId, [...(deps.noticesFor.get(note.chatId) || []), note.text].slice(-8))
   }
 

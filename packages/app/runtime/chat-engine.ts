@@ -125,7 +125,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
   }
   const VALUES = new Set(['lastOwnerChatAt', 'lastBotToOwner', 'scope', 'lastChatAt', 'selfId', 'groupNames'])
   const SPECIAL = ['resetSessions', 'receiveOwnerMessage', 'onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
-    'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'chatLogOf', 'chatLogDays']
+    'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'readChatLog', 'chatLogOf', 'chatLogDays']
   const names = () => [...new Set([...BY_ROOM, ...BY_SESSION, ...BY_CHAT, ...BROADCAST, ...SPECIAL, ...VALUES, ...ANY, ...Object.keys(any() ?? {})])]
   const router = new Proxy({}, {
     ownKeys: () => names(),
@@ -163,7 +163,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
       }
       if (name === 'onMessage') return (session, deleted) => hubFor(session.bot)?.onMessage(session, deleted)
       if (name === 'onNotice') return (bot, notice) => hubFor(bot)?.onNotice(notice)
-      if (name === 'chatLogOf' || name === 'chatLogDays') return (...args) => any()?.[name](...args) ?? []
+      if (name === 'readChatLog' || name === 'chatLogOf' || name === 'chatLogDays') return (...args) => any()?.[name](...args) ?? []
       if (name === 'chatLogRevision') return () => all().reduce((revision, hub) => revision + 1 + (hub.chatLogRevision?.() ?? 0), 0)
       if (name === 'busy') return () => all().some(hub => hub.busy())
       if (name === 'sessions') return () => Object.assign({}, ...all().map(hub => hub.sessions()))

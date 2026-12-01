@@ -65,7 +65,6 @@ import { createApprovalRelay } from '../../src/security/approval.ts'
 import { captureSystemPrompt } from '../../src/security/leak-guard.ts'
 import { pauseSessionOpening, resumeSessionOpening } from '../modules/chat/session/reset-guard.ts'
 import { archiveMappedSessions } from '../modules/chat/session/ownership.ts'
-import { closeMessageLogsUnder } from '../../src/core/store/messages.ts'
 import { applyPendingReset } from './backup/reset.ts'
 import { applyPendingRestore, pendingModules, setPendingModules } from './backup/backup.ts'
 import { cleanText } from '../../src/core/support/util/text.ts'
@@ -476,7 +475,6 @@ export function apply(ctx) {
     void closeUsage()
     bridge.dispose()
     mods.dispose()
-    closeMessageLogsUnder(dataDir())
   }, 'aurabot: 收尾')
 
   // ---------- 面板接口 ----------
