@@ -29,7 +29,7 @@ const api = host.apply(fake.ctx)
 await api.ready
 await new Promise((r) => setTimeout(r, 400))
 
-const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
+const CHAT = `private:${OWNER}#qq/adapter-onebot`
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const entry = () => JSON.parse(readFileSync(MAP, 'utf8')).chats[CHAT] || {}
 const say = (text) => api.hub.onMessage({

@@ -20,8 +20,8 @@ before(async () => {
     enabled: true,
     setupDone: true,
     owners: [{ platform: 'qq', userId: '10000001' }],
-    modules: { 'adapter-qq-onebot-v11': { enabled: true, instanceBotIds: ['adapter-qq-onebot-v11'] } },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token, selfId: BOT } },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token, selfId: BOT } },
   }))
   fake = createFakeDsh({ brain: async () => '嗯' })
   const host = await import('../../packages/app/index.ts')
@@ -43,7 +43,7 @@ test('宿主连接快照只有通用字段，OneBot 细节在适配器自己的�
   const row = connections.find((c) => c.platform === 'qq')
   assert.equal(row.status, 'online')
   assert.equal(row.instance, 'adapter-onebot')
-  assert.equal(row.id, 'adapter-qq-onebot-v11')
+  assert.equal(row.id, 'adapter-onebot')
   assert.equal(row.selfId, BOT)
   assert.equal(Object.hasOwn(row, 'login'), false)
   const status = (await fake.call(BASE + '/status')).json()
