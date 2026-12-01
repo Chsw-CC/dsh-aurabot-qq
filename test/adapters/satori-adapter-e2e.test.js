@@ -66,13 +66,14 @@ function decodeFrames(buffer) {
 }
 
 /** 一个最小可用的 Satori 服务端：只实现这个测试用到的路由与信令。 */
-async function startSatoriServer(loginPlatform = 'discord', status = 1) {
+async function startSatoriServer(loginPlatform = 'discord', status = 1, features) {
   const state = {
     socket: null,
     token: '',
     identifySn: undefined,
     directs: [],
     histories: [],
+    requests: [],
     posts: [],
     closed: false,
   }
@@ -93,6 +94,15 @@ async function startSatoriServer(loginPlatform = 'discord', status = 1) {
         res.end(JSON.stringify(body.user_id === 'fresh' ? { id: 'opaque-7', type: 1 } : { id: 'public', type: 0 }))
         return
       }
+      state.requests.push({ url: req.url, body, account: req.headers['satori-user-id'] })
+      if (req.url === '/v1/guild.role.update' || req.url === '/v1/message.update') {
+        res.writeHead(body.message_id === 'denied' ? 403 : 200)
+        return res.end('{}')
+      }
+      if (req.url === '/v1/friend.list') {
+        return res.end(JSON.stringify(body.next ? { data: [{ id: 'b' }] } : { data: [{ id: 'a' }], next: 'page2' }))
+      }
+      if (req.url.startsWith('/v1/internal/')) return res.end(JSON.stringify({ data: 12, status: 'ok' }))
       if (req.method === 'POST' && req.url === '/v1/message.list') {
         state.histories.push(body.channel_id)
         res.writeHead(200, { 'content-type': 'application/json' })
@@ -142,7 +152,7 @@ async function startSatoriServer(loginPlatform = 'discord', status = 1) {
           state.identifySn = packet.body?.sn
           socket.write(frame(JSON.stringify({
             op: 4,
-            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: loginPlatform, status }] },
+            body: { logins: [{ user: { id: '42', name: 'Satori Bot' }, platform: loginPlatform, status, features }] },
           })))
         } else if (packet.op === 1) {
           socket.write(frame(JSON.stringify({ op: 2 })))
@@ -318,4 +328,32 @@ test('旧 Satori 配置迁移后可以用原账号连接网关', async t => {
     await handle.dispose()
     handle = null
   }
+})
+
+test('Satori READY and live capability updates govern real HTTP calls per login', async t => {
+  const server = await startSatoriServer('discord', 1, ['message.update', 'friend.list', 'guild.role.update'])
+  const errors = []
+  let handle
+  t.after(async () => { await handle?.dispose(); await server.close() })
+  handle = await startAdapter(new BotRegistry(), satoriAdapter(), { endpoint: server.endpoint, platform: 'discord' },
+    { platform: 'discord', emitMessage() {}, log: msg => errors.push(msg) })
+  const bot = handle.bot
+  await bot.editMessage('c', 'm', 'new')
+  assert.deepEqual(server.state.requests.at(-1), { url: '/v1/message.update', account: '42',
+    body: { channel_id: 'c', message_id: 'm', content: 'new' } })
+  await assert.rejects(bot.editMessage('c', 'denied', 'new'), /403/)
+  await bot.deleteMessage('c', 'm')
+  assert.match(errors.at(-1), /未实现 deleteMessage/)
+  assert.equal(server.state.requests.some(row => row.url === '/v1/message.delete'), false)
+  assert.deepEqual((await Array.fromAsync(bot.getFriendIter())).map(user => user.id), ['a', 'b'])
+  await bot.updateGuildRole('g', 'r', { name: 'new-role' })
+  assert.deepEqual(server.state.requests.at(-1).body, { guild_id: 'g', role_id: 'r', data: { name: 'new-role' } })
+  assert.deepEqual(await bot.internal.发朋友圈({ text: 'demo' }), { data: 12, status: 'ok' })
+  assert.equal(decodeURIComponent(server.state.requests.at(-1).url), '/v1/internal/发朋友圈')
+  server.pushEvent({ type: 'login-updated', login: { platform: 'discord', user: { id: 'wrong' }, features: [] } })
+  server.pushEvent({ type: 'login-updated', login: { platform: 'discord', user: { id: '42', name: 'changed' }, features: [] } })
+  await waitFor(() => !bot.supportsApi('editMessage'))
+  assert.equal((await bot.getLogin()).user.name, 'changed')
+  await bot.editMessage('c', 'm', 'blocked')
+  assert.match(errors.at(-1), /未实现 editMessage/)
 })

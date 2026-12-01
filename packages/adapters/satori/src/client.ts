@@ -43,7 +43,7 @@ export interface SatoriEvent {
   sn?: number
   type: string
   timestamp?: number
-  login?: { user?: SatoriUser; platform?: string; status?: number }
+  login?: SatoriLogin
   channel?: SatoriChannel
   guild?: SatoriGuild
   user?: SatoriUser
@@ -52,7 +52,17 @@ export interface SatoriEvent {
   [key: string]: unknown
 }
 
+export class SatoriHttpError extends Error {
+  readonly status: number
+  constructor(status: number, route: string, detail: string) {
+    super('Satori ' + route + ' 失败：HTTP ' + status + ' ' + detail.slice(0, 200))
+    this.status = status
+  }
+}
+
 export interface SatoriLogin {
+  sn?: number
+  adapter?: string
   user?: SatoriUser
   platform?: string
   status?: number
@@ -177,7 +187,7 @@ export class SatoriClient {
       body: JSON.stringify(params ?? {}),
     })
     const text = await response.text()
-    if (!response.ok) throw new Error(`Satori ${route} 失败：HTTP ${response.status} ${text.slice(0, 200)}`)
+    if (!response.ok) throw new SatoriHttpError(response.status, route, text)
     let body: Record<string, any> = {}
     try {
       body = text ? JSON.parse(text) : {}
@@ -185,6 +195,9 @@ export class SatoriClient {
       throw new Error(`Satori ${route} 返回的不是 JSON：${text.slice(0, 200)}`)
     }
     if (body?.error) throw new Error(`Satori ${route} 报错：${body.error.code ?? ''} ${body.error.message ?? ''}`.trim())
+    if (route.startsWith('internal/')) return body as T
+    // A standard list returns its own data and cursors. Some gateways wrap the whole page.
+    if (route.endsWith('.list') && Array.isArray(body?.data)) return body as T
     return (body?.data ?? body) as T
   }
 
