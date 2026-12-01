@@ -14,10 +14,10 @@ export function loginSnapshot(bot: Pick<AdapterBot, 'selfId' | 'platform' | 'sta
   }
 }
 
-const voidWrites = new Set(['editMessage', 'deleteMessage', 'handleFriendRequest', 'handleGuildMemberRequest', 'handleGuildRequest',
+const writes = new Set(['editMessage', 'deleteMessage', 'handleFriendRequest', 'handleGuildMemberRequest', 'handleGuildRequest',
   'kickGuildMember', 'muteGuildMember', 'setGuildMemberRole', 'unsetGuildMemberRole', 'updateGuildRole', 'deleteGuildRole',
-  'updateChannel', 'deleteChannel', 'createReaction', 'deleteReaction', 'clearReaction'])
-const resultWrites = new Set(['createDirectChannel', 'createChannel', 'createGuildRole'])
+  'updateChannel', 'deleteChannel', 'createReaction', 'deleteReaction', 'clearReaction',
+  'updateMessage', 'createDirectChannel', 'createChannel', 'createGuildRole'])
 const queries = new Set(['getUser', 'getFriendList', 'getGuild', 'getGuildList', 'getUserList', 'getChannel', 'getChannelList',
   'getMessage', 'getGuildMember', 'getGuildRoleList', 'getReactionList'])
 const iterators = new Map(Object.entries({
@@ -93,14 +93,10 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
     return !!list && supports(list)
   }
   const api = new Map<string, Function>()
-  for (const name of [...voidWrites, ...resultWrites, ...queries, ...arrays.keys(), 'getMessagePage', 'getMessageList']) {
+  for (const name of [...writes, ...queries, ...arrays.keys(), 'getMessagePage', 'getMessageList']) {
     const invoke = async (...args: any[]) => {
-      if (!supports(name)) {
-        missing(name)
-        if (voidWrites.has(name)) return
-        throw new UnsupportedApiError(bot, name)
-      }
-      if ((voidWrites.has(name) || resultWrites.has(name)) && !allowed()) throw Error('机器人已断开')
+      if (!supports(name)) throw new UnsupportedApiError(current(), name)
+      if (writes.has(name) && !allowed()) throw Error('机器人已断开')
       if (name === 'deleteMessage') {
         for (const id of Array.isArray(args[1]) ? args[1] : [args[1]]) {
           if (!allowed()) throw Error('机器人已断开')
@@ -125,8 +121,8 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
     api.set(name, async (...args: unknown[]) => {
       try { return await invoke(...args) }
       catch (error) {
-        if (!voidWrites.has(name) || (error as { code?: string } | null)?.code !== 'UNSUPPORTED_API') throw error
-        missing(name)
+        if ((error as { code?: string } | null)?.code === 'UNSUPPORTED_API') missing(name)
+        throw error
       }
     })
   }
@@ -147,7 +143,6 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
   })
   if (!bot.sendTyping) api.set('sendTyping', async () => { })
   if (!bot.getFileUrl) api.set('getFileUrl', async (_id, file) => file.url ?? '')
-  if (!bot.updateMessage) api.set('updateMessage', async () => { throw new UnsupportedApiError(bot, 'updateMessage') })
   api.set('getSelf', () => bot.getSelf?.() ?? Promise.resolve({ id: bot.selfId }))
   api.set('getSelfId', () => bot.selfId)
   api.set('internal', nativeApi(bot, missing))

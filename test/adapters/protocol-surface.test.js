@@ -28,15 +28,15 @@ function connect(raw) {
   return { bot, errors }
 }
 
-test('optional writes log instance and method, return quietly, never reach the platform', async () => {
+test('optional writes log instance and method, reject, never reach the platform', async () => {
   const raw = new TextBot()
   const { bot, errors } = connect(raw)
-  for (const method of ['editMessage', 'deleteMessage']) {
+  for (const method of ['editMessage', 'updateMessage', 'deleteMessage', 'createReaction']) {
     assert.equal(bot.supportsApi(method), false)
-    assert.equal(await bot[method]('room', 'message', 'new'), undefined)
+    await assert.rejects(bot[method]('room', 'message', 'new'), { name: 'UnsupportedApiError', code: 'UNSUPPORTED_API' })
     assert.match(errors.at(-1), new RegExp('text/first.*' + method))
   }
-  assert.equal(errors.length, 2)
+  assert.equal(errors.length, 4)
   assert.deepEqual(raw.sent, [])
   assert.equal(bot.supportsApi('constructor'), false)
   await assert.rejects(bot.getGuild('room'), { code: 'UNSUPPORTED_API' })
@@ -53,6 +53,15 @@ test('implemented edits, batch recalls and gateway failures keep their semantics
   await assert.rejects(bot.deleteMessage('r', ['ok', 'bad', 'later']), /forbidden/)
   assert.deepEqual(calls, [['r', 'm', 'edited'], ['r', 'ok'], ['r', 'bad']])
   assert.deepEqual(errors, [])
+})
+
+test('adapter-reported missing capability preserves the error and logs exactly once', async () => {
+  const raw = new TextBot()
+  const failure = Object.assign(new Error('unsupported upstream operation'), { code: 'UNSUPPORTED_API' })
+  raw.deleteMessage = async () => { throw failure }
+  const { bot, errors } = connect(raw)
+  await assert.rejects(bot.deleteMessage('r', 'm'), error => error === failure)
+  assert.deepEqual(errors, ['机器人实例 text/first 未实现 deleteMessage'])
 })
 
 test('native operations support a named object method and the existing action form', async () => {
@@ -156,6 +165,6 @@ test('placeholders from an independently loaded copy of the SDK are not capabili
   const { bot, errors } = connect(new ExternalBot())
   assert.equal(bot.supportsApi('internal'), false)
   assert.equal(bot.supportsApi('deleteMessage'), false)
-  await bot.deleteMessage('r', 'm')
+  await assert.rejects(bot.deleteMessage('r', 'm'), { code: 'UNSUPPORTED_API' })
   assert.equal(errors.length, 1)
 })

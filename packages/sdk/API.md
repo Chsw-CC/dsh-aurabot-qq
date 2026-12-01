@@ -197,7 +197,7 @@ Bot 承载平台 API，方法面对齐 Satori：
 
 OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 
-插件通过 `bot.supportsApi('editMessage')` 查询当前实例是否实现方法，通过 `bot.supportsEvent('poke')` 查询事件声明（未声明时返回 undefined）。编辑用 `await bot.editMessage(channelId, messageId, content)`，撤回用 `await bot.deleteMessage(channelId, messageId)`。缺少这两项能力时宿主记录带实例名和方法名的错误，操作正常返回。调用已实现的方法遇到权限或网络错误时，Promise 会拒绝。需要返回资源的查询和创建方法无法执行时抛出 `UnsupportedApiError`。
+插件通过 `bot.supportsApi('editMessage')` 查询当前实例是否实现方法，通过 `bot.supportsEvent('poke')` 查询事件声明（未声明时返回 undefined）。编辑用 `await bot.editMessage(channelId, messageId, content)`，撤回用 `await bot.deleteMessage(channelId, messageId)`。当前实例缺少所调用的标准编辑或撤回方法时，宿主记录带实例名和方法名的错误日志，并向调用方抛出 `UnsupportedApiError`（错误码 `UNSUPPORTED_API`）。调用已实现的方法遇到权限或网络错误时，Promise 会拒绝。需要返回资源的查询和创建方法无法执行时抛出 `UnsupportedApiError`。
 
 平台专属能力走 `bot.internal.方法名(params)`，也兼容 `bot.internal(action, params)`。适配器可以返回只包含已实现操作的 `AdapterBot`，原生方法可以由对象或统一的 action 分派函数提供。只支持部分平台的插件在 `package.json` 写 `aurabot.platforms`，例如 `["telegram"]`。
 

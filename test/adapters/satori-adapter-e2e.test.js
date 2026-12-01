@@ -342,7 +342,7 @@ test('Satori READY and live capability updates govern real HTTP calls per login'
   assert.deepEqual(server.state.requests.at(-1), { url: '/v1/message.update', account: '42',
     body: { channel_id: 'c', message_id: 'm', content: 'new' } })
   await assert.rejects(bot.editMessage('c', 'denied', 'new'), /403/)
-  await bot.deleteMessage('c', 'm')
+  await assert.rejects(bot.deleteMessage('c', 'm'), { code: 'UNSUPPORTED_API' })
   assert.match(errors.at(-1), /未实现 deleteMessage/)
   assert.equal(server.state.requests.some(row => row.url === '/v1/message.delete'), false)
   assert.deepEqual((await Array.fromAsync(bot.getFriendIter())).map(user => user.id), ['a', 'b'])
@@ -354,6 +354,6 @@ test('Satori READY and live capability updates govern real HTTP calls per login'
   server.pushEvent({ type: 'login-updated', login: { platform: 'discord', user: { id: '42', name: 'changed' }, features: [] } })
   await waitFor(() => !bot.supportsApi('editMessage'))
   assert.equal((await bot.getLogin()).user.name, 'changed')
-  await bot.editMessage('c', 'm', 'blocked')
+  await assert.rejects(bot.editMessage('c', 'm', 'blocked'), { code: 'UNSUPPORTED_API' })
   assert.match(errors.at(-1), /未实现 editMessage/)
 })

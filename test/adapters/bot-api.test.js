@@ -108,7 +108,7 @@ test('OneBot approvals, ban duration, recall and unsupported edit use the curren
   assert.equal(calls[2].params.sub_type, 'add')
   assert.equal(calls[3].params.duration, 2)
   assert.equal(bot.supportsApi('editMessage'), false)
-  await bot.editMessage('g', 'm', 'text')
+  await assert.rejects(bot.editMessage('g', 'm', 'text'), { code: 'UNSUPPORTED_API' })
   assert.equal(calls.length, 5)
   assert.match(logs.at(-1), /未实现 editMessage/)
 })
