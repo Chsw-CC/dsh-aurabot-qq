@@ -39,10 +39,10 @@ test('新 HTTP 回退策略显式选择，旧配置仍保持 Windows 合约', ()
 test('关闭学来语气只停止注入，不抹掉经历/档案/风格存档；重新打开可恢复', () => {
   let cfg = normalize({memory:{adaptStyle:false}})
   const mem=createMemoryStore({ getConfig:()=>cfg, dsh:{},hub:{speakersOf:()=>[]},log:{info(){},warn(){},debug(){}} })
-  mem.setStyle('group:777#qq/adapter-qq-onebot-v11',['旧口癖甲'])
+  mem.setStyle('group:777#qq/adapter-onebot',['旧口癖甲'])
   mem.setStyle('self',['旧口癖乙'])
-  mem.setInsights('group:777#qq/adapter-qq-onebot-v11',['要互怼卖萌'])
-  const chat={kind:'group',groupId:'777',chatId:'group:777#qq/adapter-qq-onebot-v11'}
+  mem.setInsights('group:777#qq/adapter-onebot',['要互怼卖萌'])
+  const chat={kind:'group',groupId:'777',chatId:'group:777#qq/adapter-onebot'}
   const oldStyles=JSON.stringify(mem.styles()),oldIns=JSON.stringify(mem.insights())
   assert.doesNotMatch(mem.contextFor(chat,''), /本鲸|白米饭|旧口癖乙|互怼/)
   assert.equal(JSON.stringify(mem.styles()),oldStyles); assert.equal(JSON.stringify(mem.insights()),oldIns)

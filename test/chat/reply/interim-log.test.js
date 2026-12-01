@@ -10,7 +10,7 @@ import { normalize } from '../../../src/core/config/index.ts'
 import { cleanupDir } from '../../helpers/cleanup.js'
 
 const SID = 'session-test-1'
-const CHAT = 'private:1#qq/adapter-qq-onebot-v11'
+const CHAT = 'private:1#qq/adapter-onebot'
 
 function setup(t, { fails = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-interim-log-'))

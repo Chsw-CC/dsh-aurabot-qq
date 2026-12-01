@@ -17,7 +17,7 @@ const { apply } = await import('../../packages/app/index.ts')
 const OWNER = '10000001'
 const OTHER = '10000002'
 const BOT = '20000002'
-const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
+const CHAT = `private:${OWNER}#qq/adapter-onebot`
 const ownerChat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
 const deferred = () => {
@@ -596,7 +596,7 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
     },
   }
   const { hub } = setup(t, { cfg: config({}), onebot, outbox })
-  const r = await hub.sendText(`private:${OTHER}#qq/adapter-qq-onebot-v11`, '测试补发')
+  const r = await hub.sendText(`private:${OTHER}#qq/adapter-onebot`, '测试补发')
   assert.equal(r && r.queued, true, '确定没发出去的发送应返回 queued')
   assert.equal(calls, 0, '离线时不该再打网关')
   assert.equal(outbox.status().count, 1, '消息应进补发队列')

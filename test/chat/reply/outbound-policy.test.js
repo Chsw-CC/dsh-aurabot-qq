@@ -83,7 +83,7 @@ test('pass 档直通：allow 且 managed=false（旧行为兼容）', () => {
   const { svc, conf } = makeService({ config: makeConfig({ tier: 'pass' }) })
   const policy = fakePolicy()
   svc.registerPolicySource(policy)
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(r.action, 'allow')
   assert.equal(r.managed, false)
   assert.equal(r.reason, 'tier-pass')
@@ -102,7 +102,7 @@ test('gate 档有 ready 策略源：allow 带 reserveId，commit 走到策略源
   svc.registerPolicySource(policy)
   assert.equal(svc.status().managed, true, 'gate + ready 应算纳管')
 
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(r.action, 'allow')
   assert.equal(r.managed, true)
   assert.ok(r.reserveId, 'allow 应带 reserveId')
@@ -127,7 +127,7 @@ test('gate 档策略源非 ready：deny 且 reason=policy-error，绝不静默 p
   const { svc } = makeService({ config: makeConfig({ tier: 'gate' }) })
   const policy = fakePolicy('purpose', { state: 'error' })
   svc.registerPolicySource(policy)
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(r.action, 'deny')
   assert.equal(r.reason, 'policy-error')
   assert.equal(policy.calls.reserve, 0, '非 ready 不应 reserve')
@@ -135,16 +135,16 @@ test('gate 档策略源非 ready：deny 且 reason=policy-error，绝不静默 p
 
   // configured / running 也不是 ready，同样 deny
   policy.setState('configured')
-  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).reason, 'policy-error')
+  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-onebot' }).reason, 'policy-error')
   policy.setState('running')
-  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).reason, 'policy-error')
+  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-onebot' }).reason, 'policy-error')
 })
 
 // ── 4. gate 档无策略源 → allow 但 managed=false ──────────────────────────
 
 test('gate 档完全没有策略源：allow 且 managed=false（面板明示尚未纳管）', () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'gate' }) })
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(r.action, 'allow')
   assert.equal(r.managed, false)
   assert.equal(r.reason, 'no-policy-source')
@@ -160,7 +160,7 @@ test('delegation 因果：直接 allow，broker 档也不 defer', () => {
   const policy = fakePolicy('purpose', { budget: 0 }) // 预算为零也必须放行
   svc.registerPolicySource(policy)
   const r = svc.admit({
-    to: 'private:10001#qq/adapter-qq-onebot-v11',
+    to: 'private:10001#qq/adapter-onebot',
     moduleId: 'm1',
     itemId: 'task-9',
     cause: { kind: 'delegation', taskId: 'task-9' },
@@ -181,18 +181,18 @@ test('非 owner 私聊目标：allow，不治理（策略源未被调用）', ()
   svc.registerPolicySource(policy)
 
   // 白名单朋友这类：各有各的额度，不能拿主人的预算去卡
-  const other = svc.admit({ to: 'private:20002#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const other = svc.admit({ to: 'private:20002#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(other.action, 'allow')
   assert.equal(other.managed, false)
   assert.equal(other.reason, 'out-of-scope')
 
-  const group = svc.admit({ to: 'group:123456#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i2' })
+  const group = svc.admit({ to: 'group:123456#qq/adapter-onebot', moduleId: 'm1', itemId: 'i2' })
   assert.equal(group.action, 'allow')
   assert.equal(group.managed, false)
 
   // 目标写脏（空格）也要能规范化后命中 owner
   assert.equal(policy.calls.reserve, 0, '治理范围外不应 reserve')
-  const messy = svc.admit({ to: ' private: 10001#qq/adapter-qq-onebot-v11 ', moduleId: 'm1', itemId: 'i3', cause: { kind: 'background' } })
+  const messy = svc.admit({ to: ' private: 10001#qq/adapter-onebot ', moduleId: 'm1', itemId: 'i3', cause: { kind: 'background' } })
   assert.equal(messy.managed, true, '规范化后应命中 owner')
   assert.equal(policy.calls.reserve, 1)
 })
@@ -204,13 +204,13 @@ test('并发 reserve：预算只剩一份时第二个被 budget 拒绝', () => {
   const policy = fakePolicy('purpose', { budget: 1 })
   svc.registerPolicySource(policy)
 
-  const a = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'a', cause: { kind: 'background' } })
-  const b = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'b', cause: { kind: 'background' } })
+  const a = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'a', cause: { kind: 'background' } })
+  const b = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'b', cause: { kind: 'background' } })
   assert.equal(a.action, 'allow')
   assert.equal(b.action, 'deny')
   assert.equal(b.reason, 'budget')
 
-  const c = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'c', cause: { kind: 'background' } })
+  const c = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'c', cause: { kind: 'background' } })
   assert.equal(c.action, 'deny')
   assert.equal(policy.budget, 0)
 })
@@ -219,10 +219,10 @@ test('并发 reserve：预算只剩一份时第二个被 budget 拒绝', () => {
 
 test('同源合并：同幂等键的旧 pending 置 dropped(superseded)', async () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'broker' }) })
-  const first = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', channel: 'qq', text: '第一条' })
+  const first = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', channel: 'qq', text: '第一条' })
   assert.equal(first.deliveryId !== null, true)
 
-  const second = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', channel: 'qq', text: '第二条' })
+  const second = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', channel: 'qq', text: '第二条' })
   assert.equal(second.deliveryId !== null, true)
   assert.notEqual(second.deliveryId, first.deliveryId, '新条目应有新的 deliveryId')
 
@@ -230,7 +230,7 @@ test('同源合并：同幂等键的旧 pending 置 dropped(superseded)', async 
   assert.equal(svc.statusOf(second.deliveryId).state, 'pending')
 
   // 不同 channel 不算同源
-  const third = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', channel: 'panel', text: '第三条' })
+  const third = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', channel: 'panel', text: '第三条' })
   assert.equal(svc.statusOf(second.deliveryId).state, 'pending', '不同 channel 不应被合并')
   assert.equal(svc.statusOf(third.deliveryId).state, 'pending')
 })
@@ -240,7 +240,7 @@ test('同源合并：同幂等键的旧 pending 置 dropped(superseded)', async 
 test('ownerQQ 变更：旧主人的 pending 全部作废 dropped', async () => {
   const conf = makeConfig({ tier: 'broker', owners: [{ platform: 'qq', userId: '10001' }] })
   const { svc } = makeService({ config: conf })
-  const a = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'hi' })
+  const a = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'hi' })
   assert.equal(svc.statusOf(a.deliveryId).state, 'pending')
 
   conf.setOwner('30003')
@@ -256,7 +256,7 @@ test('commit(uncertain)：策略源收到 uncertain，宿主不退款（不调 r
   const policy = fakePolicy('purpose', { budget: 5 })
   svc.registerPolicySource(policy)
 
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot', moduleId: 'm1', itemId: 'i1', cause: { kind: 'background' } })
   assert.equal(r.action, 'allow')
   assert.equal(policy.budget, 4)
 
@@ -278,7 +278,7 @@ test('账本落盘到 dataDir，重建实例后能读回', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-outbound-'))
   const conf = makeConfig({ tier: 'broker' })
   const a = makeService({ config: conf, dataDir: dir })
-  const sub = await a.svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: '落盘' })
+  const sub = await a.svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: '落盘' })
   assert.ok(sub.deliveryId)
 
   const b = makeService({ config: conf, dataDir: dir })
@@ -292,7 +292,7 @@ test('TTL 24h 到期：pending 置 expired', async () => {
   let t = 1_700_000_000_000
   const conf = makeConfig({ tier: 'broker' })
   const svc = createOutboundPolicy({ getConfig: conf.get, now: () => t, log: () => {} })
-  const sub = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const sub = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   assert.equal(svc.statusOf(sub.deliveryId).state, 'pending')
   t += 24 * 60 * 60 * 1000 + 1
   assert.equal(svc.ledgerSnapshot().find((it) => it.deliveryId === sub.deliveryId).state, 'expired')
@@ -301,7 +301,7 @@ test('TTL 24h 到期：pending 置 expired', async () => {
 test('单条文本超 8KB：submit 拒绝落账但不抛错', async () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'broker' }) })
   const big = 'x'.repeat(8 * 1024 + 1)
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: big })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: big })
   assert.equal(r.deliveryId, null)
   assert.equal(r.state, 'too-large')
   assert.equal(svc.ledgerSnapshot().length, 0)
@@ -309,7 +309,7 @@ test('单条文本超 8KB：submit 拒绝落账但不抛错', async () => {
 
 test('submit 在非 broker 档返回 unsupported（不抛错，便于模块降级）', async () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'gate' }) })
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   assert.equal(r.deliveryId, null)
   assert.equal(r.state, 'unsupported')
 })
@@ -320,7 +320,7 @@ test('账本上限 200 条：超限按最老优先清理', async () => {
   const svc = createOutboundPolicy({ getConfig: conf.get, now: () => t, log: () => {} })
   for (let i = 0; i < 205; i++) {
     t += 1
-    await svc.submit({ moduleId: 'm', itemId: `i${i}`, to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+    await svc.submit({ moduleId: 'm', itemId: `i${i}`, to: 'private:10001#qq/adapter-onebot', text: 'x' })
   }
   assert.ok(svc.ledgerSnapshot().length <= 200, '上限应生效')
 })
@@ -335,7 +335,7 @@ test('策略源抛错不外溢：reserve 抛错 → deny(policy-error)', () => {
     commit: () => {},
     release: () => {},
   })
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot' })
   assert.equal(r.action, 'deny')
   assert.equal(r.reason, 'policy-error')
 })
@@ -348,7 +348,7 @@ test('registerPolicySource 幂等：同 name 覆盖；unregister 后回到未纳
   assert.equal(svc.status().sources.purpose.state, 'error', '同 name 应覆盖')
   assert.equal(svc.unregisterPolicySource('purpose').removed, true)
   assert.equal(svc.status().managed, false)
-  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).reason, 'no-policy-source')
+  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-onebot' }).reason, 'no-policy-source')
 })
 
 test('setActivePolicy：显式选中未注册源 → deny 而非悄悄放行', () => {
@@ -356,13 +356,13 @@ test('setActivePolicy：显式选中未注册源 → deny 而非悄悄放行', (
   assert.equal(svc.setActivePolicy('speakup').ok, false)
   assert.equal(svc.setActivePolicy('purpose').ok, true)
   // purpose 尚未注册：显式档指向不存在的源 → deny（policy-error），绝不静默放行
-  const r = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' })
+  const r = svc.admit({ to: 'private:10001#qq/adapter-onebot' })
   assert.equal(r.action, 'deny')
   assert.equal(r.reason, 'policy-error')
   // 注册 purpose 源后 auto 与显式 purpose 都能走通
   svc.registerPolicySource(fakePolicy('purpose'))
   svc.setActivePolicy('auto')
-  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).action, 'allow')
+  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-onebot' }).action, 'allow')
   assert.equal(svc.status().activePolicy, 'purpose')
   assert.equal(svc.setActivePolicy('nope').ok, false)
 })
@@ -370,11 +370,11 @@ test('setActivePolicy：显式选中未注册源 → deny 而非悄悄放行', (
 test('reply 因果：chatId 与 to 不符按 background 保守处理', () => {
   const { svc } = makeService({ config: makeConfig({ tier: 'gate' }) })
   svc.registerPolicySource(fakePolicy())
-  const ok = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', cause: { kind: 'reply', chatId: 'private:10001#qq/adapter-qq-onebot-v11' } })
+  const ok = svc.admit({ to: 'private:10001#qq/adapter-onebot', cause: { kind: 'reply', chatId: 'private:10001#qq/adapter-onebot' } })
   assert.equal(ok.cause, 'reply')
-  const forged = svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11', cause: { kind: 'reply', chatId: 'private:99999#qq/adapter-qq-onebot-v11' } })
+  const forged = svc.admit({ to: 'private:10001#qq/adapter-onebot', cause: { kind: 'reply', chatId: 'private:99999#qq/adapter-onebot' } })
   assert.equal(forged.cause, 'background', '伪造 reply 降级为 background')
-  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-qq-onebot-v11' }).cause, 'background')
+  assert.equal(svc.admit({ to: 'private:10001#qq/adapter-onebot' }).cause, 'background')
 })
 
 // ── 12. submit 的投递闭环（本版新增：模块零负担） ────────────────────────
@@ -386,7 +386,7 @@ test('submit 注入投递器后自己发出：返回 sent，模块不必管投�
     send: (to, text) => { sent.push({ to, text }); return { message_id: 'm1' } },
   })
   svc.registerPolicySource(fakePolicy('purpose'))
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: '你好' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: '你好' })
   assert.equal(r.state, 'sent')
   assert.equal(sent.length, 1, '应真的投递一次')
   assert.equal(sent[0].text, '你好')
@@ -399,7 +399,7 @@ test('submit 投递失败（返回假值）→ failed，不重复打扰', async 
     send: () => null,
   })
   svc.registerPolicySource(fakePolicy('purpose'))
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   assert.equal(r.state, 'failed')
   assert.equal(svc.statusOf(r.deliveryId).state, 'failed')
 })
@@ -411,7 +411,7 @@ test('submit 投递超时（抛错）→ uncertain，不重试不退款', async 
   })
   const policy = fakePolicy('purpose')
   svc.registerPolicySource(policy)
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   assert.equal(r.state, 'uncertain')
   // uncertain 结算给策略源，不是 release
   assert.equal(policy.calls.commit.at(-1).outcome, 'uncertain')
@@ -425,7 +425,7 @@ test('submit 被策略门闸拦下：不落账、不投递，返回 dropped 与�
     send: (to, text) => { sent.push({ to, text }); return {} },
   })
   svc.registerPolicySource(fakePolicy('purpose', { budget: 0 })) // 额度已用完
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   assert.equal(r.state, 'dropped')
   assert.equal(r.reason, 'budget')
   assert.equal(r.deliveryId, null)
@@ -441,7 +441,7 @@ test('submit 非 owner 目标：不受策略门闸约束，直接投递', async 
   })
   const policy = fakePolicy('purpose', { budget: 0 })
   svc.registerPolicySource(policy)
-  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:20002#qq/adapter-qq-onebot-v11', text: '给朋友' })
+  const r = await svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:20002#qq/adapter-onebot', text: '给朋友' })
   assert.equal(r.state, 'sent')
   assert.equal(policy.calls.reserve, 0, '朋友不占主人的预算')
   assert.equal(sent.length, 1)
@@ -455,10 +455,10 @@ test('flushPending：只发 pending，已 sent 的不会重发', async () => {
   })
   // 先手动造一条 pending（不注入投递器时 submit 只落账）
   const noSend = makeService({ config: makeConfig({ tier: 'broker' }) })
-  const sub = await noSend.svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-qq-onebot-v11', text: '待发' })
+  const sub = await noSend.svc.submit({ moduleId: 'm1', itemId: 'i1', to: 'private:10001#qq/adapter-onebot', text: '待发' })
   assert.equal(sub.state, 'pending')
   // 换成有投递器的服务实例补发
-  const pending = svc.submit({ moduleId: 'm2', itemId: 'i2', to: 'private:10001#qq/adapter-qq-onebot-v11', text: 'x' })
+  const pending = svc.submit({ moduleId: 'm2', itemId: 'i2', to: 'private:10001#qq/adapter-onebot', text: 'x' })
   await pending
   const before = sent.length
   svc.flushPending()

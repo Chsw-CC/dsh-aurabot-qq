@@ -42,7 +42,7 @@ test('插件创建后接入和移除引擎，聊天状态和本轮发起人随�
 })
 
 test('每个机器人一个对话引擎，按房间键和会话路由', () => {
-  const qq = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '1', status: 'online' }
+  const qq = { platform: 'qq', id: 'adapter-onebot', selfId: '1', status: 'online' }
   const tg = { platform: 'telegram', id: 'work', selfId: 'tg-bot', status: 'online' }
   const bots = [qq, tg]
   const made = []

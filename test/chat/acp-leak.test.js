@@ -257,19 +257,19 @@ const SUSPECT_INPUT = '行 那我先去弄饭 ="hint" x="2"'
 
 test('ACP 模型兜底：默认关闭时一次都不调模型', async () => {
   const s = makeHub(async () => '不该被调用')
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.equal(s.calls(), 0)
 })
 
 test('ACP 模型兜底：干净输入不触发（省 token）', async () => {
   const s = makeHub(async () => '不该被调用', { chat: { acpSanitize: { enabled: true, modelFallback: true } } })
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '行 那我先去弄饭', { userText: 'x' })
+  await s.hub.deliver('private:1#qq/adapter-onebot', '行 那我先去弄饭', { userText: 'x' })
   assert.equal(s.calls(), 0)
 })
 
 test('ACP 模型兜底：打开后对可疑输入调一次，且采用模型结果', async () => {
   const s = makeHub(async () => '行 那我先去弄饭', { chat: { acpSanitize: { enabled: true, modelFallback: true } } })
-  const r = await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  const r = await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.equal(s.calls(), 1)
   assert.equal(r.sent, '行 那我先去弄饭')
 })
@@ -277,7 +277,7 @@ test('ACP 模型兜底：打开后对可疑输入调一次，且采用模型结�
 test('ACP 模型兜底：超时必须降级到正则结果，不能卡住回复', async () => {
   const s = makeHub(() => new Promise(() => {}), { chat: { acpSanitize: { enabled: true, modelFallback: true, modelTimeoutMs: 500 } } })
   const t0 = Date.now()
-  const r = await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  const r = await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.ok(Date.now() - t0 < 5000, '超时保护失效，回复被卡住')
   assert.equal(s.calls(), 1)
   assert.match(String(r.sent), /那我先去弄饭/, '超时后应保留正则结果')
@@ -285,27 +285,27 @@ test('ACP 模型兜底：超时必须降级到正则结果，不能卡住回复'
 
 test('ACP 模型兜底：模型抛错时降级到正则结果，不炸', async () => {
   const s = makeHub(async () => { throw new Error('boom') }, { chat: { acpSanitize: { enabled: true, modelFallback: true } } })
-  const r = await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  const r = await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.equal(s.calls(), 1)
   assert.match(String(r.sent), /那我先去弄饭/)
 })
 
 test('ACP 模型兜底：模型输出更脏（还带标签属性）时丢弃，用正则结果', async () => {
   const s = makeHub(async () => '<acp tokens="1" type="text">行 那我先去弄饭</acp>', { chat: { acpSanitize: { enabled: true, modelFallback: true } } })
-  const r = await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  const r = await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.match(String(r.sent), /那我先去弄饭/, '不能采用带标签的模型输出')
   assert.equal(s.calls(), 1)
 })
 
 test('ACP 模型兜底：模型把语气全改掉（重合度不足）时丢弃', async () => {
   const s = makeHub(async () => '完全不相干的一句话啊啊啊啊啊啊', { chat: { acpSanitize: { enabled: true, modelFallback: true } } })
-  const r = await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', SUSPECT_INPUT, { userText: 'x' })
+  const r = await s.hub.deliver('private:1#qq/adapter-onebot', SUSPECT_INPUT, { userText: 'x' })
   assert.match(String(r.sent), /那我先去弄饭/, '不能采用改写过度（伤语气）的模型输出')
 })
 
 test('ACP 模型兜底：超长文本不送模型（省 token，走正则）', async () => {
   const long = '行 那我先去弄饭。'.repeat(100) + '<future-mark tokens="9"></future-mark>'
   const s = makeHub(async () => '不该被调用', { chat: { acpSanitize: { enabled: true, modelFallback: true, modelMaxChars: 200 } } })
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', long, { userText: 'x' })
+  await s.hub.deliver('private:1#qq/adapter-onebot', long, { userText: 'x' })
   assert.equal(s.calls(), 0)
 })

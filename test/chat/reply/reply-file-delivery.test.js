@@ -55,15 +55,15 @@ function harness() {
 
 test('<file> 走 sendFile，不混进文字', async () => {
   const h = harness()
-  await h.deliver('private:1#qq/adapter-qq-onebot-v11', '<text>文件给你递过来啦</text>\n<file name="LICENSE">file:///D:/demo/LICENSE</file>')
+  await h.deliver('private:1#qq/adapter-onebot', '<text>文件给你递过来啦</text>\n<file name="LICENSE">file:///D:/demo/LICENSE</file>')
   assert.deepEqual(h.calls, [
     ['text', '文件给你递过来啦'],
-    ['file', 'private:1#qq/adapter-qq-onebot-v11', 'file:///D:/demo/LICENSE', 'LICENSE'],
+    ['file', 'private:1#qq/adapter-onebot', 'file:///D:/demo/LICENSE', 'LICENSE'],
   ])
 })
 
 test('没有 name 的文件条目只传路径', async () => {
   const h = harness()
-  await h.deliver('private:1#qq/adapter-qq-onebot-v11', '<file>https://example.com/a.zip</file>')
-  assert.deepEqual(h.calls, [['file', 'private:1#qq/adapter-qq-onebot-v11', 'https://example.com/a.zip', '']])
+  await h.deliver('private:1#qq/adapter-onebot', '<file>https://example.com/a.zip</file>')
+  assert.deepEqual(h.calls, [['file', 'private:1#qq/adapter-onebot', 'https://example.com/a.zip', '']])
 })
