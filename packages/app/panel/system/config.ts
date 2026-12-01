@@ -1,3 +1,4 @@
+import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { pluginPackage } from '../../../../src/core/store/plugin-package.ts'
 import { lanFileDirectory } from '../../../../src/core/net/lan-file.ts'
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
@@ -230,6 +231,6 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         log.debug('建调试会话失败：', error.message)
       }
     }
-    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages() } }), message: '保存好了' + debugNote }
+    return { ...(await overview()), ...saveReceipt(), ...(body.modules && { navigation: { ...mods.summarizeModules?.(), pages: mods.pages(), themes: registeredThemes(mods.services) } }), message: '保存好了' + debugNote }
   })
 }
