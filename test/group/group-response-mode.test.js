@@ -120,7 +120,7 @@ for (const stage of ['prompt', 'brain', 'send']) test(`在 ${stage} 等待期间
   s.cfg.group.moduleOnlyGroups = [G]; gate.resolve(); await work; await settle()
   assert.equal(s.calls.filter(x => x.action === 'send_group_msg').length, 0)
   if (stage === 'prompt') assert.equal(s.fake.turns.length, 0)
-  await s.hub.sendText(`group:${G}#qq/adapter-qq-onebot-v11`, '模块结果')
+  await s.hub.sendText(`group:${G}#qq/adapter-onebot`, '模块结果')
   assert.equal(s.calls.filter(x => x.action === 'send_group_msg').length, 1)
 })
 

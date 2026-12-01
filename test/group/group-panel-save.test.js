@@ -11,7 +11,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 let fake, app, dir
 const G = '30000003'
 const key = JSON.stringify(['qq', 'group', G])
-const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-qq-onebot-v11`, groupId: G, userId: '10000001' }
+const groupMsg = { kind: 'group', chatId: `group:${G}#qq/adapter-onebot`, groupId: G, userId: '10000001' }
 const save = async body => (await fake.call('/save', body)).json()
 const snapshot = () => structuredClone(app.getConfig())
 const command = name => runBuiltin(name.replace(/^\//, ''), '', groupMsg, { getConfig: app.getConfig, setConfig: app.setConfig, commands: () => [] })

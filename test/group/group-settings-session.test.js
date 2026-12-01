@@ -15,7 +15,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   process.env.AURABOT_DATA_DIR = root
   installOwnerCommands(root)
   process.env.AURABOT_WORKSPACE = join(root, 'workspace')
-  const adapter = 'adapter-qq-onebot-v11'
+  const adapter = 'adapter-onebot'
   const key = JSON.stringify(['qq', 'group', G])
   const gateway = await startMockOneBot()
   t.after(() => gateway.close())
@@ -34,7 +34,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   while (app.bots.get(adapter, 'qq')?.status !== 'online' && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(app.bots.get(adapter, 'qq')?.status, 'online')
   const old = (await fake.call('/state')).json().config
-  const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, nickname: '主人', groupId: '' }
+  const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, nickname: '主人', groupId: '' }
   await app.hub.pushToSession(ownerChat, [{ type: 'text', text: `群 ${G} 不主动插话，窗口里可以接话` }], OWNER)
   const current = (await fake.call('/state')).json().config
   assert.deepEqual(current.chatRooms[key]?.group, { proactiveEnabled: false, engagedEnabled: true })
@@ -48,7 +48,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   assert.deepEqual(app.getConfig().chatRooms, current.chatRooms)
   assert.equal(fake.turns.at(-1).toolCalls[0].result.ok, false)
   const { createMutes } = await import('../../src/chat/policy/mutes.ts')
-  createMutes().set(`group:${G}#qq/adapter-qq-onebot-v11`, 0)
+  createMutes().set(`group:${G}#qq/adapter-onebot`, 0)
   const pausedFile = readFileSync(join(root, 'mutes.json'), 'utf8')
   const read = (await fake.call('/modules/tool', { as: 'owner', kind: 'private', name: 'group_settings', args: { action: 'get', group_id: G } })).json()
   assert.equal(read.ok, true, read.message)
