@@ -38,7 +38,7 @@ function setup(t, { patch = {}, synthFails = false, sendFails = false, outbox, h
   return { tool, hub, calls, spoken }
 }
 const types = s => s.calls.flatMap(c => c.params.message || []).map(x => x.type)
-const send = (s, args) => s.tool.execute({ target: 'group:9#qq/adapter-qq-onebot-v11', ...args })
+const send = (s, args) => s.tool.execute({ target: 'group:9#qq/adapter-onebot', ...args })
 
 test('voice=true 长正文直接发到目标群，不依赖标签和300字兜底，也不改变下一次私聊', async t => {
   const s = setup(t)
@@ -47,7 +47,7 @@ test('voice=true 长正文直接发到目标群，不依赖标签和300字兜底
   const r = await send(s, { text: body, voice: true })
   assert.equal(r.ok, true); assert.deepEqual(r.sentTypes, ['voice']); assert.match(r.message, /已发送：语音/)
   assert.equal(String(s.calls[0].params.group_id), '9'); assert.equal(s.spoken[0], body)
-  await s.hub.deliver('private:1#qq/adapter-qq-onebot-v11', '群里的事情处理好了')
+  await s.hub.deliver('private:1#qq/adapter-onebot', '群里的事情处理好了')
   assert.deepEqual(types(s), ['record', 'text'])
 })
 
@@ -124,8 +124,8 @@ test('发送钩子拦下时不能报成功', async t => {
 
 test('白名单、当前聊天限制和群聊主人权限保持生效', async t => {
   const s = setup(t)
-  assert.equal((await s.tool.execute({ target: 'group:99#qq/adapter-qq-onebot-v11', text: '晚上好', voice: true })).ok, false)
-  assert.equal((await s.tool.execute({ target: 'private:1#qq/adapter-qq-onebot-v11', text: '晚上好', voice: true })).ok, false)
+  assert.equal((await s.tool.execute({ target: 'group:99#qq/adapter-onebot', text: '晚上好', voice: true })).ok, false)
+  assert.equal((await s.tool.execute({ target: 'private:1#qq/adapter-onebot', text: '晚上好', voice: true })).ok, false)
   assert.equal(s.calls.length, 0)
   const group = setup(t, { kind: 'group', level: 'social' })
   assert.equal((await send(group, { text: '晚上好', voice: true })).ok, false)
@@ -134,7 +134,7 @@ test('白名单、当前聊天限制和群聊主人权限保持生效', async t 
 
 test('原有私聊戳一戳仍报告实际成功，不误判成没发', async t => {
   const s = setup(t, { patch: { allow: { private: ['2'], groups: ['9'] } } })
-  const r = await s.tool.execute({ target: 'private:2#qq/adapter-qq-onebot-v11', text: '<poke>' })
+  const r = await s.tool.execute({ target: 'private:2#qq/adapter-onebot', text: '<poke>' })
   assert.equal(r.ok, true); assert.deepEqual(r.sentTypes, ['poke'])
   assert.equal(s.calls[0].action, 'send_poke')
 })
@@ -149,12 +149,12 @@ test('模块包装层保留第三个发送参数，普通旧调用仍能使用',
   const calls = []
   const core = { hub: { subagentFor() {}, deliver: (...args) => { calls.push(args); return { sent: 'ok' } } } }
   const scoped = scopeCoreForModule(core, 'test-module')
-  await scoped.hub.deliver('group:9#qq/adapter-qq-onebot-v11', '你好', { voice: true, own: true })
-  assert.deepEqual(calls[0], ['group:9#qq/adapter-qq-onebot-v11', '你好', { voice: true, own: true, sourceModule: 'test-module' }])
-  await scoped.hub.deliver('group:9#qq/adapter-qq-onebot-v11', '普通消息')
-  assert.deepEqual(calls[1], ['group:9#qq/adapter-qq-onebot-v11', '普通消息', { sourceModule: 'test-module' }])
+  await scoped.hub.deliver('group:9#qq/adapter-onebot', '你好', { voice: true, own: true })
+  assert.deepEqual(calls[0], ['group:9#qq/adapter-onebot', '你好', { voice: true, own: true, sourceModule: 'test-module' }])
+  await scoped.hub.deliver('group:9#qq/adapter-onebot', '普通消息')
+  assert.deepEqual(calls[1], ['group:9#qq/adapter-onebot', '普通消息', { sourceModule: 'test-module' }])
   const policy = { reserve() {} }
-  await scoped.hub.deliver('group:9#qq/adapter-qq-onebot-v11', '引擎消息', { enginePolicy: policy })
+  await scoped.hub.deliver('group:9#qq/adapter-onebot', '引擎消息', { enginePolicy: policy })
   assert.equal(calls[2][2].enginePolicy, policy)
 })
 
@@ -170,7 +170,7 @@ test('两个目标并发投递的回执不串台', async t => {
   const s = setup(t, { patch: { allow: { groups: ['9'], private: ['2'] } } })
   const [voice, text] = await Promise.all([
     send(s, { text: '晚上好', voice: true }),
-    s.tool.execute({ target: 'private:2#qq/adapter-qq-onebot-v11', text: '文字说明' }),
+    s.tool.execute({ target: 'private:2#qq/adapter-onebot', text: '文字说明' }),
   ])
   assert.deepEqual(voice.sentTypes, ['voice']); assert.deepEqual(text.sentTypes, ['text'])
 })
@@ -180,7 +180,7 @@ test('跨聊天发送抛异常也不透传路径或代码，不自动重发',asy
   let calls = 0
   const hub = { deliver: async () => { calls++; throw Error('ENOENT /home/private/voice.js at send()') } }
   const tool = chatToolsFor({ config: normalize({ owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['9'] } }), hub, logger: { warn() {} } }).find(t => t.name === 'send_message')
-  const r=await tool.execute({target:'group:9#qq/adapter-qq-onebot-v11',text:'你好',voice:true})
+  const r=await tool.execute({target:'group:9#qq/adapter-onebot',text:'你好',voice:true})
   assert.equal(r.ok,false);assert.match(r.message,/发送结果未确认/);assert.doesNotMatch(r.message,/private|ENOENT|voice\.js|send\(\)/);assert.equal(calls,1)
 })
 
@@ -202,11 +202,11 @@ test('消息和文件只投递到当前账号白名单中的完整目标', async
   const tools = chatToolsFor({ config: cfg, hub })
   for (const [name, payload] of [['send_message', { text: '问好' }], ['send_file', { file: 'notes.txt' }]]) {
     const tool = tools.find(t => t.name === name)
-    for (const target of ['group:team:design', 'group:team%3Adesign#qq/adapter-qq-onebot-v11']) {
+    for (const target of ['group:team:design', 'group:team%3Adesign#qq/adapter-onebot']) {
       assert.equal((await tool.execute({ ...payload, target })).ok, true)
-      assert.equal(sent.pop(), 'group:team%3Adesign#qq/adapter-qq-onebot-v11')
+      assert.equal(sent.pop(), 'group:team%3Adesign#qq/adapter-onebot')
     }
-    for (const target of ['group:team:unknown', 'group:team#qq/other', 'group:team#other/adapter-qq-onebot-v11']) {
+    for (const target of ['group:team:unknown', 'group:team#qq/other', 'group:team#other/adapter-onebot']) {
       assert.equal((await tool.execute({ ...payload, target })).ok, false)
       assert.deepEqual(sent, [])
     }
