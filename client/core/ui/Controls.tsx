@@ -176,6 +176,7 @@ function Btn({
 let nextSelectId = 0
 
 interface Choice<T> {
+  disabled?: boolean
   value: T
   label: string
   optionLabel?: string
@@ -251,6 +252,7 @@ function Select<T>({
     if (open) pop.current?.querySelector('.act')?.scrollIntoView({ block: 'nearest' })
   }, [act, open])
   const pick = (o) => {
+    if (o.disabled) return
     onChange(o.value)
     setOpen(false)
   }
@@ -291,6 +293,7 @@ function Select<T>({
         key={'o' + i}
         id={listId.current + '-' + i}
         role="option"
+        aria-disabled={o.disabled || undefined}
         aria-selected={o.value === value}
         className={cx('ab-sel-opt', o.value === value && 'on', i === act && 'act')}
         onMouseEnter={() => setAct(i)}

@@ -1013,7 +1013,8 @@ function SchemaRows({ fields, render, sections = [] }) {
       )
     : fields
   const row = (field) => {
-    const label = field.label || field.key
+    const title = field.label || field.key
+    const label = field.required && !title.includes('必填') ? title + '（必填）' : title
     const command = /^(\/[^\s]+) · (.+)$/.exec(label)
     return (
       <Row
@@ -1026,7 +1027,8 @@ function SchemaRows({ fields, render, sections = [] }) {
     )
   }
   const remaining = new Map(matches.map((field) => [field.key, field] as const))
-  const groups = sections.map((section) => {
+  const declared = [...new Set<string>(matches.map(f => f.section).filter(Boolean))].map(title => ({title, fields:matches.filter(f=>f.section===title).map(f=>f.key)}))
+  const groups = [...sections,...declared].map((section) => {
     const rows = []
     for (const key of section.fields) {
       if (!remaining.has(key)) continue
@@ -1118,6 +1120,7 @@ function ExtPage({
           fields={(m.settings || []).filter((s) => fieldVisible(s, values))}
           render={(s) => (
             <SchemaField
+              moduleId={m.id} instanceId={instance}
               field={installedField(m.id, s)}
               accounts={st.connections}
               saved={item.config?.[s.key + 'Set']}
@@ -1138,7 +1141,8 @@ function ExtPage({
   }
   const field = (s) => (
     <SchemaField
-      field={installedField(m.id, s)}
+      moduleId={m.id} instanceId={instance}
+              field={installedField(m.id, s)}
       accounts={st.connections}
       value={draftSettings[s.key]}
       saved={settings[s.key + 'Set']}

@@ -1,3 +1,4 @@
+import { registerSchemaFiles } from './schema-files.ts'
 import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
 import { moduleDefaults, resetPreview } from './module-defaults.ts'
@@ -22,6 +23,8 @@ export function registerModuleRoutes({
   pipeline,
 }) {
   const { route, query, readBody, send } = http
+
+  registerSchemaFiles(http, mods)
 
   // 模块（面板「扩展」页）
   route('/modules/tool-catalog', () => ({ ok: true, tools: mods.toolCatalog() }))
