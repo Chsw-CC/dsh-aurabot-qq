@@ -72,8 +72,8 @@ export function createBroker(deps: Record<string, any>) {
     // 如果把它当成「她之前已经跟主人讲过」，就会误判成「重复打扰」而沉默。
     // 所以这里必须区分「记下」与「说过」：记忆只说明她知道这件事，
     // 「有没有跟主人说过」一律以聊天流水为准（见下面的「你们最近聊过」与提示词规则）。
-    const memLine = (() => {
-      if (channel) return channel.facts().slice(0, 8).map(fact => '· ' + fact.text.slice(0, 90)).join('\n')
+    const memLine = await (async () => {
+      if (channel) return (await channel.facts()).slice(0, 8).map(fact => '· ' + fact.text.slice(0, 90)).join('\n')
       try {
         const mem = memoryOf()
         if (!mem) return ''

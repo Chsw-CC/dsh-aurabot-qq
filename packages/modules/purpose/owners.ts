@@ -32,7 +32,7 @@ export interface OwnerChannel {
   available(): boolean
   busy(): boolean
   recent(): ConversationLine[]
-  facts(): { id: string; text: string; changed: number }[]
+  facts(): Promise<{ id: string; text: string; changed: number }[]>
   generate(prompt: string): Promise<string>
   review(prompt: string): Promise<string>
   send(text: string): Promise<boolean>
@@ -93,7 +93,7 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
     return { valid, generate, card }
   }
   let draft: ReturnType<typeof prepare>
-  function facts() {
+  async function facts() {
     const { room, messages } = snapshot()
     const query = messages.filter(row => row.role === 'user').at(-1)?.text || ''
     return ctx.get<RoomMemory>('room-memory')?.recall({ room, persona: persona().id, user: target.id }, query, 6) ?? []

@@ -60,8 +60,8 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
   const saveState = (state, friend = '') => writeJson(stateFile(friend), state)
 
   // ---------- 素材（记忆 importance 0~1 → 引擎 0~100） ----------
-  function memoryRecords(friend = '') {
-    if (channel) return channel.facts().map(fact => ({
+  async function memoryRecords(friend = '') {
+    if (channel) return (await channel.facts()).map(fact => ({
       id: fact.id, text: fact.text, importance: 65, lastSeenAt: fact.changed, createdAt: fact.changed,
     }))
     try {
@@ -206,7 +206,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       ownerKey: chatIdOf(cfg, friend),
       conversations: conversations(cfg, now, friend),
       feedEntries: rssEntries(friend),
-      memoryRecords: memoryRecords(friend),
+      memoryRecords: await memoryRecords(friend),
       followUpRecords: followUp ? [followUp] : [],
     })
     await scoreMaterials(config, materials.items, now)

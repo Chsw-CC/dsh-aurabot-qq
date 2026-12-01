@@ -1,4 +1,6 @@
-import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'minato'
+import { bindDatabaseStore } from '../../../src/core/store/database-binding.ts'
+import { importLegacyTables } from '../../../src/core/store/migrations/sqlite.ts'
 import { createHash } from 'node:crypto'
 import { tokenize } from './engine/query/query.ts'
 import type { TurnTool } from '../../../src/core/llm/tool-turn.ts'
@@ -7,27 +9,23 @@ import type { MemoryWhere, RoomMemory } from '../../../src/types/plugin/services
 type Where = MemoryWhere
 type Fact = { id: string; text: string; changed: number }
 export type { RoomMemory }
-export function roomMemory(file: () => string, enabled: () => boolean) {
-  let db: DatabaseSync | undefined,
-    closed = false
-  function store() {
-    if (closed || !enabled()) throw Error('记忆模块已关闭')
-    if (!db) {
-      db = new DatabaseSync(file())
-      db.exec(`PRAGMA busy_timeout=3000; PRAGMA journal_mode=WAL;
-        CREATE TABLE IF NOT EXISTS facts(room TEXT NOT NULL, persona TEXT NOT NULL, user TEXT NOT NULL,
-          id TEXT NOT NULL, text TEXT NOT NULL, changed INTEGER NOT NULL, PRIMARY KEY(room,persona,user,id)) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS recent_facts ON facts(room,persona,user,changed DESC);`)
-    }
+declare module 'minato' {
+  interface Tables { room_fact: Fact & Where }
+}
+export function roomMemory(database: () => Database | null, file: () => string, enabled: () => boolean) {
+  let closed = false
+  const store = bindDatabaseStore(database, async db => {
+    db.extend('room_fact', { room:'string', persona:'string', user:'string', id:'string', text:'text', changed:'double' },
+      { primary:['room','persona','user','id'] })
+    await db.prepared()
+    await importLegacyTables(db, file(), 'room-facts', { facts: (row, tx) => tx.create('room_fact', row) })
     return db
-  }
-  function recall(w: Where, query: string, limit: number) {
+  })
+  async function recall(w: Where, query: string, limit: number) {
     if (closed || !enabled() || limit <= 0) return []
-    const facts = store()
-      .prepare(
-        'SELECT id,text,changed FROM facts WHERE room=? AND persona=? AND user=? ORDER BY changed DESC LIMIT 250',
-      )
-      .all(w.room, w.persona, w.user) as unknown as Fact[]
+    const db = await store()
+    if (!db) return []
+    const facts = await db.get('room_fact', w, { sort:{ changed:'desc' }, limit:250, fields:['id','text','changed'] })
     const words = new Set(tokenize(query))
     const scores = facts.map((fact) => {
       const tokens = new Set(tokenize(fact.text))
@@ -39,17 +37,18 @@ export function roomMemory(file: () => string, enabled: () => boolean) {
       .slice(0, Math.min(16, limit))
       .map((x) => x.fact)
   }
-  function remember(w: Where, text: unknown) {
+  async function remember(w: Where, text: unknown) {
     const value = typeof text === 'string' ? text.trim() : ''
     if (!value || [...value].length > 360) throw Error('记忆须为 1 到 360 字')
     const id = createHash('sha256').update(value).digest('hex').slice(0, 24)
-    const db = store()
-    db.prepare(
-      'INSERT INTO facts VALUES (?,?,?,?,?,?) ON CONFLICT(room,persona,user,id) DO UPDATE SET changed=excluded.changed',
-    ).run(w.room, w.persona, w.user, id, value, Date.now())
-    db.prepare(
-      'DELETE FROM facts WHERE room=? AND persona=? AND user=? AND id IN (SELECT id FROM facts WHERE room=? AND persona=? AND user=? ORDER BY changed DESC LIMIT -1 OFFSET 250)',
-    ).run(w.room, w.persona, w.user, w.room, w.persona, w.user)
+    if (closed || !enabled()) throw Error('记忆模块已关闭')
+    const db = await store()
+    if (!db) throw Error('数据库服务未启用')
+    await db.withTransaction(async tx => {
+      await tx.upsert('room_fact', [{ ...w, id, text:value, changed:Date.now() }])
+      const excess = await tx.get('room_fact', w, { sort:{ changed:'desc', id:'asc' }, offset:250, limit:2147483647, fields:['id'] })
+      if (excess.length) await tx.remove('room_fact', { ...w, id:excess.map(row => row.id) })
+    })
     return { ok: true, id }
   }
   function tools(w: Where): TurnTool[] {
@@ -65,18 +64,18 @@ export function roomMemory(file: () => string, enabled: () => boolean) {
         name: 'memory_recall',
         description: '按关键词回忆当前用户在本聊天与这个人格留下的事实。',
         parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
-        execute: ({ query }) => ({ facts: recall(w, String(query || ''), 8) }),
+        execute: async ({ query }) => ({ facts: await recall(w, String(query || ''), 8) }),
       },
       {
         name: 'memory_forget',
         description: '用户要求遗忘时，删除本聊天中属于该用户的一条长期记忆。',
         parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
-        execute: ({ id }) => ({
-          removed:
-            store()
-              .prepare('DELETE FROM facts WHERE room=? AND persona=? AND user=? AND id=?')
-              .run(w.room, w.persona, w.user, String(id)).changes === 1,
-        }),
+        execute: async ({ id }) => {
+          const db = !closed && enabled() && await store()
+          if (!db) throw Error('数据库服务未启用')
+          const result = await db.remove('room_fact', { ...w, id:String(id) })
+          return { removed:result.removed === 1 }
+        },
       },
     ]
   }
@@ -85,8 +84,6 @@ export function roomMemory(file: () => string, enabled: () => boolean) {
     tools,
     close() {
       closed = true
-      db?.close()
-      db = undefined
     },
   }
 }

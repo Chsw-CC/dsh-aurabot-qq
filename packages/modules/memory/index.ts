@@ -52,14 +52,14 @@ export const Config = Schema.object({
 
 export function apply(ctx, config) {
   let active = true
-  const rooms = roomMemory(() => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
+  const rooms = roomMemory(() => ctx.database, () => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
   ctx.provide('room-memory', rooms)
   ctx.effect(() => rooms.close())
-  const supervisor = createSuperAgent(() => ctx.dataDir('group-replies.sqlite'), () => ctx.root.config)
+  const supervisor = createSuperAgent(() => ctx.database, () => ctx.dataDir('group-replies.sqlite'), () => ctx.root.config)
   ctx.effect(() => supervisor.close())
   ctx.on('send', event => {
     // Only a turn with an assigned persona can contribute to its shared recollections.
-    if (personaScope.getStore()) supervisor.remember(event, personaNow(ctx.root.config))
+    if (personaScope.getStore()) return supervisor.remember(event, personaNow(ctx.root.config))
   })
   ctx.on('message-updated', supervisor.invalidate)
   ctx.on('message-deleted', supervisor.invalidate)
@@ -103,8 +103,8 @@ export function apply(ctx, config) {
     return result
   }
   /** 删人格数据前关掉它的记忆库文件。 */
-  function closePersona(pid) {
-    supervisor.forgetPersona(pid)
+  async function closePersona(pid) {
+    await supervisor.forgetPersona(pid)
     const directory = personaDataDir(ctx.root.config, pid)
     if (directory === dataDir()) return
     stores.get(directory)?.close()
@@ -160,13 +160,13 @@ export function apply(ctx, config) {
       return hint ? [{ type: 'text', text: hint }, ...content] : content
     } catch (error) { return content }
   })
-  ctx.on('prompt', (content, info) => {
+  ctx.on('prompt', async (content, info) => {
     if (!Array.isArray(content) || !info?.chat || info.chat.kind === 'system') return content
     const room = roomOf(info.chat.chatId)
     const account = room && ctx.bots?.get(room.botId, room.platform)
     if (!account?.selfId) return content
     const persona = (hub.available && hub.personaOf(info.sessionId)) || personaNow(ctx.root.config)
-    const hint = supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
+    const hint = await supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
     return hint ? [{ type: 'text', text: hint }, ...content] : content
   })
   ctx.setInterval(60_000, () => memory.tick(), '整理记忆')

@@ -339,8 +339,8 @@ export interface MemoryWhere {
 
 /** `room-memory` 服务：房间内的长期记忆。 */
 export interface RoomMemory {
-  recall(where: MemoryWhere, query: string, limit: number): Array<{ id: string; text: string; changed: number }>
-  remember(where: MemoryWhere, text: string): { ok: boolean; id: string }
+  recall(where: MemoryWhere, query: string, limit: number): Promise<Array<{ id: string; text: string; changed: number }>>
+  remember(where: MemoryWhere, text: string): Promise<{ ok: boolean; id: string }>
   tools(where: MemoryWhere): ToolSpec[]
 }
 

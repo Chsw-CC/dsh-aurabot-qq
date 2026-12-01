@@ -137,7 +137,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     // 连数据一起删：只删 persona-data/<id>/。根目录归数据归属人格（还没认领时大家共用），不能删。
     const dir = personaDataDir(getConfig(), id)
     if (b.withData && id && dir !== dataDir()) {
-      use('memory')?.closePersona?.(id)
+      await use('memory')?.closePersona?.(id)
       closeMessageLogsUnder(dir)
       try {
         rmSync(dir, { recursive: true, force: true })

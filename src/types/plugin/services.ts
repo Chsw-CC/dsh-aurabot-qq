@@ -15,8 +15,8 @@ export interface MemoryWhere {
 }
 
 export interface RoomMemory {
-  recall(where: MemoryWhere, query: string, limit: number): { id: string; text: string; changed: number }[]
-  remember(where: MemoryWhere, text: string): { ok: boolean; id: string }
+  recall(where: MemoryWhere, query: string, limit: number): Promise<{ id: string; text: string; changed: number }[]>
+  remember(where: MemoryWhere, text: string): Promise<{ ok: boolean; id: string }>
   tools(where: MemoryWhere): TurnTool[]
 }
 

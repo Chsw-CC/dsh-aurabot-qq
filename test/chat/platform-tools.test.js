@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -8,10 +9,12 @@ import { createDialogue, sessionOwner } from '../../src/core/llm/session-turn.ts
 import { runToolTurn } from '../../src/core/llm/tool-turn.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-test('平台记忆重启后保留，读取和遗忘均按会话、人格和发言人隔离', (t) => {
+test('平台记忆重启后保留，读取和遗忘均按会话、人格和发言人隔离', async (t) => {
+  const storage = await testDatabase(t)
   const root = mkdtempSync(join(tmpdir(), 'rooms-'))
   const open = () =>
     roomMemory(
+      () => storage,
       () => join(root, 'rooms.sqlite'),
       () => true,
     )
@@ -22,7 +25,7 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
   })
   const w = { room: '["matrix","work","group","88"]', persona: '雪', user: '42' }
   const tool = (w, name) => service.tools(w).find((t) => t.name === 'memory_' + name)
-  const { id } = tool(w, 'remember').execute({ text: '我喜欢山城的雾' })
+  const { id } = await tool(w, 'remember').execute({ text: '我喜欢山城的雾' })
   service.close()
   service = open()
   for (const other of [
@@ -30,11 +33,11 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
     { ...w, user: '77' },
     { ...w, room: '["discord","work","group","88"]' },
   ]) {
-    assert.deepEqual(service.recall(other, '山城', 3), [])
-    assert.equal(tool(other, 'forget').execute({ id }).removed, false)
+    assert.deepEqual(await service.recall(other, '山城', 3), [])
+    assert.equal((await tool(other, 'forget').execute({ id })).removed, false)
   }
-  assert.equal(service.recall(w, '山城', 3)[0].id, id)
-  assert.equal(tool(w, 'forget').execute({ id }).removed, true)
+  assert.equal((await service.recall(w, '山城', 3))[0].id, id)
+  assert.equal((await tool(w, 'forget').execute({ id })).removed, true)
 })
 
 test('模型请求在执行前重验主人与可用工具，重复编号只执行一次', async () => {
