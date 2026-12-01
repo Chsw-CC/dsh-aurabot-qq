@@ -101,13 +101,13 @@ test('同 ID 的 Bot 按平台定位，指定实例缺失时广播不会改投�
 })
 
 test('平台日流水只返回指定实例，遗忘行不可读', () => {
-  const rows = [{ chatId: 'private:1#qq/adapter-qq-onebot-v11', t: 1, who: '用户', text: '旧记录' },
-    { chatId: 'private:1#qq/adapter-qq-onebot-v11', t: 2, who: '用户', text: '已忘记', forgottenAt: 3 }]
+  const rows = [{ chatId: 'private:1#qq/adapter-onebot', t: 1, who: '用户', text: '旧记录' },
+    { chatId: 'private:1#qq/adapter-onebot', t: 2, who: '用户', text: '已忘记', forgottenAt: 3 }]
   const log = createPluginJournal({
     chatLogOf: () => rows,
     logChat(chatId, who, text, uid) { rows.push({ chatId, t: 4, who, text, uid }); return true },
   })
-  const primary = { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '1' }
+  const primary = { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '1' }
   const secondary = { ...primary, botId: 'other:account' }
   const day = '2026-11-27'
   assert.equal(log.append(secondary, '用户', '另一个账号', '1'), true)

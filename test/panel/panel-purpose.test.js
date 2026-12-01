@@ -32,10 +32,10 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    modules: { 'adapter-qq-onebot-v11': { enabled: true } },
+    modules: { 'adapter-onebot': { enabled: true } },
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
-    ext: { 'adapter-qq-onebot-v11': { httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-onebot': { httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     bridge: { dshTools: false, http: true, token: 'a'.repeat(32) },
@@ -85,7 +85,7 @@ test('面板代理 /panel/purpose/status：聚合 purpose，token 已脱敏', as
   assert.ok(!JSON.stringify(r).includes('a'.repeat(32)))
 })
 
-const account = { platform: 'qq', botId: 'adapter-qq-onebot-v11', selfId: BOT, type: 'private', id: OWNER }
+const account = { platform: 'qq', botId: 'adapter-onebot', selfId: BOT, type: 'private', id: OWNER }
 const save = patch => call('/panel/purpose/config', { target: account, ...patch })
 
 test('调参需要当前账号，保存的时间仅属于所选实例和登录账号', async () => {
@@ -127,7 +127,7 @@ test('可以单独关闭一个账号的追问', async () => {
 })
 
 test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并投递私聊', async () => {
-  const target = { platform: 'qq', botId: 'adapter-qq-onebot-v11', selfId: BOT, id: OWNER, type: 'private' }
+  const target = { platform: 'qq', botId: 'adapter-onebot', selfId: BOT, id: OWNER, type: 'private' }
   const missing = await call('/panel/purpose/run')
   assert.equal(missing.ok, false)
   assert.match(missing.message, /选择/)
