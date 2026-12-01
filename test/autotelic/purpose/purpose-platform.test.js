@@ -34,7 +34,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     return { id: 'sent' }
   }
   for (const bot of bots) bot.sendPrivateMessage = sendPrivateMessage
-  let tools, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
+  let tools, privatePrompt, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
@@ -43,7 +43,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
     get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
     effect: fn => disposers.push(fn), logger: { info() {}, warn() {}, debug() {} },
-    on() {}, prompt() {}, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
+    on() {}, prompt: fn => { privatePrompt = fn }, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
     llm: { generate: async prompt => { prompts.push(prompt); await during?.(); return answer } },
   }
   services.set('persona', { current: () => card })
@@ -152,7 +152,34 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     assert.match(prompts.at(-1).text, /第一次参加资格复试/)
     assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '明天复试加油，今晚早点休息。' }])
     assert.equal(purpose.state(bob).reminders[0].id, second.id)
-    assert.equal(purpose.closeReminder(second.id, bob).ok, true)
+    const appointments = tools(where)
+    const add = appointments.find(tool => tool.name === 'purpose_set_reminder')
+    const cancel = appointments.find(tool => tool.name === 'purpose_close_reminder')
+    const grocery = await add.execute({ at: at.replace('12:00', '14:50'), note: '买水果' })
+    assert.equal(grocery.ok, true)
+    const morning = new Date(dueAt)
+    morning.setHours(9, 0, 0, 0)
+    Date.now = () => morning.getTime()
+    say(bob, '我太紧张了')
+    assert.match(privatePrompt(where), /不确定要不要取消约定提醒时.*问是否保留/)
+    assert.match(privatePrompt(where), /资格复试/)
+    say(bob, '今天不要跟我讨论工作了')
+    assert.match(privatePrompt(where), /调用 purpose_close_reminder 撤销范围内相关预约/)
+    assert.equal((await cancel.execute({ id: second.id })).ok, true)
+    assert.doesNotMatch(privatePrompt(where), /资格复试/)
+    assert.match(privatePrompt(where), /买水果/)
+    Date.now = () => dueAt
+    const transport = bots[0].sendPrivateMessage
+    let lateCancellation
+    bots[0].sendPrivateMessage = async function (...args) {
+      lateCancellation = await cancel.execute({ id: grocery.id })
+      return transport.apply(this, args)
+    }
+    try {
+      assert.equal(await purpose.select(bob).tick(), true)
+    } finally { bots[0].sendPrivateMessage = transport }
+    assert.equal(lateCancellation.ok, false)
+    assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '提醒你：买水果' }])
   } finally { Date.now = actualNow }
 
   const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })

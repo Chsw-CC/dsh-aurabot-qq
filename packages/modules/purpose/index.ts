@@ -61,7 +61,7 @@ export function apply(ctx, config) {
       }),
       defineTool({
         name: 'purpose_close_reminder',
-        description: '关闭一个自己设的小闹钟。id 用运行时「她的小闹钟」列表里的编号。',
+        description: '撤销当前私聊的一条待发提醒，包括明确预约。使用待办列表中的 id；根据工具结果向主人说明是否已取消。',
         properties: { id: str('要关闭的小闹钟 id') },
         required: ['id'],
         execute: ({ id }) => {
@@ -76,7 +76,10 @@ export function apply(ctx, config) {
     if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''
     const list = engine.reminders()
     if (!list.length) return ''
-    return '【她的小闹钟】\n' + list.map((r) => `- ${r.id}｜${r.atText}｜${r.note}`).join('\n') + '\n要关闭某条用 purpose_close_reminder。'
+    const pending = list.map(r => `- ${r.id}｜${r.atText}｜${r.delivery === 'fixed' ? '约定提醒' : '自主跟进'}｜${r.note}`).join('\n')
+    return '【本次私聊待发提醒】\n' + pending +
+      '\n以主人最新意愿为准。主人取消事项或明确要求某时段别提某话题时，调用 purpose_close_reminder 撤销范围内相关预约，保留其他提醒。' +
+      '如果只是表达紧张、心情不好，可以略去额外关心；不确定要不要取消约定提醒时，先体谅对方，再问是否保留。工具确认成功后才说已取消。'
   })
   ctx.server.post('/purpose/reminder/close', async (req) => {
     const body = await ctx.server.body(req).catch(() => ({}))

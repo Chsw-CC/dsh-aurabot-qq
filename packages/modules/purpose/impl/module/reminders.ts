@@ -1,6 +1,6 @@
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
-// 她的小闹钟：对话里设定的一次性提醒。到点只把她叫醒（进主人私聊的真实会话），不替她发消息。
+// 明确预约按时投递，自主跟进到时由模型决定。两种预约均可在投递前撤销。
 
 import type { OwnerChannel } from '../../owners.ts'
 import { randomUUID } from 'node:crypto'
@@ -20,6 +20,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
   const REMINDER_RETRY_MS = 5 * 60_000
   const REMINDER_WAIT_MS = 4 * 60_000
   let reminderBusy = false
+  let sendingId: string | undefined
   const remindersFile = () => purposeDir('reminders.json')
   const two = (n) => String(n).padStart(2, '0')
   const reminderText = (at) => {
@@ -113,6 +114,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
   }
   function closeReminder(id) {
     const key = String(id || '').trim()
+    if (key === sendingId) return { ok: false, message: '这条提醒已交给平台发送，无法撤销' }
     const live = pruneReminders()
     if (!key || !live.some((r) => r.id === key)) return { ok: false, message: '没找到这个提醒，可能已经过期或关闭了' }
     saveReminders(live.filter((r) => r.id !== key))
@@ -131,6 +133,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     async function dispatch() {
       if (reminder.delivery === 'fixed') {
         if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
+        sendingId = reminder.id
         const text = '提醒你：' + reminder.note
         const sent = channel ? await channel.send(text, true)
           : (await hub.deliver(personRoom(cfg, owner), text, { userText: '小闹钟' }))?.sent
@@ -145,6 +148,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
       const text = clean(turn.raw || '')
       if (!text) return { ok: true }
+      sendingId = reminder.id
       const sent = channel ? await channel.send(text) : (await hub.deliver(room, text, { userText: '小闹钟' }))?.sent
       return { ok: Boolean(sent), error: '投递未确认' }
     }
@@ -184,7 +188,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const due = reminderList(now).find((r) => r.nextAt <= now)
     if (!due) return false
     reminderBusy = true
-    try { await attemptReminder(due, now) } finally { reminderBusy = false }
+    try { await attemptReminder(due, now) } finally { sendingId = undefined; reminderBusy = false }
     return true
   }
 
