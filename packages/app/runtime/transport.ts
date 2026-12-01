@@ -74,7 +74,7 @@ export function createTransport({
           directory.authority({platform:bot.platform,botId:bot.id}, message) > 0 &&
           pairing?.redeem(bot.platform, bot.id, bot.selfId, message.userId, code))
         {
-          directory.observe({platform:bot.platform,botId:bot.id},message)
+          await directory.observe({platform:bot.platform,botId:bot.id},message)
           await bot.sendPrivateMessage(message.userId, '已绑定此机器人。')
         }
         return
@@ -82,10 +82,10 @@ export function createTransport({
       if (!hasOwner(bot)) return
       const scope = { platform: bot.platform, botId: bot.id }
       if (!acceptsInbound(gate, bot, message)) {
-        if (listMembership(gate, bot, message) === 'blacklisted') directory.observe(scope,message)
+        if (listMembership(gate, bot, message) === 'blacklisted') await directory.observe(scope,message)
         return
       }
-      const authority = directory.observe(scope, message)
+      const authority = await directory.observe(scope, message)
       const nickname = directory.nickname?.({ ...scope, id: message.userId, kind: 'user' })
       if (nickname) message = { ...message, userName: nickname }
       if (!authority || beforeMessage(bot, message)) return

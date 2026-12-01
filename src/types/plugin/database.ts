@@ -30,7 +30,8 @@ interface IdentityAccess {
     more: boolean
   }
   validateLevel(key: IdentityKey, value: number): void
-  commitProfileChanges(changes: { key: IdentityKey; patch: Record<string, any> }[], persist: () => void): void
+  /** Publish identity_subject changes only after committing them on this provider. */
+  publish(changes: {key:IdentityKey; patch:Record<string,any>|null}[]):void
 }
 // A native Minato provider may execute its own queries (e.g. a LevelDB-backed driver).
 export interface NativeBackend {

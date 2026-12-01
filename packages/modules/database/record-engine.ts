@@ -84,11 +84,23 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
         const indexes = structuredClone(this._indexes)
         try {
           const result = await inside.run(true, run)
+          const published:Parameters<IdentityDirectory['publish']>[0] = []
+          for (const {key,patch} of profiles) {
+            const entry = this._store.identity_subject?.find(r => keyOf(r,primary) === keyOf(key,primary))
+            if (!entry) throw Error('账号已移除')
+            const fields = Object.fromEntries(Object.entries(patch).map(([name,value]) => {
+              if (name === 'auth') return ['level',key.kind === 'user' && value >= 4 ? null : value]
+              if (typeof value !== 'string' || value.length > (name === 'nickname' ? 128 : 256)) throw Error('无效的账号名称或昵称')
+              return [name,value.trim()]
+            }))
+            Object.assign(entry,fields)
+            changes.add('identity_subject')
+            published.push({key,patch:fields})
+          }
           const writes = [...changes].filter((k) => Object.hasOwn(this._store, k)).map((k) => this.image(k))
           const drops = [...changes].filter((k) => !Object.hasOwn(this._store, k))
-          directory.commitProfileChanges(profiles, () => {
-            if (writes.length || drops.length) backend.commit(writes, drops)
-          })
+          if (writes.length || drops.length) backend.commit(writes, drops)
+          directory.publish(published)
           for (const t of writes) catalog.set(t.name, t)
           for (const name of drops) catalog.delete(name)
           return result
@@ -259,6 +271,7 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
       service.extend(name as never, { ...identityFields } as never, { primary: [...primary] } as never)
     for (const t of catalog.values()) service.extend(t.name as never, unpack(t.fields), t.config as never)
     await service.prepared()
+    const detach = await directory.attach?.(service)
     return {
       service,
       async freeze() {
@@ -272,6 +285,7 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
       close: async () => {
         frozen = true
         await tail
+        detach?.()
         await fiber.dispose()
         await model.dispose()
       },

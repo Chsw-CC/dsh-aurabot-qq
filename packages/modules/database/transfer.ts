@@ -235,11 +235,13 @@ export async function openDatabase(
           directory: {
             list: directory.list,
             validateLevel: directory.validateLevel,
-            commitProfileChanges: directory.commitProfileChanges.bind(directory),
+            publish: directory.publish,
           },
         })
+    const detach = records(backend) ? undefined : await directory.attach(engine.service)
     return {
       ...engine,
+      async close() { detach?.(); await engine.close() },
       async migrate(target: DatabaseBackend) {
         const unlock = await engine.freeze()
         try {

@@ -3,6 +3,7 @@ import { snapshot } from './migration.ts'
 import * as Cordis from 'cordis'
 import { Database, executeUpdate, type Tables } from 'minato'
 import SQLiteDriver from '@minatojs/driver-sqlite'
+import { existsSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { SQLInputValue } from 'node:sqlite'
 import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/identity.ts'
@@ -34,12 +35,13 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
   const context = new Context()
   let activeDriver: Adapter
   class Adapter extends SQLiteDriver {
+    private pendingProfiles: Parameters<IdentityDirectory['publish']>[0] | null = null
     private batch: Statement[] | null = null
     async start() {
       await super.start()
       activeDriver = this
       backend.restore?.((sql, params) => this.db.prepare(sql).run(...params))
-      this.db.prepare('ATTACH DATABASE ? AS directory').run(identityPath)
+      if (importOld && existsSync(identityPath)) this.db.prepare('ATTACH DATABASE ? AS directory').run(identityPath)
       this.db.function('effective_auth', (platform, botId, kind, id) => directory.level({ platform, botId, kind, id } as SubjectKey))
     }
     async stop() {
@@ -63,8 +65,8 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
       this.db.exec('DROP VIEW IF EXISTS temp.' + table)
       this.db.exec('CREATE TEMP VIEW ' + table + ' AS SELECT entry.platform,entry.botId,entry.kind,entry.id,' +
         'entry.name,entry.nickname,effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,entry.seen' +
-        (columns.length ? ',' + columns.join(',') : '') + ' FROM directory.' + identities[table] +
-        ' entry LEFT JOIN main.' + backing + ' profile ON ' + join)
+        (columns.length ? ',' + columns.join(',') : '') + ' FROM main.identity_subject' +
+        ' entry LEFT JOIN main.' + backing + ' profile ON ' + join + (table === 'user' ? " WHERE entry.kind='user'" : " WHERE entry.kind<>'user'"))
       if (!backend.commit) this.saveModel(table)
     }
     private saveModel(name:string) {
@@ -90,8 +92,12 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
       const builtin = fields.filter(k => ['name', 'nickname', 'auth'].includes(k))
       if (builtin.length) {
         const columns = builtin.map(k => (k === 'auth' ? 'level' : k) + '=?')
-        this.db.prepare('UPDATE directory.' + identities[sel.table] + ' SET ' + columns.join(',') +
-          ' WHERE ' + primary.map(k => k + '=?').join(' AND ')).run(...builtin.map(k => k !== 'auth' ? row[k].trim() : row.auth >= 4 && key.kind === 'user' ? null : row.auth), ...values)
+        this._run('UPDATE identity_subject SET ' + columns.join(',') +
+          ' WHERE ' + primary.map(k => k + '=?').join(' AND '), [...builtin.map(k => k !== 'auth' ? row[k].trim() : row.auth >= 4 && key.kind === 'user' ? null : row.auth), ...values])
+        const patch = Object.fromEntries(builtin.map(k=>k === 'auth' ? ['level',row.auth >= 4 && key.kind === 'user' ? null : row.auth] : [k,row[k].trim()]))
+        const change = {key: {platform:key.platform,botId:key.botId,kind:key.kind,id:key.id},patch}
+        if (this.pendingProfiles) this.pendingProfiles.push(change)
+        else directory.publish([change])
       }
       const extra = fields.filter(k => !Object.hasOwn(identityFields, k))
       if (!extra.length) return
@@ -159,13 +165,15 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
       this.transactionEnd = new Promise<void>(resolve => { done = resolve })
       await previous
       try {
+        this.pendingProfiles = []
         this._run('BEGIN TRANSACTION')
         await run()
         this._run('COMMIT')
+        directory.publish(this.pendingProfiles)
       } catch (error) {
         if (this.db.isTransaction) this._run('ROLLBACK')
         throw error
-      } finally { done() }
+      } finally { this.pendingProfiles = null; done() }
     }
     private transactionEnd = Promise.resolve()
   }
@@ -182,7 +190,7 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
     }
     // Adopt tables from the first SQLite workbench without deleting the old copy.
     const sql = activeDriver.db
-    if (importOld && backend.path !== ':memory:' && sql.prepare("SELECT 1 FROM directory.sqlite_schema WHERE name='plugin_models'").get()) {
+    if (importOld && existsSync(identityPath) && backend.path !== ':memory:' && sql.prepare("SELECT 1 FROM directory.sqlite_schema WHERE name='plugin_models'").get()) {
       sql.exec('CREATE TABLE IF NOT EXISTS _aurabot_imports (name TEXT PRIMARY KEY)')
       for (const old of sql.prepare('SELECT name,model FROM directory.plugin_models').all()) {
         const name = String(old.name)
@@ -204,7 +212,8 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
       }
     }
     await service.prepared()
-    return { service, driver: activeDriver as SQLiteDriver, close: async () => { await activeDriver.stop(); await fiber.dispose(); await model.dispose() } }
+    const detach = importOld ? await directory.attach(service) : undefined
+    return { service, driver: activeDriver as SQLiteDriver, close: async () => { detach?.(); await activeDriver.stop(); await fiber.dispose(); await model.dispose() } }
   } catch (error) {
     await activeDriver?.stop()
     await fiber.dispose()

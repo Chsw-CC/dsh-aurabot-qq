@@ -9,7 +9,6 @@ export async function testDatabase(t) {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-test-db-'))
   const identity = join(root, 'identity.sqlite')
   const directory = createIdentityDirectory(() => identity, () => ({ owners: [] }))
-  directory.initialize()
   const runtime = await openDatabase({ path: join(root, 'data.sqlite') }, identity, directory)
   t.after(async () => {
     await runtime.close()

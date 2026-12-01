@@ -16,7 +16,6 @@ async function setup(t) {
     () => identity,
     () => ({}),
   )
-  directory.initialize()
   const state = new Map()
   let records = {
     kind: 'records',
@@ -50,11 +49,11 @@ async function setup(t) {
 }
 test('SQLite → records → restart → SQLite preserves typed rows, identities, queries and transaction isolation', async (t) => {
   const { directory, records, sqlite, open } = await setup(t)
-  directory.observe(
+  let engine = await open(sqlite)
+  await directory.observe(
     { platform: 'qq', botId: 'bot' },
     { type: 'private', channelId: 'u', userId: 'u', userName: '名字' },
   )
-  let engine = await open(sqlite)
   try {
     let db = engine.service
     db.extend('items', { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' }, { autoInc: true })

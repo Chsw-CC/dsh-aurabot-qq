@@ -12,8 +12,6 @@ for (const journal of [false, true]) test('Minato 合约、身份扩展、事务
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-database-contract-'))
   const path = join(dir, 'identity.sqlite')
   const directory = createIdentityDirectory(()=>path,()=>({}))
-  directory.initialize()
-  directory.observe({platform:'qq',botId:'bot'},{type:'private',channelId:'user',userId:'user',userName:'账号名'})
   const batches = []
   let fail = false
   const backend = journal ? {
@@ -22,6 +20,7 @@ for (const journal of [false, true]) test('Minato 合约、身份扩展、事务
     commit(batch){if(fail)throw Error('journal offline');batches.push(structuredClone(batch))},
   } : {path:join(dir,'plugin.sqlite')}
   let engine = await startDatabase(backend,path,directory)
+  await directory.observe({platform:'qq',botId:'bot'},{type:'private',channelId:'user',userId:'user',userName:'账号名'})
   t.after(async()=>{await engine.close();directory.close();cleanupDir(dir)})
   function register(db){
     db.extend('metrics',{id:'unsigned',n:'integer',tag:'string'},{autoInc:true})

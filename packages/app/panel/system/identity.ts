@@ -26,11 +26,11 @@ export function registerIdentityRoutes(http, directory: IdentityDirectory) {
       return { ok: false, message: '权限修改需要 POST JSON 请求' }
     const body = await http.readBody(req)
     const key = keyOf(body)
-    if (body.action === 'remove') directory.remove(key)
+    if (body.action === 'remove') await directory.remove(key)
     else if (body.action === 'save') {
       if (!key.botId && body.level !== 0) throw new Error('跨实例规则仅用于封禁用户')
       if (typeof body.alias !== 'string' || body.alias.length > 128) throw new Error('备注最长 128 字')
-      directory.edit(key, body.alias.trim(), body.level)
+      await directory.edit(key, body.alias.trim(), body.level)
     } else throw new Error('请选择保存或移除')
     return { ok: true }
   })

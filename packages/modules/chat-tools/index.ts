@@ -96,7 +96,7 @@ export function apply(ctx, config) {
       properties: { platform: str('目标平台'), user_id: str('目标用户 ID'), bot_id: str('目标机器人实例 ID'),
         authority: { type:'integer', minimum:0, maximum:4, description:'新权限等级' } },
       required: ['platform','user_id','authority'],
-      execute: ({ platform, user_id, bot_id, authority }) => {
+      execute: async ({ platform, user_id, bot_id, authority }) => {
         const ids = [...new Set(typeof actors === 'function' ? actors() : [])]
         if (session.authority < 4 || session.platformTurn === false || ids.length !== 1) return {ok:false,message:'需要一名明确的管理员发起授权'}
         if (!acceptsInbound(ctx.root.config.inboundAccess, bot, { type: target.type, channelId: target.id, userId: String(ids[0]) }))
@@ -104,7 +104,7 @@ export function apply(ctx, config) {
         const bots = ctx.bots.list().filter(b => b.platform === platform && (!bot_id || b.id === bot_id))
         if (bots.length !== 1) return {ok:false,message:'请指定目标机器人',bots:bots.map(b=>b.id)}
         const directory = ctx.require('identity-directory')
-        directory.authorize({platform:target.platform,botId:target.botId},{type:target.type,channelId:target.id,userId:ids[0]},
+        await directory.authorize({platform:target.platform,botId:target.botId},{type:target.type,channelId:target.id,userId:ids[0]},
           user_id,authority,{platform,botId:bots[0].id})
         return {ok:true,platform,bot_id:bots[0].id,user_id,authority}
       },

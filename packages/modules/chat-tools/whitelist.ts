@@ -72,7 +72,7 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
         const gate = ctx.root.config.inboundAccess
         const next = changeChatList(gate, scope, blacklist, kind, id, add)
         if (next !== gate) ctx.root.update(cur => ({ ...cur, inboundAccess: changeChatList(cur.inboundAccess, scope, blacklist, kind, id, add) }))
-        const unblocked = blacklist && !add && kind === 'private' && directory.unblockUser(scope, source, id)
+        const unblocked = blacklist && !add && kind === 'private' && await directory.unblockUser(scope, source, id)
         const subject = { type: kind, channelId: id, userId: kind === 'private' ? id : '' }
         const membership = listMembership(ctx.root.config.inboundAccess, bot, subject)
         let message = (next === gate && !unblocked ? '名单无需变更。' : (add ? '已加入' : '已移出') + label + '。')

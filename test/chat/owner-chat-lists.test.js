@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { openDatabase } from '../../packages/modules/database/transfer.ts'
 import { createTransport } from '../../packages/app/runtime/transport.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
@@ -18,6 +19,7 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   let cfg = normalize({ enabled: true, whitelistLevel: 'all' })
   const save = next => { cfg = normalize(next) }
   const directory = createIdentityDirectory(() => join(dir, 'identity.sqlite'), () => cfg)
+  const runtime = await openDatabase({path:join(dir,'app.sqlite')},join(dir,'identity.sqlite'),directory)
   const pairing = createOwnerPairing(() => cfg, save)
   const bot = { platform: 'alpha', id: 'bot', selfId: 'self', status: 'online', async sendPrivateMessage() {},
     async getUserList() { return [{ nick: '小明', user: { id: 'guest' } }] } }
@@ -34,7 +36,8 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
         sessionId:'s', session, actors: () => senders })
     },
   })
-  t.after(() => {
+  t.after(async () => {
+    await runtime.close()
     transport.closeQuoteHistory()
     directory.close()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
@@ -71,7 +74,7 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   assert.equal(otherGroup.ok, true)
   assert.doesNotMatch(JSON.stringify(otherGroup), /123456|room/)
   const scope = {platform:'alpha',botId:'bot'}
-  directory.authorize(scope, { type:'group',channelId:'room',userId:'boss' }, 'admin', 4)
+  await directory.authorize(scope, { type:'group',channelId:'room',userId:'boss' }, 'admin', 4)
   assert.equal(await pm('admin'), false)
   await group('admin')
   assert.equal(tool('chat_whitelist'), undefined)
@@ -89,7 +92,7 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   assert.equal((await block('private','guest','remove')).ok, true)
   assert.equal(await pm('guest'), true)
   await pm('boss')
-  directory.authorize(scope, {type:'private',userId:'boss',channelId:'boss'}, 'guest', 0)
+  await directory.authorize(scope, {type:'private',userId:'boss',channelId:'boss'}, 'guest', 0)
   assert.equal(await pm('guest'), false)
   assert.equal((await block('private','guest','remove')).ok, true)
   assert.equal(await pm('guest'), true)

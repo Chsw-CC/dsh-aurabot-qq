@@ -110,7 +110,7 @@ export class Session implements SessionLike {
 
   async authorize(userId: string, level: number): Promise<void> {
     if (!this.grant) throw new Error('此会话没有授权能力')
-    this.grant(userId, level)
+    await this.grant(userId, level)
   }
 
   get platform(): string {

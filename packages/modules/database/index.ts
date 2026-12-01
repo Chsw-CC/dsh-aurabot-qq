@@ -17,7 +17,6 @@ export const kind = 'service'
 
 export async function apply(ctx:PluginContext) {
   const directory = ctx.require<IdentityDirectory>('identity-directory')
-  directory.initialize()
   const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
   ctx.effect(async () => { await drainUsage(); await close() })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
@@ -64,13 +63,14 @@ export async function apply(ctx:PluginContext) {
   },panel)
   ctx.server.post('/database/edit',async req=>{
     const {table,key,patch}=await ctx.server.body(req)
+    if (table === 'identity_subject') throw Error('请在用户或频道表修改身份')
     const info=tableInfo(table)
     if (!key || !patch || info.primary.some(k=>!Object.hasOwn(key,k)) ||
         Object.keys(patch).some(k=>info.primary.includes(k)||!Object.hasOwn(info.fields,k))) throw Error('请选择可编辑的字段')
     if (table === 'user' && Object.hasOwn(patch,'auth')) {
       if (Object.keys(patch).length !== 1 || ctx.harness.get?.('connection')?.admit(req)?.peer?.principal?.kind !== 'owner')
         throw Error('修改账号权限需要以部署者身份登录控制台')
-      directory.grantFromConsole({platform:key.platform,botId:key.botId,kind:'user',id:key.id},patch.auth)
+      await directory.grantFromConsole({platform:key.platform,botId:key.botId,kind:'user',id:key.id},patch.auth)
       return {ok:true}
     }
     await service.set(table as never,key,patch)
@@ -91,9 +91,9 @@ export async function apply(ctx:PluginContext) {
     }
     const tools=[ctx.defineTool({name:'set_my_nickname',description:'在对方明确说出希望使用的称呼时，记录当前发言用户的昵称。',
       properties:{nickname:{type:'string',description:'对方指定的称呼'}},required:['nickname'],
-      execute:({nickname})=>{
+      execute:async ({nickname})=>{
         const id=sender()
-        return {ok:Boolean(id && directory.setNickname({platform:room.platform,botId:room.botId,kind:'user',id},nickname))}
+        return {ok:Boolean(id && await directory.setNickname({platform:room.platform,botId:room.botId,kind:'user',id},nickname))}
       }})]
     if(isOwnerRoom(ctx.root.config,chat.chatId))tools.push(ctx.defineTool({name:'resolve_linked_account',
       description:'在主人私聊中查找主人自己已关联的其他平台账号。返回多个账号时先确认要使用哪个。',properties:{platform:{type:'string'}},required:['platform'],
