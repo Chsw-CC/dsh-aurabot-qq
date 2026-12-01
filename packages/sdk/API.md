@@ -61,6 +61,12 @@ ctx.command('weather <city:text>')
 
 ```
 
+配置文件使用 `Schema.path({ filters: ['.wav', '.mp3'], allowCreate: true })`。选择器返回相对 `ctx.baseDir` 的路径，文件放在当前插件或实例的 `data/files/` 下。将 `directory` 加入 filters 可以选择目录。仅声明 allowCreate 时提供上传和创建目录。保存草稿之前，上传的文件已经保存在插件目录。
+
+基础类型支持 string、number、boolean、date、bitset、object、array、tuple 和 dict。String、Number、Boolean 是相应必填字段的简写。required、default、title、description、hidden、disabled 和 role 可用于嵌套字段。声明式配置使用控制台主题，自定义面板中的原生输入框也继承基础样式，可在面板 CSS 中覆盖。
+
+用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `Schema.resolve(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。
+
 固定的 AI 工具可以在插件入口用 Schema 声明参数，缺省值和必填校验都在执行前生效。
 
 ```ts
