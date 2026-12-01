@@ -208,7 +208,7 @@ export function PluginControls({
         <Switch
           on={pluginEnabled(mod)}
           disabled={busy}
-          title={instance ? '同时启停此插件的所有实例' : '插件总开关'}
+          title={mod.serviceState ? '手动开启时会实际测试服务，可能消耗额度' : instance ? '同时启停此插件的所有实例' : '插件总开关'}
           onChange={toggle}
         />
       </label>

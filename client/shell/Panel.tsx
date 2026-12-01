@@ -8,6 +8,7 @@ import { internalFeatures } from '../core/nav.ts'
 import { resolvedKey, writeAppearance } from '../tabs/system/theme-state.ts'
 import { databasePages } from '../../packages/modules/database/web/client.ts'
 import { appearancePages, initialAppearance } from '../tabs/appearance/client.ts'
+import { watchServiceHealth } from './service-health.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
 import { RuntimeStatus } from './runtime-status.ts'
@@ -539,6 +540,9 @@ function AurabotPage() {
       document.removeEventListener('visibilitychange', onVis)
     }
   }, [ready])
+  useEffect(() => {
+    if (ready) return watchServiceHealth(setSt, setBoot)
+  }, [ready])
   const navigating = useRef(false)
   const focusAfterNavigation = useRef('')
   useEffect(() => {
@@ -895,7 +899,9 @@ function AurabotPage() {
       )
   }
   const probeService = async (id: string, account?) => {
-    const [moduleId, instanceId] = id.split('@')
+    const separator = id.indexOf('@', 1)
+    const moduleId = separator < 0 ? id : id.slice(0, separator)
+    const instanceId = separator < 0 ? undefined : id.slice(separator + 1)
     const mark = (state) =>
       setSt((current) => ({
         ...current,
@@ -1319,7 +1325,8 @@ function AurabotPage() {
                     return dot('error', account.reason || '未连接')
                   }
                   if (item.serviceState === 'testing') return dot('pending', '正在检测服务')
-                  if (item.serviceState && item.serviceState !== 'ready') return dot('error', '服务未就绪')
+                  if (item.serviceState === 'failed') return dot('error', item.serviceError || '服务检测失败')
+                  if (item.serviceState === 'configured' || item.serviceState === 'untested') return dot(item.running ? 'unknown' : 'error', item.running ? '尚无实际调用结果' : '已启用，尚未运行')
                   return item.running ? dot('ready', '运行中') : dot('error', '已启用，尚未运行')
                 }
                 if (!t.flag && !t.flagFn) return null
@@ -1425,25 +1432,26 @@ function AurabotPage() {
                     : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'}
             </p>
           )}
-          {!curTab.page && curTab.id !== 'database' && !disabledPage && pageMod?.serviceState && (
+          {!curTab.page && curTab.id !== 'database' && !disabledPage && contributions?.serviceState && (
             <p
               className={cx(
                 'ab-note',
                 contributions?.serviceState === 'ready'
                   ? 'ab-service-ready'
-                  : contributions?.serviceState === 'testing'
-                    ? ''
-                    : 'warn',
+                  : contributions?.serviceState === 'failed' || !contributions?.running
+                    ? 'err'
+                    : contributions?.serviceState === 'testing' ? 'warn ab-service-testing' : 'warn',
               )}
               role="status"
             >
               {contributions?.serviceState === 'testing'
-                ? '◌ 插件已启用，正在检测服务…'
+                ? '正在检测服务…'
                 : contributions?.serviceState === 'ready'
-                  ? '✓ 插件已启用，服务已经就绪。'
+                  ? '✓ 最近一次服务调用成功。'
                   : contributions?.serviceState === 'failed'
-                    ? '△ 插件已启用，但服务未就绪。服务测试失败。'
-                    : '△ 插件已启用，但服务未就绪。服务待验证。'}
+                    ? (contributions.running ? '服务检测失败。' : '插件启动失败。') + (contributions.serviceError || contributions.error || '')
+                    : contributions?.serviceState === 'configured' ? '本地检查通过，尚未验证实际调用。'
+                    : contributions.running ? '插件已启动，等待首次调用或手动测试。' : '插件已启用，尚未运行。'}
             </p>
           )}
           {!curTab.page && startingAdapter !== pageMod?.id && disabledPage && (

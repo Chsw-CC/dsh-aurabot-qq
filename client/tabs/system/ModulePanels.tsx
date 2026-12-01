@@ -19,9 +19,9 @@ const MOD_STATE = (m) => {
   if (!m.enabled) return { cls: 'dim', text: '关着' }
   if (m.running && m.serviceState)
     return m.serviceState === 'ready'
-      ? { cls: 'ok', text: '服务测试通过' }
+      ? { cls: 'ok', text: '最近一次调用成功' }
       : {
-          cls: 'warn',
+          cls: m.serviceState === 'failed' ? 'err' : 'warn',
           text:
             m.serviceState === 'testing'
               ? '正在检测服务'

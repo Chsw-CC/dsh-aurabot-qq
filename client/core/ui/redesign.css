@@ -30,8 +30,10 @@
 .v2-nav[data-collapsed]{padding-inline:5px}.v2-nav[data-collapsed] header{justify-content:center}.v2-nav[data-collapsed] :is(header b,header button:last-child,.v2-label,.v2-community,.v2-group-head small,.v2-item .ab-dot,.v2-grip){display:none}.v2-nav[data-collapsed] h3{font-size:0;min-height:0;margin:4px}.v2-nav[data-collapsed] .v2-item button,.v2-nav[data-collapsed] .v2-group-head button{justify-content:center}.v2-nav[data-collapsed] .v2-foot-actions{flex-direction:column}
 .ab-root .v2-nav .v2-item .v2-status{display:inline-block;flex:0 0 9px;width:9px;height:9px;box-sizing:border-box;border:0;border-radius:50%;background:var(--ok)}
 .ab-root .v2-nav .v2-item .v2-status[data-status=off]{border:1.5px solid var(--off);background:transparent}
+.ab-root .v2-nav .v2-item .v2-status[data-status=unknown]{background:var(--off)}
 .ab-root .v2-nav .v2-item .v2-status[data-status=error]{background:var(--err)}
 .ab-root .v2-nav .v2-item .v2-status[data-status=pending]{background:#f4bd26;box-shadow:0 0 0 2px color-mix(in srgb,#f4bd26 26%,transparent);animation:v2-pending 1s ease-in-out infinite alternate}
+.ab-root .ab-service-testing::before{content:"";display:inline-block;width:.6em;height:.6em;border-radius:50%;background:#f4bd26;margin-right:.5em;animation:v2-pending 1s ease-in-out infinite alternate}
 @keyframes v2-pending{to{opacity:.32}}
 .v2-group-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms ease}.v2-group-body[data-open]{grid-template-rows:1fr}.v2-group-body>div{min-height:0;overflow:hidden}
 .v2-more{position:relative;display:flex;align-items:center}
