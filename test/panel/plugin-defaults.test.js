@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -21,12 +21,19 @@ test('读取插件默认配置不落盘，保存接受后续编辑并保留其�
   t.after(() => { fake.dispose(); cleanupDir(root) })
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
-  const before = readFileSync(file, 'utf8')
+  // A read-only preview must preserve every settings file, including its modification time.
+  const snapshot = () => {
+    const config = join(root, 'config')
+    return readdirSync(config, { recursive: true }).filter(path => path.endsWith('.json')).sort()
+      .map(path => [path, statSync(join(config, path)).mtimeMs, readFileSync(join(config, path), 'utf8')])
+  }
+  const before = snapshot()
+  assert.ok(before.length > 1)
   const defaults = (await fake.call('/modules/default-settings', { id: 'voice' })).json()
   assert.equal(defaults.ok, true)
   assert.equal(defaults.sections.voice.enabled, false)
   assert.equal(defaults.sections.voice.autoChance, 0)
-  assert.equal(readFileSync(file, 'utf8'), before)
+  assert.deepEqual(snapshot(), before)
   const saved = (await fake.call('/save', { _resetModules: ['voice'], voice: { ...defaults.sections.voice, autoChance: 0.18 } })).json()
   assert.notEqual(saved.ok, false)
   const cfg = app.getConfig()

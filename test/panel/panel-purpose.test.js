@@ -3,9 +3,10 @@
 // P1/Q1 拍板起 purpose 默认开：这里验证「默认开时的面板聚合」与「显式关掉后的降级语义」。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { loadConfig } from '../../src/core/config/state/persist.ts'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 
@@ -95,7 +96,7 @@ test('调参需要当前账号，保存的时间仅属于所选实例和登录�
   assert.equal(result.purpose.quietStart, '22:00')
   assert.equal(result.purpose.quietEnd, '09:00')
   assert.equal(result.purpose.dailyMax, 2)
-  const saved = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'))
+  const saved = loadConfig()
   const key = JSON.stringify([account.platform, account.botId, account.selfId])
   assert.equal(saved.speakUp.accounts[key].awakeFrom, 9)
   assert.equal(saved.speakUp.awakeFrom, 8)
@@ -120,7 +121,7 @@ test('可以单独关闭一个账号的追问', async () => {
   const result = await save({ nudge: false, enabled: false })
   assert.equal(result.ok, true)
   assert.equal(result.purpose.enabled, false)
-  const saved = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8'))
+  const saved = loadConfig()
   assert.equal(saved.speakUp.accounts[JSON.stringify([account.platform, account.botId, account.selfId])].nudge, false)
   assert.equal(saved.speakUp.nudge, true)
 })
