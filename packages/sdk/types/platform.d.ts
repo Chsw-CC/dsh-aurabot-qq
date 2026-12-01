@@ -2,4 +2,5 @@ export type { TableData, RecordBackend, NativeBackend } from '../../../src/types
 export type { Element, ElementSource, Selector, ElementFactory } from '../../../src/types/core/element.ts'
 export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from '../../../src/types/adapter/bot.ts'
 export type { Target } from '../../../src/types/core/target.ts'
-export type { MessageQuote } from '../../../src/types/core/session.ts'
+export type { MessageQuote, MessageEvent } from '../../../src/types/core/session.ts'
+export type { ConnectedBot, ProtocolMethods, NativeApi, AdapterBot, Login, GuildRole, Page } from '../../../src/types/adapter/protocol.ts'

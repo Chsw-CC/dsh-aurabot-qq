@@ -1,7 +1,14 @@
-import type { Element, SendOptions, Target, MessageQuote } from './platform.js'
-import type { ConnectedBot as Bot } from './bot.js'
+import type { Element, SendOptions, Target, MessageQuote, MessageEvent, User } from './platform.js'
+import type { ConnectedBot as Bot } from './platform.js'
 
 export interface Session {
+  readonly selfId: string
+  readonly author: User
+  readonly channelName?: string
+  readonly guildName?: string
+  readonly event: MessageEvent
+  sendQueued(content: unknown, delay?: number): Promise<string[]>
+  cancelQueued(delay?: number): void
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote
@@ -58,10 +65,10 @@ export interface SendEvent {
   readonly messageId?: string
 }
 
-export type NoticeName = 'poke' | 'guild-added' | 'guild-updated' | 'guild-removed' | 'guild-request' | 'friend-request'
+export type NoticeName = 'poke' | 'guild-added' | 'guild-updated' | 'guild-removed' | 'guild-request' | 'friend-request' | 'friend-added'
   | 'guild-member-added' | 'guild-member-updated' | 'guild-member-removed' | 'guild-member-request'
   | 'guild-role-created' | 'guild-role-updated' | 'guild-role-deleted'
-  | 'message-deleted' | 'message-updated' | 'reaction-added' | 'reaction-removed'
+  | 'message-deleted' | 'message-updated' | 'reaction-added' | 'reaction-removed' | 'interaction/button' | 'interaction/command'
 
 export interface PlatformNotice {
   readonly bot: Bot

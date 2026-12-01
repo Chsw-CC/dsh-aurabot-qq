@@ -193,9 +193,13 @@ Bot 承载平台 API，方法面对齐 Satori：
 - 表态：`createReaction`、`deleteReaction`
 - 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability)`
 
+订阅 `login-added`、`login-updated` 和 `login-removed` 可取得当前实例和 Login 资源。普通消息使用 `message-created` 或旧名称 `message`。通过 `session.event` 可以读取事件、来源和消息资源，旧的 `session.id` 仍是消息 ID。`session.sendQueued(content, delay)` 与下一条排队发送间隔指定毫秒数（默认 0），`cancelQueued()` 取消同一机器人、同一会话仍在等待的消息。
+
 OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 
-平台不支持的方法抛 `UnsupportedApiError`。平台专属能力走 `bot.internal(action, params)`，参数含义由适配器决定。只支持部分平台的插件在 `package.json` 写 `aurabot.platforms`，例如 `["telegram"]`。
+插件通过 `bot.supportsApi('editMessage')` 查询当前实例是否实现方法，通过 `bot.supportsEvent('poke')` 查询事件声明（未声明时返回 undefined）。编辑用 `await bot.editMessage(channelId, messageId, content)`，撤回用 `await bot.deleteMessage(channelId, messageId)`。缺少这两项能力时宿主记录带实例名和方法名的错误，操作正常返回。调用已实现的方法遇到权限或网络错误时，Promise 会拒绝。需要返回资源的查询和创建方法无法执行时抛出 `UnsupportedApiError`。
+
+平台专属能力走 `bot.internal.方法名(params)`，也兼容 `bot.internal(action, params)`。适配器可以返回只包含已实现操作的 `AdapterBot`，原生方法可以由对象或统一的 action 分派函数提供。只支持部分平台的插件在 `package.json` 写 `aurabot.platforms`，例如 `["telegram"]`。
 
 ```ts
 for (const bot of ctx.bots.list()) {
@@ -225,7 +229,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | `face` | `face`（平台表情，ID 由适配器的表情表解释） |
 | `forward` / `poke` / `reaction` | 同名 |
 
-发送前按 `bot.supports()` 降级：发不出去的元素变成文字。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。
+内核把图片、文件等元素交给适配器。适配器可以发送原始媒体、转换成文字或跳过该元素。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。
 
 ## 服务
 

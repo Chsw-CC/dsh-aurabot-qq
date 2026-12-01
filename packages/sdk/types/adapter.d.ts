@@ -1,7 +1,10 @@
 import type { Element, Capability, Target } from './platform.js'
-import type { Bot, AdapterBot } from './bot.js'
+import type { ConnectedBot as Bot, AdapterBot } from './platform.js'
 
 export interface InboundMessage {
+  guildName?: string
+  eventId?: string
+  author?: import('./platform.js').User
   channelName?: string
   type: Target['type']
   channelId: string
@@ -28,6 +31,8 @@ export interface AdapterRuntime {
 }
 
 export interface AdapterSpec {
+  /** 可投递的标准事件；省略表示上游没有声明。 */
+  events?: readonly string[]
   name?: string
   platform: string
   resolvePlatform?(config: unknown): string | undefined

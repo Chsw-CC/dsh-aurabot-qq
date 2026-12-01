@@ -1,5 +1,4 @@
-import type { ConnectedBot, ProtocolMethods, NativeApi } from '../../../src/types/adapter/protocol.ts'
-export type { ConnectedBot, ProtocolMethods, NativeApi, AdapterBot, Login, GuildRole, Page } from '../../../src/types/adapter/protocol.ts'
+import type { ConnectedBot } from './platform.js'
 import type { BotStatus, Capability, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
 
 export interface ModuleSendOptions extends SendOptions {

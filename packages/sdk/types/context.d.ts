@@ -1,5 +1,6 @@
 import type { ElementSource, ElementFactory, Target } from './platform.js'
-import type { Bot, BotsAccessor } from './bot.js'
+import type { BotsAccessor } from './bot.js'
+import type { ConnectedBot as Bot, Login } from './platform.js'
 import type { Session, MessageDraft, SendEvent, NoticeName, PlatformNotice, Middleware, MiddlewareOptions } from './session.js'
 import type { CommandInfo, CommandBuilder, ToolContext, ToolSpec } from './commands.js'
 import type { Logger, PageOptions, LlmFacade, TtsFacade, ServerFacade, Services, ManagedBrowser } from './services.js'
@@ -64,7 +65,8 @@ export interface Ctx {
 
   /** 自定义事件；别的插件 ctx.on(名字) 能收到。 */
   emit(event: string, ...args: any[]): void
-  on(event: 'message', fn: (session: Session) => unknown): () => void
+  on(event: 'login-added' | 'login-updated' | 'login-removed', fn: (notice: { bot: Bot; botId: string; platform: string; selfId: string; login: Login; timestamp: number; event: { type: string; timestamp: number; login: Login } }) => unknown): () => void
+  on(event: 'message' | 'message-created', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void
   /** before-send 监听器返回 false 时取消本次发送。 */
   on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown): () => void
