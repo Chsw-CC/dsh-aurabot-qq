@@ -1,25 +1,13 @@
+import { readFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 
+const asset = (name: string) => readFileSync(new URL('./login/' + name, import.meta.url), 'utf8')
+const formTemplate = asset('index.html')
+  .replace('{{style}}', () => asset('login.css'))
+  .replace('{{script}}', () => asset('login.mjs'))
+
 function loginForm(nonce: string) {
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>登录 AuraBot</title>
-<style nonce="${nonce}">:root{color-scheme:light dark;font:16px/1.6 system-ui,sans-serif}body{min-height:95vh;margin:0;display:grid;place-items:center;background:Canvas;color:CanvasText}main{width:min(25rem,calc(100% - 3rem))}h1{font-size:1.6rem}label{font-weight:600}input,button{box-sizing:border-box;width:100%;padding:.75rem;font:inherit;border:1px solid GrayText;border-radius:.6rem}input{margin:.4rem 0 1rem}button{cursor:pointer;font-weight:600}.error{color:light-dark(#a42828,#ffaaaa)}</style>
-<main><h1>登录 AuraBot</h1><p>在运行 DSH 的电脑上，找到启动终端打印的登录链接，粘贴到下方。也可以只填写链接中 token 的值。</p>
-<p class="error" role="alert" hidden></p>
-<form method="get" action="/"><label for="token">DSH 启动链接或令牌</label><input type="password" id="token" name="token" required autocomplete="off" spellcheck="false" autofocus><button>登录控制台</button></form></main>
-<script nonce="${nonce}">
-const form=document.querySelector('form'), input=form.elements.token, error=document.querySelector('[role=alert]');
-form.addEventListener('submit',async event=>{
-  event.preventDefault();
-  let token=input.value.trim();
-  if(/^https?:/i.test(token)){try{token=new URL(token).searchParams.get('token')||''}catch{token=''}}
-  try{
-    if(!token)throw Error('请粘贴含 token 的启动链接或令牌。');
-    const response=await fetch('/?'+new URLSearchParams({token}),{credentials:'same-origin',cache:'no-store',referrerPolicy:'no-referrer'});
-    if(!response.ok)throw Error(response.status===401?'登录凭据无效，请使用本次 DSH 启动链接。':'DSH 登录失败，请稍后重试。');
-    input.value='';location.replace('/?aurabotTab=overview');
-  }catch(e){error.textContent=e.message;error.hidden=false}
-});
-</script></html>`
+  return formTemplate.replaceAll('{{nonce}}', nonce)
 }
 
 // DSH owns token exchange and signs its own host-bound cookie. The frontend
