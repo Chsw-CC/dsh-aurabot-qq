@@ -4,7 +4,7 @@
 // 宿主负责把它挂进 bots、发上线/下线事件、模块卸载时断开。
 
 import type { AdapterHandle, AdapterRuntime, AdapterSpec } from '../../../types/adapter/adapter.ts'
-import type { BotLike } from '../../../types/adapter/bot.ts'
+import type { ConnectedBot as BotLike } from '../../../types/adapter/protocol.ts'
 import type { AdapterBot } from '../../../types/adapter/protocol.ts'
 import { wrapAdapterBot } from '../instance/bot.ts'
 import type { BotRegistry } from '../instance/registry.ts'
@@ -24,7 +24,7 @@ export interface StartAdapterOptions {
   /**
    * 宿主统一包装 bot 的发送方法。
    *
-   * 调试模式闸门、元素降级、`<voice>` 合成这些是**所有**平台都要的，
+   * 调试模式闸门、`<voice>` 合成这些是**所有**平台都要的，
    * 不能让每个适配器各写一遍（写漏一个就等于那个平台能绕过调试模式真发消息）。
    */
   wrapBot?: (bot: AdapterBot, spec: AdapterSpec) => BotLike
@@ -67,7 +67,7 @@ export async function startAdapter(
       throw new Error(`适配器 ${platform} 的 connect 要返回带 id 的 bot 实例`)
     }
     if (connected.platform !== platform) throw new Error(`适配器 ${platform} 返回的 bot.platform 是「${connected.platform}」，两边要一致`)
-    bot = options.wrapBot ? options.wrapBot(connected, { ...spec, platform }) : wrapAdapterBot(connected, {allowed:()=>!closed && !runtime.signal?.aborted, log:runtime.log, speak:runtime.speak})
+    bot = options.wrapBot ? options.wrapBot(connected, { ...spec, platform }) : wrapAdapterBot(connected, {allowed:()=>!closed && !runtime.signal?.aborted, log:runtime.log, speak:runtime.speak, inboundEvents:spec.events})
   } catch (error) {
     if (connected) await spec.disconnect?.(connected, config)
     throw error

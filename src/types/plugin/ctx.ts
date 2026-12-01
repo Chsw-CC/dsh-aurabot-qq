@@ -22,8 +22,8 @@ import type { Target } from '../core/target.ts'
  * ```
  */
 export interface BotAccessor {
-  (id?: string, platform?: string): BotLike | undefined
-  list(): BotLike[]
+  (id?: string, platform?: string): import('../adapter/protocol.ts').ConnectedBot | undefined
+  list(): import('../adapter/protocol.ts').ConnectedBot[]
 }
 
 /** 一条广播的结果：谁发成了、谁没发成、为什么。 */

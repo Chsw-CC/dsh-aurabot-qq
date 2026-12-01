@@ -3,14 +3,16 @@
 
 import type { BotsAccessor, BotEvents, BotLike } from '../../../types/adapter/bot.ts'
 
+import type { ConnectedBot } from '../../../types/adapter/protocol.ts'
+
 export type { BotsAccessor } from '../../../types/adapter/bot.ts'
 
 type Listener<K extends keyof BotEvents> = BotEvents[K]
 
 export const botKey = (platform: string, id: string) => JSON.stringify([platform, id])
 
-export function findBot(bots: Iterable<BotLike>, id: string, platform?: string): BotLike | undefined {
-  let match: BotLike | undefined
+export function findBot<T extends BotLike>(bots: Iterable<T>, id: string, platform?: string): T | undefined {
+  let match: T | undefined
   for (const bot of bots) {
     if (bot.id !== id || (platform !== undefined && bot.platform !== platform)) continue
     if (match) return undefined
@@ -20,14 +22,14 @@ export function findBot(bots: Iterable<BotLike>, id: string, platform?: string):
 }
 
 export class BotRegistry {
-  private readonly bots = new Map<string, BotLike>()
+  private readonly bots = new Map<string, ConnectedBot>()
   private readonly listeners: { [K in keyof BotEvents]: Set<Listener<K>> } = {
     online: new Set(),
     offline: new Set(),
     error: new Set(),
   }
 
-  add(bot: BotLike): void {
+  add(bot: ConnectedBot): void {
     this.bots.set(botKey(bot.platform, bot.id), bot)
   }
 
@@ -38,11 +40,11 @@ export class BotRegistry {
     return this.bots.get(key) === bot && this.bots.delete(key)
   }
 
-  get(id: string, platform?: string): BotLike | undefined {
+  get(id: string, platform?: string): ConnectedBot | undefined {
     return platform === undefined ? findBot(this.bots.values(), id) : this.bots.get(botKey(platform, id))
   }
 
-  list(): BotLike[] {
+  list(): ConnectedBot[] {
     return [...this.bots.values()]
   }
 

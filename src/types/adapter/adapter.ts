@@ -5,7 +5,7 @@
  * 宿主负责把它挂进 `ctx.bots`、发上线/下线事件、模块卸载时断开。
  */
 
-import type { BotLike, Capability } from './bot.ts'
+import type { Capability } from './bot.ts'
 import type { AdapterBot } from './protocol.ts'
 import type { Element } from '../core/element.ts'
 import type { TargetType } from '../core/target.ts'
@@ -23,6 +23,9 @@ export interface InboundMessage {
   /** 发消息的人。 */
   userId: string
   userName?: string
+  guildName?: string
+  eventId?: string
+  author?: import('./bot.ts').User
   channelName?: string
   content?: string
   elements?: Element[]
@@ -64,6 +67,8 @@ export interface AdapterInfo {
 }
 
 export interface AdapterSpec {
+  /** 可投递的标准事件；省略表示上游没有声明。 */
+  events?: readonly string[]
   /** 平台名，进 `Target.platform`：qq / discord / telegram …… */
   platform: string
   /**
@@ -76,7 +81,7 @@ export interface AdapterSpec {
   /**
    * 这个适配器能渲染哪些元素。
    *
-   * 宿主按它决定 `<voice>` / `<file>` 要不要降级成文字；不写就按 `bot.supports()` 逐条问。
+   * 适配器按平台能力渲染发送元素；插件可以用 `bot.supports()` 查询。
    */
   capabilities?: Capability[]
   /**
@@ -89,7 +94,7 @@ export interface AdapterSpec {
 }
 
 export interface AdapterHandle {
-  bot: BotLike
+  bot: import('./protocol.ts').ConnectedBot
   /** 断开 + 摘注册表 + 发下线事件；重复调用无副作用。 */
   dispose(): Promise<void>
 }

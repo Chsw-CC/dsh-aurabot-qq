@@ -1,6 +1,7 @@
 // S1 补全：ctx.bot(id)、ctx.broadcast、平台/群/私聊过滤器、ctx.root、ctx.emit。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
 import { createPluginContext } from '../../src/core/module/context/plugin-context.ts'
 import { createBotsAccessor, BotRegistry } from '../../src/core/bot/instance/registry.ts'
 import { createPluginJournal } from '../../packages/app/runtime/journal.ts'
@@ -169,4 +170,16 @@ test('ctx.emit 转给模块总线', () => {
   const ctx = createPluginContext(api)
   ctx.emit('my-event', 1, 2)
   assert.deepEqual(events, [['my-event', 1, 2]])
+})
+
+test('scoped bot preserves named native methods and checks channel scope for broadcast', async () => {
+  const raw = fakeBot('a', 'demo')
+  raw.internal = { 发朋友圈: async ({ text }) => text }
+  const registry = new BotRegistry()
+  registry.add(wrapAdapterBot(raw, { allowed: () => true, log: assert.fail }))
+  const { ctx } = contextWith(createBotsAccessor(registry))
+  const bot = ctx.platform('demo').bots.get('a')
+  assert.equal(await bot.internal.发朋友圈({ text: 'hi' }), 'hi')
+  await assert.rejects(ctx.private().bots.get('a').broadcast(['group'], 'no'), /作用域/)
+  assert.deepEqual(raw.sends, [])
 })

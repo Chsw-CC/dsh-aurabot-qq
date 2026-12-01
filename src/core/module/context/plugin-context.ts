@@ -3,6 +3,7 @@ import { withCommandLifetime } from '../../pipeline/prompt.ts'
 import { listMembership } from '../../../chat/inbound/filter/global-access.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
 import { acknowledged, knownChannel, withSendTarget } from '../../bot/send-events.ts'
+import { broadcastMessages } from '../../bot/instance/protocol.ts'
 import { assertTarget } from '../../pipeline/target.ts'
 import type { HttpMethod, RouteOptions } from '../kernel/routes.ts'
 // 模块拿到的 ctx：只有 v2 能力，没有 v1 的 setup(api) 字段。
@@ -473,6 +474,9 @@ function installScopes(ctx: PluginContext, api: KernelApi): PluginContext {
             return (id, content, options) => send({ platform: original.platform, botId: original.id,
               type: key === 'sendPrivateMessage' ? 'private' : knownChannel(original, id)?.type === 'group' ? 'group' : 'channel', id }, content, options, original)
           }
+          if (key === 'internal') return original.internal
+          if (key === 'broadcast') return (channels: string[], content: unknown, interval?: number) =>
+            broadcastMessages(wrapped!, channels, content, interval)
           const member = Reflect.get(original, key, original)
           return typeof member === 'function' ? member.bind(original) : member
         },
