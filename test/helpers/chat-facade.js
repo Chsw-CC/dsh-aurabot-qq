@@ -1,6 +1,6 @@
 import { createChatFacade } from '../../src/core/module/context/chat-facade.ts'
 
-const BOT = { platform: 'qq', id: 'adapter-qq-onebot-v11', selfId: '20000002', status: 'online', supports: () => true }
+const BOT = { platform: 'qq', id: 'adapter-onebot', selfId: '20000002', status: 'online', supports: () => true }
 
 export function hostCtx(core = {}, get) {
   const { local, http, ask, autotelicAuditOn, autotelicAudit, bots, ...rest } = core

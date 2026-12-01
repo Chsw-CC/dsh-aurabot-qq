@@ -4,7 +4,7 @@ import { dataDir } from '../../src/core/store/index.ts'
 import { isOwnerOf } from '../../src/core/config/owners.ts'
 import { createHash } from 'node:crypto'
 
-const BOT_ID = 'adapter-qq-onebot-v11'
+const BOT_ID = 'adapter-onebot'
 const libraryDir = (platform, botId, selfId) => createHash('sha256').update(JSON.stringify([platform, botId, selfId])).digest('hex')
 
 export function stickerBot(selfId = '20000002', extra = {}) {

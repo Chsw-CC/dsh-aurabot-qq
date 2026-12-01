@@ -8,7 +8,7 @@ import { inboundSession } from '../../src/core/pipeline/session.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
 import { setOwnerBots } from '../../src/core/config/owners.ts'
 
-export const BOT_ID = 'adapter-qq-onebot-v11'
+export const BOT_ID = 'adapter-onebot'
 export const SCOPE = { platform: 'qq', botId: BOT_ID }
 export const room = (type, id) => roomKey({ ...SCOPE, type, id: String(id) })
 
