@@ -18,7 +18,7 @@ function buildTool ({ config, localActive = false, external = null } = {}) {
     tool: (fn) => { build = fn },
     ...hostCtx({ hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
   })
-  return (kind = 'private') => build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: kind, id: kind === 'group' ? '1' : '10001' }, chat: { kind, chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'visibility-test' })
+  return (kind = 'private') => build({ target: { platform: 'qq', botId: 'adapter-onebot', type: kind, id: kind === 'group' ? '1' : '10001' }, chat: { kind, chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'visibility-test' })
 }
 
 const userConfig = () => normalize({

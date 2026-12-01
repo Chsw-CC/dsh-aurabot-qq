@@ -58,7 +58,7 @@ function tool(t,{owner=true,extra={},fetchImpl=async()=>response()}={}){
  sandbox(t);t.mock.method(globalThis,'fetch',fetchImpl);let build;const sent=[];const cfg=config({seeOwn:false,...extra})
  const hub={turnSendersAllOwner:()=>owner,sendText:async()=>({message_id:1}),sendSegments:async(...args)=>{sent.push(args);return {message_id:1}},canSeeImages:async()=>false,lastTextOf:()=>''}
  imagegen.setup({config:()=>cfg,log,dsh:{},lazy:()=>({}),route(){},tool:fn=>build=fn,core:{hub,local:{active:()=>false}}})
- return {run:args=>build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat:{kind:'private',chatId:'private:10001#qq/adapter-qq-onebot-v11',userId:'10001'},sessionId:'gif-test'}).execute(args),sent}
+ return {run:args=>build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' }, chat:{kind:'private',chatId:'private:10001#qq/adapter-onebot',userId:'10001'},sessionId:'gif-test'}).execute(args),sent}
 }
 test('工具保留 GIF 原始字节发送和存盘，告知模型预览仅第一帧',async(t)=>{
  const s=tool(t);const out=await s.run({prompt:'鲸鱼挥手',format:'gif',notice:'画个挥手动图。'})

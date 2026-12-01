@@ -108,7 +108,7 @@ test('排队给下一轮的主人请求不能授权正在执行的群友轮次',
   const gate = new Promise(resolve => { release = resolve })
   const s = setup(t, { beforeDraw: () => { if (!entered) { entered = true; return gate } } })
   t.after(() => release())
-  const chat = { kind: 'group', chatId: `group:${GROUP}#qq/adapter-qq-onebot-v11`, groupId: GROUP, userId: OTHER }
+  const chat = { kind: 'group', chatId: `group:${GROUP}#qq/adapter-onebot`, groupId: GROUP, userId: OTHER }
   const first = s.hub.pushToSession(chat, [{ type: 'text', text: '群友请求' }], OTHER)
   await until(() => entered)
   const second = s.hub.pushToSession(chat, [{ type: 'text', text: '主人下一轮请求' }], OWNER, { directRequester: { uid: OWNER, mid: '999' } })

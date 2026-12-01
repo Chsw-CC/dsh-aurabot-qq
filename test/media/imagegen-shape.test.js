@@ -89,7 +89,7 @@ test('draw_image 的构图可选，传到生成器；原主人权限在取图前
     core: { local: { active: () => true, call: async (_kind, args) => { seen.push(args); return PNG } },
       hub: { turnSendersAllOwner: () => owner, sendText: async () => ({ message_id: 1 }), sendSegments: async () => ({ message_id: 1 }), canSeeImages: async () => false } },
   })
-  const tool = build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'shape-test' })
+  const tool = build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'shape-test' })
   assert.ok(!tool.parameters.required.includes('shape'))
   assert.deepEqual(tool.parameters.properties.shape.enum, ['square', 'portrait', 'landscape', 'wide'])
   assert.equal((await tool.execute({ prompt: '猫', shape: 'portrait' })).ok, true)
@@ -130,7 +130,7 @@ test('draw_image 的 size 参数暴露 2K/4K，传给生成器', async () => {
     core: { local: { active: () => true, call: async (_kind, args) => { seen.push(args); return PNG } },
       hub: { turnSendersAllOwner: () => true, sendText: async () => true, sendSegments: async () => ({ message_id: 1 }), canSeeImages: async () => false } },
   })
-  const tool = build({ target: { platform: 'qq', botId: 'adapter-qq-onebot-v11', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-qq-onebot-v11', userId: '10001' }, sessionId: 'size-test' })
+  const tool = build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' }, chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'size-test' })
   assert.ok(tool.parameters.properties.size.enum.includes('2048x2048'))
   assert.ok(tool.parameters.properties.size.enum.includes('4096x4096'))
   assert.equal((await tool.execute({ prompt: '猫', size: '4096x4096' })).ok, true)

@@ -22,7 +22,7 @@ function setup({ owner = true, result = mp4, active = true, sendFails = false, c
   const done = new Promise(resolve => { finish = resolve })
   const bot = { id: 'one', selfId: '42', status: 'online', supports: () => true, sendPrivateMessage: sendTo, sendMessage: sendTo }
   const target = { platform: 'sandbox', botId: 'one', type: 'private', id: '7' }
-  const chat = { chatId: 'private:7#qq/adapter-qq-onebot-v11', userId: '7', kind: 'private' }
+  const chat = { chatId: 'private:7#qq/adapter-onebot', userId: '7', kind: 'private' }
   const config = { enabled: true, video: { provider, confirm, enhance, selfView, minimax: { apiKey: minimaxKey },
     custom: { createUrl: customReady ? 'https://x/create' : '', queryUrl: customReady ? 'https://x/query/{taskId}' : '' } } }
   const local = { active: () => active, async call(slot, args) {
