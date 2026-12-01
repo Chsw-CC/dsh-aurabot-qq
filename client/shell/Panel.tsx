@@ -64,6 +64,22 @@ import { Backup, LocalApi, Security } from '../tabs/system/system.ts'
 import { voicePages } from '../../packages/modules/voice/web/client.ts'
 
 // ---------------- 面板主体 ----------------
+function usePanelSubview(key: string, fallback: string, alternatives: string[]) {
+  const [value, setValue] = React.useState(() => {
+    try {
+      const saved = localStorage.getItem(key)
+      return alternatives.includes(saved) ? saved : fallback
+    } catch {
+      return fallback
+    }
+  })
+  function select(next: string) {
+    setValue(next)
+    try { localStorage.setItem(key, next) } catch { /* Storage may be unavailable. */ }
+  }
+  return [value, select] as const
+}
+
 const nativePages = {
   global: GlobalAccess,
   overview: Overview,
@@ -289,37 +305,8 @@ function AurabotPage() {
     })
   }
   const [toastMsg, setToastMsg] = useState(null)
-  // 语音页子视图：'send' 发语音 / 'listen' 听语音
-  const [voiceView, setVoiceView] = useState(() => {
-    try {
-      const v = localStorage.getItem('aurabot.voice-view')
-      return ['listen', 'services'].includes(v) ? v : 'send'
-    } catch (e) {
-      return 'send'
-    }
-  })
-  // 切换子视图时记住选择：下次进来还停在同一视图
-  const pickVoiceView = (v) => {
-    setVoiceView(v)
-    try {
-      localStorage.setItem('aurabot.voice-view', v)
-    } catch (e) {}
-  }
-  // 记忆页子视图：'starmap' 星图（默认）/ 'entries' 记忆条目 / 'person' 人物。
-  const [memoryView, setMemoryView] = useState(() => {
-    try {
-      const v = localStorage.getItem('aurabot.memory-view')
-      return v === 'entries' || v === 'sharing' ? v : 'person'
-    } catch (e) {
-      return 'person'
-    }
-  })
-  const pickMemoryView = (v) => {
-    setMemoryView(v)
-    try {
-      localStorage.setItem('aurabot.memory-view', v)
-    } catch (e) {}
-  }
+  const [voiceView, pickVoiceView] = usePanelSubview('aurabot.voice-view', 'send', ['listen', 'services'])
+  const [memoryView, pickMemoryView] = usePanelSubview('aurabot.memory-view', 'person', ['entries', 'sharing'])
   const [boot, setBoot] = useState(null) // /panel/bootstrap 成功摘要
   const [bootErr, setBootErr] = useState(null) // { code, message }：TIMEOUT / BOOTSTRAPPING / CONNECT / AUTH / STATE / CONFIG
   const [ready, setReady] = useState(false) // bootstrap + /state 水合 + /panel/config 草稿全部就绪

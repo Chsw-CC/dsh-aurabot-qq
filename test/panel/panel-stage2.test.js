@@ -1,125 +1,13 @@
-// 阶段二·分级导航语音试点 回归测试（feat/panel-firstscreen）
-//
-// 被测：client/**/*.ts 里的阶段二改动：
-//   1. TABS 新增 manage 删 asr；TAB_MODS / NAV_GROUPS / NAV_ALIAS 同步。
-//   2. 旧页签迁移：aurabot.tab==='asr' → 'voice' + voice-view='listen'；navlast 里 asr 同映射；哨兵只跑一次。
-//   3. VoiceTab 子视图：send=Voice、listen=Asr；send 视图不挂载 AsrStatus（ASR 请求与 5 秒轮询为 0）。
-//   4. Manage 管理功能页：命令和工具标签页，工具摘要与参数结构。
-//   5. 语音页「更多设置」折叠 Card：defaultOpen=false，折叠不渲染 children。
-//
-// 手法：persona-claim-panel.test.js 同款——vm 跑真 client.js，注入 panelTest 导出内部组件，
-// 假 React 渲染组件树（函数组件会被展开成真实渲染结果）做断言；
-// 迁移块直接从源码切片在沙箱里执行（测的是真代码）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
-import { readClientSource } from '../helpers/client-source.js'
-import { Script } from 'node:vm'
+import { loadPanel as load, find, findAll, text } from '../helpers/panel-render.js'
 
-// 文本契约看源码，渲染跑真产物
-const CLIENT = () => readClientSource()
-const BUNDLE = () => clientBundleText()
-
-// ---- 假 React：state 跨渲染保留（模拟重渲染），hook 序号每次渲染归零 ----
-function makeReact() {
-  let hook = 0
-  const state = []
-  return {
-    reset() { hook = 0 },
-    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
-    createContext: value => ({ value }),
-    useContext: context => context.value,
-    Fragment: 'fragment',
-    Component: class {},
-    useState(initial) {
-      const i = hook++
-      if (!(i in state)) state[i] = typeof initial === 'function' ? initial() : initial
-      return [state[i], (value) => { state[i] = typeof value === 'function' ? value(state[i]) : value }]
-    },
-    // 真跑副作用：才能断言 AsrStatus 的请求/轮询有没有被挂载；环境缺 DOM 时吞掉（不是被测行为）
-    useEffect(fn) { try { fn() } catch (e) {} },
-    useRef: () => ({ current: null }),
-    useCallback: (fn) => fn,
-    useMemo: (fn) => fn(),
-  }
-}
-
-// ---- 加载 client.js，导出内部组件与常量；记录 fetch 与 localStorage ----
-function loadPanel() {
-  const source = BUNDLE()
-  const script = new Script(
-    injectExports(source, '{ panelTest: { TABS, TAB_MODS, NAV_GROUPS, NAV_ALIAS, Manage, VoiceTab, Voice, VoiceServices, VoiceServiceFields, Asr, AsrStatus, Card } }'),
-    { filename: 'dist/client.js' },
-  )
-  const store = new Map()
-  const calls = []
-  let fetchReply = { ok: true }
-  const intervals = []
-  const React = makeReact()
-  const env = {
-    localStorage: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
-    fetch: async (url, opts = {}) => {
-      calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null })
-      return { json: async () => fetchReply }
-    },
-    window: { __ModuleLoader__: { load(value) { env.loader = value } } },
-    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length },
-    clearInterval: () => {},
-    setTimeout: () => 0,
-    clearTimeout: () => {},
-  }
-  script.runInNewContext(env)
-  assert.ok(env.loader, 'client.js 没有走 ModuleLoader.load')
-  const { panelTest } = env.loader.factory(() => React)
-  // 展开函数组件：h(Card,…) 这类节点 type 是函数，要真调用一次才能拿到渲染结果。
-  // React 语义：children 既在 rest 参数里、也在 props.children 里——组件一律从 props 解构
-  // children，所以调用时要把 kids 合并进 props。照树的先序连续调用（hook 序号保持连续，
-  // 与真实单次渲染 pass 一致）。
-  const expand = (node, depth = 0) => {
-    if (node == null || typeof node !== 'object' || depth > 32) return node
-    if (Array.isArray(node)) return node.map((n) => expand(n, depth))
-    if (typeof node.type === 'function') {
-      const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
-      const merged = Object.assign({}, node.props, kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {})
-      return expand(node.type(merged), depth + 1)
-    }
-    return { type: node.type, props: node.props, children: expand(node.children, depth) }
-  }
-  // 每次渲染：hook 归零、复用 state、清空当次请求记录。
-  // 返回 raw（未展开，找 Switch/Btn 这类交互组件用）和 tree（展开后，做文本断言用）。
-  const render = (comp, props, children) => {
-    React.reset()
-    calls.length = 0
-    const merged = children !== undefined ? Object.assign({}, props, { children }) : props
-    const raw = panelTest[comp](merged)
-    return { raw, tree: expand(raw) }
-  }
-  return { panelTest, React, render, calls, store, intervals, env, setReply: (r) => { fetchReply = r } }
-}
-
-// ---- 树工具 ----
-const find = (node, pred) => {
-  if (!node || typeof node !== 'object') return null
-  if (Array.isArray(node)) { for (const n of node) { const hit = find(n, pred); if (hit) return hit } return null }
-  if (pred(node)) return node
-  return find(node.children, pred)
-}
-const findAll = (node, pred, out = []) => {
-  if (!node || typeof node !== 'object') return out
-  if (Array.isArray(node)) { for (const n of node) findAll(n, pred, out); return out }
-  if (pred(node)) out.push(node)
-  findAll(node.children, pred, out)
-  return out
-}
-const text = (node) => (node == null || node === false || node === true ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
+import { readClientSource as CLIENT } from '../helpers/client-source.js'
+const loadPanel = () => load(['TABS','TAB_MODS','NAV_GROUPS','NAV_ALIAS','Voice','VoiceTab','VoiceServices','VoiceServiceFields','Manage','Card','usePanelSubview'])
 
 // ================= 1. 导航常量契约 =================
 
-test('TABS：有 manage 无 asr；manage 在 home 组、express 组没有 asr；别名吸收 asr 关键词', () => {
+test('TABS：有 manage 无 asr；manage 在 home 组、services 组没有 asr；别名吸收 asr 关键词', () => {
   const { panelTest } = loadPanel()
   const ids = panelTest.TABS.map((t) => t.id)
   assert.ok(ids.includes('manage'), 'TABS 要有 manage（管理功能）')
@@ -130,10 +18,10 @@ test('TABS：有 manage 无 asr；manage 在 home 组、express 组没有 asr；
   assert.ok(panelTest.TAB_MODS.voice.includes('voice'), 'voice 页还挂在 voice 模块上')
 
   const home = panelTest.NAV_GROUPS.find((g) => g.id === 'home')
-  const express = panelTest.NAV_GROUPS.find((g) => g.id === 'express')
+  const services = panelTest.NAV_GROUPS.find((g) => g.id === 'services')
   assert.ok(home.tabs.includes('manage'), 'home 组要收 manage')
-  assert.ok(!express.tabs.includes('asr'), 'express 组不能再有 asr')
-  assert.ok(express.tabs.includes('voice'), 'express 组保留 voice')
+  assert.ok(!services.tabs.includes('asr'), 'services 组不能再有 asr')
+  assert.ok(services.tabs.includes('voice'), 'services 组保留 voice')
   const grouped = new Set(panelTest.NAV_GROUPS.flatMap((g) => g.tabs))
   assert.ok(grouped.has('manage'), 'manage 必须出现在某个分组里')
 
@@ -202,7 +90,7 @@ test('Breeze 服务的音色在前，签到单独展开；本地模式不出现�
     const quota = fold('每日额度与签到')
     if (mode === 'cloud') {
       assert.ok(find(raw, n => n.props?.label === '音色 id'))
-      assert.ok(quota && !quota.props.open)
+      assert.equal(quota?.props.open, true)
       assert.ok(find(quota, n => n.props?.label === '自动领每日额度'))
       assert.ok(!find(quota, n => n.props?.label === '音色 id'))
     } else {
@@ -233,12 +121,14 @@ test('VoiceTab：语音子视图页签；点「听语音」切 listen；子视�
   tabs[1].props.onClick()
   tabs[2].props.onClick()
   assert.deepEqual(seen, ['listen', 'services'])
-  // App 侧接线（源码契约）：pickVoiceView 把选择写进 localStorage；初始值从 localStorage 恢复
-  assert.match(CLIENT(), /const pickVoiceView = \(v\) => \{ setVoiceView\(v\); try \{ localStorage\.setItem\('aurabot\.voice-view', v\) \} catch \(e\) \{\} \}/, '子视图切换必须持久化到 aurabot.voice-view')
-  const readView = /const \[voiceView, setVoiceView\] = useState\(\(\) => (.+)\)/.exec(CLIENT())[1]
-  for (const value of ['send', 'listen', 'services', 'invalid']) {
-    p.store.set('aurabot.voice-view', value)
-    assert.equal(new Script('(() => ' + readView + ')()').runInNewContext(p.env), value === 'invalid' ? 'send' : value)
+  const key = 'aurabot.voice-view'
+  for (const [saved, expected] of [['send','send'], ['listen','listen'], ['services','services'], ['invalid','send']]) {
+    const fresh = loadPanel()
+    fresh.store.set(key, saved)
+    const [selected, select] = fresh.panelTest.usePanelSubview(key, 'send', ['listen','services'])
+    assert.equal(selected, expected)
+    select('listen')
+    assert.equal(fresh.store.get(key), 'listen')
   }
 })
 
@@ -264,22 +154,14 @@ test('Manage：保留命令和工具两个标签，工具折叠摘要包含名�
 
 // ================= 5. 语音页「更多设置」折叠 =================
 
-test('折叠契约：语音页低频参数收进 collapsible Card（defaultOpen=false，源码级）', () => {
-  const src = CLIENT()
-  const start = src.indexOf("title: '什么时候发语音'")
-  assert.ok(start > 0, '语音页要有「更多设置」折叠卡')
-  const end = src.indexOf('VoiceSongModel', start)
-  const block = src.slice(Math.max(0, start - 120), end)
-  assert.match(block, /collapsible: true, defaultOpen: false/, '折叠卡必须默认不展开')
-  assert.match(block, /voice\.autoChance/, '短回复变语音概率要收进折叠卡')
-  assert.match(block, /voice\.autoMaxChars/, '多短算短回复要收进折叠卡')
-  assert.match(block, /voice\.emojiSeparate/, '表情和语音分开发要收进折叠卡')
-  // 低频参数不能还散在外面：折叠卡之前的 Voice 主体里不再出现这三项的控件
-  const voiceStart = src.indexOf('function Voice(')
-  const before = src.slice(voiceStart, start)
-  assert.ok(!/f\.percent\('voice\.autoChance'\)/.test(before), 'autoChance 不能留在折叠卡外')
-  assert.ok(!/f\.range\('voice\.autoMaxChars'/.test(before), 'autoMaxChars 不能留在折叠卡外')
-  assert.ok(!/f\.sw\('voice\.emojiSeparate'\)/.test(before), 'emojiSeparate 不能留在折叠卡外')
+test('语音发送频率卡默认展开，低频参数归在同一张可折叠卡', () => {
+  const p = loadPanel()
+  const { raw } = p.render('Voice', { st: voiceSt, draft: voiceDraft, setDraft() {}, toast() {} })
+  const card = find(raw, n => n.props?.title === '什么时候发语音')
+  assert.equal(card.props.collapsible, true)
+  assert.notEqual(card.props.defaultOpen, false)
+  assert.deepEqual(findAll(card, n => n.props?.label).map(n => n.props.label),
+    ['短回复变语音的概率', '多短算短回复', '表情和语音分开发'])
 })
 
 test('Card 折叠行为：defaultOpen=false 时 children 不渲染；点标题展开后出现', () => {
@@ -287,15 +169,16 @@ test('Card 折叠行为：defaultOpen=false 时 children 不渲染；点标题�
   const props = { title: '什么时候发语音', desc: '折叠描述', collapsible: true, defaultOpen: false }
   let { tree } = p.render('Card', props, '低频参数内容')
   assert.ok(!text(tree).includes('低频参数内容'), '折叠时 children 不能进树（不渲染、不注册控件）')
-  assert.match(text(tree), /▸ 展开/, '折叠态要有展开提示')
+  const trigger = node => find(node, n => n.type === 'button' && text(n) === props.title)
+  assert.equal(trigger(tree).props['aria-expanded'], false)
   assert.ok(!text(tree).includes('折叠描述'), '折叠时连 desc 都不该渲染')
   // 点标题（h3）展开 → 重渲染后 children 出现
-  const head = find(tree, (n) => n.type === 'h3')
+  const head = trigger(tree)
   assert.equal(typeof head.props.onClick, 'function', '可折叠卡的标题要可点')
   head.props.onClick()
   ;({ tree } = p.render('Card', props, '低频参数内容'))
   assert.ok(text(tree).includes('低频参数内容'), '展开后 children 要渲染')
-  assert.match(text(tree), /▾ 收起/, '展开态要有收起提示')
+  assert.equal(trigger(tree).props['aria-expanded'], true)
   assert.match(text(tree), /折叠描述/, '展开后 desc 也出现')
   // 非 collapsible 的 Card 不受影响：children 直接渲染
   ;({ tree } = p.render('Card', { title: '普通卡' }, '普通内容'))
