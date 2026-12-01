@@ -188,7 +188,7 @@ Schema 字段可用 `.visibleWhen('开关键')` 绑定同级布尔设置。开�
 
 Bot 承载平台 API，方法面对齐 Satori：
 
-- 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`updateMessage`、`deleteMessage`
+- 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`editMessage`、`deleteMessage`；旧接口 `updateMessage` 返回消息资源
 - 资源：`getSelf`、`getUser`、`getFriendList`、`getGuild`、`getGuildList`、`getUserList`、`getChannel`、`getChannelList`
 - 表态：`createReaction`、`deleteReaction`
 - 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability)`
