@@ -73,7 +73,7 @@ test('流报错也记（已经计费了），但仍然只有一行', async () =>
 
 test('按会话汇总的调用数与总量一致', () => {
   const before = snap()
-  usage.recordUsage({ module: usage.moduleLabel('group:1#qq/adapter-qq-onebot-v11'), chat: 'group:1#qq/adapter-qq-onebot-v11', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
+  usage.recordUsage({ module: usage.moduleLabel('group:1#qq/adapter-onebot'), chat: 'group:1#qq/adapter-onebot', model: 'deepseek-v4.1-flash', usage: { inputTokens: 2000, outputTokens: 100 }, at: Date.now() })
   const after = snap()
   assert.equal(after.runs - before.runs, 1)
   assert.equal(moduleRuns(after.modules, '聊天') - moduleRuns(before.modules, '聊天'), 1)
