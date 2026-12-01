@@ -1,3 +1,4 @@
+import { pluginPackage } from '../../../../src/core/store/plugin-package.ts'
 import { lanFileDirectory } from '../../../../src/core/net/lan-file.ts'
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
@@ -85,6 +86,11 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     if (Object.hasOwn(body, '_assistantRevision')) {
       if (body._assistantRevision !== configRevision()) return saveEnvelope({ ok:false, message:'配置已变更，请重新询问以取得当前设置。' })
       delete body._assistantRevision
+    }
+    try {
+      for (const id of [...Object.keys(body.ext || {}), ...Object.keys(body.modules || {})]) pluginPackage(id)
+    } catch (error) {
+      return saveEnvelope({ ok: false, code: 'invalid_plugin_name', message: error.message })
     }
     if (body.modules) {
       const drivers = mods.status().filter(m => m.databaseBackend)

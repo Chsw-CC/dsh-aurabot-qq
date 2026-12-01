@@ -9,6 +9,8 @@ const segment = /^[a-z0-9][a-z0-9._-]*$/i
 export function publisherScope(owner: string) {
   return '@' + (officialPublishers.has(owner) ? 'aurabot-plugin' : owner)
 }
+export class InvalidPluginPackage extends Error {}
+
 export function pluginPackage(id: string) {
   const parts = id.replace(/^@/, '').split('/')
   if (
@@ -18,7 +20,7 @@ export function pluginPackage(id: string) {
       (p) => !segment.test(p) || p.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(p),
     )
   )
-    throw Error('无效的插件包名：' + id)
+    throw new InvalidPluginPackage('无效的插件包名：' + id)
   if (parts.length === 1) return (builtins.has(parts[0]) ? '@aurabot-plugin/' : '@local/') + parts[0]
   const [owner, name] = parts
   return publisherScope(owner) + '/' + name

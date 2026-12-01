@@ -13,7 +13,7 @@ import {
 import { join, isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import { pluginPackage } from '../../store/plugin-package.ts'
+import { InvalidPluginPackage, pluginPackage } from '../../store/plugin-package.ts'
 import { legacyOneBot, migrateOneBot, oneBotModule } from './onebot.ts'
 import { sectionsByPlugin } from '../plugin-sections.ts'
 import { layoutPath, storageRoot } from '../../store/layout.ts'
@@ -139,9 +139,18 @@ function transaction<T>(
   regularFile(join(dir, '.lock.sqlite'))
   const lock = new DatabaseSync(join(dir, '.lock.sqlite'))
   const journal = join(dir, '.pending.json')
-  function replay(job: Parts) {
+  function replay(job: Parts, recovering = false) {
     if (job.format === 3) {
-      const entries = checked(job.entries)
+      let entries: Map<string, Entry>
+      try {
+        entries = checked(job.entries)
+      } catch (error) {
+        // Older versions could record an invalid package before validating it.
+        // Validation precedes all writes. Keep the rejected request for inspection.
+        if (!recovering || !(error instanceof InvalidPluginPackage)) throw error
+        renameSync(journal, join(dir, '.rejected-' + randomUUID() + '.json'))
+        return
+      }
       for (const [key, value] of Object.entries(job.put)) write(file(entries.get(key)!), value)
       if ('global' in job) write(legacyFile('global'), job.global)
       atomic(index, [...entries.values()])
@@ -154,7 +163,7 @@ function transaction<T>(
   }
   try {
     lock.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
-    if (existsSync(journal)) replay(parse(journal))
+    if (existsSync(journal)) replay(parse(journal), true)
     if (!existsSync(index) && readdirSync(dir).some((name) => name.startsWith('@'))) {
       // Never treat existing scoped settings as a fresh installation if the index was removed.
       const recovered: Entry[] = []
@@ -214,6 +223,7 @@ function transaction<T>(
       for (const [name, value] of Object.entries(changes)) {
         if (name === 'global') continue
         const id = decodeURIComponent(name.slice(7))
+        pluginPackage(id) // Reject invalid paths before recording a transaction for replay.
         if (name !== 'plugin-' + encodeURIComponent(id) || (value && value.id !== id))
           throw Error('插件配置名称不一致')
         for (const [key, e] of entries) if (e.id === id) next.delete(key)
