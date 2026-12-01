@@ -184,6 +184,7 @@ export function createHub({
   const outbox = injectedOutbox ?? createOutbox({ file: dataDir(...scopeDir, 'outbox.json'), log: log.child?.('outbox') ?? log })
   const stats = createStats({ file: dataDir(...scopeDir, 'stats.json'), log })
   const { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs } = createTimeline({
+    database: () => services?.('database'),
     scope,
     logIdentity: () => ({ selfId: botOf()?.selfId, personaId: pnow() }),
     getConfig,

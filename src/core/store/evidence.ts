@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import type { Database } from 'minato'
+import { importLegacyTables } from './migrations/sqlite.ts'
 
 export interface Evidence {
   id: string
@@ -20,76 +21,63 @@ function legacyEvidence(line: string): Evidence {
   return { ...row, speakerId: String(row.speakerId ?? ''), contextAt: row.contextAt ?? row.at }
 }
 
-export function openEvidenceStore(directory: string) {
-  mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const file = join(directory, 'evidence.db')
-  closeSync(openSync(file, 'a', 0o600))
-  const db = new DatabaseSync(file)
-  try {
-    db.exec(`
-      PRAGMA busy_timeout = 3000;
-      PRAGMA journal_mode = WAL;
-      CREATE TABLE IF NOT EXISTS evidence (
-        scope TEXT NOT NULL, room TEXT NOT NULL, seq INTEGER NOT NULL,
-        id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, speakerId TEXT NOT NULL,
-        at INTEGER NOT NULL, contextAt INTEGER NOT NULL,
-        PRIMARY KEY(scope, room, seq), UNIQUE(scope, room, id)
-      ) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS imported_rooms (
-        scope TEXT NOT NULL, room TEXT NOT NULL, PRIMARY KEY(scope, room)
-      ) WITHOUT ROWID;
-    `)
-    const imported = db.prepare('SELECT 1 FROM imported_rooms WHERE scope=? AND room=?')
-    const mark = db.prepare('INSERT INTO imported_rooms VALUES (?,?)')
-    const write = db.prepare(`INSERT INTO evidence
-      SELECT ?,?,coalesce(max(seq),0)+1,?,?,?,?,?,? FROM evidence WHERE scope=? AND room=?
-      ON CONFLICT(scope,room,id) DO NOTHING`)
-    const last = db.prepare('SELECT coalesce(max(seq),0) AS seq FROM evidence WHERE scope=? AND room=?')
-    const range = db.prepare(`SELECT id,role,text,speakerId,at,contextAt FROM evidence
-      WHERE scope=? AND room=? AND seq>? AND seq<=? ORDER BY seq`)
+type Address = { scope:string; room:string }
+declare module 'minato' {
+  interface Tables {
+    chat_evidence: Address & Evidence & { seq:number }
+    chat_imported_room: Address
+  }
+}
 
-    function append(scope: string, room: string, row: Evidence) {
-      return write.run(scope, room, row.id, row.role, row.text, row.speakerId, row.at, row.contextAt, scope, room).changes === 1
-    }
-
-    function migrate(scope: string, room: string) {
-      if (imported.get(scope, room)) return
-      db.exec('BEGIN IMMEDIATE')
-      try {
-        if (!imported.get(scope, room)) {
-          const hash = createHash('sha256').update(scope + '\0' + room).digest('hex')
-          const journal = join(directory, hash + '.jsonl')
-          if (existsSync(journal)) {
-            const lines = readFileSync(journal, 'utf8').split('\n')
-            for (const [i, line] of lines.entries()) {
-              if (!line.trim()) continue
-              try {
-                if (!append(scope, room, legacyEvidence(line))) throw Error('Duplicate evidence ID')
-              } catch (cause) {
-                const reason = cause instanceof SyntaxError && i === lines.length - 1 ? 'incomplete tail' : 'corrupt record'
-                throw Error(`Conversation journal ${reason} at line ${i + 1}; preserving source`, { cause })
-              }
+export async function openEvidenceStore(db: Database, directory: string) {
+  db.extend('chat_evidence', { scope:'string', room:'string', seq:'unsigned', id:'string', role:'string', text:'text',
+    speakerId:'string', at:'double', contextAt:'double' }, { primary:['scope','room','seq'], unique:[['scope','room','id']] })
+  db.extend('chat_imported_room', { scope:'string', room:'string' }, { primary:['scope','room'] })
+  await db.prepared()
+  await importLegacyTables(db, join(directory,'evidence.db'), 'chat-evidence', {
+    evidence: (row, tx) => tx.create('chat_evidence', row),
+    imported_rooms: (row, tx) => tx.create('chat_imported_room', row),
+  })
+  async function length(tx: Database, key: Address) {
+    const [last] = await tx.get('chat_evidence', key, { sort:{ seq:'desc' }, limit:1, fields:['seq'] })
+    return last?.seq ?? 0
+  }
+  async function append(tx: Database, key: Address, row: Evidence) {
+    if ((await tx.get('chat_evidence', { ...key, id:row.id }, ['seq'])).length) return false
+    await tx.create('chat_evidence', { ...row, ...key, seq:1 + await length(tx,key) })
+    return true
+  }
+  return {
+    async migrate(scope: string, room: string) {
+      const key = { scope, room }
+      if ((await db.get('chat_imported_room', key)).length) return
+      await db.withTransaction(async tx => {
+        if ((await tx.get('chat_imported_room', key)).length) return
+        const hash = createHash('sha256').update(scope + '\0' + room).digest('hex')
+        const journal = join(directory, hash + '.jsonl')
+        if (existsSync(journal)) {
+          const lines = readFileSync(journal,'utf8').split('\n')
+          for (const [i,line] of lines.entries()) {
+            if (!line.trim()) continue
+            try {
+              if (!await append(tx, key, legacyEvidence(line))) throw Error('Duplicate evidence ID')
+            } catch (cause) {
+              const reason = cause instanceof SyntaxError && i === lines.length - 1 ? 'incomplete tail' : 'corrupt record'
+              throw Error(`Conversation journal ${reason} at line ${i + 1}; preserving source`, { cause })
             }
           }
-          mark.run(scope, room)
         }
-        db.exec('COMMIT')
-      } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
-      }
-    }
-
-    return {
-      migrate, append,
-      length(scope: string, room: string) { return Number(last.get(scope, room).seq) },
-      range(scope: string, room: string, after: number, through: number) {
-        return range.all(scope, room, after, through) as unknown as Evidence[]
-      },
-      close() { db.close() },
-    }
-  } catch (error) {
-    db.close()
-    throw error
+        await tx.create('chat_imported_room', key)
+      })
+    },
+    async append(scope: string, room: string, row: Evidence) {
+      let inserted = false
+      await db.withTransaction(async tx => { inserted = await append(tx, { scope, room }, row) })
+      return inserted
+    },
+    length: (scope: string, room: string) => length(db, { scope, room }),
+    range: (scope:string, room:string, after:number, through:number) =>
+      db.get('chat_evidence', { scope, room, seq:{ $gt:after, $lte:through } },
+        { sort:{ seq:'asc' }, fields:['id','role','text','speakerId','at','contextAt'] }),
   }
 }

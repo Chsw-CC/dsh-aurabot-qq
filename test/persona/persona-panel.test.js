@@ -1,3 +1,4 @@
+import { openEvidenceStore } from '../../src/core/store/evidence.ts'
 // 人物记忆面板：复用已有画像、事实、群印象和梗概，写入后要立即反映到记忆库。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -392,10 +393,11 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     await api.ready
     await api.modules.use('adapter-onebot').ready
     const memory = api.modules.use('memory')
-    const archive = createConversationArchive({ directory: join(dir, 'conversation-context'), namespace: api.getConfig().persona.current })
-    archive.append(chatId, { role: 'user', speakerId: ALICE, text: '清理前归档的原话', at: s.now - 1000 })
+    const evidence = await openEvidenceStore(api.modules.services.get('database'), join(dir, 'conversation-context'))
+    const archive = createConversationArchive({ store: () => Promise.resolve(evidence), directory: join(dir, 'conversation-context'), namespace: api.getConfig().persona.current })
+    await archive.append(chatId, { role: 'user', speakerId: ALICE, text: '清理前归档的原话', at: s.now - 1000 })
     archive.close()
-    assert.equal(api.hub.recentMessagesOf(chatId).at(-1).text, '清理前归档的原话')
+    assert.equal((await api.hub.recentMessagesOf(chatId)).at(-1).text, '清理前归档的原话')
     memory.setInsights(`qq:${ALICE}`, ['旧的相处经验'])
     memory.setStyle(`qq:${ALICE}`, ['旧的说话方式'])
     memory.setInsights(`qq:${BOB}`, ['其他人的经验'])
@@ -412,7 +414,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     assert.ok(memory.personaPerson(ALICE))
     assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, headers)).json().ok, true)
     assert.equal(memory.personaPerson(ALICE), null)
-    assert.deepEqual(api.hub.recentMessagesOf(chatId), [])
+    assert.deepEqual(await api.hub.recentMessagesOf(chatId), [])
     assert.deepEqual(memory.personaPerson(BOB).insights.map((entry) => entry.text), ['其他人的经验'])
     assert.ok(memory.gists().some((entry) => entry.id === 'group-gist'))
     assert.equal(memory.chats().find((entry) => entry.chatId === 'group:777#qq/adapter-onebot').impression, '很友好')
@@ -449,7 +451,7 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     const result = await tools.find((tool) => tool.name === 'chat_history').execute({})
     assert.match(result.message, /QQ 历史里的新消息/)
     assert.doesNotMatch(result.message, /旧消息|没有时间/)
-    assert.equal(api.hub.recentMessagesOf(chatId).at(-1).text, '你好')
+    assert.equal((await api.hub.recentMessagesOf(chatId)).at(-1).text, '你好')
     memory.setNoMemory(BOB, true)
     assert.equal((await fake.call('/persona/person/reset', { qq: BOB }, headers)).json().ok, true)
     assert.equal(memory.remembers(BOB), false)

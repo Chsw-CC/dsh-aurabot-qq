@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 import { randomUUID } from 'node:crypto'
-import { openEvidenceStore, type Evidence } from '../../../src/core/store/evidence.ts'
+import type { openEvidenceStore, Evidence } from '../../../src/core/store/evidence.ts'
 
 type RetrieveOptions = Partial<Record<'limit' | 'textOf' | 'eligible', any>>
 interface ArchiveOptions {
   directory: string
   namespace?: string
   now?: () => number
-  store?: ReturnType<typeof openEvidenceStore>
+  store: () => ReturnType<typeof openEvidenceStore> | undefined
   visible?: (room: string, message: Evidence) => boolean
   visibleKey?: (room: string) => unknown
 }
@@ -118,33 +118,35 @@ export function recentWithin(messages, maxCharacters = 6000) {
 }
 
 export function createConversationArchive({ directory, namespace = 'default', now = Date.now, store, visible = () => true, visibleKey }: ArchiveOptions) {
-  let db = store
+  let previous: Awaited<ReturnType<typeof openEvidenceStore>> | undefined
   let closed = false
-  function room(chatId: string) {
+  async function room(chatId: string) {
     if (closed) throw Error('Conversation archive closed')
     if (!chatId) throw Error('Conversation identity required')
-    db ??= openEvidenceStore(directory)
-    db.migrate(namespace, chatId)
+    const db = await store()
+    if (previous !== db) { episodeCache.clear(); previous = db }
+    await db?.migrate(namespace, chatId)
     return db
   }
 
-  function append(chatId: string, { role, text, id = randomUUID(), speakerId = '', at = now(), contextAt = at }: Pick<Evidence, 'role' | 'text'> & Partial<Evidence>) {
+  async function append(chatId: string, { role, text, id = randomUUID(), speakerId = '', at = now(), contextAt = at }: Pick<Evidence, 'role' | 'text'> & Partial<Evidence>) {
     if (role !== 'user' && role !== 'assistant') throw Error('Invalid conversation role')
     const body = String(text || '').trim()
     if (!body) return false
     const timestamp = Number(at) || now()
-    return room(chatId).append(namespace, chatId, { id, role, text: body, speakerId: String(speakerId), at: timestamp, contextAt: Number(contextAt) || timestamp })
+    return (await room(chatId))?.append(namespace, chatId, { id, role, text: body, speakerId: String(speakerId), at: timestamp, contextAt: Number(contextAt) || timestamp })
   }
 
-  function recent(chatId: string, limit = 32) {
+  async function recent(chatId: string, limit = 32) {
     const count = Math.max(0, Math.min(256, Math.trunc(Number(limit) || 0)))
     if (!count) return []
-    const store = room(chatId)
-    let end = store.length(namespace, chatId)
+    const store = await room(chatId)
+    if (!store) return []
+    let end = await store.length(namespace, chatId)
     const result: Evidence[] = []
     while (end > 0 && result.length < count) {
       const start = Math.max(0, end - Math.max(64, count))
-      const rows = store.range(namespace, chatId, start, end).filter(row => visible(chatId, row))
+      const rows = (await store.range(namespace, chatId, start, end)).filter(row => visible(chatId, row))
       result.unshift(...rows.slice(result.length - count))
       end = start
     }
@@ -165,9 +167,10 @@ export function createConversationArchive({ directory, namespace = 'default', no
       visibility: 'same_conversation', evidence_ids: block.map(m => m.id), context: block.map(m => ({ ...m })),
       text: block.map(m => `${m.role}: ${m.text}`).join('\n') }
   }
-  function episodes(chatId, { maxCharacters = 2000 } : EpisodesOptions = {}) {
-    const store = room(chatId)
-    const length = store.length(namespace, chatId)
+  async function episodes(chatId, { maxCharacters = 2000 } : EpisodesOptions = {}) {
+    const store = await room(chatId)
+    if (!store) return []
+    const length = await store.length(namespace, chatId)
     // Reserve the episode wrapper and evidence IDs. Split at source-message
     // boundaries, so a large paste cannot hide its small neighboring facts.
     const recordBudget = Math.max(1, maxCharacters - 256)
@@ -184,7 +187,7 @@ export function createConversationArchive({ directory, namespace = 'default', no
       if (!entry.block.length) return
       entry.list.push(episodeOf(entry.block)); entry.block = []; entry.serializedSize = 0
     }
-    for (const m of store.range(namespace, chatId, entry.consumed, length)) {
+    for (const m of await store.range(namespace, chatId, entry.consumed, length)) {
       entry.consumed++
       if (!visible(chatId, m)) continue
       const size = JSON.stringify(m).length + JSON.stringify(m.id).length + 2
@@ -201,11 +204,12 @@ export function createConversationArchive({ directory, namespace = 'default', no
   // 每轮的预算过滤也要把每个片段重新 stringify 一遍，几千个片段就是几百毫秒。
   // 片段内容不随查询变，只有「含近期窗口里那些消息」的片段才需要重算，其余记下长度复用。
   const renderCache = new WeakMap() // episode → 全量渲染字数
-  function recall(chatId, query, { maxCharacters = 4000, recentMessages = recent(chatId), excludeIds = [] } : RecallOptions = {}) {
+  async function recall(chatId, query, { maxCharacters = 4000, recentMessages, excludeIds = [] } : RecallOptions = {}) {
+    recentMessages ??= await recent(chatId)
     const excluded = new Set([...excludeIds, ...recentMessages.map(m => m.id)])
     const render = e => JSON.stringify({ id: e.id, source: e.source, evidence_ids: e.evidence_ids, context: e.context })
     const docs = []
-    for (const e of episodes(chatId, { maxCharacters: Math.min(2000, maxCharacters) })) {
+    for (const e of await episodes(chatId, { maxCharacters: Math.min(2000, maxCharacters) })) {
       if (e.context.some(m => excluded.has(m.id))) {
         const context = e.context.filter(m => !excluded.has(m.id))
         const doc = { ...e, context, evidence_ids: context.map(m => m.id), text: context.map(m => `${m.role}: ${m.text}`).join('\n') }
@@ -229,7 +233,6 @@ export function createConversationArchive({ directory, namespace = 'default', no
     if (closed) return
     closed = true
     episodeCache.clear()
-    if (!store) db?.close()
   }
   return { append, recent, recall, episodes, close }
 }

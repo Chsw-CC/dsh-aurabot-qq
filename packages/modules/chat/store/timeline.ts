@@ -6,17 +6,18 @@ import { existsSync, readFileSync } from 'node:fs'
 import { matchesMemoryKeyword } from '../../../../src/chat/memory-text.ts'
 import { createConversationArchive } from '../recall.ts'
 import { createChatLog } from './chatlog.ts'
+import { bindDatabaseStore } from '../../../../src/core/store/database-binding.ts'
 import { openEvidenceStore } from '../../../../src/core/store/evidence.ts'
 import { createMessageLogScope } from '../../../../src/core/store/messages.ts'
 
 let forgetRevision = 0
 
-export function createTimeline({ scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
+export function createTimeline({ database, scope, logIdentity, getConfig, log, store, hooks, saidElsewhere, proactiveLogAt, cleaningFor }) {
   const { isBeforeMemoryReset, memoryCutoffs, chatDir, chatMemoryCutoff } = store
 
   const logs = createMessageLogScope()
   const archives = new Map<string, ReturnType<typeof createConversationArchive>>()
-  let evidence: ReturnType<typeof openEvidenceStore>
+  const evidence = bindDatabaseStore(database, db => openEvidenceStore(db, dataDir('conversation-context')))
   let closed = false
 
   let forgottenRules = null
@@ -58,7 +59,7 @@ export function createTimeline({ scope, logIdentity, getConfig, log, store, hook
         createConversationArchive({
           directory: dataDir('conversation-context'),
           namespace,
-          store: evidence ??= openEvidenceStore(dataDir('conversation-context')),
+          store: evidence,
           visible: conversationVisible,
           visibleKey: () => conversationRules().length + '|' + JSON.stringify(memoryCutoffs(namespace)),
         }),
@@ -155,7 +156,6 @@ export function createTimeline({ scope, logIdentity, getConfig, log, store, hook
     closed = true
     for (const archive of archives.values()) archive.close()
     archives.clear()
-    evidence?.close()
     logs.close()
   }
   return { conversationArchive, activity, chatLog, forgetChatLog, noteTurnActivity, closeLogs }

@@ -244,7 +244,7 @@ export function createTurnEvents({
             id: key + ':turn:' + d.turn,
             contextAt: st.archiveContextAt,
             speakerId: selfId() || '',
-          })
+          }).catch(error => log.warn('对话记忆保存失败：', error.message))
         } catch (error) {
           log.warn('对话记忆保存失败：', error.message)
         }
