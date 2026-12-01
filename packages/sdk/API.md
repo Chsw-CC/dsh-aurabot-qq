@@ -25,7 +25,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | 单文件 | `modules/<id>.mjs` | 关键词回复、链接解析 |
 | 文件夹 | `modules/<id>/index.ts` 或 `package.json` 的 `main` | 分文件、带依赖、带面板 |
 
-插件 id 取文件夹名：小写字母开头，只含小写字母、数字和 `-`，2～40 字。以 `_` 或 `.` 开头的不加载。
+发行插件以 package.json 的作用域包名标识，例如 `@aurabot-plugin/ping`。模板仓的每个 modules 子目录都是独立的包。
 
 ## 导出
 
@@ -49,7 +49,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 | --- | --- | --- |
 | 触发者 | 用户发「前缀 + 指令名」 | 模型在回复过程中自己决定调用 |
 | 经过 AI | 不经过 | 经过；结果回给模型继续说话 |
-| 权限 | `.authority(1..5)` 设最低等级 | 由工具工厂按 `where.level` 决定是否提供 |
+| 权限 | `.authority(1..5)` 设最低等级 | 在工具工厂检查 `where.session?.authority`，敏感操作在执行时复核 |
 | 适合 | 确定性操作：查状态、改设置 | 需要理解语义的能力：查天气、画图 |
 
 ```ts
@@ -104,7 +104,7 @@ export function apply(ctx: Context) {
 | 写法 | 说明 |
 | --- | --- |
 | `ctx.config` / `ctx.updateConfig(patch)` | 本插件配置（活值） |
-| `ctx.root.config` | 全局配置（主人、指令前缀、白名单……） |
+| `ctx.root.config` | 全局配置，如指令前缀 |
 | `ctx.logger` | `info / warn / error / debug`；`debug` 只在调试模式输出 |
 | `ctx.setInterval / setTimeout / effect` | 定时器与清理函数，随卸载回收 |
 | `ctx.middleware(fn, options?)` | 入站中间件 |
@@ -142,7 +142,7 @@ export function apply(ctx: Context) {
 
 ## 数据库
 
-依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。在控制台启用第二个驱动并确认后，框架冻结原库写入、迁移并核对目标库，再切换服务。框架单独保留权限、身份关联和机器人验证信息。
+依赖数据库的插件声明 `export const inject = ['database']`。SQLite 与社区 JSONL 驱动提供相同的 Minato 查询接口。在控制台启用第二个驱动并确认后，框架冻结原库写入、迁移并核对目标库，再切换服务。身份数据通过框架的身份目录校验与发布，迁移时应同时核对用户、频道和关联分组。
 
 ```ts
 import type { Context } from '@aurabot/plugin-api'
@@ -310,7 +310,7 @@ export async function apply(ctx, config) {
 
 ## 开发
 
-- 入口写 `.ts`，同目录的 `aurabot.d.ts` 提供 `ctx`、`session`、`h` 的补全。
+- 入口写 `.ts`，从 `@aurabot/plugin-api` 导入类型。框架也在本地模块目录提供 `aurabot.d.ts` 入口，用于 `ctx`、`session`、`h` 的补全。
 - 保存即热重载（监听整个插件文件夹）。
 - 日志在 `<数据目录>/logs/`。
 
@@ -335,8 +335,6 @@ try {
 控制台可设置浏览器路径与闲置回收时间，默认 10 分钟。页面导航及鼠标、键盘操作会更新活动时间。执行较长的后台任务时可调用 `ctx.puppeteer.touch(page)` 更新活动时间。
 
 插件配置页默认继承控制台的主题与表单布局。自定义面板可用 `const ref = ui.usePanelStyle('.preview { padding: 1rem }')`，将 `ref` 传给该面板的根元素。规则仅作用于这个面板，卸载时自动移除。
-
-插件设置入口默认使用类别图标。可在 client.ts 导出 sidebarIcon（24 × 24 坐标系内的 SVG path d），再从插件入口重新导出。aurabot.sidebarIcon 清单字段可为停用的插件提供同一图标。注册的页面使用各自的 icon。
 
 ### 控制台外观
 
