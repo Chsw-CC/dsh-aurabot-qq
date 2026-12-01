@@ -9,7 +9,7 @@
 // 启动方式对齐 test/panel-access-gate.test.js：AURABOT_DATA_DIR 隔离 + createFakeDsh。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -34,7 +34,7 @@ before(async () => {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerName: '主人',
     allow: { private: [OWNER], groups: [] },
-    ext: { 'adapter-qq-onebot-v11': { wsUrl: '', httpToken: 'tok-secret-6789', wsToken: 'tok-secret-1234' } },
+    ext: { 'adapter-onebot': { wsUrl: '', httpToken: 'tok-secret-6789', wsToken: 'tok-secret-1234' } },
     imageGen: { enabled: false, apiKey: 'img-key-98765' },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
@@ -115,14 +115,18 @@ test('bootstrap：controls 只有总开关 / 调试 / 安全模式', async () =>
   assert.deepEqual(controls, { enabled: true, debug: false, safeMode: false })
 })
 
-test('connections：只读快照，没接入机器人时是空表，不连接', async () => {
+test('connections：已配置但未登录的 OneBot 显示未连接的账号快照', async () => {
   const { connections } = await jsonOf('/panel/pulse')
-  assert.deepEqual(connections, [])
+  const onebot = connections.filter(row => row.instanceId === 'adapter-onebot')
+  assert.equal(onebot.length, 1)
+  assert.equal(onebot[0].configured, true)
+  assert.equal(onebot[0].selfId, '')
+  assert.notEqual(onebot[0].stage, 'connected')
 })
 
 test('/panel/config 走 publicConfig 脱敏：密钥不回原文，只回 *Set 标记', async () => {
   const { config } = await jsonOf('/panel/config')
-  const onebot = config.ext['adapter-qq-onebot-v11']
+  const onebot = config.ext['adapter-onebot']
   assert.equal(onebot.httpToken, '', 'httpToken 不能回原文')
   assert.equal(onebot.httpTokenSet, true, '要回 httpTokenSet=true 告诉面板已设置')
   assert.equal(onebot.wsToken, '')
@@ -199,10 +203,28 @@ test('保存回执：正常保存 committedPaths 正确，版本恰好 +1', asyn
 })
 
 test('保存回执：RFC6901 路径转义（~ → ~0、/ → ~1）', async () => {
-  const r = (await fake.call('/save', { ext: { 'mod~a/b': { flag: true } } })).json()
+  const invalid = (await fake.call('/save', { ext: { 'mod~a/b': { flag: true } } })).json()
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'invalid_plugin_name')
+  assert.deepEqual(invalid.committedPaths, [])
+  const dir = join(dataDir, 'config')
+  const pending = join(dir, '.pending.json')
+  assert.equal(existsSync(pending), false)
+  // The storage API also rejects invalid IDs when called directly by a plugin.
+  const cfg = api.getConfig()
+  assert.throws(() => api.setConfig({ ...cfg, ext: { ...cfg.ext, 'mod~a/b': {} } }), /无效的插件包名/)
+  assert.equal(existsSync(pending), false)
+  // Replay a journal rejected by older versions before their first file write.
+  const oldJob = { format: 3, entries: [{ id: 'mod~a/b', instance: '', uuid: 'ffffffff-ffff-4fff-8fff-ffffffffffff' }], put: {}, retired: [], legacy: [] }
+  writeFileSync(pending, JSON.stringify(oldJob))
+  const r = (await fake.call('/save', { ext: { 'demo/mod': { 'flag~name': true } } })).json()
   assert.equal(r.ok, true)
-  assert.ok(r.committedPaths.includes('/ext/mod~0a~1b/flag'), `含 ~ 与 / 的键要按 RFC6901 转义，实际 ${JSON.stringify(r.committedPaths)}`)
-  assert.equal(api.getConfig().ext['mod~a/b']?.flag, true, '转义路径要能对应回真实配置')
+  assert.equal(existsSync(pending), false)
+  const rejected = readdirSync(dir).filter(name => name.startsWith('.rejected-'))
+  assert.equal(rejected.length, 1)
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, rejected[0]), 'utf8')), oldJob)
+  assert.ok(r.committedPaths.includes('/ext/demo~1mod/flag~0name'), `含 ~ 与 / 的键要按 RFC6901 转义，实际 ${JSON.stringify(r.committedPaths)}`)
+  assert.equal(api.getConfig().ext['demo/mod']?.['flag~name'], true, '转义路径要能对应回真实配置')
 })
 
 test('保存回执：值相同 → unchangedPaths + 版本不递增（不重复落盘）', async () => {
@@ -245,11 +267,12 @@ test('重启语义：新实例（新 bootId）版本从 0 重算', async () => {
   // import 拿一个全新实例来验证「实例内从 0 起算 + 实例内单调」。
   const fresh = await import('../../src/core/config/state/persist.ts?fresh-instance=1')
   assert.equal(fresh.configRevision(), 0, '全新实例版本从 0 起算')
-  const c1 = fresh.commitConfig({ ownerName: '新实例甲' }, {})
+  const loaded = fresh.loadConfig()
+  const c1 = fresh.commitConfig({ ...loaded, ownerName: '新实例甲' }, loaded)
   assert.equal(fresh.configRevision(), 1, '首次提交 → 1')
-  fresh.commitConfig({ ownerName: '新实例甲' }, c1)
+  fresh.commitConfig(c1, c1)
   assert.equal(fresh.configRevision(), 1, '值相同不递增')
-  fresh.commitConfig({ ownerName: '新实例乙' }, c1)
+  fresh.commitConfig({ ...c1, ownerName: '新实例乙' }, c1)
   assert.equal(fresh.configRevision(), 2, '变化继续递增')
   // 宿主实例自己的版本不受新实例影响（各自独立计数）
   const host = await import('../../src/core/config/state/persist.ts')
@@ -314,16 +337,17 @@ test('首屏摘要只读取内存，不触发插件发现或工具构造', async
   const { createModuleCatalog } = await import('../../src/core/module/kernel/catalog.ts')
   let probes = 0
   const forbidden = () => { probes++; throw new Error('unexpected discovery') }
-  const def = {id:'example',name:'Example'}
+  const def = {id:'example',name:'Example',panel:'dist/panel.js'}
   const record = {key:'example',moduleId:'example',source:'user',def,tools:[forbidden]}
   const catalog = createModuleCatalog({
     live: new Map([[record.key,record]]), errors:new Map(), routes:new Map(), userSeen:new Map(),
-    builtinDefs:new Map(), installed:new Map(), discover:forbidden, isUserOn:()=>true, routesAtRoot:()=>false,
+    builtinDefs:new Map(), installed:new Map(), discover:forbidden, panelFile:forbidden, isUserOn:()=>true, routesAtRoot:()=>false,
     modCfg:()=>({}), revision:()=>7,
   })
   const summary = catalog.summarizeModules()
   assert.equal(summary.navigationRevision,7)
   assert.equal(summary.modules[0].name,'Example')
   assert.equal(summary.modules[0].running,'user')
+  assert.equal(summary.modules[0].hasPanel,true)
   assert.equal(probes,0)
 })

@@ -186,7 +186,7 @@ export function createModuleCatalog({
         tab: typeof def.tab === 'string' ? def.tab : '',
         navGroup: typeof def.navGroup === 'string' ? def.navGroup : '',
         hasSettings: Array.isArray(def.settings) && def.settings.length > 0,
-        hasPanel: Boolean(panelFile(id, rec || instanceRecs[0], u)),
+        hasPanel: Boolean(def.panel), // 首屏只读已加载的声明，打开面板时再解析文件。
         kind: def.kind || 'plugin',
         sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
