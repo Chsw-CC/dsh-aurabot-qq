@@ -43,6 +43,16 @@ before(async () => {
   const broken = join(dataDir, 'modules', 'broken-mod')
   mkdirSync(broken, { recursive: true })
   writeFileSync(join(broken, 'index.mjs'), "export const name = '坏模块'; export function apply() { throw new Error('boom-测试炸') }\n")
+  const meter = join(dataDir, 'modules', 'metered-service')
+  mkdirSync(meter, { recursive: true })
+  writeFileSync(join(meter, 'package.json'), JSON.stringify({name:'metered-service', type:'module', main:'index.mjs', aurabot:{api:2, kind:'service'}}))
+  writeFileSync(join(meter, 'index.mjs'), `export const kind = 'service'
+    export function apply(ctx) {
+      const calls = globalThis.__aurabotProbeMeter
+      ctx.provide('metered-work', { async run(status) { return new Response(null, { status }) } })
+      return { checkService() { calls.local++; return true }, testService() { calls.real++; return true } }
+    }`)
+  globalThis.__aurabotProbeMeter = {local:0, real:0}
   fake = createFakeDsh({ brain: async () => '嗯' })
   fake.ctx.webServer.port = 5123
   const host = await import('../../packages/app/index.ts')
@@ -87,6 +97,33 @@ const jsonOf = async (path) => (await fake.call(path)).json()
 import { registerBootstrap } from '../../packages/app/panel/system/bootstrap.ts'
 
 // ================= 1. 三接口契约 =================
+
+test('面板开关、测试按钮和业务调用各自按实际请求更新可用性', async () => {
+  const calls = globalThis.__aurabotProbeMeter
+  const toggle = enabled => callRaw('/save', {body:{modules:{'metered-service':{enabled}}}})
+  const testButton = () => callRaw('/modules/service-test', {body:{id:'metered-service'}})
+  const health = async () => (await callRaw('/modules/service-health?after=-1')).json
+  await toggle(false)
+  assert.equal(calls.real, 0)
+  assert.equal((await toggle(true)).json.ok, true)
+  assert.equal(calls.real, 1)
+  await toggle(true)
+  assert.equal(calls.real, 1)
+  await testButton()
+  assert.equal(calls.real, 2)
+  const revision = (await health()).revision
+  const waiting = callRaw('/modules/service-health?after=' + revision)
+  const service = api.modules.services.require('metered-work')
+  assert.equal((await service.run(502)).status, 502)
+  assert.match((await waiting).json.entries['metered-service'].serviceError, /502/)
+  assert.equal((await service.run(200)).status, 200)
+  assert.equal((await health()).entries['metered-service'].serviceState, 'ready')
+  await toggle(false)
+  await toggle(true)
+  assert.equal(calls.real, 3)
+  assert.equal(calls.local, 1)
+  await toggle(false)
+})
 
 test('bootstrap：字段齐全，bootId 是 UUID，三条 GET 同一 bootId', async () => {
   const b = await jsonOf('/panel/bootstrap')

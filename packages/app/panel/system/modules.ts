@@ -37,8 +37,18 @@ export function registerModuleRoutes({
     if (req.method !== 'POST') return {ok:false, message:'请使用 POST'}
     const {from,to,confirmed} = await readBody(req)
     if (confirmed !== true) return {ok:false, message:'请确认迁移数据库。'}
+    const before = getConfig()
     await mods.switchDatabase(from,to)
+    mods.testEnabledServices?.(before, getConfig())
     return {ok:true,config:publicConfig(getConfig(),mods.fields),configRevision:configRevision(),modules:mods.status()}
+  })
+  route('/modules/service-health', async (req, res) => {
+    const after = Number(query(req).after ?? -1)
+    const controller = new AbortController()
+    const close = () => controller.abort()
+    res.once?.('close', close)
+    try { return { ok: true, ...await mods.healthUpdates(after, controller.signal) } }
+    finally { res.off?.('close', close) }
   })
   route('/modules/service-test', async req => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }

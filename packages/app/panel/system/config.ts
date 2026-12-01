@@ -186,6 +186,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       return saveEnvelope({ ok: false, code: 'invalid_plugin_settings', message: String(error.message || error) })
     }
     setConfig(next)
+    const committed = getConfig()
     // committed/unchanged 分类必须在提交之后：commitConfig 返回新的归一化对象（变化时），
     // 逐字段对比 before（提交前）与 cfg（提交后）——真写了的进 committedPaths，
     // 显式提交但值相同（含 mergeFromPanel 归一化后等值）的进 unchangedPaths（草稿别一直标脏）。
@@ -211,6 +212,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     )
     await waitPlugins()
     await mods.sync().catch(() => {})
+    mods.testEnabledServices?.(before, committed)
     if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork)) {
       const listeners = new Set<string>(mods.pages().filter(page => page.followConsoleNetwork).map(page => page.id))
       if (getConfig().modules.sandbox?.enabled !== false) listeners.add('sandbox')
