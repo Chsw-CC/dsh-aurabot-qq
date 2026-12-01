@@ -158,7 +158,14 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const directByUser = new Map<string, string>()
   const members = new Set<string>()
   const sockets = new Set<SocketConn>()
-  const streams = new Map<http.ServerResponse, string>()
+  const streams = new Map<http.ServerResponse, { channel:string; pending?:string[] }>()
+  function broadcast(channelId: string, event: string) {
+    for (const [response, subscription] of streams) {
+      if (subscription.channel && subscription.channel !== channelId) continue
+      if (subscription.pending) subscription.pending.push(event)
+      else response.write(event)
+    }
+  }
   let sn = 0
   let server: http.Server | null = null
   let closing = false
@@ -187,14 +194,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
 
   const remember = async (message: SandboxMessage) => {
     await history.save(message)
-    for (const [stream, channel] of streams) {
-      if (channel && channel !== message.channelId) continue
-      try {
-        stream.write(`data: ${JSON.stringify(await browserMessage(message))}\n\n`)
-      } catch {
-        streams.delete(stream)
-      }
-    }
+    if (streams.size) broadcast(message.channelId, 'data: ' + JSON.stringify(await browserMessage(message)) + '\n\n')
   }
 
   /** 往所有已连上的 Satori 客户端推一条事件。 */
@@ -303,7 +303,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
         push({ type: deleted ? 'message-deleted' : 'message-updated', message: result, channel,
           guild: channel?.type === 1 ? undefined : guild, user: result.user })
         const change = JSON.stringify({ message: await browserMessage(message), deleted })
-        for (const [stream, channel] of streams) if (!channel || channel === message.channelId) stream.write(`event: change\ndata: ${change}\n\n`)
+        broadcast(message.channelId, `event: change\ndata: ${change}\n\n`)
         return deleted ? {} : result
       }
       case 'reaction.create':
@@ -410,16 +410,23 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       return
     }
     if (req.method === 'GET' && path === '/_sandbox/stream') {
-      res.writeHead(200, {
-        'content-type': 'text/event-stream; charset=utf-8',
-        'cache-control': 'no-store',
-        connection: 'keep-alive',
-      })
       const channel = await selectedChannel(url)
-      res.write('event: snapshot\ndata: ' + JSON.stringify({ url: addressOf(), ...await browserPage('', channel), self: botUser,
-        user: { id: defaultUserId, name: defaultUserName } }) + '\n\n')
-      streams.set(res, channel)
-      req.on('close', () => streams.delete(res))
+      if (res.destroyed) return
+      const subscription = { channel, pending: [] as string[] | undefined }
+      streams.set(res, subscription)
+      res.once('close', () => streams.delete(res))
+      try {
+        const page = await browserPage('', channel)
+        if (res.destroyed) return
+        res.writeHead(200, { 'content-type':'text/event-stream; charset=utf-8', 'cache-control':'no-store', connection:'keep-alive' })
+        res.write('event: snapshot\ndata: ' + JSON.stringify({ url:addressOf(), ...page, self:botUser,
+          user:{ id:defaultUserId, name:defaultUserName } }) + '\n\n')
+        for (const event of subscription.pending) res.write(event)
+        subscription.pending = undefined
+      } catch (error) {
+        streams.delete(res)
+        throw error
+      }
       return
     }
     if (req.method === 'POST' && path === '/_sandbox/send') {
