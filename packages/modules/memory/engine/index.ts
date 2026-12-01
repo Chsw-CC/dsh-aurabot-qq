@@ -7,7 +7,6 @@ import { dataDir } from '../../../../src/core/store/index.ts'
 import { askModel } from '../../../../src/core/llm/index.ts'
 import { createVectorIndexByMode } from './vector/index.ts'
 import { createReranker } from './vector/rerank.ts'
-import { createMemoryStorage } from './store/store.ts'
 import { selfName } from '../../../../src/persona/personas.ts'
 import { FACT_TIERS, isFactTier, isPermanentTier, tierDays, factTiers, strongerTier, memoryPlatforms } from './query/rules.ts'
 import type { MemoryGist, MemoryInput, MemoryItem, MemoryState } from '../../../../src/types/memory.ts'
@@ -26,7 +25,7 @@ import { createCommands } from './commands.ts'
 import { createPeople } from './people.ts'
 import { createGraphApi } from './graph-api.ts'
 import { createImport } from './import.ts'
-export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [] }) {
+export function createMemoryStore({ storage, dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [] }) {
   const isSelf = (id) => Boolean(id) && selfIds().includes(String(id))
   /** 流水尾巴与跨会话提示的短期缓存，写操作时整份作废。 */
   const hintCache: { tail: any; cross: any } = { tail: null, cross: null }
@@ -34,7 +33,6 @@ export function createMemoryStore({ dsh, generate = (options) => askModel(dsh, o
   // 「检索方式 = 本地」时联想就永远是 0 条。ByMode 会在本地模型没就绪时返回 null（降级成关键词）。
   const vector = createVectorIndexByMode({ getConfig, log, fetchImpl, directory })
   const reranker = createReranker({ getConfig, log, fetchImpl })
-  const storage = createMemoryStorage({ directory, log })
   let transaction = null // 一批记忆和流水进度一起落盘，避免中断后重复提炼
   const load = (): MemoryState => transaction ? structuredClone(transaction) : storage.load()
   const save = (s: MemoryState) => {

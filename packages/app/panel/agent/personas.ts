@@ -145,7 +145,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
         return {
           ok: false,
           list: listPersonas(),
-          message: '人格删掉了，但它的数据没删干净：' + error.message,
+          message: '人格数据未能完整清除：' + error.message,
         }
       }
     }

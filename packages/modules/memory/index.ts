@@ -10,7 +10,7 @@ import { createSuperAgent } from './super-agent.ts'
 import { roomMemory } from './rooms.ts'
 import { createMemoryStore, memoryLine, looksLikeRuleMemory, parseValidityDate, parseMemoryCommand, NATIVE_MEMORY_VIEW } from './engine/index.ts'
 export { looksLikeRuleMemory } from './engine/index.ts'
-export { captureMemoryBackup, MEMORY_FILES } from './engine/store/store.ts'
+import { openPersonaMemories } from './engine/store/store.ts'
 import { buildEdges, layoutGraph3d, brightness, regionOf, FADING_THRESHOLD, LAYOUT_VERSION, toStarTier, toHostTier, STAR_TIER_LABEL } from './engine/store/graph.ts'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -50,7 +50,11 @@ export const Config = Schema.object({
   middlewareEnabled: Schema.boolean().default(true).title('解析私聊中的记忆请求'),
 })
 
-export function apply(ctx, config) {
+export const inject = ['database']
+
+export async function apply(ctx, config) {
+  const roots = personaDataRoots(ctx.root.config).map(({id,dir}) => ({scope:dir === dataDir() ? '' : id,dir}))
+  const repository = await openPersonaMemories(ctx.database,roots)
   let active = true
   const rooms = roomMemory(() => ctx.database, () => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
   ctx.provide('room-memory', rooms)
@@ -79,8 +83,14 @@ export function apply(ctx, config) {
     if (!active) throw new Error('记忆模块已关闭')
     const directory = personaDataDir(ctx.root.config, pid)
     if (!stores.has(directory)) {
-      stores.set(directory, createMemoryStore({ dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '', selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) }))
-      removeSeededOwnerFacts(stores.get(directory))
+      const storage = repository.open(directory === dataDir() ? '' : pid)
+      const engine = createMemoryStore({ storage, dsh: ctx.harness, generate: ctx.ask, getConfig: () => ctx.root.config, hub, log: ctx.logger, fetchImpl: undefined, setConfig: ctx.root.update, directory, blocked, accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '', selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean) })
+      stores.set(directory,new Proxy(engine,{
+        get(target,key) {
+          const method = target[key]
+          return typeof method === 'function' ? (...args) => storage.run(()=>method(...args)) : method
+        },
+      }))
     }
     const key = pid + '|' + directory
     if (!scoped.has(key)) scoped.set(key, new Proxy(stores.get(directory), { get: (t, k) => (typeof t[k] === 'function' ? (...args) => personaScope.run(pid, () => t[k](...args)) : t[k]) }))
@@ -108,6 +118,7 @@ export function apply(ctx, config) {
     const directory = personaDataDir(ctx.root.config, pid)
     if (directory === dataDir()) return
     stores.get(directory)?.close()
+    await repository.remove(pid)
     stores.delete(directory)
     for (const key of [...scoped.keys()]) if (key.endsWith('|' + directory)) scoped.delete(key)
   }
@@ -116,7 +127,7 @@ export function apply(ctx, config) {
     get: (_, k) => k === NATIVE_MEMORY_VIEW || k === 'dispose' ? undefined : (extra as unknown as Record<string | symbol, any>)[k] || (current() as unknown as Record<string | symbol, any>)[k],
     has: (_, k) => k !== NATIVE_MEMORY_VIEW && (k in extra || k in current()),
   })
-  memory.list('') // 启动时完成旧 JSON 迁移，不必等第一条聊天或打开面板。
+  for (const {id} of personaDataRoots(ctx.root.config)) await removeSeededOwnerFacts(storeOf(id))
   registerNativePreview?.(({ personaId, chatId }, page) => {
     const cfg = ctx.root.config
     if (!cfg.memory.enabled) return null
@@ -409,7 +420,7 @@ export function apply(ctx, config) {
       const m = (memory.list('') || []).find((x) => x.id === id)
       if (!m || m.invalidAt) return { ok: false, message: '找不到这条记忆' }
       try {
-        memory.touch([{ it: m }])
+        await memory.touch([{ it: m }])
         // 复习后要按**新的**状态算亮度，否则提示里的清晰度还是复习前的旧值。
         const fresh = (memory.list('') || []).find((x) => x.id === id) || m
         const b = brightness({ S: 20 * (1 + Math.min(10, Number(fresh.hitDays) || 0)) * (0.5 + (Number(fresh.importance) || 0.5)), lastHit: fresh.lastHit }, fresh, Date.now())
@@ -421,7 +432,7 @@ export function apply(ctx, config) {
       try { body = (await http.body(req)) || {} } catch {}
       const id = String(body.id || '')
       if (!id) return { ok: false, message: '缺少记忆 id' }
-      const r = memory.restore(id)
+      const r = await memory.restore(id)
       return r?.ok ? { ok: true, message: '已恢复这条记忆' } : { ok: false, message: r?.message || '恢复失败' }
     })
     ctx.server.post('/memory/graph/update', async (req) => {
@@ -447,7 +458,7 @@ export function apply(ctx, config) {
       if (!id) return { ok: false, message: '缺少记忆 id' }
       const exists = (memory.list('') || []).some((m) => m.id === id)
       if (!exists) return { ok: false, message: '找不到这条记忆' }
-      const r: any = memory.remove(id)
+      const r: any = await memory.remove(id)
       return r?.ok ? { ok: true, message: '已删除这条记忆' } : { ok: false, message: r?.message || '删除失败' }
     })
     ctx.server.post('/memory/graph/add', async (req) => {
@@ -463,7 +474,7 @@ export function apply(ctx, config) {
         tier = t
       }
       const tags = (Array.isArray(body.tags) ? body.tags : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 5)
-      const r = memory.add({ text, importance: body.importance ?? 0.5, tags, source: 'panel', tier })
+      const r = await memory.add({ text, importance: body.importance ?? 0.5, tags, source: 'panel', tier })
       if (!r?.ok) return r || { ok: false, message: '新增失败' }
       const label = tier === undefined ? '未分档' : (STAR_TIER_LABEL[String(body.tier)] || '长期')
       return { ...r, message: r.updated ? '已更新一条相似的记忆' : `已新增到${label}记忆` }
@@ -479,7 +490,7 @@ export function apply(ctx, config) {
         let done = 0
         const failed = []
         for (const id of ids) {
-          const r = memory.setTier(id, t)
+          const r = await memory.setTier(id, t)
           if (r?.ok) done += 1
           else failed.push(id)
         }
@@ -503,7 +514,7 @@ export function apply(ctx, config) {
       const hit = live.filter((m) => ids.includes(m.id) && !m.invalidAt)
       if (!hit.length) return { ok: false, message: '这些记忆都不在了' }
       try {
-        memory.touch(hit.map((it) => ({ it })))
+        await memory.touch(hit.map((it) => ({ it })))
         return { ok: true, message: `已复习 ${hit.length} 条`, done: hit.length }
       } catch (error) { return { ok: false, message: '复习失败：' + error.message } }
     })
@@ -592,7 +603,7 @@ export function apply(ctx, config) {
   ctx.server.post('/memory/relations/save', async (req) => {
     const b = await http.body(req)
     if (!b || !String(b.id || '').trim() || !String(b.subj || '').trim() || !String(b.pred || '').trim() || !String(b.obj || '').trim()) return { ok: false, message: '关系要写全主语、关系、宾语' }
-    memory.saveRelation({
+    await memory.saveRelation({
       id: String(b.id), subj: String(b.subj).trim().slice(0, 20), subjQq: String(b.subjQq || ''), pred: String(b.pred).trim().slice(0, 20), obj: String(b.obj).trim().slice(0, 20), objQq: String(b.objQq || ''),
       chatId: String(b.chatId || ''), speaker: String(b.speaker || ''), at: Number(b.at) || Date.now(),
     })
@@ -630,7 +641,7 @@ export function apply(ctx, config) {
   ctx.server.get('/profiles', async () => ({ ok: true, list: memory.profiles() }))
   ctx.server.post('/profiles/save', async (req) => {
     const b = await http.body(req)
-    if (memory.setProfile(String(b.qq || ''), String(b.text || '')) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
+    if (await memory.setProfile(String(b.qq || ''), String(b.text || '')) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
     return { ok: true, message: b.text ? '小档案已保存' : '小档案已清空' }
   })
   ctx.server.post('/profiles/rebuild', async (req) => {
@@ -646,7 +657,7 @@ export function apply(ctx, config) {
     try { return { ok: true, list: await memory.importCandidates(String(b.text || '').slice(0, 30000)) } } catch (error) { return { ok: false, message: error.message, list: [] } }
   })
   ctx.server.post('/memory/import/commit', async (req) => {
-    const n = memory.importCommit((await http.body(req)).items || [])
+    const n = await memory.importCommit((await http.body(req)).items || [])
     return { ok: true, message: `存进记忆库 ${n} 条` }
   })
 
@@ -698,12 +709,12 @@ export function apply(ctx, config) {
   })
   ctx.server.post('/style/save', async (req) => {
     const b = await http.body(req)
-    if (memory.setStyle(String(b.key || ''), (b.list || []).map((t) => String(t).trim()).filter(Boolean)) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
+    if (await memory.setStyle(String(b.key || ''), (b.list || []).map((t) => String(t).trim()).filter(Boolean)) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
     return { ok: true, message: '说话方式已保存' }
   })
   ctx.server.post('/insights/save', async (req) => {
     const b = await http.body(req)
-    if (memory.setInsights(String(b.key || ''), (b.list || []).map((t) => String(t).trim()).filter(Boolean)) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
+    if (await memory.setInsights(String(b.key || ''), (b.list || []).map((t) => String(t).trim()).filter(Boolean)) === false) return { ok: false, message: '这个人尚未有直接互动，或已设置不再记住' }
     return { ok: true, message: '相处经验已保存' }
   })
   ctx.server.post('/memory/extract', async (req) => {

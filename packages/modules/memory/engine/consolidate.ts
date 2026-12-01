@@ -95,6 +95,7 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
   const digest = (value) => createHash('sha256').update(JSON.stringify(value) ?? 'null').digest('hex')
   async function deleteLogAndProgress(day) {
     if (shared.closed()) return false
+    await storage.checkpoint?.()
     await hub.deleteChatLog(day)
     if ((hub.chatLogDays() || []).includes(day)) return false
     const state = load()

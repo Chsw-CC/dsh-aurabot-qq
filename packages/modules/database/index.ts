@@ -22,7 +22,11 @@ export async function apply(ctx:PluginContext) {
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
   for (const {id} of personaDataRoots(ctx.root.config)) {
     const directory = personaDataDir(ctx.root.config,id,'chatlog')
-    await messageLogOf(service,directory === dataDir('chatlog') ? '' : id,directory)
+    try {
+      await messageLogOf(service,directory === dataDir('chatlog') ? '' : id,directory)
+    } catch (error) {
+      ctx.logger.warn('无法读取人格聊天流水', id, error)
+    }
   }
   ctx.provide('database', service)
   const panel = {access:'panel' as const}
@@ -63,6 +67,7 @@ export async function apply(ctx:PluginContext) {
   },panel)
   ctx.server.post('/database/edit',async req=>{
     const {table,key,patch}=await ctx.server.body(req)
+    if (table === 'persona_memory' || table === 'chat_journal' || table === 'chat_journal_day_import') throw Error('此表由记忆或聊天服务维护')
     if (table === 'identity_subject') throw Error('请在用户或频道表修改身份')
     const info=tableInfo(table)
     if (!key || !patch || info.primary.some(k=>!Object.hasOwn(key,k)) ||
@@ -107,6 +112,7 @@ export async function apply(ctx:PluginContext) {
     const directory = personaDataDir(ctx.root.config,id,'chatlog')
     if (!id || directory === dataDir('chatlog')) throw Error('不能删除共享聊天流水')
     await (await messageLogOf(service,id,directory)).clear()
+    if (service.tables.persona_memory) await service.remove('persona_memory',{scope:id})
   }, async testService() {
     await service.get('user' as never, {}, { limit:1 })
     return { ok:true, message:'身份表查询成功' }
