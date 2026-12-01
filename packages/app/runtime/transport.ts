@@ -18,7 +18,7 @@ import { inboundSession } from '../../../src/core/pipeline/session.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { personaScope } from '../../../src/persona/personas.ts'
 import type { InboundMessage } from '../../../src/types/adapter/adapter.ts'
-import type { BotLike } from '../../../src/types/adapter/bot.ts'
+import type { ConnectedBot as BotLike } from '../../../src/types/adapter/protocol.ts'
 import type { LlmHandler } from '../../../src/types/plugin/pipeline.ts'
 import type { AurabotConfig } from '../../../src/core/config/shape/defaults.ts'
 import type { AreaLogger } from '../../../src/core/support/log/logger.ts'
@@ -135,7 +135,7 @@ export function createTransport({
     log: (message) => log.info(message),
     speak,
     onLogin(type, bot, login) {
-      const event = {type, timestamp:Date.now(), login}
+      const event = { type, timestamp: Date.now(), login }
       emit(type,{bot,botId:bot.id,platform:bot.platform,selfId:bot.selfId,login,event,timestamp:event.timestamp})
     },
     onMessage: (bot,message) => dispatchInbound(bot,message,true),
@@ -155,6 +155,10 @@ export function createTransport({
         const detail = event === 'message-deleted' && notice?.channelId && notice.messageId
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
         if (event === 'message-deleted') void quotes.recall(bot, detail as MessageDeletion).catch(error => log.warn('记录撤回失败', String(error)))
+        if (event === 'poke' && notice) {
+          const poke = { action: 'poke', type: notice.type, channelId: notice.channelId, userId: notice.userId, targetId: notice.data.targetId }
+          if (beforeEvent('chat-notice', poke, bot) === false) return
+        }
         if (beforeEvent(event, detail, bot) === false) return
         if (event === 'chat-notice' && (payload as any)?.action === 'poke') {
           const poke = payload as {type:string;userId:string;channelId:string;targetId:string}
@@ -167,15 +171,18 @@ export function createTransport({
         log.warn('适配器事件 ' + event + ' 处理出错', String(error))
       }
     },
-    wrapBot: (bot, _spec, instanceId) =>
-      wrapAdapterBot(bot, {
+    wrapBot: (bot, spec, instanceId) => {
+      const wrapped = wrapAdapterBot(bot, {
+        inboundEvents: spec.events,
         instanceId: instanceId && oneBotAccountId(instanceId, getConfig().modules[oneBotModule]?.legacyOneBotInstances),
         events: sendEvents,
         error: message => log.error(message),
-        allowed: () => allowed(bot),
+        allowed: () => allowed(wrapped) && botRegistry.get(wrapped.id, wrapped.platform) === wrapped,
         log: (message) => log.info(message),
         speak,
-      }),
+      })
+      return wrapped
+    },
   })
   return { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory() { closed = true; quotes.close() } }
 }

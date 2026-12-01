@@ -1,16 +1,16 @@
 import { acceptsInbound, type InboundAccess } from '../../src/chat/inbound/filter/global-access.ts'
-import { botApiStubs } from '../../src/core/bot/index.ts'
+import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
+import type { AdapterBot } from '../../src/types/adapter/protocol.ts'
 import type { AdapterRegistry } from '../../src/core/bot/adapter/registry.ts'
-import type { BotLike } from '../../src/types/adapter/bot.ts'
+import type { ConnectedBot as BotLike } from '../../src/types/adapter/protocol.ts'
 import type { InboundMessage } from '../../src/types/adapter/adapter.ts'
 import type { Pipeline, PipelineResult } from '../../src/core/pipeline/index.ts'
 import { Session } from '../../src/core/pipeline/session.ts'
 import type { createHttp } from './http.ts'
 
-function debugBot(platform: string) {
+function debugBot(platform: string, report: (message: string) => void) {
   const sent: Array<{ method: string; target: string; content: unknown }> = []
-  const stub: BotLike = {
-    ...botApiStubs(`${platform}:debug`),
+  const raw: AdapterBot = {
     id: `${platform}:debug`,
     platform,
     selfId: 'debug',
@@ -25,7 +25,7 @@ function debugBot(platform: string) {
       return { ok: true, message_id: `debug-${sent.length}` }
     },
   }
-  return { stub, sent }
+  return { stub: wrapAdapterBot(raw, { allowed: () => true, log: report }), sent }
 }
 
 export function registerDebugRoutes(
@@ -33,6 +33,7 @@ export function registerDebugRoutes(
   pipeline: Pipeline, adapterRegistry: AdapterRegistry,
   dispatchInbound: (bot: BotLike, message: InboundMessage) => Promise<PipelineResult> | undefined,
   inboundAccess: () => InboundAccess,
+  report: (message: string) => void,
 ) {
   route('/debug/dispatch', async (req) => {
     const b = await readBody(req)
@@ -41,7 +42,7 @@ export function registerDebugRoutes(
     const type = b.type === 'private' ? 'private' : 'group'
     const userId = String(b.userId || 'debug')
     const platform = String(b.platform || adapterRegistry.list()[0]?.platform || 'sandbox')
-    const { stub, sent } = debugBot(platform)
+    const { stub, sent } = debugBot(platform, report)
     const bot = adapterRegistry.get(String(b.botId || adapterRegistry.list().find(row => row.platform === platform)?.id || ''), platform) ?? stub
     const session = new Session({
       bot,
@@ -68,7 +69,7 @@ export function registerDebugRoutes(
     const text = String(body.text || '')
     if (!text.trim()) return { ok: false, message: 'text 不能为空' }
     const platform = String(body.platform || 'satori')
-    const { stub, sent } = debugBot(platform)
+    const { stub, sent } = debugBot(platform, report)
     const bot = adapterRegistry.get(String(body.botId || ''), platform) ?? stub
     const type = body.type === 'channel' ? 'channel' : body.type === 'private' ? 'private' : 'group'
     const userId = String(body.userId || 'debug-user')

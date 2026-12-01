@@ -49,7 +49,8 @@ test('start 之后列表里有它，dispose 之后消失', async () => {
 
   const handle = await registry.start(spec, { token: 'x' })
   assert.deepEqual(registry.list(), [{ platform: 'discord', name: 'discord 测试号', id: 'dc-1', selfId: 'dc-1', status: 'online' }])
-  assert.equal(bots.get('dc-1'), bot)
+  assert.equal(bots.get('dc-1'), handle.bot)
+  assert.equal(handle.bot.selfId, bot.selfId)
 
   await handle.dispose()
   assert.deepEqual(registry.list(), [])

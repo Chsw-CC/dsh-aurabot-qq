@@ -593,7 +593,7 @@ export function apply(ctx) {
     }
   })
 
-  registerDebugRoutes(http, pipeline, adapterRegistry, dispatchInbound, () => getConfig().inboundAccess)
+  registerDebugRoutes(http, pipeline, adapterRegistry, dispatchInbound, () => getConfig().inboundAccess, message => log.error(message))
   registerActivityRoutes({ http, purposeOverview, getModels: () => modelCache, use, redactTokens, workspaceList, setConfig, getConfig, mods, log })
   registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log })
   registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry })

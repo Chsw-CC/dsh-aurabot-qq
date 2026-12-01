@@ -2,7 +2,7 @@ import type { AdapterHandle, AdapterInfo, AdapterRuntime, AdapterSpec, InboundMe
 import { loginSnapshot } from '../instance/protocol.ts'
 import type { Login } from '../../../types/adapter/protocol.ts'
 import type { AdapterBot } from '../../../types/adapter/protocol.ts'
-import type { BotLike } from '../../../types/adapter/bot.ts'
+import type { ConnectedBot as BotLike } from '../../../types/adapter/protocol.ts'
 import { redact } from '../../support/log/redact.ts'
 import { startAdapter } from './contract.ts'
 import type { BotRegistry } from '../instance/registry.ts'
@@ -80,10 +80,22 @@ export class AdapterRegistry {
       if (this.entries.get(botKey(platform, entry.bot.id)) === entry) action(entry.bot)
     }
     let lastLogin: Login | undefined
+    let metadata: Pick<Login, 'sn' | 'features' | 'adapter'> = {}
     let upstreamRemoved = false
+    let initialLogin: Login | undefined
+    const applyLogin = (resource?: Login) => {
+      if (!resource || !entry || resource.user?.id && resource.user.id !== entry.bot.selfId) return
+      if (resource.sn != null) metadata.sn = resource.sn
+      if (resource.features) metadata.features = [...resource.features]
+      if (resource.adapter) metadata.adapter = resource.adapter
+      if (resource.user) entry.profile = {
+        nickname: resource.user.nick ?? resource.user.name ?? entry.profile?.nickname,
+        avatar: resource.user.avatar ?? entry.profile?.avatar,
+      }
+    }
     const announce = (removed = false) => {
       if (!entry) return
-      const login = loginSnapshot(entry.bot, entry.profile)
+      const login = { ...metadata, ...loginSnapshot(entry.bot, entry.profile) }
       if (removed) {
         if (!lastLogin) return
         const previous = lastLogin
@@ -102,16 +114,19 @@ export class AdapterRegistry {
       speak: this.deps.speak,
       supports: capability => entry?.bot.supports(capability) ?? false,
       emitMessage: message => deliver(bot => this.deps.onMessage?.(bot, message)),
-      emitEvent: (event, payload) => deliver(bot => {
-        if (event === 'login-added' || event === 'login-updated' || event === 'login-removed') {
-          upstreamRemoved = event === 'login-removed'
-          const user = (payload as {login?:Login})?.login?.user
-          if (entry && user?.id === bot.selfId) entry.profile = {nickname:user.nick || user.name,avatar:user.avatar}
-          announce(upstreamRemoved)
-          return
-        }
-        this.deps.onEvent?.(platform, event, payload, bot)
-      }),
+      emitEvent: (event, payload) => {
+        const lifecycle = event === 'login-added' || event === 'login-updated' || event === 'login-removed'
+        const resource = lifecycle ? (payload as { login?: Login })?.login : undefined
+        if (!entry && event === 'login-added') initialLogin ??= resource
+        deliver(bot => {
+          if (lifecycle) {
+            upstreamRemoved = event === 'login-removed'
+            applyLogin(resource)
+            announce(upstreamRemoved)
+          }
+          this.deps.onEvent?.(platform, event, payload, bot)
+        })
+      },
     }
     const attempt = Symbol()
     if (instance) {
@@ -175,6 +190,7 @@ export class AdapterRegistry {
     previous?.announce(true)
     entry = { announce, platform, bot, instance, handle, name: spec.name || platform, startedAt: Date.now() }
     this.entries.set(key, entry)
+    applyLogin(initialLogin)
     announce()
     refreshProfile()
     this.changed()
