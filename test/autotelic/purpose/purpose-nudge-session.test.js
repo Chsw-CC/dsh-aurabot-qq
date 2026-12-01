@@ -16,7 +16,7 @@ import { normalize } from '../../../src/core/config/index.ts'
 import { cleanupDir } from '../../helpers/cleanup.js'
 
 const OWNER = '10000001'
-const CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
+const CHAT = `private:${OWNER}#qq/adapter-onebot`
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
 function setup(t, { brain, review } = {}) {
@@ -98,7 +98,7 @@ test('runTurnInChat：主人正在说话（busy）时让位，并且绝不收工
 
 test('runTurnInChat：不支持的目标（群聊/非法 chatId）直接拒绝', async (t) => {
   const s = setup(t, { brain: async () => 'x' })
-  assert.equal((await s.hub.runTurnInChat('group:123#qq/adapter-qq-onebot-v11', 'x')).reason, 'unsupported-chat')
+  assert.equal((await s.hub.runTurnInChat('group:123#qq/adapter-onebot', 'x')).reason, 'unsupported-chat')
   assert.equal((await s.hub.runTurnInChat('nonsense', 'x')).reason, 'unsupported-chat')
   assert.equal((await s.hub.runTurnInChat('', 'x')).reason, 'unsupported-chat')
 })

@@ -26,10 +26,10 @@ test('identity 有效时，主人私聊流水进观察层', (t) => {
   const now = Date.now()
   const ownerQQ = '1240819805'
   const rows = [
-    { t: now - 5000, chatId: 'private:999999#qq/adapter-qq-onebot-v11', who: '陌生人', uid: '999999', text: '别人的私聊不该进观察' },
-    { t: now - 4000, chatId: `private:${ownerQQ}#qq/adapter-qq-onebot-v11`, who: 'bot', text: '这是我自己的回复，不该进观察' },
-    { t: now - 3000, chatId: `private:${ownerQQ}#qq/adapter-qq-onebot-v11`, who: '主人', uid: ownerQQ, text: '今天去吃了火锅，很好吃，下次带你去' },
-    { t: now - 2000, chatId: `private:${ownerQQ}#qq/adapter-qq-onebot-v11`, who: '主人', uid: ownerQQ, text: '帮我查一下明天的天气，为什么下雨' },
+    { t: now - 5000, chatId: 'private:999999#qq/adapter-onebot', who: '陌生人', uid: '999999', text: '别人的私聊不该进观察' },
+    { t: now - 4000, chatId: `private:${ownerQQ}#qq/adapter-onebot`, who: 'bot', text: '这是我自己的回复，不该进观察' },
+    { t: now - 3000, chatId: `private:${ownerQQ}#qq/adapter-onebot`, who: '主人', uid: ownerQQ, text: '今天去吃了火锅，很好吃，下次带你去' },
+    { t: now - 2000, chatId: `private:${ownerQQ}#qq/adapter-onebot`, who: '主人', uid: ownerQQ, text: '帮我查一下明天的天气，为什么下雨' },
   ]
   const hub = { chatLogDays: () => ['2026-11-23'], chatLogOf: () => rows }
   const observe = createObserve({
@@ -64,7 +64,7 @@ test('窗口条目超过旧去重上限时，第二轮不重复写', (t) => {
   const ownerQQ = '1240819805'
   // 3000 条 > 旧默认 seenLimit 2000：旧实现第二轮会把整窗再写一遍。
   const rows = Array.from({ length: 3000 }, (_, i) => ({
-    t: now - 3000 + i, chatId: `group:${7000 + (i % 5)}#qq/adapter-qq-onebot-v11`, who: `u${i % 50}`, uid: String(i % 50),
+    t: now - 3000 + i, chatId: `group:${7000 + (i % 5)}#qq/adapter-onebot`, who: `u${i % 50}`, uid: String(i % 50),
     text: `第 ${i} 条群聊内容`,
   }))
   const hub = { chatLogDays: () => ['2026-11-23'], chatLogOf: () => rows }
