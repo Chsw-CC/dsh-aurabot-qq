@@ -9,6 +9,9 @@ export class ServiceError extends Error {
 }
 
 export class ServiceRegistry {
+  private readonly view: (name: string, provider: string | undefined, impl: object) => object
+  constructor(view = (_name: string, _provider: string | undefined, impl: object) => impl) { this.view = view }
+
   private readonly table = new Map<string, { impl: object; provider: string }>()
   private readonly overrides = new Map<string, { impl: object; view: object }>()
 
@@ -37,7 +40,7 @@ export class ServiceRegistry {
 
   provide(name: string, impl: unknown, provider = ''): () => void {
     const key = String(name || '').trim()
-    if (!key || !impl || typeof impl !== 'object') throw new TypeError('服务需要名称和实现对象')
+    if (!key || !impl || (typeof impl !== 'object' && typeof impl !== 'function')) throw new TypeError('服务需要名称以及对象或函数实现')
     const current = this.table.get(key)
     if (current) throw new ServiceError(key, false, `服务「${key}」已由「${current.provider}」提供，「${provider}」无法重复注册`)
     const item = { impl, provider }
@@ -51,7 +54,9 @@ export class ServiceRegistry {
   }
 
   get<T = any>(name: string): T | null {
-    return (this.overrides.get(name)?.view ?? this.table.get(name)?.impl ?? null) as T | null
+    const base = this.table.get(name)
+    const impl = this.overrides.get(name)?.view ?? base?.impl
+    return (impl ? this.view(name, base?.provider, impl) : null) as T | null
   }
 
   provider(name: string) { return this.table.get(name)?.provider }

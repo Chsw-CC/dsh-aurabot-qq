@@ -1,50 +1,110 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
+import { readJson, writeJson } from '../../store/index.ts'
 import { redact } from '../../support/log/redact.ts'
 import type { ModuleRecord } from '../loader.ts'
 
 const sections = { browser: 'browser', voice: 'voice', asr: 'voice', imagegen: 'imageGen', video: 'video', song: 'song' }
-export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig, changed = () => {}) {
-  const probes = new WeakMap<ModuleRecord, { settings: string; status: string }>()
-  const snapshot = (key: string) => {
-    const id = live.get(key)?.moduleId ?? key
+const localSlots = { voice: 'tts', asr: 'asr', imagegen: 'image', video: 'video', song: 'song' }
+
+type Mark = { settings: string; status: 'ready' | 'failed' | 'configured' | 'untested'; message?: string }
+type Run = { settings: string; sequence: number; applied: number; testing: boolean }
+const failure = (error: unknown) => redact(error instanceof Error ? error.message : String(error)).slice(0, 400)
+
+export function serviceHealth(live: ReadonlyMap<string, ModuleRecord>, getConfig, changed = () => {}, file?: string, warn = (_error: unknown) => {}) {
+  const saved = file && readJson(file, {})
+  const marks = new Map<string, Mark>(Object.entries(saved && typeof saved === 'object' ? saved : {}))
+  const runs = new WeakMap<ModuleRecord, Run>()
+  const manual = new AsyncLocalStorage<ModuleRecord>()
+  function signature(id: string, rec: ModuleRecord) {
     const cfg = getConfig()
-    return JSON.stringify([cfg[sections[id]], cfg.ext?.[id], cfg.local, cfg.ext?.['dsh-image']])
+    const mod = rec.moduleId ?? id
+    const { instances, ...base } = cfg.ext?.[mod] ?? {}
+    const instance = rec.instance && instances?.find(row => row.id === rec.instance)?.config
+    return createHash('sha256').update(JSON.stringify([rec.source, rec.def?.version, base, instance,
+      cfg[sections[mod]], cfg.local?.[localSlots[mod]], (mod === 'ffmpeg' || localSlots[mod]) && cfg.local?.ffmpegPath,
+      mod === 'video' && cfg.local?.videoTimeoutMin, mod === 'imagegen' && cfg.ext?.['dsh-image']])).digest('hex')
+  }
+  function isService(id: string, rec?: ModuleRecord) {
+    return Object.hasOwn(sections, rec?.moduleId ?? id) || rec?.def?.kind === 'service' ||
+      ['checkService', 'testService', 'serviceReady'].some(key => typeof rec?.exports?.[key] === 'function')
+  }
+  function save(id: string, next: Mark) {
+    const old = marks.get(id)
+    if (old?.settings === next.settings && old.status === next.status && old.message === next.message) return
+    marks.set(id, next)
+    if (file) {
+      try { writeJson(file, Object.fromEntries(marks)) } catch (error) { warn(error) }
+    }
+    changed()
+  }
+  function initialize(id: string) {
+    const rec = live.get(id)
+    if (!rec?.exports || !isService(id, rec)) return
+    const settings = signature(id, rec)
+    if (runs.get(rec)?.settings === settings) return
+    runs.set(rec, { settings, sequence: 0, applied: 0, testing: false })
+    if (marks.get(id)?.settings === settings) return
+    // Only an explicitly local, synchronous preflight may run without user interaction.
+    const check = rec.exports.checkService
+    if (!check) return save(id, { settings, status: 'untested' })
+    try {
+      const result = check()
+      if (typeof result !== 'boolean') throw Error('本地检查须同步返回布尔值')
+      if (!result) throw Error('本地配置或依赖未就绪')
+      save(id, { settings, status: 'configured' })
+    } catch (error) { save(id, { settings, status: 'failed', message: failure(error) }) }
   }
   function state(id: string) {
     const rec = live.get(id)
-    if (!Object.hasOwn(sections, id) && rec?.def?.kind !== 'service' && typeof rec?.exports?.testService !== 'function') return undefined
-    const result = rec && probes.get(rec)
-    if (result?.settings === snapshot(id)) {
-      if (result.status !== 'ready') return result.status
-      if (typeof rec.exports.serviceReady === 'function') {
-        try { return rec.exports.serviceReady() ? 'ready' : 'failed' } catch { return 'failed' }
-      }
-      return 'ready'
-    }
-    if (typeof rec?.exports?.testService !== 'function' && typeof rec?.exports?.serviceReady === 'function') {
-      try { return rec.exports.serviceReady() ? 'ready' : 'failed' } catch { return 'failed' }
-    }
-    return 'untested'
+    if (!isService(id, rec)) return undefined
+    if (!rec) return 'untested'
+    if (!rec.exports) return 'testing'
+    const settings = signature(id, rec)
+    const run = runs.get(rec)
+    if (run?.settings === settings && run.testing) return 'testing'
+    const mark = marks.get(id)
+    return mark?.settings === settings ? mark.status : 'untested'
   }
-  async function test(id: string, account) {
+  function reason(id: string) {
+    return state(id) === 'failed' ? marks.get(id)?.message : undefined
+  }
+  // Capture instance, configuration and call order before starting the operation.
+  function begin(id: string, rec: ModuleRecord) {
+    const run = runs.get(rec)
+    if (!run || live.get(id) !== rec || manual.getStore() === rec) return
+    const sequence = ++run.sequence
+    return (status: Mark['status'], message?: string) => {
+      if (live.get(id) !== rec || runs.get(rec) !== run || sequence < run.applied) return
+      run.applied = sequence
+      save(id, { settings: run.settings, status, ...(message && { message: failure(message) }) })
+    }
+  }
+  async function test(id: string, account?) {
     const rec = live.get(id)
-    if (typeof rec?.exports?.testService !== 'function') return { ok: false, message: '请先启用提供此服务的插件。' }
-    const settings = snapshot(id)
-    if (probes.get(rec)?.status === 'testing' && probes.get(rec)?.settings === settings) return { ok: false, message: '服务测试进行中。' }
-    const probe = { settings, status: 'testing' }
-    probes.set(rec, probe)
+    if (!rec?.exports) return { ok: false, message: '请先启用提供此服务的插件。' }
+    initialize(id)
+    const run = runs.get(rec)
+    const api = rec.exports
+    if (!run || (!api.testService && !api.serviceReady)) return { ok: false, message: '插件未提供手动测试，请通过正常业务调用验证。' }
+    if (run.testing) return { ok: false, message: '服务测试进行中。' }
+    const finish = begin(id, rec)
+    run.testing = true
     changed()
     try {
-      const result = await rec.exports.testService(account)
+      const result = await manual.run(rec, () => api.testService ? api.testService(account) : api.serviceReady())
       if (result === false || result?.ok === false) throw Error(result?.message || '服务未就绪')
-      if (live.get(id) !== rec || settings !== snapshot(id)) throw Error('配置已变化，请重新测试。')
-      probe.status = 'ready'
-      changed()
+      if (live.get(id) !== rec || run.settings !== signature(id, rec) || runs.get(rec) !== run) throw Error('服务或配置已变化。')
+      finish('ready')
       return { ok: true, message: '服务测试通过。' }
     } catch (error) {
-      probe.status = 'failed'
+      const message = failure(error)
+      finish('failed', message)
+      return { ok: false, message }
+    } finally {
+      run.testing = false
       changed()
-      return { ok: false, message: redact(error instanceof Error ? error.message : String(error)).slice(0, 400) }
     }
   }
-  return { state, test }
+  return { state, reason, test, initialize, begin, refresh() { for (const id of live.keys()) initialize(id) } }
 }

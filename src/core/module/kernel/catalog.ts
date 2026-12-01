@@ -6,6 +6,7 @@ interface CatalogOptions {
   installedDefinition: (id: string, source?: UserModule) => ModuleDef
   panelFile: (id: string, rec?: ModuleRecord, source?: UserModule) => unknown
   serviceState?: (id: string) => string | undefined
+  serviceError?: (id: string) => string | undefined
   builtinDefs: ReadonlyMap<string, ModuleDef>
   live: ReadonlyMap<string, ModuleRecord>
   errors: ReadonlyMap<string, ModuleError>
@@ -22,7 +23,7 @@ interface CatalogOptions {
 }
 
 export function createModuleCatalog({
-  installedDefinition, panelFile, serviceState,
+  installedDefinition, panelFile, serviceState, serviceError,
   builtinDefs,
   live,
   errors,
@@ -36,6 +37,12 @@ export function createModuleCatalog({
   revision,
   commandsOf, registeredToolNames,
 }: CatalogOptions) {
+  function health(id: string, kind?: string) {
+    const state = serviceState?.(id) ?? (kind === 'service' ? 'untested' : undefined)
+    const startupError = !live.has(id) && errors.get(id)?.message
+    return { serviceState: state && startupError ? 'failed' : state, serviceError: startupError || serviceError?.(id) || undefined }
+  }
+
   function instancesByModule() {
     const groups = new Map<string, ModuleRecord[]>()
     for (const record of live.values()) {
@@ -75,7 +82,7 @@ export function createModuleCatalog({
         kind: def.kind || 'plugin',
         sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
-        serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
+        ...health(id, def.kind),
         reusable: Boolean(def.reusable),
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         builtin: Boolean(b),
@@ -90,7 +97,7 @@ export function createModuleCatalog({
           id: item.instance,
           key: item.key,
           running: item.source,
-          serviceState: serviceState?.(item.key),
+          ...health(item.key, def.kind),
           startedAt: item.startedAt,
           error: errors.get(item.key)?.message || '',
           errors: item.errors,
@@ -100,7 +107,7 @@ export function createModuleCatalog({
             .filter(([, route]) => route.id === item.key)
             .map(([p]) => p.replace('/aurabot/api', '')),
         })), ...[...errors].filter(([key]) => key.startsWith(id + '@') && !live.has(key)).map(([key, error]) => ({
-          id: key.slice(id.length + 1), key, running: null, startedAt: null, error: error.message, conflictWith: error.conflictWith,
+          id: key.slice(id.length + 1), key, running: null, startedAt: null, ...health(key, def.kind), error: error.message, conflictWith: error.conflictWith,
           errors: [], tools: [], commands: [], routes: [],
         }))],
         fallback: Boolean(rec?.fallback),
@@ -190,7 +197,7 @@ export function createModuleCatalog({
         kind: def.kind || 'plugin',
         sidebarIcon: def.sidebarIcon || u?.manifest?.sidebarIcon,
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
-        serviceState: serviceState?.(id) ?? (def.kind === 'service' ? 'untested' : undefined),
+        ...health(id, def.kind),
         reusable: Boolean(def.reusable),
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         enabled,

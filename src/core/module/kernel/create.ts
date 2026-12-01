@@ -1,5 +1,7 @@
 import { RegistrationConflict } from '../conflict.ts'
 import { instanceSettings } from '../../config/plugin-settings.ts'
+import { storageRoot } from '../../store/layout.ts'
+import { observeService } from '../../service/observe.ts'
 import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, watch } from 'node:fs'
@@ -60,7 +62,19 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const errors = new Map<string, ModuleError>() // id → { message, at }  启动失败 / 加载失败
   const routes = new ModuleRoutes()
   const pages = new Map() // 完整路径 → { id, path, name, icon, order }
-  const services = new ServiceRegistry()
+  const views = new WeakMap<ModuleRecord, WeakMap<object, Map<string, object>>>()
+  const localProviders = { transcribe: 'asr', convertSpeech: 'song', generateVideo: 'video', generateImage: 'imagegen', tts: 'voice' }
+  const services = new ServiceRegistry((name, provider, impl) => {
+    const key = provider ?? localProviders[name] ?? name
+    const rec = live.get(key)
+    if (!rec || (rec.def.kind !== 'service' && !rec.exports?.testService)) return impl
+    let instances = views.get(rec)
+    if (!instances) views.set(rec, instances = new WeakMap())
+    let names = instances.get(impl)
+    if (!names) instances.set(impl, names = new Map())
+    if (!names.has(name)) names.set(name, observeService(impl, name, () => probes.begin(key, rec)))
+    return names.get(name)
+  })
   services.provide('tools', toolService, '@core')
   for (const [name, service] of Object.entries(initialServices)) services.provide(name, service, '@core')
   const events = createModuleEvents(note)
@@ -127,9 +141,44 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
   const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter')
 
-  const probes = serviceHealth(live, getConfig, bumpNavigation)
+  const healthListeners = new Set<() => void>()
+  let healthRevision = 0
+  const probes = serviceHealth(live, getConfig, () => {
+    healthRevision++
+    bumpNavigation()
+    for (const notify of healthListeners) notify()
+  }, join(storageRoot(), 'mappings', 'service-health.json'), error => log.warn('服务状态映射未保存', error))
+  const testedOnEnable = new WeakSet<ModuleRecord>()
+  function testEnabledServices(before, after) {
+    const enabled = (config, rec) => config.modules?.[rec.moduleId]?.enabled !== false &&
+      (!rec.instance || config.ext?.[rec.moduleId]?.instances?.some(item => item.id === rec.instance && item.enabled !== false))
+    for (const [id, rec] of live) {
+      if (enabled(before, rec) || !enabled(after, rec) || testedOnEnable.has(rec)) continue
+      if (!rec.exports?.testService && !rec.exports?.serviceReady) continue
+      testedOnEnable.add(rec)
+      void probes.test(id)
+    }
+  }
+  async function healthUpdates(after: number, signal?: AbortSignal) {
+    if (after === healthRevision && !disposed && !signal?.aborted) await new Promise<void>(resolve => {
+      const done = () => {
+        clearTimeout(timer)
+        healthListeners.delete(done)
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, 15000)
+      healthListeners.add(done)
+      signal?.addEventListener('abort', done, { once: true })
+    })
+    const entries = after === healthRevision ? undefined : Object.fromEntries([...live.keys()].flatMap(id => {
+      const state = probes.state(id)
+      return state ? [[id, { serviceState: state, serviceError: probes.reason(id) || '' }]] : []
+    }))
+    return { revision: healthRevision, entries }
+  }
   const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
-  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, serviceError: probes.reason, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
 
@@ -272,12 +321,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       log.info(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}${source !== 'user' ? '' : existsSync(join(rec.dir, '.aurabot-source.json')) ? '（模块市场）' : '（自己写的）'}已启动`)
       bumpNavigation() // 新实例进了注册表：导航摘要可能变（新增/替换）
       emit('module/start', id, key)
-      if (typeof exports.testService === 'function') {
-        queueMicrotask(() => {
-          if (live.get(key) !== rec) return
-          void probes.test(key, undefined)
-        })
-      }
+      probes.initialize(key)
     } catch (error) {
       if (disposed || rec.stopped || live.get(key) !== rec) return null
       if (error instanceof RegistrationConflict) { rejectConflict(rec, error); return null }
@@ -641,11 +685,13 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (!force.includes(id) && !registrationChanged && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && live.get(id)?.def?.reloadOnConfig !== true) continue
       await reload(id).catch(() => {})
     }
+    probes.refresh()
   }
 
   function dispose() {
     if (disposed) return
     disposed = true
+    for (const notify of healthListeners) notify()
     dependencies.off()
     events.close()
     clearInterval(watching)
@@ -861,7 +907,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     instances: (id) => [...live.values()].filter((rec) => rec.moduleId === id && rec.key !== id).map((rec) => rec.instance),
     capabilitiesOf,
     // 面板首屏提速：导航摘要（纯内存）与导航版本号（安装/启停/失败/重载时递增）
-    summarizeModules, navigationRevision: () => navigationRevisionCounter,
+    healthUpdates, testEnabledServices, summarizeModules, navigationRevision: () => navigationRevisionCounter,
     emit, emitAsync, claim, filter, filterSync, buildTools,
     // 插件核心自己听事件（不属于任何模块，不会被撤掉）
     listen: (event, fn) => events.subscribe('@core', event, fn), contextFor, rules, commands, dshTools, builtinOff,
