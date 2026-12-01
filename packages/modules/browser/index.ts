@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { browserStatus } from '../../../src/core/runtime/browser.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { Browser, LaunchOptions, Page } from 'puppeteer-core'
@@ -6,14 +7,7 @@ export const kind = 'service'
 export const name = '浏览器'
 export const description = '提供本机浏览器、独立的 Puppeteer 窗口和闲置页面回收。'
 
-const observeInteraction = `(() => {
-  if (globalThis.lastAurabotInteraction !== undefined) return;
-  globalThis.lastAurabotInteraction = Date.now();
-  const touch = event => { if (event.isTrusted) globalThis.lastAurabotInteraction = Date.now() };
-  for (const name of ['pointerdown', 'keydown', 'wheel', 'touchstart', 'pointermove']) {
-    document.addEventListener(name, touch, { capture: true, passive: true })
-  }
-})()`
+const observeInteraction = readFileSync(new URL('./observe-interaction.mjs', import.meta.url), 'utf8')
 
 export function apply(ctx: PluginContext) {
   const browsers = new Set<Browser>()
