@@ -61,7 +61,7 @@ function setup(t, beforeCall) {
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   t.after(() => { hub.dispose(); fake.dispose(); if (previous === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = previous; cleanupDir(dir) })
-  const chat = { kind: 'group', chatId: 'group:30000003#qq/adapter-qq-onebot-v11', groupId: '30000003' }
+  const chat = { kind: 'group', chatId: 'group:30000003#qq/adapter-onebot', groupId: '30000003' }
   return { hub, fake, captures, previousTexts, send: (uid, opts = {}, text = '执行测试操作') => hub.pushToSession(chat, [{ type: 'text', text }], uid, opts) }
 }
 

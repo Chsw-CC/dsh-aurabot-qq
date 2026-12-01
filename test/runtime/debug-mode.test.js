@@ -67,7 +67,7 @@ test('调试模式：不收表情（不往表情库里添东西）', async () =>
     log,
   })
   const seg = { type: 'image', data: { url: 'https://example.com/x.jpg', sub_type: 1, summary: '[动画表情]' } }
-  const r = await store.collect(seg, 'private:1#qq/adapter-qq-onebot-v11')
+  const r = await store.collect(seg, 'private:1#qq/adapter-onebot')
   assert.equal(r.ok, false)
   assert.match(r.reason, /调试/)
   assert.equal(store.library().items.length, 0)

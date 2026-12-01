@@ -12,8 +12,8 @@ process.env.AURABOT_DATA_DIR = dir
 const { createHub } = await import('../helpers/hub.js')
 
 const today = () => new Date().toDateString()
-const STATS = join(dir, 'bots', 'qq-adapter-qq-onebot-v11', 'stats.json')
-mkdirSync(join(dir, 'bots', 'qq-adapter-qq-onebot-v11'), { recursive: true })
+const STATS = join(dir, 'bots', 'qq-adapter-onebot', 'stats.json')
+mkdirSync(join(dir, 'bots', 'qq-adapter-onebot'), { recursive: true })
 
 function makeHub() {
   const hub = createHub({

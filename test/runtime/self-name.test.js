@@ -129,11 +129,11 @@ test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象�
   s.cfg.allow.private = ['30000001']
   const old = Date.now() - 20 * DAY
   writeMemoryState(s.dir, { items: ['主人常分享工作近况', '主人喜欢喝茶', '主人周末会散步', '主人每天早睡'].map((text, i) => ({
-    id: `old${i}`, text, about: OWNER, aboutName: '主人', source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`,
+    id: `old${i}`, text, about: OWNER, aboutName: '主人', source: 'auto', chatId: `private:${OWNER}#qq/adapter-onebot`,
     at: old, saidAt: old, importance: 0.6,
   })), styles: { 'qq:30000001': ['习惯短句', '偶尔叠字', '常用语气词'] } })
   const at = Date.now() - DAY
-  s.logs.set(dayKey(at), [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, uid: OWNER, who: '主人', text: '今天过得不错，下午去散步了', t: at }])
+  s.logs.set(dayKey(at), [{ chatId: `private:${OWNER}#qq/adapter-onebot`, uid: OWNER, who: '主人', text: '今天过得不错，下午去散步了', t: at }])
   const memory = s.memory()
   assert.equal(await memory.buildProfile(OWNER), true)
   const result = await memory.consolidate()
@@ -162,7 +162,7 @@ test('自动提炼拒绝当前名、旧名和自称的事实，保留别人及�
   const s = setup(t, ({ system }) => system.includes('整理长期记忆') ? JSON.stringify({ facts }) : '{"insights":[],"style":[]}')
   s.select('claude', 'Claude')
   const at = Date.now()
-  s.logs.set(dayKey(at), [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, uid: OWNER, who: '主人', text: '我喜欢喝茶，周末陪Claude看电影', t: at }])
+  s.logs.set(dayKey(at), [{ chatId: `private:${OWNER}#qq/adapter-onebot`, uid: OWNER, who: '主人', text: '我喜欢喝茶，周末陪Claude看电影', t: at }])
   const memory = s.memory()
   assert.equal((await memory.consolidate({ includeToday: true })).ok, true)
   assert.deepEqual(memory.list('').map((m) => m.text).sort(), [
@@ -206,7 +206,7 @@ test('目的引擎以当前名识别自我素材和身份话题，保留旧称�
   s.select('claude', 'Claude')
   const now = Date.now()
   const materials = collectMaterials({ now, ownerUin: OWNER, roleName: selfName(s.cfg), roleAliases: selfNames(s.cfg),
-    conversations: [{ key: `private:${OWNER}#qq/adapter-qq-onebot-v11`, recentMessages: ['Claude', '大肥鱼', '鱼鱼'].map((name, i) => ({
+    conversations: [{ key: `private:${OWNER}#qq/adapter-onebot`, recentMessages: ['Claude', '大肥鱼', '鱼鱼'].map((name, i) => ({
       text: `${name}今天真可爱`, time: now - i, isOwner: true,
     })) }],
   }).items
