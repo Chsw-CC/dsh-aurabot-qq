@@ -1,7 +1,8 @@
+import accents from '../../../src/core/config/appearance.css'
 import base from './base-styles.css'
 import theme from './console-theme.css'
 import controls from './console-controls.css'
 import redesign from './redesign.css'
 import { appearanceCss } from '../../../src/core/config/appearance-css.ts'
 
-export const CSS = [base, theme, appearanceCss, controls, redesign].join('\n')
+export const CSS = [base, theme, appearanceCss, accents, controls, redesign].join('\n')

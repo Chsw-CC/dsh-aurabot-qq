@@ -17,13 +17,10 @@ export function paletteCss([id, theme]: [string, { colors: string; mode: string;
     const decor = selector.endsWith('::after') ? 'content:"";display:block;pointer-events:none;flex:none;' : ''
     return `.ab-root[data-scheme="${id}"] ${selector}{${decor}${Object.entries(props).map(([k,v]) => k + ':' + v).join(';')}}`
   }).join('\n') : ''
-  return `[data-scheme="${id}"]{${vars.join(';')};color-scheme:${theme.mode};--hair:color-mix(in srgb,var(--ink) ${dark?7:8}%,transparent);--hair2:color-mix(in srgb,var(--ink) ${dark?13:14}%,transparent);--switch-on:var(${dark?'--acc-fill':'--ink'})}` + rules
+  vars.push('color-scheme:' + theme.mode,
+    '--hair-opacity:' + (dark ? '7%' : '8%'),
+    '--hair2-opacity:' + (dark ? '13%' : '14%'),
+    '--switch-on:var(' + (dark ? '--acc-fill' : '--ink') + ')')
+  return '[data-scheme="' + id + '"]{' + vars.join(';') + '}' + rules
 }
-export const appearanceCss = Object.entries(themes).map(paletteCss).join('\n') + `
-[data-scheme]{--acc-soft:color-mix(in srgb,var(--acc) 16%,transparent)}
-[data-scheme="default-light"][data-accent=rose]{--acc:#C8326B;--acc-fill:#C8326B;--acc-wash:#f9e6ed}
-[data-scheme="default-dark"][data-accent=rose]{--acc:#F27BA5;--acc-fill:#F27BA5;--acc-wash:#39242e}
-[data-scheme="default-light"][data-accent=mono]{--acc:#17201F;--acc-fill:#17201F;--acc-wash:#e7e8e6}
-[data-scheme="default-dark"][data-accent=mono]{--acc:#F2F2F0;--acc-fill:#F2F2F0;--acc-wash:#363837}
-.ab-root[data-scheme]{--ab-bg:var(--canvas);--ab-canvas:var(--canvas);--ab-card:var(--surface);--ab-card-2:var(--sunk);--ab-rail:var(--panel);--ab-ink:var(--ink);--ab-text:var(--ink);--ab-sub:var(--sub);--ab-dim:var(--dim);--ab-deep:var(--acc);--ab-sea:var(--acc);--ab-sky:var(--eye);--ab-foam:var(--acc-soft);--ab-foam-2:var(--acc-wash);--ab-accent-wash:var(--acc-wash);--ab-hair:var(--hair);--ab-hair-2:var(--hair2);--ab-line:var(--hair);--ab-line-2:var(--hair2);--ab-ok:var(--ok);--ab-warn:var(--warn);--ab-err:var(--err)}
-`
+export const appearanceCss = Object.entries(themes).map(paletteCss).join('\n')
