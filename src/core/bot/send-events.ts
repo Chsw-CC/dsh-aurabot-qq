@@ -16,7 +16,7 @@ export interface SendEvent {
   messageId?: string
 }
 
-type SendContext = Pick<SessionLike, 'bot' | 'platform' | 'target' | 'type' | 'channelId' | 'isPrivate'>
+type SendContext = { bot: BotLike } & Pick<SessionLike, 'platform' | 'target' | 'type' | 'channelId' | 'isPrivate'>
 // 频道 ID 与私聊用户 ID 在部分协议中不同；保留适配器最近提供的映射。
 const conversations = new WeakMap<BotLike, Map<string, Target | null>>()
 export function observeChannel(bot: BotLike, channel: string, target: Target) {

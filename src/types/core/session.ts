@@ -5,7 +5,8 @@
  * 所有发送方法都是异步的，调用方一律 `await`。
  */
 
-import type { BotLike, SendOptions } from '../adapter/bot.ts'
+import type { ConnectedBot as BotLike } from '../adapter/protocol.ts'
+import type { SendOptions } from '../adapter/bot.ts'
 import type { Element } from './element.ts'
 import type { Target, TargetType } from './target.ts'
 import type { PipelineResult, PipelineRunner } from '../plugin/pipeline.ts'
@@ -19,7 +20,23 @@ export interface MessageQuote {
   deletedAt?: number
 }
 
+export interface MessageEvent {
+  id: string
+  sn?: number
+  type: 'message-created'
+  timestamp: number
+  login: import('../adapter/protocol.ts').Login
+  user: import('../adapter/bot.ts').User
+  channel: { id: string; type: 0 | 1; name?: string }
+  guild?: { id: string; name?: string }
+  message: { id?: string; content: string; elements: Element[]; quote?: MessageQuote }
+}
+
 export interface SessionInit {
+  eventId?: string
+  channelName?: string
+  guildName?: string
+  author?: import('../adapter/bot.ts').User
   authority?: number
   grant?: (userId: string, level: number) => void
   quote?: MessageQuote
@@ -47,6 +64,13 @@ export interface SessionInit {
  * 插件只依赖这份契约，不依赖具体实现。
  */
 export interface SessionLike {
+  readonly selfId: string
+  readonly author: import('../adapter/bot.ts').User
+  readonly channelName?: string
+  readonly guildName?: string
+  readonly event: MessageEvent
+  sendQueued(content: unknown, delay?: number): Promise<string[]>
+  cancelQueued(delay?: number): void
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote

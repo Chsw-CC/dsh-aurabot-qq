@@ -2,7 +2,12 @@
 // 群消息、私聊、定时任务、指令回调都走同一个工厂，插件拿到的永远是这一套字段。
 // 所有发送方法都是异步的，调用方一律 await。
 
-import type { BotLike, SendOptions } from '../../types/adapter/bot.ts'
+import { randomUUID } from 'node:crypto'
+import { enqueueSend, cancelSends } from './send-queue.ts'
+import { loginSnapshot } from '../bot/instance/protocol.ts'
+import type { MessageEvent } from '../../types/core/session.ts'
+import type { ConnectedBot as BotLike } from '../../types/adapter/protocol.ts'
+import type { SendOptions, User } from '../../types/adapter/bot.ts'
 import type { Element, ElementSource } from '../../types/core/element.ts'
 import type { PipelineResult, PipelineRunner } from '../../types/plugin/pipeline.ts'
 import type { MessageQuote, SessionInit, SessionLike } from '../../types/core/session.ts'
@@ -50,6 +55,11 @@ function replyContent(content: unknown, sender: string): unknown {
 }
 
 export class Session implements SessionLike {
+  readonly author: User
+  readonly channelName?: string
+  readonly guildName?: string
+  readonly event: MessageEvent
+  get selfId() { return this.bot.selfId }
   readonly authority: number
   private readonly grant?: SessionInit['grant']
   readonly bot: BotLike
@@ -106,6 +116,16 @@ export class Session implements SessionLike {
     this.timestamp = init.timestamp ?? Date.now()
     this.target = targetOfBot(init.bot, init.type, init.type === 'private' ? init.userId : init.channelId)
     this.pipeline = init.pipeline
+    this.author = init.author ?? parent?.author ?? { id: this.userId, name: this.userName }
+    this.channelName = init.channelName ?? parent?.channelName
+    this.guildName = init.guildName ?? parent?.guildName
+    this.event = parent?.event ?? {
+      id: init.eventId ?? randomUUID(), sn: init.sn, type: 'message-created', timestamp: this.timestamp,
+      login: loginSnapshot(this.bot), user: this.author,
+      channel: { id: this.channelId, type: this.isDirect ? 1 : 0, name: this.channelName },
+      guild: this.guildId ? { id: this.guildId, name: this.guildName } : undefined,
+      message: { id: this.messageId, content: this.content, elements: this.elements, quote: this.quote },
+    }
   }
 
   async authorize(userId: string, level: number): Promise<void> {
@@ -136,6 +156,14 @@ export class Session implements SessionLike {
   }
 
   /** 主动私聊指定用户，和当前会话在哪儿无关。 */
+  sendQueued(content: unknown, delay = 0) {
+    return enqueueSend(this.bot, this.target, () => this.send(content), delay)
+  }
+
+  cancelQueued(delay = 0) {
+    cancelSends(this.bot, this.target, delay)
+  }
+
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown> {
     assertCommandActive()
     this.sentCount += 1
