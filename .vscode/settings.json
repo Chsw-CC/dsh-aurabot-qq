@@ -1,5 +1,5 @@
 {
-  // 用仓库里这版 TypeScript，保证 VS Code 的报错和 `npm run check` 完全一致
+  // 用仓库里这版 TypeScript，保证 VS Code 的报错和 `pnpm run check` 完全一致
   "typescript.tsdk": "node_modules/typescript/lib",
   "typescript.enablePromptUseWorkspaceTsdk": true,
   "files.eol": "\r\n",

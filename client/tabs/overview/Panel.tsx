@@ -105,7 +105,7 @@ function ClaimBanner({ st, toast }) {
   )
 }
 
-function Overview({ st, toast, go, openGuide }) {
+function Overview({ st, toast, go, accountCards }) {
   const cfg = st.config
   const s = st.stats || {}
   const accounts = (st.connections || []).filter((row) => row.instanceId !== 'sandbox')
@@ -116,7 +116,6 @@ function Overview({ st, toast, go, openGuide }) {
   const choices = ownerChoices(targets, connected)
   const destination = choices.some((option) => option.value === recipient) ? JSON.parse(recipient) : undefined
   const hasOwner = targets.length > 0
-  const modelReady = Boolean(cfg.modelConfirmed || (cfg.model?.model && cfg.model.provider))
   const quick = (path) => async () => {
     if (!destination || sending) return
     setSending(true)
@@ -132,99 +131,8 @@ function Overview({ st, toast, go, openGuide }) {
   return (
     <div className="ab-grid">
       <style>{styles}</style>
-      {(!modelReady || !accounts.length || !cfg.owners?.length) && (
-        <Card
-          title="开始使用"
-          desc="配置平台登录，再绑定人格和主人账号。"
-          right={
-            <Btn kind="primary" onClick={() => (accounts.length ? go('bots') : openGuide())}>
-              {accounts.length ? '添加或管理机器人' : '添加第一个机器人'}
-            </Btn>
-          }
-        />
-      )}
-      <UpdateNotes st={st} />
-      <ClaimBanner st={st} toast={toast} />
-      {!cfg.enabled ? (
-        <div className="ab-note warn">机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。</div>
-      ) : null}
-      {cfg.enabled && cfg.debug ? (
-        <div className="ab-note warn">
-          现在是调试：她会照常思考回复，但既不发到聊天平台，也不写任何记忆和聊天流水 ——
-          只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。
-          <div className="ab-flex" style={{ marginTop: 6, alignItems: 'center' }}>
-            <Btn
-              small
-              kind="primary"
-              onClick={async () => {
-                const r = await post('/debug/session')
-                toast(r.message || (r.ok ? '好了' : '没建好'), r.ok ? 'ok' : 'err')
-              }}
-            >
-              新建 / 打开调试会话
-            </Btn>
-            <span className="ab-muted ab-small">去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话</span>
-          </div>
-        </div>
-      ) : null}
-      {cfg.enabled && cfg.debug ? (
-        <Card
-          title="调试对话"
-          desc="在这里直接跟她说话：走她的人格和工具，但不经过聊天平台、不写记忆。和左侧栏那个调试会话是同一个会话。"
-        >
-          <DebugChat toast={toast} />
-        </Card>
-      ) : null}
-      {st.outbox && st.outbox.count ? (
-        <div className="ab-note warn">{`网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`}</div>
-      ) : null}
-      <div className="ab-message-stats">
-        <div className="ab-message-stat">
-          <span>今天收到</span>
-          <Counter value={s.received || 0} />
-        </div>
-        <div className="ab-message-stat">
-          <span>今天发出</span>
-          <Counter value={s.sent || 0} delay={80} />
-          <dl className="ab-media-counts">
-            {[
-              ['语音', s.voice],
-              ['表情包', s.stickers],
-              ['图片', s.images],
-              ['视频', s.videos],
-            ].map(([label, count]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{count || 0}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </div>
-      <UsageSummary />
       <div className="ab-grid ab-g2">
-        <Card title="ta现在" desc="心情会随聊天起伏，过一阵子慢慢回到平常。">
-          <div className="ab-flex" style={{ marginBottom: 8 }}>
-            <b>{st.mood.label}</b>
-            <span className="ab-muted">{st.mood.value + ' / 100'}</span>
-          </div>
-          <div className="ab-mood">
-            <i style={{ width: Math.max(4, st.mood.value) + '%' }} />
-          </div>
-          <div className="ab-kv" style={{ marginTop: 14 }}>
-            <span>表情库</span>
-            <span>{st.stickers.count + ' 张'}</span>
-            <span>人格</span>
-            <span>
-              {(st.personas.find((p) => p.id === cfg.persona.current) || {}).name || cfg.persona.current}
-            </span>
-            <span>聊天会话</span>
-            <span>
-              {Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length +
-                ' 个（在侧栏「Aurabot」工作区里）'}
-            </span>
-          </div>
-        </Card>
+        {accountCards}
         <Card title="快捷操作">
           {!hasOwner ? (
             <div className="ab-grid">
@@ -266,7 +174,94 @@ function Overview({ st, toast, go, openGuide }) {
           </p>
         </Card>
       </div>
-      <RecentLogs go={go} />
+      <div className="ab-grid ab-g2">
+        <UsageSummary />
+        <Card title="今日消息">
+          <dl className="ab-overview-counts">
+            <div>
+              <dt>今天收到</dt>
+              <dd><Counter value={s.received || 0} /></dd>
+            </div>
+            <div>
+              <dt>今天发出</dt>
+              <dd><Counter value={s.sent || 0} delay={80} /></dd>
+            </div>
+          </dl>
+          <dl className="ab-overview-media" aria-label="今天发出的媒体">
+            {[
+              ['语音', s.voice],
+              ['表情包', s.stickers],
+              ['图片', s.images],
+              ['视频', s.videos],
+            ].map(([label, count]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{count || 0}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      </div>
+      <UpdateNotes st={st} />
+      <ClaimBanner st={st} toast={toast} />
+      {!cfg.enabled ? (
+        <div className="ab-note warn">机器人总开关已关闭。平台账号已断开，聊天沙盒仍可使用。</div>
+      ) : null}
+      {cfg.enabled && cfg.debug ? (
+        <div className="ab-note warn">
+          现在是调试：她会照常思考回复，但既不发到聊天平台，也不写任何记忆和聊天流水 ——
+          只出现在日志里。调试期间的对话不会被明天的记忆整理吸收，也不会影响正式上线后的她。
+          <div className="ab-flex" style={{ marginTop: 6, alignItems: 'center' }}>
+            <Btn
+              small
+              kind="primary"
+              onClick={async () => {
+                const r = await post('/debug/session')
+                toast(r.message || (r.ok ? '好了' : '没建好'), r.ok ? 'ok' : 'err')
+              }}
+            >
+              新建 / 打开调试会话
+            </Btn>
+            <span className="ab-muted ab-small">去左侧栏「Aurabot」工作区打开它，直接在输入框里跟她说话</span>
+          </div>
+        </div>
+      ) : null}
+      {cfg.enabled && cfg.debug ? (
+        <Card
+          title="调试对话"
+          desc="在这里直接跟她说话：走她的人格和工具，但不经过聊天平台、不写记忆。和左侧栏那个调试会话是同一个会话。"
+        >
+          <DebugChat toast={toast} />
+        </Card>
+      ) : null}
+      {st.outbox && st.outbox.count ? (
+        <div className="ab-note warn">{`网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`}</div>
+      ) : null}
+      <div className="ab-grid ab-g2">
+        <Card title="ta现在" desc="心情会随聊天起伏，过一阵子慢慢回到平常。">
+          <div className="ab-flex" style={{ marginBottom: 8 }}>
+            <b>{st.mood.label}</b>
+            <span className="ab-muted">{st.mood.value + ' / 100'}</span>
+          </div>
+          <div className="ab-mood">
+            <i style={{ width: Math.max(4, st.mood.value) + '%' }} />
+          </div>
+          <div className="ab-kv" style={{ marginTop: 14 }}>
+            <span>表情库</span>
+            <span>{st.stickers.count + ' 张'}</span>
+            <span>人格</span>
+            <span>
+              {(st.personas.find((p) => p.id === cfg.persona.current) || {}).name || cfg.persona.current}
+            </span>
+            <span>聊天会话</span>
+            <span>
+              {Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length +
+                ' 个（在侧栏「Aurabot」工作区里）'}
+            </span>
+          </div>
+        </Card>
+        <RecentLogs go={go} />
+      </div>
     </div>
   )
 }

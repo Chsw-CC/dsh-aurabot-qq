@@ -422,7 +422,11 @@ export function apply(ctx) {
   ctx.effect(() => { try { core.autotelicAudit = autotelicAudit } catch {} return () => { autotelicAudit.dispose().catch(() => {}) } }, 'aurabot: 自驱审计（卸载冲账）')
 
   let unloaded = false
-  const community = createCommunity({ mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION })
+  const community = createCommunity({
+    mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION,
+    httpTransport: () => mods.services.get('http')?.transport?.('market', 'market')
+      ?? { fetcher: fetch, mirrors: { proxyEnabled: false } },
+  })
   mods.listen('bot/online', () => flushOutbox())
   const booted = mods.boot()
   booted.then(() => { modsReady = true /* 模块目录就绪：bootstrap 的 modulesReady 转 true */ }).catch(() => {})

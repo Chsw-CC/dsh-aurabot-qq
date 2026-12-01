@@ -1,17 +1,19 @@
 import { createHash } from 'node:crypto'
 import { REGISTRY_URL } from './catalog.ts'
 
-import { GITHUB_MIRRORS, proxyOptions, type GithubMirrorOptions } from '../../config/github-mirrors.ts'
+import { githubDownload, type DownloadFetch } from '../../net/github-download.ts'
+import type { GithubMirrorOptions } from '../../config/github-mirrors.ts'
 export { proxyOptions } from '../../config/github-mirrors.ts'
 
-export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], options: GithubMirrorOptions, kind: 'index' | 'archive', timeout: number, limit: number,
+export async function fetchMarketBytes(fetcher: DownloadFetch, urls: string[], options: GithubMirrorOptions, kind: 'index' | 'archive', timeout: number, limit: number,
   validate: (bytes: Buffer) => void, onProgress?: (size: number) => void) {
   const stop = new AbortController()
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(timeout)])
-  const request = async (url: string, init: RequestInit, verify: (bytes: Buffer) => Promise<void> | void) => {
-    let response: Response
-    try { response = await fetcher(url, { ...init, signal }) }
+  const network: DownloadFetch = async (url, init) => {
+    try { return await fetcher(url, init) }
     catch (error) { throw new TypeError(error instanceof Error ? error.message : '网络请求失败') }
+  }
+  const read = async (response: Response, verify: (bytes: Buffer) => Promise<void> | void) => {
     if (!response.ok || !response.body) {
       await response.body?.cancel()
       throw Error('市场请求失败，HTTP ' + response.status)
@@ -29,13 +31,9 @@ export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], op
     return bytes
   }
   const tasks: Promise<Buffer>[] = []
-  const selected = proxyOptions(options)
   for (const url of new Set(urls)) {
     const direct = kind === 'index' && url === REGISTRY_URL ? url + '?refresh=' + Date.now() : url
-    tasks.push(request(direct, { headers: { 'cache-control': 'no-cache' } }, validate))
     const target = new URL(url)
-    if (!selected.proxyEnabled || !selected.proxies.length || target.protocol !== 'https:' || target.username || target.password || target.search ||
-      !['github.com', 'raw.githubusercontent.com'].includes(target.hostname)) continue
     // ZIP 的摘要来自受信索引。第三方传回的索引必须与 GitHub 返回的 Git blob 摘要一致。
     let oid: Promise<string> | undefined
     const verify = kind === 'archive' ? validate : async (bytes: Buffer) => {
@@ -52,10 +50,9 @@ export async function fetchMarketBytes(fetcher: typeof fetch, urls: string[], op
       if (blob !== await oid) throw Error('代理索引与 GitHub 清单不一致')
       validate(bytes)
     }
-    for (const p of GITHUB_MIRRORS.filter(p => selected.proxies.includes(p.id))) {
-      if (p.id === 'apifox') tasks.push(request(p.base, { method: 'POST', headers: { 'api-u': url, 'api-o0': 'method=GET', 'content-type': 'application/json' }, body: '{}' }, verify))
-      else tasks.push(request(p.base + url, {}, verify))
-    }
+    tasks.push(githubDownload({ fetcher: network, mirrors: options }, url,
+      { headers: { 'cache-control': 'no-cache' }, signal },
+      (response, mirrored) => read(response, mirrored ? verify : validate), direct))
   }
   try { return await Promise.any(tasks) }
   catch (error) { throw error instanceof AggregateError ? error.errors[0] : error }

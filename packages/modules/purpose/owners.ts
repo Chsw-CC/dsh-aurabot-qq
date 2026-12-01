@@ -35,7 +35,7 @@ export interface OwnerChannel {
   facts(): Promise<{ id: string; text: string; changed: number }[]>
   generate(prompt: string): Promise<string>
   review(prompt: string): Promise<string>
-  send(text: string): Promise<boolean>
+  send(text: string, literalReminder?: boolean): Promise<boolean>
 }
 
 export function ownerTargets(ctx: PluginContext): Target[] {
@@ -69,15 +69,16 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
   const available = () => active() && boundPersona(ctx.root.config, target) === binding && ctx.root.config.enabled && !ctx.root.config.debug &&
     accountSettings(ctx.root.config, { ...target, selfId: self }).enabled && !ctx.chat.muted(roomKey(target)) && ctx.get<RoomTimeline>('room-timeline')?.enabled() === true && ctx.bots.get(bot.id, bot.platform) === bot &&
     bot.status === 'online' && bot.selfId === self && scheduledTargets(ctx).some(row => targetKey(row) === key) && friend === !ownerTargets(ctx).some(row => targetKey(row) === key)
-  function prepare(prompt: string) {
+  function prepare(prompt: string, fixed = false) {
     if (!available()) return
     const source = timeline()
     const card = persona()
     const state = snapshot()
-    if (state.busy) return
+    if (state.busy && !fixed) return
     const latestUser = (rows: ConversationLine[]) => rows.findLast(row => row.role === 'user')
     const valid = (continuing = false) => {
       if (!available() || source !== timeline() || persona().id !== card.id) return false
+      if (fixed) return true
       const now = snapshot()
       if (now.busy) return false
       if (now.revision === state.revision) return true
@@ -112,16 +113,16 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
       const answer = await turn.generate(false)
       return turn.valid() ? answer : ''
     },
-    async send(text) {
-      const expected = draft
-      draft = undefined
+    async send(text, literalReminder = false) {
+      const expected = literalReminder ? prepare('', true) : draft
+      if (!literalReminder) draft = undefined
       if (!expected?.valid()) return false
       const { card } = expected
       const account = ctx.bots.get(target.botId, target.platform)
       if (!account || account.selfId !== self) return false
       let sent = false
       const source = timeline()
-      for (const { body, framed } of splitReplyMessages(text)) {
+      for (const { body, framed } of literalReminder ? [{ body: text, framed: false }] : splitReplyMessages(text)) {
         // 主动私聊只发送文字与换行，草稿里的资源引用不会触发上传。
         const content = framed ? spokenText(fromSatori(body)).trim() : body
         if (!content) continue

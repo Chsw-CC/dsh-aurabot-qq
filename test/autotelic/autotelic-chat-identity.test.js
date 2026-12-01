@@ -17,7 +17,7 @@ test('core 暴露 identity.owner()，否则采集器会静默零采集', () => {
   const b = host.indexOf('mods = createModules', a)
   assert.ok(a > 0 && b > a, '应能定位 core 定义')
   assert.match(host.slice(a, b), /identity\s*:\s*\{[^}]*owner\s*:/, 'core 必须暴露 identity.owner()')
-  assert.match(read('../../packages/modules/autotelic/index.ts'), /identity:\s*api\.core\?\.identity/)
+  assert.match(read('../../packages/modules/autotelic/index.ts'), /owner:\s*\(\)\s*=>\s*ctx\.chat\.owner\(\)/)
 })
 
 test('identity 有效时，主人私聊流水进观察层', (t) => {

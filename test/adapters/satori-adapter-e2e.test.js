@@ -8,6 +8,8 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
+import { normalize } from '../../src/core/config/state/normalize.ts'
+import { LEGACY_SATORI_PLATFORMS } from '../../src/core/config/state/satori-platform.ts'
 import { satoriAdapter } from '../../packages/adapters/satori/src/index.ts'
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
@@ -298,4 +300,22 @@ test('沙盒登录报告离线时等待所选账号的第一条消息，并回�
   const post = server.state.posts.at(-1)
   assert.equal(post.headers['satori-platform'], loginPlatform)
   assert.deepEqual(post.body, { channel_id: '@Alice', content: 'pong &lt;&amp;&gt;' })
+})
+
+test('旧 Satori 配置迁移后可以用原账号连接网关', async t => {
+  const server = await startSatoriServer('discord')
+  let handle
+  t.after(async () => { await handle?.dispose(); await server.close() })
+  for (const alias of LEGACY_SATORI_PLATFORMS) {
+    const cfg = normalize({ ext: { 'adapter-satori': { endpoint: server.endpoint, platform: alias } } })
+    const settings = cfg.ext['adapter-satori']
+    assert.equal(settings.platform, 'satori')
+    handle = await startAdapter(new BotRegistry(), satoriAdapter(), settings, {
+      platform: settings.platform, log() {}, emitMessage() {},
+    })
+    assert.equal(handle.bot.status, 'online')
+    assert.equal(handle.bot.selfId, '42')
+    await handle.dispose()
+    handle = null
+  }
 })

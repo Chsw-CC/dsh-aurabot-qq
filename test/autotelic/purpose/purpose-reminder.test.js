@@ -75,7 +75,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
 /** 造一条已到点的闹钟：先正常设定，再把文件里的时间拨到过去。 */
 async function makeDue(p, note = '问主人晚饭吃了没', file = remindersPath()) {
   const at = Date.now() + 3600_000
-  const r = p.addReminder(textOf(at), note)
+  const r = p.addReminder(textOf(at), note, 'wake')
   assert.equal(r.ok, true)
   const list = JSON.parse(readFileSync(file, 'utf8'))
   const item = list.find((x) => x.id === r.id)

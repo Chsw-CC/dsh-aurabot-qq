@@ -142,7 +142,7 @@ export function createSchedule({ settings, file = '', run, now = () => Date.now(
       const result = await run(reason, { scheduled: Boolean(meta.scheduled), startedAt, ...meta })
       state.lastRunAt = startedAt
       state.nextFireAt = 0
-      state.countToday += 1
+      if (!['skipped-no-observation', 'skipped-unchanged'].includes(result?.outcome)) state.countToday += 1
       const tail = result && typeof result === 'object'
         ? String(result.outcome || (result.why ? `silent/${result.why}` : '') || '')
         : ''
@@ -208,6 +208,8 @@ export function createSchedule({ settings, file = '', run, now = () => Date.now(
   async function ignite(reason = '心念', nowMs = now()) {
     const cfg = scheduleConfig(settings())
     if (!cfg.enabled) return { outcome: 'skipped-disabled', reason }
+    load(nowMs)
+    if (cfg.maxPerDay > 0 && state.countToday >= cfg.maxPerDay) return { outcome: 'skipped-daily-max', reason }
     if (nowMs - lastIgniteAt < cfg.igniteCooldownMinutes * MINUTE) {
       return { outcome: 'skipped-ignite-cooldown', reason, retryAt: lastIgniteAt + cfg.igniteCooldownMinutes * MINUTE }
     }

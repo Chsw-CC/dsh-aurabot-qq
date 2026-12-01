@@ -11,7 +11,7 @@ SCHEMES = ["default", "latte", "frappe", "macchiato", "mocha", "rosepine", "rose
 parser = argparse.ArgumentParser()
 parser.add_argument("--url", default="http://127.0.0.1:8787/")
 parser.add_argument("--output", type=Path, default=Path(".future/r34-ui"))
-parser.add_argument("--section", choices=["themes", "interactions", "layout", "all"], default="all")
+parser.add_argument("--section", choices=["themes", "interactions", "layout", "routes", "all"], default="all")
 args = parser.parse_args()
 args.output.mkdir(parents=True, exist_ok=True)
 errors = []
@@ -20,7 +20,7 @@ results = {}
 
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome")
-    page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="light", service_workers="block")
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, color_scheme="light")
     page.set_default_timeout(8000)
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("console", lambda msg: errors.append(msg.text) if msg.type in ("warning", "error") and "React" in msg.text else None)
@@ -87,6 +87,21 @@ with sync_playwright() as playwright:
         expect(body).to_have_css("background-color",expected,timeout=10000)
         bg=body.evaluate("e=>getComputedStyle(e).backgroundColor")
         return {"scheme":want,"token":actual,"body":bg}
+    if args.section in ("routes", "all"):
+        sidebar = root.locator(".v2-nav")
+        webqq = sidebar.get_by_role("button", name="WebQQ", exact=True)
+        if not webqq.is_visible():
+            sidebar.get_by_role("button", name="更多应用").hover()
+        webqq.click()
+        web = root.locator('iframe[title="WebQQ"]').element_handle().content_frame()
+        web.wait_for_function("!!navigator.serviceWorker?.controller", timeout=30000)
+        scope = web.evaluate("async () => (await navigator.serviceWorker.getRegistration()).scope")
+        assert urlparse(scope).path == "/webqq/", scope
+        sidebar.get_by_role("button", name="聊天沙盒", exact=True).click()
+        status = root.locator('iframe[title="聊天沙盒"]').content_frame.locator("#status")
+        expect(status).to_have_text("已连接")
+        page.reload(wait_until="domcontentloaded")
+        expect(status).to_have_text("已连接", timeout=20000)
     if args.section in ("layout", "all"):
         go("聊天", "group")
         for width in (1912, 390):

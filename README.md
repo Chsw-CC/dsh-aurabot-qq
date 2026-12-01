@@ -36,9 +36,9 @@
 ## 快速开始
 
 ```bash
-npm install
-npm run build        # src → lib，client → dist
-npm run dev          # 开发期：DSH 直接加载后端 TypeScript，面板增量构建
+pnpm install
+pnpm run build        # src → lib，client → dist
+pnpm run dev          # 开发期：DSH 直接加载后端 TypeScript，面板增量构建
 ```
 
 在 DSH 里启用本插件后打开面板。**没有设置向导**：进来就是主界面。
@@ -97,11 +97,11 @@ export function apply(ctx: Ctx) {
 ## 开发
 
 ```bash
-npm run dev          # 开发模式：起 DSH（8787）+ 前端 watch，插件直接跑 src/**/*.ts
-npm run start        # 生产模式：起 DSH，插件走 lib/（编译产物）
-npm run check        # tsc 两套配置 + 生命周期检查，和 VS Code 报错一致
-npm run build
-npm test             # 分域跑，别全量并发，会卡机器
+pnpm run dev          # 开发模式：起 DSH（8787）+ 前端 watch，插件直接跑 src/**/*.ts
+pnpm run start        # 生产模式：起 DSH，插件走 lib/（编译产物）
+pnpm run check        # tsc 两套配置 + 生命周期检查，和 VS Code 报错一致
+pnpm run build
+pnpm test             # 分域跑，别全量并发，会卡机器
 ```
 
 - `dev` / `start` 的区别只有一个环境变量：`AURABOT_DEV=1` 时 `cordis.patch.yml` 把插件入口换成

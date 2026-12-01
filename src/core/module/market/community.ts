@@ -27,6 +27,7 @@ interface MarketModules {
   stop(id: string): unknown
 }
 export interface CommunityDeps {
+  httpTransport?(): import('../../net/github-download.ts').DownloadTransport
   mods: MarketModules
   getConfig(): AurabotConfig
   setConfig(config: AurabotConfig): void
@@ -60,20 +61,20 @@ async function readLocalMarketFile(relative: string, limit: number) {
   return readFile(file)
 }
 
-export function createCommunity({ mods, getConfig, setConfig, log, version, registryUrl, fetcher = fetch, retryMs = 1000 }: CommunityDeps) {
+export function createCommunity({ mods, getConfig, setConfig, log, version, registryUrl, httpTransport, fetcher = fetch, retryMs = 1000 }: CommunityDeps) {
   let cache: { at: number; url: string; index: CommunityIndex } | undefined
   let busy = false
   let progress: Progress | null = null
   const registry = () => registryUrl || String(getConfig().ext?.market?.registryUrl || process.env.AURABOT_REGISTRY_URL || REGISTRY_URL).trim()
 
-  const transport = () => proxyOptions(getConfig().github)
+  const transport = () => httpTransport?.() ?? { fetcher, mirrors: proxyOptions(getConfig().github) }
   async function loadIndex(force: boolean) {
     const url = registry()
-    const options = transport()
+    const { fetcher: request, mirrors: options } = transport()
     const key = JSON.stringify([url, options])
     if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
     const parse = (bytes: Buffer) => parseCatalog(JSON.parse(bytes.toString('utf8')))
-    const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(fetcher, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
+    const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(request, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
     let bytes: Buffer
     try { bytes = await read() } catch (error) {
       if (!(error instanceof TypeError)) throw error
@@ -122,7 +123,8 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     }
     const mirror = entry.artifact.mirror
     const urls = mirror ? [new URL(mirror, registryUrl).href, url] : [url]
-    const bytes = await fetchMarketBytes(fetcher, urls, transport(), 'archive', 120_000, size, verify, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
+    const { fetcher: request, mirrors } = transport()
+    const bytes = await fetchMarketBytes(request, urls, mirrors, 'archive', 120_000, size, verify, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
     return readZip(bytes)
   }
 

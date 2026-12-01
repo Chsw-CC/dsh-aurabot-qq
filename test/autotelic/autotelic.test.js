@@ -1,5 +1,6 @@
 // 自驱引擎 P0 地基：机械审计（哈希链 / 会话过滤 / 永远放行）+ 模块壳状态路由。
 // 方案见 docs/AUTOTELIC-PLAN.md §3 P0、§4.1；验收场景 §5（重点：9 对账、23 只记她的会话、24 删了会断链）。
+import { normalize } from '../../src/core/config/index.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -267,12 +268,12 @@ function contextFor(root, routes, enabled = false) {
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
     config: { ...config.defaults(), enabled, allowPython: false },
     server: { get: route, post: route }, root: { config: rootConfig, read: () => rootConfig },
-    ...hostCtx({ autotelicAuditOn: enabled }), setInterval() {}, tool() {},
+    ...hostCtx({ autotelicAuditOn: enabled }), setInterval() {}, tool() {}, provide() {},
     logger: { debug() {}, info() {}, warn() {} },
   }
 }
 
-test('模块壳：默认全关、状态路由返回审计链校验，enabled=false 不做任何 IO（场景 1）', async (t) => {
+test('模块启动后公开状态路由与审计信息', async (t) => {
   const root = tmpDir(t, 'module')
   const routes = {}
   const ctx = contextFor(root, routes)
@@ -283,7 +284,7 @@ test('模块壳：默认全关、状态路由返回审计链校验，enabled=fal
   assert.equal(ctx.dataDir('audit').includes(join('modules-data', 'autotelic', 'audit')), true, '审计目录在 modules-data/autotelic/audit，不多一层')
   const status = await routes['/autotelic/status']()
   assert.equal(status.ok, true)
-  assert.equal(status.enabled, false)
+  assert.equal(status.enabled, true)
   assert.equal(status.audit.wired, false, 'host 没接线时如实报告「未开启」')
   assert.equal(status.audit.today, 0)
   assert.equal(status.audit.chain.ok, true, '空目录 = 完好的空链')
@@ -314,7 +315,8 @@ test('声明式配置：settings 覆盖所有用户可见键，内部键不进�
   const visible = Object.keys(config.defaults()).filter((k) => !INTERNAL.includes(k)).sort()
   assert.deepEqual(keys.sort(), visible, 'settings 数组与 defaults 对齐（内部键除外；面板按数组生成）')
   for (const k of INTERNAL) assert.equal(keys.includes(k), false, `内部键 ${k} 不该出现在面板表单里`)
-  assert.equal(config.defaults().enabled, false, '总开关默认关')
+  assert.equal(normalize({}).modules.autotelic.enabled, true, '默认启动自主计划')
+  assert.equal(normalize({ modules:{autotelic:{enabled:false}} }).modules.autotelic.enabled, false, '保留显式停用')
   assert.equal(config.defaults().presetIdOverride, false, 'presetId 覆盖开关默认关（§9）')
   assert.equal(config.defaults().takeover, false, '接管默认关（主人手动点才生效，TAKEOVER §3）')
   assert.equal(config.defaults().constraintRules, '', '强制约束规则默认空（主人没写约束=她只有代码层硬禁区）')

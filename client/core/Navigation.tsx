@@ -53,7 +53,7 @@ const TABS: TabDef[] = [
     },
   },
   { id: 'speakup', label: '主动私聊', flag: 'modules.purpose.enabled', flagDefault: true },
-  { id: 'autotelic', label: '自驱引擎', flag: 'modules.autotelic.enabled' },
+  { id: 'autotelic', label: '自主计划', flag: 'modules.autotelic.enabled', flagDefault: true },
   { id: 'mood', label: '心情', flag: 'mood.enabled' },
   { id: 'memory', label: '记忆', flag: 'memory.enabled' },
   { id: 'song', label: '翻唱', flag: 'song.enabled' },
@@ -123,21 +123,21 @@ const NAV_GROUPS = [
   {
     id: 'self',
     label: '控制台设置',
-    icon: 'M4 7h4m4 0h8M4 17h9m4 0h3M8 4v6h4V4zM13 14v6h4v-6z',
+    icon: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M7 9l3 3-3 3 M13 15h4',
     tabs: ['connect', 'access', 'security', 'backup'],
   },
   {
     id: 'services',
     label: '服务插件',
-    icon: 'M20.5 11.5a8 8 0 0 1-11.7 7.1L4 20l1.4-4.4A8 8 0 1 1 20.5 11.5zM9 13.2s1.1 1.5 3 1.5 3-1.5 3-1.5M9.5 9.6h.01M14.5 9.6h.01',
+    icon: 'M7 18.5a5 5 0 0 1-.5-10 6.5 6.5 0 0 1 12.4 1.6 4.3 4.3 0 0 1-1.2 8.4z',
     tabs: ['browser', 'ext:ffmpeg', 'voice', 'imagegen', 'video', 'song', 'ext:asr', 'local'],
   },
   { id: 'platform', label: '浏览', icon: 'M3.5 6.5h17v11h-17zM10.5 9.8v4.4l3.8-2.2z', tabs: [] },
-  { id: 'adapters', label: '平台', icon: 'M3 5h18v12H3zM8 21h8M12 17v4', tabs: ['bots'] },
+  { id: 'adapters', label: '平台', icon: 'M12 16H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 4h13a1.5 1.5 0 0 1 1.5 1.5V7 M8.5 16v4 M5.5 20h6 M16 10h4a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 21h-4a1.5 1.5 0 0 1-1.5-1.5v-8A1.5 1.5 0 0 1 16 10z', tabs: ['bots'] },
   {
     id: 'builtin',
     label: '内置插件',
-    icon: 'M4 5h16v14H4zM8 9h8M8 13h6',
+    icon: 'M3 7.5 12 3l9 4.5-9 4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5',
     tabs: ['character', 'group', 'model', 'stickers', 'memory', 'mood', 'speakup', 'autotelic'],
   },
   {
@@ -146,7 +146,7 @@ const NAV_GROUPS = [
     icon: 'M4 9.5 5.5 4h13L20 9.5M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 12.5V20h13v-7.5M10 20v-4.5h4V20',
     tabs: ['market', 'modules'],
   },
-  { id: 'plugins', label: '普通插件', icon: 'M4 5h6v3a2 2 0 1 0 4 0V5h6v14H4z', tabs: [] },
+  { id: 'plugins', label: '普通插件', icon: 'M4 7h5V5a2.5 2.5 0 0 1 5 0v2h4v5h1.5a2.5 2.5 0 0 1 0 5H18v4H4v-5h1.5a2.5 2.5 0 0 0 0-5H4z', tabs: [] },
 ]
 
 const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)

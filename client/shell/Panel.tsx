@@ -1019,7 +1019,6 @@ function AurabotPage() {
     extraThemes: boot?.themes || {},
     probeService,
     changePlugin,
-    openGuide: () => setGuide('open'),
     onModuleChange,
     draft,
     setDraft: setD,
@@ -1227,6 +1226,28 @@ function AurabotPage() {
       return true
     return (TAB_KEYS[id] || []).some((k) => !settingsEqual(draft[k], base[k]))
   }
+  const accountCards = curTab.id === 'overview' && (
+    <AccountCards
+      rows={enabledAccounts}
+      onAdd={() => st.connections?.some((row) => row.instanceId !== 'sandbox') ? go('bots') : setGuide('open')}
+      go={go}
+      toast={toast}
+      reload={reload}
+      right={
+        <div className="ab-account-controls">
+          {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
+          <label>
+            机器人总开关
+            <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => quickToggle('enabled', v)} />
+          </label>
+          <label>
+            调试日志
+            <Switch on={cfg.debug} title="调试日志" onChange={(v) => toggleRun('debug', v)} />
+          </label>
+        </div>
+      }
+    />
+  )
   return (
     <div
       className="ab-root"
@@ -1339,27 +1360,6 @@ function AurabotPage() {
             </Fragment>
           )}
         </div>
-        {curTab.id === 'overview' && (
-          <AccountCards
-            rows={enabledAccounts}
-            go={go}
-            toast={toast}
-            reload={reload}
-            right={
-              <div className="ab-account-controls">
-                {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
-                <label>
-                  机器人总开关
-                  <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => quickToggle('enabled', v)} />
-                </label>
-                <label>
-                  调试日志
-                  <Switch on={cfg.debug} title="调试日志" onChange={(v) => toggleRun('debug', v)} />
-                </label>
-              </div>
-            }
-          />
-        )}
         {saveConflict ? (
           <div className="ab-note err" role="alert">
             {saveConflict}
@@ -1468,6 +1468,7 @@ function AurabotPage() {
             <TabBoundary onHome={() => go('overview')}>
               <PageView
                 {...props}
+                accountCards={accountCards}
                 appearance={appearance}
                 systemDark={systemDark}
                 changeAppearance={changeAppearance}

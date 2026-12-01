@@ -8,26 +8,21 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import module from '../../packages/modules/autotelic/index.ts'
+import { apply, config } from '../../packages/modules/autotelic/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('runRound 真实回路：观察窗口足够时走到决策环，不因 planner 未定义整轮 failed', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-autotelic-round-'))
   t.after(() => cleanupDir(root))
-  const routes = {}
-  const settingsStore = { ...module.defaults, enabled: true, awakeStart: 0, awakeEnd: 24, maxPerDay: 10 }
+  let modelCalls = 0
   const api = {
+    config: config.defaults(), root: { config:{} },
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
-    settings: () => settingsStore,
-    route: (path, fn) => { routes[path] = fn },
-    every: () => {},
-    tool: () => {},
-    config: () => ({ owners: [{ platform: 'qq', userId: '' }] }),
-    log: { debug: () => {}, info: () => {}, warn: () => {} },
-    // hub 回包不含 JSON 数组 → planner 按契约返回 parse-fail（这正是「走通了决策环」的证据）
-    core: { hub: { runSystemTurn: async () => '今天天气不错。' } },
+    chat: { runSystemTurn: async () => { modelCalls++; return '今天天气不错。' } },
+    get() {}, provide() {}, server: {get(){}, post(){}}, setInterval(){}, tool(){},
+    logger: {debug(){}, info(){}, warn(){}},
   }
-  const exported = module.setup(api)
+  const exported = apply(api, api.config)
   // 种下 ≥2 条近期观察（direct write，绕开 observe 缓冲）
   const dataDir = api.dataDir('')
   mkdirSync(dataDir, { recursive: true })
@@ -42,4 +37,10 @@ test('runRound 真实回路：观察窗口足够时走到决策环，不因 plan
   // hub 回包无 JSON → planner 按「全灭」收场，这是「走通了决策环」的证据
   assert.equal(r.outcome, 'all-dead', `应走到决策环并按全灭收场（实际 ${r.outcome}${r.error ? '：' + r.error.message : ''}）`)
   assert.ok((r.deadReasons || []).some((d) => String(d).includes('JSON')), '全灭原因应来自回包解析，而非内部错误')
+  const calls = modelCalls
+  assert.ok(calls > 0)
+  const unchanged = await exported.runRound('定时回味', {scheduled:true})
+  assert.equal(unchanged.outcome,'skipped-unchanged')
+  assert.equal(modelCalls,calls)
+
 })

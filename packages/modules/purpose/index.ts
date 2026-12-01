@@ -39,15 +39,17 @@ export function apply(ctx, config) {
     return [
       defineTool({
         name: 'purpose_set_reminder',
-        description: '给未来的自己定一个小闹钟。到时间系统会提醒你主动找主人说话。at 必须是 yyyy-mm-dd HH:MM（本地时间），note 是到时要提醒自己的内容/由头。只用于主人私聊；面板里的小闹钟开关关着时不能用。',
+        description: '预约私聊提醒。主人明确要在某时提醒时，到点直接发送 note 里的提醒正文。只有你自己想届时再决定说不说时，才选 wake。at 必须是 yyyy-mm-dd HH:MM（本地时间），note 是到时要提醒自己的内容/由头。只用于主人私聊；面板里的小闹钟开关关着时不能用。',
         properties: {
           at: str('时间，格式 yyyy-mm-dd HH:MM，例如 2026-11-12 17:30'),
-          note: str('到时要提醒自己什么，例如「问主人晚饭吃了没」'),
+          note: str('给收件人看的提醒正文，例如「下午 3 点有面试，还有 10 分钟」'),
+          delivery: str('fixed 为明确预约（默认）；wake 为可沉默的自主跟进'),
+          careTopic: str('可选：值得在前一晚顺口关心的已知事项，例如「明天下午有面试」。普通闹钟、敏感事项或主人只想准点收到时省略。'),
         },
         required: ['at', 'note'],
-        execute: ({ at, note }) => {
+        execute: ({ at, note, delivery, careTopic }) => {
           if (!authorized()) return { ok: false, message: '只有主人能用小闹钟' }
-          return engine.addReminder(at, note)
+          return engine.addReminder(at, note, delivery === 'wake' ? 'wake' : 'fixed', typeof careTopic === 'string' ? careTopic : '')
         },
       }),
       defineTool({

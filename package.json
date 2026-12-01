@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "pack:sdk": "npm run build && npm pack ./dist/sdk --pack-destination ./dist",
+    "pack:sdk": "pnpm run build && pnpm --dir dist/sdk pack --pack-destination ..",
     "dev": "node scripts/dsh.mjs dev",
     "start": "node scripts/dsh.mjs start",
     "dev:client": "node scripts/dev.mjs",
@@ -95,5 +95,6 @@
     "puppeteer-finder": "^1.1.1",
     "undici": "^6.29.1",
     "ws": "^8.23.1"
-  }
+  },
+  "packageManager": "pnpm@11.1.2"
 }

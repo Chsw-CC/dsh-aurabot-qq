@@ -231,6 +231,15 @@ test('ignite：事件入口走 fire 语义，且带事件侧冷却防风暴', as
   assert.equal(r3.outcome, 'run', '冷却过了照常点火')
 })
 
+test('自动事件和定时计划共享每日预算，手动运行仍可用', async t => {
+  const { sch } = makeSchedule(t, { settings: { ...BASE, maxPerDay: 1 } })
+  const noon = at(0, 12, 0)
+  assert.equal((await sch.ignite('新观察', noon)).outcome, 'run')
+  assert.equal((await sch.ignite('再次触发', noon + 3600_000)).outcome, 'skipped-daily-max')
+  assert.equal((await sch.tick(noon + 3600_000)).reason, 'daily-max')
+  assert.equal((await sch.fire('手动', noon + 3600_000)).outcome, 'run')
+})
+
 // —— recordReply 直方图 ——
 
 test('recordReply：按素材 id 去重记账进 24 桶，持久化', async (t) => {

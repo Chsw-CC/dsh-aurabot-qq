@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { careSuggestion } from './impl/plan/upcoming.ts'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile as readFileP, writeFile as writeFileP } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -16,19 +18,19 @@ import { probePython, loadEnvCache, saveEnvCache, envUsable, runPython } from '.
 import { probeTakeovers, findFlipped, repressTakeover, takeoverView } from './impl/exec/takeover.ts'
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../../../src/core/support/time/clock.ts'
-import { dataDir } from '../../../src/core/store/index.ts'
+import { dataDir, writeJson } from '../../../src/core/store/index.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
 type PythonEnvOptions = Partial<Record<'force', any>>
 
-export const name = '自驱引擎'
+export const name = '自主计划'
 
 export const version = '0.5.0'
 
 export const platforms = ['*']
 
-export const description = '实验性。v5：她自己的日子——观察积累 → 定时回味/心念点火 → 三段决策环（生成/把关分离，全灭合法）→ 行动单执行（三级分级+硬禁区）→ 技能三层沉淀（score 锚真实复用终态）→ 反馈回路（抑制/冷度/熔断）+ constraintRules 强制约束 + 接管。默认关闭；实验性功能，行为与配置面可能随版本调整。'
+export const description = '根据近期观察提出计划、筛选行动并复盘。默认开启。每分钟检查排程，到期且有新观察才调用模型；也可以手动运行。'
 
 export const tab = 'autotelic'
 
@@ -36,6 +38,7 @@ export { config } from './config.ts'
 
 import { registerRoutes } from './routes.ts'
 export function apply(ctx, config) {
+  ctx.provide('upcoming-care', { suggest: careSuggestion })
   const auditDir = () => ctx.dataDir('audit')
   const audit = () => ctx.get('autotelic-audit')
   const auditWired = () => Boolean(audit())
@@ -200,7 +203,7 @@ export function apply(ctx, config) {
   }
 
   // ---------- 一轮回味（schedule.run 回调）：观察窗口 → 生成 → 把关 → 前置否决 → 行动 ----------
-  async function runRound(reason, meta = {}) {
+  async function runRound(reason, meta: {scheduled?: boolean} = {}) {
     const c = ctxOf()
     const s = settings()
     // 1) 约束同步（面板文本框 → constraints.txt）+ 变更感知（「主人改了规矩」可感知）
@@ -228,6 +231,12 @@ export function apply(ctx, config) {
       .map((r) => ({ id: r.id, at: r.ts, source: r.source, tag: r.tag, text: r.text }))
     if (window.length < 2) return { outcome: 'skipped-no-observation' }
 
+    const signature = createHash('sha256').update(JSON.stringify(window.map(row => row.id))).digest('hex')
+    const cursor = own('last-planned-observations.json')
+    if (meta.scheduled && readJsonSafe(cursor, null)?.signature === signature) {
+      return { outcome: 'skipped-unchanged' }
+    }
+
     // 4) 人格锚 + 本能附加段 + 技能索引 + 自身状态薄摘要（§9.3：前缀段稳定可缓存）
     let personaSummary = ''
     try { personaSummary = String(currentPersonaText(personaNow(ctx.root.config)) || '').slice(0, 1200) } catch { personaSummary = '' }
@@ -253,6 +262,7 @@ export function apply(ctx, config) {
       // D15：前缀段走 prefix.js 的缓存拼装（同一输入永远同一输出，version hash 没变就不重拼）
       systemPrefix: prefixText,
     })
+    writeJson(cursor, { signature })
     const dead = res.outcome !== 'tickets'
     const breaker = c.feedback.recordRound({ dead })
     if (dead) return { outcome: res.outcome, deadReasons: res.deadReasons, dropped: res.dropped, breaker }
@@ -426,7 +436,7 @@ export function apply(ctx, config) {
       }
       await schedule.tick()
     } catch (error) { log.debug?.('自驱：心跳出错：', error?.message) }
-  }, '自驱引擎心跳')
+  }, '自主计划心跳')
 
   // ---------- 她的手（只在 system:autotelic* 的会话里出现） ----------
   const oldSkills = createSkills(ctx.dataDir())
@@ -518,7 +528,7 @@ export function apply(ctx, config) {
           const s = settings()
           if (!s.allowPython) return { ok: false, message: '「允许跑 Python 脚本」没开（主人关的）' }
           const env = await pythonEnv()
-          if (!env || !env.pythonBin) return { ok: false, message: '本机没有可用 Python（这项能力关闭；面板「自驱引擎」页可手动填解释器路径）' }
+          if (!env || !env.pythonBin) return { ok: false, message: '本机没有可用 Python（这项能力关闭；面板「自主计划」页可手动填解释器路径）' }
           const spendR = spend('autotelic_run_python')
           if (!spendR.ok) return spendR
           const r: any = await runPython({ dir: ctx.dataDir(), pythonBin: env.pythonBin, code, timeoutMs: Number(s.scriptTimeoutMs) || 120000 })

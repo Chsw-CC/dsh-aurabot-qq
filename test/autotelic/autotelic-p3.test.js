@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { probeOne, probePython, runPython, cleanEnv, envUsable } from '../../packages/modules/autotelic/impl/exec/python.ts'
 import { createSkills, writeUserModule } from '../../packages/modules/autotelic/impl/feedback/skills.ts'
-import module from '../../packages/modules/autotelic/index.ts'
+import { apply } from '../../packages/modules/autotelic/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 const runOf = (map) => async (bin) => {
@@ -156,7 +156,11 @@ function mkApi(t, { settings = {}, chatId = 'system:autotelic', submit = null, h
     proactive: { submit: submit || (async () => ({ deliveryId: 'd1', state: 'pending' })) },
     __autotelicTestHooks: hooks, // 钩子必须在 setup 前就位（CI 不依赖真机器环境）
   }
-  module.setup(api)
+  apply({
+    ...api, config: { ...api.settings(), awakeFrom:0, awakeTo:24, ...settings },
+    root: { config:api.config() }, chat:{ ...api.core.hub, get modules() { return api.core.modules } }, get:key=>key === 'autotelic-audit' ? api.core.autotelicAudit : null,
+    provide(){}, server:{ get:api.route, post:api.route, body:api.core.http.body }, logger:api.log, setInterval:api.every,
+  }, {})
   const tools = toolBuilder ? (toolBuilder({ chat: { chatId } }) || []) : []
   return { root, api, routes, tools, call: async (name, args) => { const tl = tools.find((x) => x.name === name); if (!tl) return { ok: false, message: `没有工具 ${name}` }; return tl.execute(args || {}) } }
 }
@@ -231,8 +235,6 @@ test('autotelic_write_module：关了就拒；写好了提示热加载与降级�
   assert.match(r0.message, /允许写用户模块/)
   const okCase = mkApi(t, {})
   okCase.api.core.modules = { dir: () => join(okCase.root, 'modules') }
-  // 工具闭包在 setup 时已取 api.core —— 重新拿一份工具
-  const tools2 = okCase.api && null
   const r1 = await okCase.call('autotelic_write_module', { id: 'helper', code: "export default { id: 'helper', setup() {} }" })
   assert.equal(r1.ok, true, r1.message)
   assert.match(r1.message, /热加载|回退内置|不可用/)

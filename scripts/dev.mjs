@@ -132,7 +132,7 @@ releaseLock()
 console.log('[dev] 已启动后台编译：src/packages -> lib（tsc）、client -> dist（esbuild）')
 
 // 后端：保存 src / packages 里的 .ts 就重编到 lib。DSH 的 HMR 盯的是 lib，
-// 所以对开发者来说就是「存盘即热重载」，不需要手动 npm run build。
+// 所以对开发者来说就是「存盘即热重载」，不需要手动 pnpm run build。
 let building = false
 let again = false
 let rebuildTimer = null

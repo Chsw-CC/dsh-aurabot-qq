@@ -167,14 +167,7 @@
 .ab-account-name{display:grid;min-width:0;flex:1}
 .ab-account-name>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ab-account small,.ab-account-status{font-size:12px;color:var(--ab-sub)}
-.ab-message-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.ab-message-stat{padding:14px 18px;border:1px solid var(--ab-hair);border-radius:12px;background:var(--ab-card)}
-.ab-message-stat>span,.ab-message-stat summary>span{display:block;color:var(--ab-sub);font-size:13px}
-.ab-message-stat strong,.ab-usage-total strong{display:block;font-size:28px;line-height:1.35;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
-.ab-root .ab-message-stat summary{display:block;position:relative}
-.ab-root .ab-message-stat summary:before{position:absolute;right:0;top:45%}
-.ab-message-stat dl{display:grid;grid-template-columns:1fr auto;gap:6px;margin:12px 0 0;border-top:1px solid var(--ab-hair);padding-top:10px}
-.ab-message-stat dd{margin:0}
+.ab-usage-total strong{display:block;font-size:28px;line-height:1.35;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .ab-usage-total{display:flex;align-items:baseline;gap:7px;margin-top:14px}
 .ab-calendar{margin:12px 0}
 .ab-calendar>.ab-btn{font-variant-numeric:tabular-nums;gap:12px}
@@ -241,7 +234,6 @@
 .ab-nav-menu form{display:grid;gap:9px;padding:6px}.ab-nav-menu label{display:grid;gap:4px}
 .ab-route-rail button[data-rail=logs]{margin-top:auto}.ab-route-rail:has([data-rail]){align-self:stretch}
 .ab-setting-actions:has(>.ab-switch){align-items:center;justify-content:flex-end}.ab-root .ab-row:has(.ab-ctl .ab-switch){align-items:center}.ab-row>.ab-ctl:has(.ab-switch){align-self:center;display:flex;justify-content:flex-end;align-items:center}
-.ab-root .ab-message-stats{align-items:stretch}.ab-message-stat dl.ab-media-counts{display:flex;flex-wrap:wrap;gap:5px 16px}.ab-media-counts>div{display:flex;gap:5px;align-items:baseline}.ab-media-counts dd{font-weight:650}
 .ab-rename-dialog{width:min(320px,86vw);box-sizing:border-box;margin:auto;padding:20px;border:1px solid var(--ab-hair);border-radius:14px;background:var(--ab-card);color:var(--ab-ink);box-shadow:var(--ab-lift)}
 .ab-rename-dialog::backdrop{background:#23345155}
 .ab-rename-dialog form,.ab-rename-dialog label{display:grid;gap:10px}.ab-rename-dialog form{gap:20px}.ab-rename-dialog .ab-flex{justify-content:flex-end}

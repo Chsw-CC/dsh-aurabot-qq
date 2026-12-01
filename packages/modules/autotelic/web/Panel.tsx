@@ -4,12 +4,12 @@ import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import { Btn, Card, Empty, Row, Select, Switch, cx, useField } from '../../../../client/core/ui/ui.ts'
 
-// 「自驱引擎」独立页（少爷定的：不属于主动搭话，单独一页）。
+// 「自主计划」独立页（少爷定的：不属于主动搭话，单独一页）。
 // P0 只有地基（审计哈希链 + 状态），引擎闭环（立项/做事/做梦）在 P1 之后逐期点亮；
 // 数据走 /autotelic/status，参数就是 ext.autotelic.*（模块 defaults 里全有）。
-// 自驱引擎的出厂默认（跟 packages/autotelic 的 defaults 对齐；滑块控件在草稿没值时兜底显示用）。
+// 自主计划的出厂默认（跟 packages/autotelic 的 defaults 对齐；滑块控件在草稿没值时兜底显示用）。
 const AUTOTELIC_DEFAULTS = {
-  enabled: false,
+  enabled: true,
   presetIdOverride: false,
   minCuriosity: 0.55,
   evalModel: '',
@@ -25,8 +25,8 @@ const AUTOTELIC_DEFAULTS = {
   minBatchForReview: 3,
   dreamFrom: '03:00',
   dreamTo: '05:00',
-  allowUserModules: true,
-  allowPython: true,
+  allowUserModules: false,
+  allowPython: false,
   pythonBin: '',
   scriptTimeoutMs: 120000,
 }
@@ -413,8 +413,8 @@ function Autotelic({ st, draft, setDraft, toast }) {
     <div className="ab-grid ab-autotelic-panel">
       <style>{styles}</style>
       <Card
-        title="自驱引擎"
-        desc="让机器人在没人发新消息时，也能根据近期经历决定要不要行动。例如记下未解决的事，在合适的时段跟进。由时间窗、间隔和每日上限约束；实验性功能，默认关闭。"
+        title="自主计划"
+        desc="让机器人在没人发新消息时，也能根据近期经历决定要不要行动。例如记下未解决的事，在合适的时段跟进。每分钟检查排程；默认每 90～240 分钟才有一次计划机会，每日最多 3 轮。定时检查发现没有新观察会跳过模型。"
       >
         <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
           {pills}

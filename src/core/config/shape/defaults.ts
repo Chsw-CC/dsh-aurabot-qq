@@ -326,7 +326,7 @@ export const DEFAULTS = {
   // useBuiltin：自己写了同名模块，但想先用回内置的
   // 框架出厂不预设任何指令：四个查询指令由主人命令模块提供，默认关着，要用自己在面板打开。
   // 聊天沙盒会开一个本地端口，同样默认关着。
-  modules: { autotelic: { enabled: false } } as ModuleSwitchTable,
+  modules: { autotelic: { enabled: true } } as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
   ext: {} as ModuleSettings, // 自己写的模块的设置：{ 模块id: {...} }
   // 联动：让别的程序、DSH 里别的会话和插件也能用她

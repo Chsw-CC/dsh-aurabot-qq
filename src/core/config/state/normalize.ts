@@ -1,3 +1,4 @@
+import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
 import { proxyOptions } from '../github-mirrors.ts'
 import { resolveConsoleHost } from '../console-addresses.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
@@ -599,11 +600,11 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (isObj(satori)) {
     const migrate = (settings, botId, inherited = '') => {
       if (!isObj(settings)) return
-      if (['sandbox', 'koishi'].includes(String(settings.platform))) settings.platform = 'satori'
+      if (LEGACY_SATORI_PLATFORMS.includes(String(settings.platform))) settings.platform = 'satori'
       const platform = String(settings.platform || inherited)
       if (!['satori', 'qq'].includes(platform)) return
       for (const row of [...c.owners, ...(c.persona.bindings || [])]) {
-        if (row.botId === botId && ['sandbox', 'koishi', 'qq', 'satori'].includes(row.platform)) row.platform = platform
+        if (row.botId === botId && (LEGACY_SATORI_PLATFORMS.includes(row.platform) || ['satori', 'qq'].includes(row.platform))) row.platform = platform
       }
     }
     migrate(satori, 'adapter-satori')

@@ -26,9 +26,9 @@ platform ⇄ adapter ⇄ pipeline ⇄ plugins
 ## Quick start
 
 ```bash
-npm install
-npm run build
-npm run dev      # watch: src → lib, client → dist; DSH hot-reloads
+pnpm install
+pnpm run build
+pnpm run dev      # watch: src → lib, client → dist; DSH hot-reloads
 ```
 
 Enable the plugin in DSH and open the panel. There is **no setup wizard**: the panel opens on the
@@ -61,9 +61,9 @@ Saving a TypeScript file in the package reloads the plugin and releases its prev
 ## Development
 
 ```bash
-npm run check
-npm run build
-npm test
+pnpm run check
+pnpm run build
+pnpm test
 ```
 
 ## Safety defaults

@@ -150,7 +150,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       dir,
     }
     // 常见情况：main 指向 lib/index.js，但本地还没构建。给出的是「入口问题」不是「清单问题」。
-    const error = entry ? assertEsm(dir, entry) : `找不到入口文件（${DEFAULT_ENTRY} 还没构建？跑一次 npm run build）`
+    const error = entry ? assertEsm(dir, entry) : `找不到入口文件（${DEFAULT_ENTRY} 还没构建？跑一次 pnpm run build）`
     return { manifest, error }
   }
 

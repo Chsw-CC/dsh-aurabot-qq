@@ -21,6 +21,7 @@ import type {
   SendOptions,
   User,
 } from '../../../../src/types/adapter/bot.ts'
+import { LEGACY_SATORI_PLATFORMS } from '../../../../src/core/config/state/satori-platform.ts'
 import { Bot } from '../../../../src/core/bot/index.ts'
 import { isElement, toText } from '../../../../src/core/message/element/element.ts'
 import { fromSatori, toSatoriBody } from '../../../../src/core/message/satori/satori.ts'
@@ -303,7 +304,7 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
         },
         onReady: logins => {
           singleLogin = logins.length === 1
-          const generic = !selected && !cfg.loginPlatform && ['satori', 'koishi', 'sandbox'].includes(cfg.platform || '')
+          const generic = !selected && !cfg.loginPlatform && (cfg.platform === 'satori' || LEGACY_SATORI_PLATFORMS.includes(cfg.platform || ''))
           const platform = selected?.platform || cfg.loginPlatform || cfg.platform
           const selfId = selected?.user?.id || cfg.selfId
           const matches = logins.filter(login => login.user?.id && (generic || !platform || login.platform === platform || (!cfg.loginPlatform && !selected && platform === 'qq' && login.platform === 'onebot')) && (!selfId || login.user.id === selfId))

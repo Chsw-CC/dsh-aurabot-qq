@@ -43,7 +43,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
   const stateFile = (friend?) => purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
-  const { addReminder, closeReminder, reminderList, tickReminders } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanReply(raw, {}, getConfig()) })
+  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanReply(raw, {}, getConfig()) })
 
   // ---------- 状态 ----------
   function loadState(config, now = Date.now(), friend = '') {
@@ -277,7 +277,14 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     mergeNeedFeedback(state, ctx.needFeedback)
 
     // 朋友没聊过就别凭人设硬找：没有素材时她只能瞎编由头
-    const hasEnough = Boolean(ctx.followUp) || (friend
+    const planner = channel && !friend && !channel.friend && cfg.speakUp?.reminderEnabled && use?.('upcoming-care')
+    const upcoming = planner?.suggest?.(reminderList(now).filter(row => row.owner === channel.target.id), now)
+    const careSeed = upcoming && {
+      kind: 'care', need: 'connect', action: 'care', text: upcoming.careTopic,
+      source: 'reminder', sourceId: upcoming.id, weight: 3, at: now,
+      evidence: upcoming.careTopic,
+    }
+    const hasEnough = Boolean(careSeed || ctx.followUp) || (friend
       ? ctx.materials.items.length >= Math.max(1, config.minMaterials)
       : ctx.materials.items.length >= config.minMaterials || state.pending.length > 0 || ctx.persona.hasText)
     if (!hasEnough) {
@@ -287,10 +294,12 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       return { outcome: 'skipped-materials' }
     }
 
-    const picked = selectPurpose({
-      seeds: ctx.seeds, goals: ctx.goals, pending: state.pending, history: state.history,
+    const select = (seeds, goals, pending) => selectPurpose({
+      seeds, goals, pending, history: state.history,
       config, drives: ctx.drives, now, lastMasterAt: ctx.lastMasterAt, emotions: emotionItems(),
     })
+    const suggestion = careSeed && select([careSeed], [], [])
+    const picked = suggestion?.purpose ? suggestion : select(ctx.seeds, ctx.goals, state.pending)
     state.lastMaterialCount = ctx.materials.items.length
     state.lastCandidateCount = picked.candidates.length
     if (!picked.purpose) {
@@ -300,7 +309,10 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       return { outcome: 'skipped-no-candidate' }
     }
 
-    const prompt = promptFor(cfg, config, picked.purpose, { ...ctx, candidates: picked.candidates }, state, now, friend)
+    const care = upcoming && picked.purpose.sourceId === upcoming.id
+    if (care && !claimCare(upcoming.id)) return { outcome: 'skipped-no-candidate' }
+    const careInstruction = care ? '\n这是明天的安排，可以自然关心一句或保持沉默。正式提醒尚未到点，仍会按预约单独发送。' : ''
+    const prompt = promptFor(cfg, config, picked.purpose, { ...ctx, candidates: picked.candidates }, state, now, friend) + careInstruction
     // 投递即占今日次数（模型回合已经花钱了）；引擎随后按真结局结算
     const beforeAttempt = { ...state }
     markPurposeDelivered(state, { now, planned: picked.purpose })
@@ -351,7 +363,9 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       outcome = genError ? 'failed' : 'silent' // 模型有权跳过（【状态】跳过 / [沉默]），silent 不硬发
     } else {
       const live = getConfig()
-      if (!live.enabled || live.debug || (!channel && !friend && ownerId(cfg) !== ownerId(live))) {
+      const careCancelled = care && (!live.speakUp?.reminderEnabled || use?.('upcoming-care') !== planner ||
+        !reminderList().some(row => row.id === upcoming.id && row.at > Date.now()))
+      if (careCancelled || !live.enabled || live.debug || (!channel && !friend && ownerId(cfg) !== ownerId(live))) {
         Object.assign(state, beforeAttempt)
         saveState(state, friend)
         return { outcome: 'unavailable' }
@@ -383,7 +397,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const following = picked.purpose.kind === 'memory-follow-up'
     if (following && outcome === 'sent') memoryOf()?.markFollowUpAsked?.(ctx.followUp.id)
     // 模型的「待续」不能把事实跟进再复制进 purpose.pending。
-    applyPurposeOutcome(state, { now: Date.now(), config, outcome, text, memo: following ? null : memo, planned: picked.purpose })
+    applyPurposeOutcome(state, { now: Date.now(), config, outcome, text, memo: following || care ? null : memo, planned: picked.purpose })
     if (!friend) reportMood(picked.purpose, outcome, memo, chatIdOf(cfg, friend))
     saveState(state, friend)
     log.info?.(`目的：回合结束 ${outcome}（今天第 ${state.countToday} 次）`)

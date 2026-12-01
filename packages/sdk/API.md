@@ -126,7 +126,7 @@ export function apply(ctx: Context) {
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
-| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，停用时 ctx.http 为 null。返回 Fetch Response。插件按调用插件或实例 ID 匹配代理。 |
+| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，停用时 ctx.http 为 null。返回 Fetch Response。按调用插件或实例 ID 匹配 HTTP 代理。公开 GitHub 文件的 GET 下载默认与全局选中的镜像竞速，返回最先通过校验的完整响应。携带鉴权信息、分段下载或其他请求方法时使用原地址。 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
 | `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
@@ -168,7 +168,7 @@ export async function apply(ctx: Context) {
 
 ### 编写存储驱动
 
-驱动通过 `ctx.provide('database-backend', backend)` 注册，并导出 `openDatabaseBackend(ctx)` 供切换时打开目标库。面板、模型和业务插件共用 Minato 的 `ctx.database`。查询示例见 [Koishi 数据选择](https://koishi.chat/zh-CN/guide/database/selection.html)。
+驱动通过 `ctx.provide('database-backend', backend)` 注册，并导出 `openDatabaseBackend(ctx)` 供切换时打开目标库。面板、模型和业务插件共用 Minato 的 `ctx.database`。查询示例见 [AuraBot 查询与写入](https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/database#查询与写入)。
 
 JSONL 提供 `kind: 'records'`。框架使用 Minato 的 JavaScript 查询引擎，驱动只负责同步读取表快照（`load`）、原子提交有变化的表和删除名单（`commit`）、原子替换全库（`replace`）及检测是否初始化（`initialized`）。每张表携带模型字段、主键和索引配置、自增计数、数据行。非 JSON 值由框架编码。
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { careSuggestion } from '../../../packages/modules/autotelic/impl/plan/upcoming.ts'
 import { apply } from '../../../packages/modules/purpose/index.ts'
 import { openOwnerChannel } from '../../../packages/modules/purpose/owners.ts'
 import { normalize } from '../../../src/core/config/index.ts'
@@ -113,17 +114,30 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(purpose.state(bob).reminders, [])
   cfg.persona.bindings = [{ ...bob, persona: 'xiaohui' }]
   assert.equal(purpose.closeReminder(reminder.id, bob).ok, true)
-  const due = purpose.select(bob).addReminder(at, '在排练前确认乐谱')
+  const due = purpose.select(bob).addReminder(at.replace('12:00','14:50'), '下午 3 点面试，还有 10 分钟', 'fixed', '明天下午有面试')
+  services.set('upcoming-care', { suggest: careSuggestion })
   assert.equal(due.ok, true)
   const actualNow = Date.now
   const beforeDelivery = sent.length
   try {
     const dueAt = purpose.state(bob).reminders[0].at
+    const evening = new Date(dueAt)
+    evening.setDate(evening.getDate() - 1)
+    evening.setHours(20, 0, 0, 0)
+    Date.now = () => evening.getTime()
+    answer = '[沉默]'
+    assert.equal((await purpose.fire('手动', bob)).outcome, 'silent')
+    assert.match(prompts.at(-1).text, /明天下午有面试/)
+    assert.equal(purpose.state(bob).reminders[0].careReviewed, true)
+    assert.equal(sent.length, beforeDelivery)
+    assert.deepEqual(purpose.state(alice).reminders, [])
+    const callsBeforeAlarm = prompts.length
     Date.now = () => dueAt + 1
     assert.equal(await purpose.select(bob).tick(), true)
     assert.deepEqual(purpose.state(bob).reminders, [])
     const deliveries = sent.splice(beforeDelivery)
-    assert.ok(deliveries.length > 0)
+    assert.equal(prompts.length, callsBeforeAlarm)
+    assert.deepEqual(deliveries.map(row => row.text), ['提醒你：下午 3 点面试，还有 10 分钟'])
     for (const item of deliveries) assert.deepEqual(item.target, bob)
   } finally { Date.now = actualNow }
 
@@ -158,4 +172,15 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   say(bob, '换号后的单独会话。')
   assert.equal(await generateDraft(), false)
   assert.equal(sent.length, 2)
+})
+
+test('提前关心只考虑本地时间前一晚，同一个预约只评估一次', () => {
+  const at = new Date(2026, 11, 2, 14, 50).getTime()
+  const appointment = { id:'interview', at, careTopic:'明天下午面试', careReviewed:false }
+  const evening = new Date(2026, 11, 1, 20).getTime()
+  assert.equal(careSuggestion([appointment], evening)?.id, appointment.id)
+  assert.equal(careSuggestion([appointment], evening - 4 * 3600_000), undefined)
+  assert.equal(careSuggestion([appointment], at), undefined)
+  assert.equal(careSuggestion([{...appointment, careReviewed:true}], evening), undefined)
+  assert.equal(careSuggestion([{...appointment, careTopic:''}], evening), undefined)
 })

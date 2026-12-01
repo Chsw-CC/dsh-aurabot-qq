@@ -1,0 +1,89 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { apply } from '../../packages/modules/http/index.ts'
+
+const url = 'https://raw.githubusercontent.com/example/repo/main/data.json'
+function fixture(t, fetcher, mirrors = ['hk', 'edgeone']) {
+  const config = { rules: [] }
+  const github = { proxies: mirrors }
+  let service
+  apply({ config, root: { config: { github } }, on() {}, effect(fn) { t.after(fn) },
+    provide(_, value) { service = value } })
+  t.mock.method(globalThis, 'fetch', fetcher)
+  return { client: service.client('test', 'test'), config, github }
+}
+const pending = signal => new Promise((_, reject) =>
+  signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+
+for (const direct of [true, false]) {
+  test((direct ? '官方' : '镜像') + '先返回有效文件，取消其余线路', async t => {
+    const requests = new Map()
+    const { client } = fixture(t, async (address, { signal }) => {
+      requests.set(address, signal)
+      if (address.startsWith('https://edgeone.')) return new Response('{')
+      if ((address === url) === direct) return Response.json({ direct })
+      return pending(signal)
+    })
+    const reply = await client.get(url)
+    assert.equal(reply.bodyUsed, false)
+    assert.deepEqual(await reply.json(), { direct })
+    assert.equal(requests.size, 3)
+    assert.equal([...requests.values()].filter(s => s.aborted).length, 2)
+  })
+}
+test('错误页、空正文、截断和伪 ZIP 不能赢得下载', async t => {
+  const { client } = fixture(t, async address => {
+    if (address.startsWith('https://raw.githubusercontent.com/')) return new Response(null, { status: 404 })
+    if (address.includes('edgeone.')) return new Response('')
+    if (address.includes('hk.')) return new Response('<!doctype html><title>访问受限</title>')
+    if (address.includes('gh.llkk')) return new Response('PK', { headers: { 'content-length':'32' } })
+    return new Response('{"error":"missing"}', { headers: { 'content-type':'application/json' } })
+  }, ['edgeone','hk','llkk','ghproxy'])
+  await assert.rejects(client.get(url.replace('data.json','app.zip')), /404/)
+})
+test('禁用镜像、私有请求和非文件请求只访问原 URL', async t => {
+  const calls = []
+  const { client, config, github } = fixture(t, async address => { calls.push(address); return new Response(null, { status: 304 }) })
+  for (const [address, options] of [
+    [url, { method:'HEAD' }], [url, { method:'POST' }], [url,{ headers:{ Authorization:'Bearer private' } }],
+    [url,{ headers:{ Cookie:'session=private' } }], [url,{ headers:{ Range:'bytes=0-10' } }],
+    [url+'?token=private',{}], ['https://github.com/example/repo/issues',{}],
+    ['https://api.github.com/repos/example/repo',{}], ['https://example.org/file.json',{}],
+  ]) { assert.equal((await client.fetch(address, options)).status, 304); assert.equal(calls.pop(),address); assert.equal(calls.length,0) }
+  config.githubProxy = false
+  await client.get(url)
+  config.githubProxy = true
+  github.proxyEnabled = false
+  await client.get(url)
+  github.proxyEnabled = true
+  github.proxies = []
+  await client.get(url)
+  assert.deepEqual(calls,[url,url,url])
+})
+test('调用方取消下载会终止包括 Apifox 在内的所有请求', async t => {
+  const controller = new AbortController()
+  const requests = []
+  const { client } = fixture(t, async (address, init) => {
+    requests.push({ address, ...init })
+    return pending(init.signal)
+  }, ['apifox'])
+  const download = client.get(url, { signal: controller.signal })
+  controller.abort()
+  await assert.rejects(download, {name:'AbortError'})
+  assert.equal(requests.length,2)
+  assert.ok(requests.every(r=>r.signal.aborted))
+  assert.equal(requests[1].method,'POST')
+  assert.equal(requests[1].headers.get('api-u'),url)
+})
+
+test('GitHub blob 的 raw 下载丢弃返回 JSON 错误页的镜像', async t => {
+  const address = 'https://github.com/example/repo/blob/main/test.png?raw=true'
+  const bytes = Buffer.from('89504e470d0a1a0a', 'hex')
+  const { client } = fixture(t, async link => {
+    if (link !== address) return Response.json({ error: 'unavailable' })
+    await new Promise(resolve => setTimeout(resolve, 10))
+    return new Response(bytes)
+  })
+  assert.deepEqual(Buffer.from(await (await client.get(address)).arrayBuffer()), bytes)
+})
+

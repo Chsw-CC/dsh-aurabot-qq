@@ -41,7 +41,7 @@ export function registerRoutes(deps: Record<string, any>) {
   ctx.server.get('/autotelic/env', environment)
   ctx.server.post('/autotelic/env', environment)
   async function run() {
-    if (!settings().enabled) return { ok: false, message: '自驱引擎未启用' }
+    if (!settings().enabled) return { ok: false, message: '自主计划未启用' }
     const result = await schedule.fire('手动回味')
     return { ok: result.outcome === 'run', message: roundMessage(result), ...result }
   }
@@ -67,7 +67,7 @@ export function registerRoutes(deps: Record<string, any>) {
   })
   // touch-owner 确认闸：放行 / 待确认清单。
   ctx.server.post('/autotelic/confirm', async (req) => {
-    if (!settings().enabled) return { ok: false, message: '自驱引擎没开' }
+    if (!settings().enabled) return { ok: false, message: '自主计划没开' }
     const body = await ctx.server.body(req).catch(() => ({}))
     const c = ctxOf()
     if (body?.list) return { ok: true, pending: exec.pendingList() }
@@ -266,10 +266,11 @@ function roundMessage(r) {
   }
   if (o === 'all-dead') return '这轮空手而归——没有想做的事（这是健康态）'
   if (o === 'silent') return '熔断静默期，这轮只积累不立项'
+  if (o === 'skipped-unchanged') return '近期观察与上轮相同，本轮未调用模型'
   if (o === 'skipped-no-observation') return '最近没什么可回味的观察，这轮不立项'
   if (o === 'parse-fail') return '这轮没读出自己的念头（回包没解析出来），按全灭处理'
   if (o === 'skipped-busy') return '上一轮还没想完，先不叠'
-  if (o === 'skipped-disabled') return '自驱引擎没开'
+  if (o === 'skipped-disabled') return '自主计划没开'
   if (o === 'skipped-quiet') return '现在是安静时段，想事了但不点火'
   if (o === 'skipped-ignite-cooldown') return '刚点燃过，歇一会儿再想'
   if (o === 'failed') return '这轮出错了，看日志'

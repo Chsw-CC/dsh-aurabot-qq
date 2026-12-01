@@ -22,7 +22,12 @@ export function PluginPageFrame({
   const url = useMemo(() => {
     const value = pluginPageUrl(page.url)
     const src = new URL(value)
-    if (page.path === '/sandbox') src.hash = new URLSearchParams(params).toString()
+    if (page.path === '/sandbox') {
+      // 插件端口会复用。独立的回环来源也能绕开旧版 WebQQ 已注册的根作用域 worker。
+      if (src.hostname === '127.0.0.1' || src.hostname === 'localhost')
+        src.hostname = 'sandbox.localhost'
+      src.hash = new URLSearchParams(params).toString()
+    }
     else for (const [k, v] of Object.entries(params)) src.searchParams.set(k, v)
     return src
   }, [page.url, page.path])

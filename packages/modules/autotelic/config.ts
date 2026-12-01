@@ -33,9 +33,9 @@ export const config = Schema.object({
   maxSteps: Schema.natural().min(1).max(32).default(8).title('单行动单步数上限'),
   maxTasksActive: Schema.natural().min(1).max(16).default(8).title('同时进行的行动单数'),
   budgetActionsPerHour: Schema.natural().min(1).max(120).default(12).title('动作数 / 小时'),
-  allowUserModules: Schema.boolean().default(true).title('允许写用户模块')
+  allowUserModules: Schema.boolean().default(false).title('允许写用户模块')
     .description('模块在宿主进程内运行，可以访问当前系统账户能够读取的文件。'),
-  allowPython: Schema.boolean().default(true).title('允许跑 Python 脚本')
+  allowPython: Schema.boolean().default(false).title('允许跑 Python 脚本')
     .description('子进程执行、超时击杀、不继承插件的敏感环境变量（白名单 env）'),
   pythonBin: Schema.string().default('').title('Python 解释器路径')
     .description('留空 = 自动探测（会滤掉商店占位别名）；探测不到时填全路径'),

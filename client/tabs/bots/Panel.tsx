@@ -370,7 +370,7 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
   )
 }
 
-export function AccountCards({ rows, go, right, toast, reload }) {
+export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
   const [pending, setPending] = useState('')
   const restart = async (row) => {
     if (
@@ -398,48 +398,49 @@ export function AccountCards({ rows, go, right, toast, reload }) {
         <h2>机器人账号</h2>
         {right}
       </header>
-      {rows.length ? (
-        <div className="ab-account-grid">
-          {rows.map((row) => {
-            const status = row.status
-            return (
-              <div className="ab-account-card" key={JSON.stringify([row.instanceId, row.platform, row.id])}>
-                <button
-                  type="button"
-                  className="ab-account"
-                  title={row.platform === 'sandbox' ? '打开聊天沙盒' : '查看机器人配置'}
-                  onClick={() =>
-                    go(
-                      row.platform === 'sandbox'
-                        ? 'page:/sandbox'
-                        : row.instanceId
-                          ? 'ext:' + row.instanceId
-                          : 'bots',
-                    )
-                  }
-                >
-                  <AccountIdentity row={row} rows={rows} />
-                  <span className="ab-account-status">
-                    <i className={cx('ab-dot', STATUS_DOT[status])} />
-                    {row.platform === 'sandbox' ? '沙盒' : STATUS_TEXT[status] || status}
-                  </span>
-                </button>
-                <Btn
-                  small
-                  disabled={Boolean(pending) || !row.id || !row.platform}
-                  onClick={() => restart(row)}
-                >
-                  {pending === row.platform + '/' + row.id ? '处理中…' : '重新开始会话'}
-                </Btn>
-              </div>
-            )
-          })}
-        </div>
-      ) : (
-        <Btn small onClick={() => go('bots')}>
-          添加第一个机器人
-        </Btn>
-      )}
+      <div className="ab-account-grid">
+        {rows.map((row) => {
+          const status = row.status
+          return (
+            <div className="ab-account-card" key={JSON.stringify([row.instanceId, row.platform, row.id])}>
+              <button
+                type="button"
+                className="ab-account"
+                title={row.platform === 'sandbox' ? '打开聊天沙盒' : '查看机器人配置'}
+                onClick={() =>
+                  go(
+                    row.platform === 'sandbox'
+                      ? 'page:/sandbox'
+                      : row.instanceId
+                        ? 'ext:' + row.instanceId
+                        : 'bots',
+                  )
+                }
+              >
+                <AccountIdentity row={row} rows={rows} />
+                <span className="ab-account-status">
+                  <i className={cx('ab-dot', STATUS_DOT[status])} />
+                  {row.platform === 'sandbox' ? '沙盒' : STATUS_TEXT[status] || status}
+                </span>
+              </button>
+              <Btn
+                small
+                disabled={Boolean(pending) || !row.id || !row.platform}
+                onClick={() => restart(row)}
+              >
+                {pending === row.platform + '/' + row.id ? '处理中…' : '重新开始会话'}
+              </Btn>
+            </div>
+          )
+        })}
+        <button type="button" className="ab-account-add" onClick={onAdd}>
+          <span aria-hidden="true">＋</span>
+          <span>
+            <b>添加机器人</b>
+            <small>连接平台账号，绑定人格和主人</small>
+          </span>
+        </button>
+      </div>
     </section>
   )
 }

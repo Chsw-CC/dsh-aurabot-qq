@@ -141,6 +141,27 @@ test('代理竞速只接受与受信 GitHub 索引一致的响应', async () => 
   assert.deepEqual(value, bytes)
 })
 
+test('市场刷新时读取 HTTP 服务当前的镜像开关', async () => {
+  const { index, deps, id } = fixture('http-config')
+  const registryUrl = 'https://raw.githubusercontent.com/example/market/main/catalog.json'
+  const mirrors = { proxies: ['hk'], proxyEnabled: true }
+  const calls = []
+  const market = createCommunity({ ...deps, registryUrl, httpTransport: () => ({ mirrors,
+    fetcher: async (address, { signal }) => {
+      calls.push(address)
+      if (address === registryUrl) return Response.json(index)
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    },
+  }) })
+  assert.equal((await market.list()).list[0].id, id)
+  assert.equal(calls.length, 2)
+  assert.ok(calls.some(url => url.startsWith('https://hk.') && url.endsWith(registryUrl)))
+  calls.length = 0
+  mirrors.proxyEnabled = false
+  await market.list({ force: true })
+  assert.deepEqual(calls, [registryUrl])
+})
+
 test('本机市场可离线安装，校验失败不覆盖已安装插件', async t => {
   const { LOCAL_REGISTRY } = await import('../../src/core/module/market/catalog.ts')
   const { id, entry, bytes, index, deps, target } = fixture('development')

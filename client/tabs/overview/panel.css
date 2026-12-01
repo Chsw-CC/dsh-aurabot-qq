@@ -1,1 +1,45 @@
-.ab-message-stats { min-width:0 }
+.ab-accounts .ab-account-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-auto-rows: 1fr;
+}
+.ab-account-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 1px dashed var(--ab-hair-2);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ab-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.ab-account-add:hover,
+.ab-account-add:focus-visible {
+  border-color: var(--ab-sea);
+  background: var(--ab-accent-wash);
+}
+.ab-account-add > [aria-hidden] { font-size: 24px; color: var(--ab-sea); }
+.ab-account-add small { display: block; color: var(--ab-sub); }
+.ab-overview-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.ab-overview-counts dt, .ab-overview-media dt { color: var(--ab-sub); }
+.ab-overview-counts dd, .ab-overview-media dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ab-overview-counts strong { font-size: 28px; line-height: 1.35; letter-spacing: -.04em; }
+.ab-overview-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ab-hair);
+  font-size: 13px;
+}
+.ab-overview-media > div { display: flex; gap: 5px; }

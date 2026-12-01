@@ -176,7 +176,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
           title="小闹钟与追问"
           desc="她自己在对话里定的一次性提醒；到点会触发主动搭话，让她按当时说好的内容来找你。过期或触发成功后会自动消失。"
         >
-          <Row label="她的小闹钟" hint="开着她可以在和你的私聊里自己定时间，到点由当前账号的定时任务叫醒她">
+          <Row label="她的小闹钟" hint="明确预约会在到点时直接发给你；机器人自己安排的跟进，可以到时再决定是否开口。">
             {f.sw('speakUp.reminderEnabled')}
           </Row>
           <Row label="轻声追问" hint="机器人问了你一句，15～40 分钟内未收到回复时，可以在这个私聊追问一次。">
@@ -209,7 +209,7 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <b>{r.atText}</b>
+                    <b>{r.atText}</b> · {r.delivery === 'fixed' ? '预约提醒' : '自主跟进'}
                     <div
                       className="ab-small"
                       style={{ marginTop: 3, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}

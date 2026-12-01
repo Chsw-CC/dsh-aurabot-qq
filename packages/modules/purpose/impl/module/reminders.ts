@@ -46,6 +46,9 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       at,
       atText: String(raw.atText || '').trim() || reminderText(at),
       note,
+      delivery: raw.delivery === 'fixed' ? 'fixed' : 'wake',
+      careReviewed: raw.careReviewed === true,
+      careTopic: String(raw.careTopic || '').trim().slice(0, 120),
       createdAt: Number(raw.createdAt) || at,
       attempts: Math.max(0, Math.round(Number(raw.attempts) || 0)),
       nextAt: Number(raw.nextAt) || at,
@@ -76,7 +79,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
   function remindersOn(cfg = getConfig()) {
     return Boolean(cfg.enabled) && !cfg.debug && isOn(cfg.ext?.purpose) && cfg.speakUp?.reminderEnabled === true
   }
-  function addReminder(value, noteText) {
+  function addReminder(value, noteText, delivery: 'fixed' | 'wake' = 'fixed', careTopic = '') {
     const cfg = getConfig()
     if (!cfg.enabled) return { ok: false, message: '插件总开关没开启' }
     if (!isOn(cfg.ext?.purpose)) return { ok: false, message: '目的引擎没开启' }
@@ -95,6 +98,9 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       at,
       atText: reminderText(at),
       note,
+      delivery,
+      careTopic: delivery === 'fixed' ? String(careTopic || '').trim().slice(0, 120) : '',
+      careReviewed: false,
       createdAt: now,
       attempts: 0,
       nextAt: at,
@@ -123,6 +129,13 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     const stillPending = () => remindersOn() && loadReminders().some(row => row.id === reminder.id) &&
       (channel ? channel.available() : String(ownerId(getConfig()) || '') === owner)
     async function dispatch() {
+      if (reminder.delivery === 'fixed') {
+        if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
+        const text = '提醒你：' + reminder.note
+        const sent = channel ? await channel.send(text, true)
+          : (await hub.deliver(personRoom(cfg, owner), text, { userText: '小闹钟' }))?.sent
+        return { ok: Boolean(sent), error: '投递未确认' }
+      }
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人')
       const room = personRoom(cfg, owner)
       if (channel?.busy()) return { ok: false, error: '私聊忙或账号离线' }
@@ -175,5 +188,13 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     return true
   }
 
-  return { addReminder, closeReminder, reminderList, tickReminders }
+  function claimCare(id: string) {
+    const list = loadReminders()
+    const entry = list.find(row => row.id === id && !row.careReviewed)
+    if (!entry) return false
+    entry.careReviewed = true
+    saveReminders(list)
+    return true
+  }
+  return { addReminder, closeReminder, reminderList, tickReminders, claimCare }
 }

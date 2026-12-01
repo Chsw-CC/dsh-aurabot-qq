@@ -12,7 +12,7 @@ Thumbs.db
 # 构建与测试产物
 coverage/
 .nyc_output/
-# 构建中间目录（npm run build 先编到这里再整体替换）
+# 构建中间目录（pnpm run build 先编到这里再整体替换）
 .build/
 .dev-build.pid
 # 本地测试流水账：AGENTS.md 约定的工作区文件，含本机号码/路径等信息，不进仓库

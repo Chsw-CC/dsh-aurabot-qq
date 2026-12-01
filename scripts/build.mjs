@@ -17,12 +17,12 @@ const isDecl = (name) => name.endsWith('.d.ts')
 function tsc(project, outDir) {
   const bin = join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc')
   const result = spawnSync(process.execPath, [bin, '-p', project, '--outDir', outDir], { cwd: ROOT, stdio: 'inherit' })
-  // noEmitOnError:false：类型没过也照样出包（插件要能跑），类型门禁交给 `npm run check`。
+  // noEmitOnError:false：类型没过也照样出包（插件要能跑），类型门禁交给 `pnpm run check`。
   if (result.error) {
     console.error('[build] tsc 起不来：', result.error.message)
     process.exit(1)
   }
-  if (result.status !== 0) console.warn(`[build] ${project} 有类型错误，产物已生成；跑 npm run check 看明细`)
+  if (result.status !== 0) console.warn(`[build] ${project} 有类型错误，产物已生成；跑 pnpm run check 看明细`)
 }
 
 function copyAssets(from, to) {
@@ -113,7 +113,7 @@ syncDir(STAGE.dist, join(ROOT, 'dist'))
 rmSync(join(ROOT, '.build'), { recursive: true, force: true })
 
 // 让 dsh-hmr 一定会看到一次 change：整目录新增的文件它不重载，入口自己写一遍就行。
-// （dev 下 tsc -w 的写盘本来就会触发；这条是给「手动 npm run build」兜底的）
+// （dev 下 tsc -w 的写盘本来就会触发；这条是给「手动 pnpm run build」兜底的）
 const entry = join(ROOT, 'index.mjs')
 try { writeFileSync(entry, readFileSync(entry)) } catch {}
 

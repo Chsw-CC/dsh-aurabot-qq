@@ -55,7 +55,7 @@ test('适配器只能声明具体平台，通配符、重复项与无效值不�
   const dir = tempModule({ 'index.mjs': 'export function apply() {}' })
   t.after(() => cleanupDir(dir))
   for (const [platforms, expected] of [
-    [undefined, []], [['*'], []], [['qq', null, false, 'qq', '*', 'sandbox', 'koishi'], ['qq', 'sandbox', 'koishi']],
+    [undefined, []], [['*'], []], [['qq', null, false, 'qq', '*', 'sandbox', 'custom-network'], ['qq', 'sandbox', 'custom-network']],
   ]) {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'transport', aurabot: { kind: 'adapter', platforms } }))
     assert.deepEqual(readManifest(dir).manifest.platforms, expected)
