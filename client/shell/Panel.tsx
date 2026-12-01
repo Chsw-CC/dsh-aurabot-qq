@@ -1182,6 +1182,7 @@ function AurabotPage() {
       'model',
       'modelConfirmed',
       'commandPrefixes',
+      'middlewareAfterCommand',
       'consoleNetwork',
       'github',
       'owners',

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { decode } from 'silk-wasm'
 import { buildWav } from '../../src/core/message/media/wav.ts'
+import { ServiceRegistry } from '../../src/core/service/registry.ts'
 import { apply } from '../../packages/modules/silk/index.ts'
 import { qqVoiceData } from '../../packages/adapters/qq/voice.ts'
 import { QQOfficialBot } from '../../packages/adapters/qq/qq-official/src/bot.ts'
@@ -13,8 +14,9 @@ import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录音段', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'aurabot-silk-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
+  const services = new ServiceRegistry()
   const ctx = { root: { config: {} }, signal: new AbortController().signal, tempDir: name => join(dir, name),
-    provide(name, service) { this[name] = service } }
+    provide: (name, service) => services.provide(name, service, 'silk'), get silk() { return services.get('silk') } }
   const plugin = apply(ctx)
   await plugin.testService()
   const input = join(dir, 'tone.wav')

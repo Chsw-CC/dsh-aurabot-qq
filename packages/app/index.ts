@@ -154,7 +154,7 @@ export function apply(ctx) {
     if (mods && JSON.stringify(before.local) !== JSON.stringify(cfg.local)) refreshLocalServices()
     mods?.emit('config', cfg, before)
     // 声明了 reloadOnConfig 的模块：设置一改就重载，apply 里的 config 才是新的。
-    if (mods && before.ext !== cfg.ext) {
+    if (mods && before !== cfg) {
       const after = cfg.ext
       pluginConfigApplied = pluginConfigApplied.then(() => mods.reloadOnConfigChange(before.ext, after)).catch(error => log.warn('刷新插件配置失败', error.message))
     }

@@ -167,7 +167,7 @@ const navOrder = (g, t) => {
 
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
-  global: '主人 唤醒词 称呼 全局设置',
+  global: '主人 唤醒词 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
   overview: '首页 状态',
   manage: '管理功能 开关 启用 停用 可选功能',
   bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人',

@@ -1,8 +1,9 @@
 import { Worker } from 'node:worker_threads'
 import { randomUUID, createHash } from 'node:crypto'
-import { mkdir, readFile, stat, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, stat, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { isWav, getWavFileInfo } from 'silk-wasm'
+import { buildWav } from '../../../src/core/message/media/wav.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
@@ -33,7 +34,7 @@ function nativeWav(audio: Buffer) {
 }
 
 export function apply(ctx: PluginContext) {
-  async function convert(file: string) {
+  async function convert(file: string, outputDir?: string) {
     ctx.signal.throwIfAborted()
     if (!isAbsolute(file)) throw Error('Silk 需要本地文件的绝对路径')
     const info = await stat(file)
@@ -49,7 +50,7 @@ export function apply(ctx: PluginContext) {
       if (offset === 10 || offset !== audio.length) throw Error('SILK 帧不完整')
       return file
     }
-    const dir = ctx.tempDir('encoded')
+    const dir = outputDir ?? ctx.tempDir('encoded')
     await mkdir(dir, { recursive: true })
     const output = join(dir, createHash('sha256').update(audio).digest('hex') + '.silk')
     try { if ((await stat(output)).size > 10) return output } catch (e) { if (e.code !== 'ENOENT') throw e }
@@ -76,5 +77,20 @@ export function apply(ctx: PluginContext) {
     queue = next.then(() => {}, () => {})
     return next
   })
-  return { async testService() { await encode(new Uint8Array(960), 24000, ctx.signal) } }
+  return {
+    async testService() {
+      const cache = ctx.tempDir('encoded')
+      await mkdir(cache, { recursive: true })
+      const dir = await mkdtemp(join(cache, 'probe-'))
+      try {
+        const file = join(dir, 'sample.wav')
+        await writeFile(file, buildWav(new Int16Array(480), 24000))
+        const output = await convert(file, dir)
+        // 再读回产物，走相同的腾讯 SILK 文件头和语音帧校验。
+        if (await convert(output, dir) !== output) throw Error('编码结果不是有效的腾讯 SILK 文件')
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    },
+  }
 }

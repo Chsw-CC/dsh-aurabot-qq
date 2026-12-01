@@ -199,6 +199,12 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
             }
           />
         </Row>
+        <Row
+          label="指令处理后继续执行中间件"
+          hint="默认在指令回复后结束。开启后，后续中间件和模型仍可处理同一条消息。"
+        >
+          {f.sw('middlewareAfterCommand')}
+        </Row>
         <Row label="群聊唤醒词" hint="每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。">
           {f.list('wakeWords', { placeholder: '主人' })}
         </Row>

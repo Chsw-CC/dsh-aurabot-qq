@@ -266,9 +266,9 @@ export function DatabasePage({
         className={
           'ab-note ' +
           (error || catalogError
-            ? 'warn'
+            ? 'err'
             : loading || !tables.length
-              ? ''
+              ? 'warn ab-service-testing'
               : 'ab-service-ready')
         }
       >

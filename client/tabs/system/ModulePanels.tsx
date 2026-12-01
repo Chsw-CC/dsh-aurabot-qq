@@ -11,7 +11,7 @@ import React, { useState, useEffect, useRef } from '../../core/ui/react.ts'
 import { API, get, panelGet, post } from '../../core/api/api.ts'
 import { copy } from '../../core/ui/format.ts'
 import { pluginSettingsTab, PanelBoundary } from '../../core/nav.ts'
-import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h, useField } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx, h } from '../../core/ui/ui.ts'
 
 // ---------------- 扩展：模块 ----------------
 const MOD_STATE = (m) => {
@@ -796,9 +796,8 @@ function Market({ st, toast, reload, go }) {
 
 /** 扩展页：所有模块（内置的 + 市场装的 + 自己写的）、安全模式。 */
 
-function Modules({ st, draft, setDraft, toast, reload, go, changePlugin }) {
+function Modules({ st, draft, toast, reload, go, changePlugin }) {
   const [data, setData] = useState(null)
-  const f = useField(draft, setDraft)
   const load = () => get('/modules').then(setData)
   useEffect(() => {
     load()
@@ -843,14 +842,6 @@ function Modules({ st, draft, setDraft, toast, reload, go, changePlugin }) {
   }
   return (
     <div className="ab-grid">
-      <Card className="ab-wide-options" title="插件运行方式">
-        <Row
-          label="指令处理后继续执行中间件"
-          hint="默认在指令回复后结束。开启后，后续中间件和模型仍可处理同一条消息。"
-        >
-          {f.sw('middlewareAfterCommand')}
-        </Row>
-      </Card>
       <Card
         className="ab-wide-options"
         title="已安装"

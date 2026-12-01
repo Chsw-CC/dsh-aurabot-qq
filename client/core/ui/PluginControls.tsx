@@ -177,12 +177,6 @@ export function PluginControls({
           ))}
         </select>
       )}
-      {service?.serviceState &&
-        service.serviceState === 'untested' &&
-        service.running &&
-        !['browser', 'ffmpeg'].includes(mod.id) && (
-          <small className="ab-muted">经测试后才能确认服务可成功调用</small>
-        )}
       {service?.serviceState && (
         <Btn
           kind="secondary"
