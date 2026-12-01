@@ -19,7 +19,7 @@ before(async () => {
 })
 
 test('默认都关着；生成模板（带说明，不覆盖已有的）', () => {
-  assert.deepEqual(cfg.local, { tts: false, image: false, song: false, asr: false, video: false, videoTimeoutMin: 20 })
+  assert.deepEqual(cfg.local, { ffmpegPath: '', tts: false, image: false, song: false, asr: false, video: false, videoTimeoutMin: 20 })
   const local = L.createLocal({ getConfig: () => cfg, log })
   assert.equal(local.active('tts'), false)
   const r = local.template('tts')
@@ -105,4 +105,20 @@ test('模型文件能读就放行，不存在的跳过', async () => {
   const d = mkdtempSync(join(tmpdir(), 'ab-read-'))
   writeFileSync(join(d, 'a.ckpt'), 'x'.repeat(32))
   await studio.ensureReadable([join(d, 'a.ckpt'), join(d, 'missing.ckpt')], 1, 1)
+})
+
+test('社区语音沿用自定义服务开关，卸载后原脚本立即恢复', async () => {
+  const conf = normalize({})
+  const local = L.createLocal({ getConfig: () => conf, log })
+  local.template('tts')
+  writeFileSync(local.pathOf('tts'), 'export default async () => "original.wav"')
+  const provider = { name: '社区语音', run: async ({ text }) => text + '.wav' }
+  const remove = local.registerTts(provider)
+  assert.throws(() => local.registerTts(provider), /已有/)
+  await assert.rejects(local.call('tts', { text: '测试' }), /开启语音合成/)
+  conf.local.tts = true
+  assert.equal(await local.call('tts', { text: '测试' }), '测试.wav')
+  assert.equal(local.status().find(s => s.slot === 'tts').provider, provider.name)
+  remove()
+  assert.equal(await local.call('tts', {}), 'original.wav')
 })

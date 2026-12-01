@@ -65,10 +65,10 @@ function LocalApi({ draft, setDraft, toast }) {
         <Empty icon="⏳" text="加载中…" />
       ) : (
         st.list.map((x) => (
-          <Card key={x.slot} title={x.title + '（' + x.file + '）'} right={f.sw('local.' + x.slot)}>
+          <Card key={x.slot} title={x.title + '（' + (x.provider || x.file) + '）'} right={f.sw('local.' + x.slot)}>
             <div className="ab-flex" style={{ marginBottom: 8 }}>
               <span className="ab-small" style={{ color: x.active ? 'var(--ab-ok)' : 'var(--ab-muted)' }}>
-                {x.active && !x.exists ? (
+                {x.provider ? (x.active ? '当前由 ' + x.provider + ' 提供' : '开启后使用 ' + x.provider) : x.active && !x.exists ? (
                   '等待配置本地脚本'
                 ) : x.active ? (
                   <ScriptTakeover script={x} />
@@ -87,7 +87,7 @@ function LocalApi({ draft, setDraft, toast }) {
               ) : null}
             </div>
             <div className="ab-flex">
-              {x.exists ? null : (
+              {x.exists || x.provider ? null : (
                 <Btn
                   small
                   kind="primary"
@@ -97,7 +97,7 @@ function LocalApi({ draft, setDraft, toast }) {
                   生成模板
                 </Btn>
               )}
-              <Btn
+              {!x.provider && <Btn
                 small
                 onClick={() => {
                   navigator.clipboard.writeText(x.prompt)
@@ -105,8 +105,8 @@ function LocalApi({ draft, setDraft, toast }) {
                 }}
               >
                 复制给 DSH 的话
-              </Btn>
-              {x.exists && (x.slot === 'tts' || x.slot === 'image') ? (
+              </Btn>}
+              {(x.provider ? x.active : x.exists) && (x.slot === 'tts' || x.slot === 'image') ? (
                 <Btn small disabled={!!busy} onClick={() => act('/local/test', x.slot, 'x')}>
                   {busy === x.slot + 'x' ? '正在试…' : '试一下'}
                 </Btn>

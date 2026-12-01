@@ -45,6 +45,13 @@ export function createLocal({ getConfig, log }) {
     definitions.set(id, spec)
     return () => { if (definitions.get(id) === spec) definitions.delete(id) }
   }
+  type TtsProvider = { name: string; run(args: { text: string; outDir: string }): Promise<string> }
+  let ttsProvider: TtsProvider | undefined
+  function registerTts(provider: TtsProvider) {
+    if (ttsProvider) throw Error('已有自定义语音提供方：' + ttsProvider.name)
+    ttsProvider = provider
+    return () => { if (ttsProvider === provider) ttsProvider = undefined }
+  }
   const dir = () => dataDir('local')
   const outDir = () => dataDir('local', 'out')
   const pathOf = (slot) => join(dir(), definitions.get(slot).file)
@@ -76,8 +83,10 @@ export function createLocal({ getConfig, log }) {
     const timeoutMs = slot === 'video' ? (Number(getConfig().local?.videoTimeoutMin) || 20) * 60_000 : spec.timeoutMs
     try {
       // 带上修改时间：脚本改了就重新加载
-      if (!existsSync(pathOf(slot))) throw Error('请先生成并配置本地脚本 ' + spec.file)
-      const mod = await load(slot)
+      const provider = slot === 'tts' ? ttsProvider : undefined
+      if (provider && !active(slot)) throw Error('请在自定义服务中开启语音合成')
+      if (!provider && !existsSync(pathOf(slot))) throw Error('请先生成并配置本地脚本 ' + spec.file)
+      const mod = provider ? { default: provider.run } : await load(slot)
       if (slot === 'image' && args?.image && mod.supportsImage !== true && mod.supportsImages !== true) throw new Error('这个生图服务不支持参考图')
       if (slot === 'image' && args?.images?.length && mod.supportsImages !== true) throw Object.assign(new Error('这个生图服务仅支持单张参考图'), { code: 'SINGLE_REFERENCE_ONLY' })
       if (slot === 'image' && mod.supportsImages === true && args?.image && !args.images) args = { ...args, images: [args.image] }
@@ -122,11 +131,11 @@ export function createLocal({ getConfig, log }) {
 
   function status() {
     return [...definitions].map(([slot, s]) => ({
-      slot, title: s.title, file: s.file, path: pathOf(slot),
+      slot, provider: slot === 'tts' ? ttsProvider?.name : undefined, title: s.title, file: s.file, path: pathOf(slot),
       exists: existsSync(pathOf(slot)), enabled: Boolean(getConfig().local?.[slot]), active: active(slot),
       last: last[slot] || null, prompt: promptFor(slot),
     }))
   }
 
-  return { register, has: id => definitions.has(id), active, call, supportsImage, referenceLimit, template, status, dir, pathOf }
+  return { register, registerTts, has: id => definitions.has(id), active, call, supportsImage, referenceLimit, template, status, dir, pathOf }
 }
