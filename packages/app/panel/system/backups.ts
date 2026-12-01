@@ -18,7 +18,7 @@ import {
   downloadWebdavBackup,
 } from '../../backup/backup-push.ts'
 
-export function registerBackups({ http, VERSION, getConfig, log, openFolder, isUnloaded, setConfig }) {
+export function registerBackups({ database, http, VERSION, getConfig, log, openFolder, isUnloaded, setConfig }) {
   const { route, readRaw, readBody } = http
   let gitProbe: Promise<boolean> | undefined
   const localGit = () => gitProbe ??= hasLocalGit()
@@ -51,6 +51,7 @@ export function registerBackups({ http, VERSION, getConfig, log, openFolder, isU
       if (backupJob?.running) return { ok: false, message: '上一个备份还在打包' }
       backupJob = { running: true, done: 0, total: 0 }
       createBackup({
+        database:database?.(),
         version: VERSION,
         workspaceDir: workspaceDirOf(getConfig()),
         onProgress: (p) => {
@@ -181,6 +182,7 @@ export function registerBackups({ http, VERSION, getConfig, log, openFolder, isU
       let sourceName = ''
       if (pack || configOnly) {
         const result = await createBackup({
+        database:database?.(),
           version: VERSION,
           workspaceDir: workspaceDirOf(getConfig()),
           configOnly,

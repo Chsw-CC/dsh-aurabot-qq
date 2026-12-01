@@ -14,7 +14,8 @@ import { join, parse, relative } from 'node:path'
 import { storageRoot, organized, layoutPath } from '../../../src/core/store/layout.ts'
 import { backupSettings } from '../../../src/core/config/state/files.ts'
 import { dataDir, dshHome } from '../../../src/core/store/index.ts'
-import { captureMemoryBackup, MEMORY_FILES } from '../../modules/memory/index.ts'
+import { readLegacyMemory, MEMORY_FILES } from '../../../src/core/store/migrations/persona-memory.ts'
+import type { Database } from 'minato'
 import { readEntries, readEntry } from './zip-read.ts'
 import { dosTime, localHeader, centralHeader } from './zip-write.ts'
 
@@ -63,6 +64,7 @@ interface BackupQueueItem { name: string; base?: Boundary; entry?: WalkedFile; c
 
 /** createBackup 的入参。 */
 export interface CreateBackupOptions {
+  database?:Database
   version?: string
   workspaceDir?: string
   now?: Date
@@ -247,7 +249,7 @@ export function safeName (name: string): boolean {
 }
 
 /** 打包数据目录，返回 { file, name, files, bytes, skipped }。configOnly = 只带配置/记忆/人格等文本数据，不带媒体、聊天流水和 DSH 会话。 */
-export async function createBackup ({ version = '', workspaceDir = '', now = new Date(), onProgress = () => {}, configOnly = false }: CreateBackupOptions = {}): Promise<BackupResult> {
+export async function createBackup ({ database, version = '', workspaceDir = '', now = new Date(), onProgress = () => {}, configOnly = false }: CreateBackupOptions = {}): Promise<BackupResult> {
   const root = storageRoot()
   await mkdir(root, { recursive: true })
   const data = dataBoundary(root)
@@ -266,8 +268,20 @@ export async function createBackup ({ version = '', workspaceDir = '', now = new
   // 记忆快照失败必须让备份失败，不能把缺一半的记忆库当成功交给用户。
   const memoryRoots = ['', ...new Set(walked.map(({ rel }) => memoryPrefix(rel)).filter(Boolean))]
   for (const prefix of memoryRoots) for (const rel of MEMORY_FILES) checkPath(data, prefix + rel)
-  const memoryFiles = memoryRoots.flatMap((prefix) => [...captureMemoryBackup(prefix ? dataDir(prefix.replace(/\/$/,'')) : dataDir())].map(([rel, captured]) => [prefix + rel, captured]))
-  const files = walked.filter(({ rel }) => !MEMORY_FILES.includes(memoryRel(rel)) && !LEGACY_LIFE_TEMP.some((pattern) => pattern.test(rel)))
+  const memoryFiles = new Map<string,Buffer>()
+  if (database?.tables.persona_memory) {
+    for (const {scope,state} of await database.get('persona_memory',{})) {
+      if (scope && !safeName(scope) || scope.includes('/')) throw Error('无效的人格标识')
+      memoryFiles.set((scope ? 'persona-data/'+scope+'/' : '')+'memory-restore.json',Buffer.from(JSON.stringify(state)))
+    }
+  }
+  for (const prefix of memoryRoots) {
+    const name = prefix+'memory-restore.json'
+    if (memoryFiles.has(name)) continue
+    const state = await readLegacyMemory(prefix ? dataDir(prefix.slice(0,-1)) : dataDir())
+    if (state) memoryFiles.set(name,Buffer.from(JSON.stringify(state)))
+  }
+  const files = walked.filter(({ rel }) => !memoryFiles.has(rel) && !MEMORY_FILES.includes(memoryRel(rel)) && !LEGACY_LIFE_TEMP.some((pattern) => pattern.test(rel)))
   const queue: BackupQueueItem[] = files.map((entry) => ({ base: data, entry, name: 'data/' + entry.rel }))
   if(organized()){
     queue.push({name:'data/config.json',captured:Buffer.from(JSON.stringify(backupSettings()))})
@@ -457,6 +471,22 @@ async function stageBackup (path: string, received?: { data: Boundary } & FileRe
       verifyFile(data, { rel, key })
       files++
     }
+    // Older archives carry per-persona files. Stage them as explicit restore snapshots
+    // so an existing row in the active database is replaced on startup.
+    const names = new Set(entries.map(entry => entry.name))
+    const legacyRoots = new Set([...names].filter(name => name.startsWith('data/') &&
+      ['memory.sqlite', 'memories.json'].includes(memoryRel(name.slice(5)))).map(name => memoryPrefix(name.slice(5))))
+    for (const prefix of legacyRoots) {
+      if (names.has('data/' + prefix + 'memory-restore.json')) continue
+      const rel = job + '/data' + (prefix ? '/' + prefix.slice(0, -1) : '')
+      const dir = checkPath(data, rel, {directory:true}).path
+      const state = await readLegacyMemory(dir)
+      if (!state) continue
+      const target = rel + '/memory-restore.json'
+      const {file, key} = await openCheckedOutput(data, target)
+      try { await file.writeFile(JSON.stringify(state)) } finally { await file.close() }
+      verifyFile(data, {rel:target, key})
+    }
     const current = await fh.stat({ bigint: true })
     if (opened.size !== current.size || opened.mtimeNs !== current.mtimeNs || opened.ctimeNs !== current.ctimeNs) {
       throw new Error('备份文件在读取期间已变化')
@@ -581,7 +611,7 @@ export function applyPendingRestore (now = Date.now()): number {
   const config = files.find(({ rel }) => rel === 'config.json')
   if (!config) throw unsafePath('config.json')
   // 备份里带了哪几个记忆库（根目录、persona-data/<id>/）：这些库的主库、WAL、SHM、JSON 整组换掉
-  const restoreMemory = new Set<string>(files.filter(({ rel }) => ['memory.sqlite', 'memories.json'].includes(memoryRel(rel))).map(({ rel }) => memoryPrefix(rel)))
+  const restoreMemory = new Set<string>(files.filter(({ rel }) => ['memory.sqlite', 'memories.json', 'memory-restore.json'].includes(memoryRel(rel))).map(({ rel }) => memoryPrefix(rel)))
   const restoredMemory = (rel: string): boolean => MEMORY_FILES.includes(memoryRel(rel)) && restoreMemory.has(memoryPrefix(rel))
   const targets = new Set<string>(files.map(({ rel }) => rel))
   for (const prefix of restoreMemory) for (const rel of MEMORY_FILES) targets.add(prefix + rel)

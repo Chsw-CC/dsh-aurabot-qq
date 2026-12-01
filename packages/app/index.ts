@@ -613,7 +613,7 @@ export function apply(ctx) {
       child.once('spawn', () => { child.unref(); resolve({ ok: true, message: `已请求打开 ${dir}` }) })
     })
   }
-  backup = registerBackups({ http, VERSION, getConfig, log, openFolder, isUnloaded: () => unloaded, setConfig })
+  backup = registerBackups({ database:()=>mods?.services.get('database'),http, VERSION, getConfig, log, openFolder, isUnloaded: () => unloaded, setConfig })
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })
   registerModuleRoutes({ http, mods, getConfig, community, setConfig, log, openFolder, hub, pipeline })
