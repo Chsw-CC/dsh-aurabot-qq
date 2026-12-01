@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
 import type { Database } from 'minato'
 
 declare module 'minato' {
@@ -16,6 +15,7 @@ export async function importLegacyTables(db: Database, file: string, id: string,
   db.extend('aurabot_import', { id: 'string' }, { primary: 'id' })
   await db.prepared()
   if ((await db.get('aurabot_import', { id })).length) return
+  const { DatabaseSync } = await import('node:sqlite')
   const source = new DatabaseSync(file, { readOnly: true })
   try {
     source.exec('BEGIN')

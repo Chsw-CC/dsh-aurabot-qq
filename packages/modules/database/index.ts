@@ -1,3 +1,4 @@
+import { drainUsage } from '../../../src/core/llm/usage/usage.ts'
 import { openDatabase } from './transfer.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
@@ -15,13 +16,12 @@ export const kind = 'service'
 export async function apply(ctx:PluginContext) {
   const directory = ctx.require<IdentityDirectory>('identity-directory')
   directory.initialize()
-  const database = openIdentityGroups(dataDir('identity.sqlite'))
-  ctx.effect(()=>database.close())
   const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
-  ctx.effect(close)
+  ctx.effect(async () => { await drainUsage(); await close() })
+  const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
   ctx.provide('database', service)
   const panel = {access:'panel' as const}
-  ctx.server.get('/database/tables', () => ({ ok:true,tables:Object.keys(service.tables),groups:database.groups() }),panel)
+  ctx.server.get('/database/tables', async () => ({ ok:true,tables:Object.keys(service.tables),groups:await database.groups() }),panel)
   function tableInfo(table: string) {
     const model = service.tables[table]
     if (!model) throw Error('数据表未注册')
@@ -72,7 +72,7 @@ export async function apply(ctx:PluginContext) {
   },panel)
   ctx.server.post('/database/groups',async req=>{
     const {action,groupId,name,platform,id}=await ctx.server.body(req)
-    database.changeGroup(action,groupId,name,platform,id)
+    await database.changeGroup(action,groupId,name,platform,id)
     return {ok:true}
   },panel)
   ctx.tool(({chat,actors})=>{
@@ -91,8 +91,8 @@ export async function apply(ctx:PluginContext) {
       }})]
     if(isOwnerRoom(ctx.root.config,chat.chatId))tools.push(ctx.defineTool({name:'resolve_linked_account',
       description:'在主人私聊中查找主人自己已关联的其他平台账号。返回多个账号时先确认要使用哪个。',properties:{platform:{type:'string'}},required:['platform'],
-      execute:({platform})=>{
-        const accounts=isOwnerRoom(ctx.root.config,chat.chatId)?database.linked(room.platform,room.id,platform):[]
+      execute:async ({platform})=>{
+        const accounts=isOwnerRoom(ctx.root.config,chat.chatId)?await database.linked(room.platform,room.id,platform):[]
         return {ok:true,accounts,message:accounts.map(a=>a.platform+' · '+a.id).join('、') || '尚未关联此平台的账号'}
       }}))
     return tools

@@ -1,10 +1,14 @@
+import { bindDatabaseStore } from '../../store/database-binding.ts'
+import type { Database } from 'minato'
 import { dataDir, ensureDir } from '../../store/index.ts'
 import { beijingDayKey } from './day.ts'
 import { openUsage, count } from './store.ts'
 
 export const KEEP_DAYS = 90
 const DAY_MS = 86_400_000
-let store: ReturnType<typeof openUsage> | undefined
+type Store = Awaited<ReturnType<typeof openUsage>>
+let active: (() => Promise<Store> | undefined) | undefined
+let pending: Promise<unknown> = Promise.resolve()
 let writeFailed = false
 
 export interface ModelUsage {
@@ -148,18 +152,26 @@ function groupBy (rows: UsageRow[], keyOf: (row: UsageRow) => string) {
   }
   return [...groups].map(([key, rs]) => ({ key, ...totalsOf(rs) })).sort((a,b) => b.totalTokens-a.totalTokens || a.key.localeCompare(b.key))
 }
-export function closeUsage() { store?.close(); store = undefined }
+export const drainUsage = () => pending
+export function closeUsage() { active = undefined; return pending }
 
-export function initUsage() {
-  closeUsage()
-  try {
-    store = openUsage(ensureDir(dataDir()))
-    store.prune(dayStart(beijingDayKey(Date.now())) - (KEEP_DAYS - 1) * DAY_MS)
-    writeFailed = false
-  } catch (error) {
-    writeFailed = true
-    process.emitWarning('用量数据库打开失败：' + String(error))
-  }
+export function initUsage(database: () => Database | null) {
+  active = bindDatabaseStore(database, async db => {
+    const store = await openUsage(db, ensureDir(dataDir()))
+    await store.prune(dayStart(beijingDayKey(Date.now())) - (KEEP_DAYS - 1) * DAY_MS)
+    return store
+  })
+  writeFailed = false
+}
+
+function enqueue<T>(run: (store: Store) => Promise<T>) {
+  const storeReady = active?.()?.catch(() => { writeFailed = true; return null })
+  const result = pending.then(async () => {
+    const store = await storeReady
+    return store ? run(store) : null
+  }).catch(() => { writeFailed = true; return null })
+  pending = result
+  return result
 }
 
 export interface RecordUsageOptions {
@@ -173,20 +185,20 @@ export interface RecordUsageOptions {
   id?: string
 }
 
-function persistUsage ({ module = '其他后台任务', task = '', chat = '', provider = '', model = '', usage, at = Date.now(), id = '' }: RecordUsageOptions = {}): UsageRow | null {
+async function persistUsage (store: Pick<Store, 'put' | 'module'>, { module = '其他后台任务', task = '', chat = '', provider = '', model = '', usage, at = Date.now(), id = '' }: RecordUsageOptions = {}): Promise<UsageRow | null> {
   if (!store || !usage || !Number.isFinite(at)) return null
   const row: UsageRow = { at, module, chat: String(chat || ''), provider: String(provider || ''), model: String(model || ''),
     in: count(usage.inputTokens), out: count(usage.outputTokens), cached: count(usage.cacheReadTokens), written: count(usage.cacheWriteTokens) }
-  if (!row.in && !row.out && !row.cached && !row.written && !(id && store.module(id) !== undefined)) return null
+  if (!row.in && !row.out && !row.cached && !row.written && !(id && await store.module(id) !== undefined)) return null
   if (module === '记忆' && task) row.task = task
   if (id) row.id = id
-  store.put(row)
+  await store.put(row)
   return row
 }
 
 export function recordUsage(options: RecordUsageOptions = {}) {
-  try { return persistUsage(options) }
-  catch { writeFailed = true; return null }
+  const at = options.at ?? Date.now()
+  return enqueue(store => persistUsage(store, { ...options, at }))
 }
 
 export function recordRetrievalUsage (task: string, model: string, usage: { prompt_tokens?: number; total_tokens?: number } | null | undefined): void {
@@ -197,16 +209,14 @@ export function recordRetrievalUsage (task: string, model: string, usage: { prom
 // Mirrors DSH's tokenUsage fold: last settlement wins within a turn/step; retry starts a new charge.
 // Stored cursors make a repeated event / a resumed session idempotent without retaining chat content.
 export function recordSessionUsage (sessionId: string, chat: string, event: SessionEvent | null | undefined, target: { model?: string; provider?: string } = {}): void {
-  if (!store || !sessionId || !event || !Number.isSafeInteger(event.seq)) return
+  if (!active || !sessionId || !event || !Number.isSafeInteger(event.seq)) return
   if (!observed.has(event.type)) return
-  try {
-    store.transaction(() => fold(sessionId, chat, event, target))
-  } catch { writeFailed = true }
+  void enqueue(store => store.transaction(tx => fold(tx, sessionId, chat, event, target)))
 }
 
 const observed = new Set(['model/selection','request/header','tool/call','llm/retry-started','assistant/message','assistant/attempt','compaction/summary'])
-function fold(sessionId: string, chat: string, event: SessionEvent, target: { model?: string; provider?: string }) {
-  const old = store.cursor(sessionId)
+async function fold(store: Pick<Store, 'cursor'|'save'|'put'|'module'>, sessionId: string, chat: string, event: SessionEvent, target: { model?: string; provider?: string }) {
+  const old = await store.cursor(sessionId)
   if (old && event.seq <= old.seq) return
   const c: SessionCursor = old || { seq: -1, at: 0, model: '', provider: '', last: null }
   c.seq = event.seq
@@ -227,15 +237,15 @@ function fold(sessionId: string, chat: string, event: SessionEvent, target: { mo
     if (usage) {
       const replaces = !summary && c.last && c.last.turn === d.turn && c.last?.step === d.step
       const id = replaces ? c.last.id : sessionId + ':' + event.seq
-      const module = summary ? '对话整理' : (replaces ? store.module(id) : '') || (!chat.startsWith('system:') && c.tool && c.tool.turn === d.turn ? c.tool.module : '') || moduleLabel(chat)
-      persistUsage({ id, chat, module,
+      const module = summary ? '对话整理' : (replaces ? await store.module(id) : '') || (!chat.startsWith('system:') && c.tool && c.tool.turn === d.turn ? c.tool.module : '') || moduleLabel(chat)
+      await persistUsage(store, { id, chat, module,
         model: summary ? d.model || '' : c.model || target.model || '',
         provider: summary ? d.provider || '' : c.provider || target.provider || '', usage, at: c.at })
       if (!summary) { c.last = { turn: d.turn, step: d.step, id }; c.tool = null }
     }
   }
   // Only numeric accounting metadata is persisted, never event messages or headers.
-  store.save(sessionId, c)
+  await store.save(sessionId, c)
 }
 
 function dayStart(date: string): number {
@@ -244,9 +254,11 @@ function dayStart(date: string): number {
   return at
 }
 interface Query { now?: number; range?: string; from?: string; to?: string }
-export function usageReport({ now = Date.now(), range = '7', from = '', to = '' }: Query = {}) {
+export async function usageReport({ now = Date.now(), range = '7', from = '', to = '' }: Query = {}) {
   const today = dayStart(beijingDayKey(now)), first = today - (KEEP_DAYS - 1) * DAY_MS
-  store?.prune(first)
+  await pending
+  const store = await active?.()
+  await store?.prune(first)
   const bounds: Record<string, [number, number]> = { today: [today, now], yesterday: [today - DAY_MS, today - 1],
     '7': [today - 6 * DAY_MS, now], '30': [today - 29 * DAY_MS, now], all: [first, now] }
   if (range === 'custom') {
@@ -255,14 +267,15 @@ export function usageReport({ now = Date.now(), range = '7', from = '', to = '' 
     bounds.custom = [Math.max(start, first), Math.min(end, now)]
   }
   if (!Object.hasOwn(bounds, range)) range = '7'
-  const rows = store?.rows(...bounds[range]) || []
-  const days = store?.days(first, now) || []
+  const days = await store?.rows(first, now) || []
+  const [start, end] = bounds[range]
+  const rows = days.filter(r => r.at >= start && r.at <= end)
   const ranges = Object.fromEntries(Object.entries({ today: 'today', yesterday: 'yesterday', last7: '7', last30: '30', all: 'all' }).map(([key,id]) => {
     const [a,b] = bounds[id]
-    return [key, totalsOf(days.filter(d => d.day >= beijingDayKey(a) && d.day <= beijingDayKey(b)))]
+    return [key, totalsOf(days.filter(d => d.at >= a && d.at <= b))]
   }))
   const conversation = (row: UsageRow) => Boolean(row.chat && !row.chat.startsWith('system:'))
-  return { range, days: KEEP_DAYS, startedAt: store?.startedAt, firstRecordAt: store?.first() ?? null, writeFailed, ranges,
+  return { range, days: KEEP_DAYS, startedAt: store?.startedAt, firstRecordAt: await store?.first() ?? null, writeFailed, ranges,
     current: { ...totalsOf(rows),
       byChat: groupBy(rows.filter(conversation), row => row.chat), background: totalsOf(rows.filter(row => !conversation(row))),
       byModule: groupBy(rows, moduleOf), byMemoryTask: groupBy(rows.filter(row => moduleOf(row) === '记忆'), row => row.task || '未细分'),

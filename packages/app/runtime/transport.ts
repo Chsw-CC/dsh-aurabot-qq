@@ -25,6 +25,7 @@ import type { AreaLogger } from '../../../src/core/support/log/logger.ts'
 
 interface TransportOptions {
   pairing?: OwnerPairing
+  database?: () => import('minato').Database | null
   directory: IdentityDirectory
   getConfig(): AurabotConfig
   log: AreaLogger
@@ -43,12 +44,12 @@ export function createTransport({
   log,
   speak,
   emit,
-  pairing, directory, beforeMessage, hasListeners, emitAsync, sendEvents,
+  pairing, directory, database, beforeMessage, hasListeners, emitAsync, sendEvents,
   beforeEvent,
   respond,
 }: TransportOptions) {
   let closed = false
-  const quotes = createQuoteHistory(() => { ensureDir(dataDir()); return dataDir('quotes.db') })
+  const quotes = createQuoteHistory(() => { ensureDir(dataDir()); return dataDir('quotes.db') }, database ?? (() => null))
   const pipeline = new Pipeline({
     onError: ({ stage, error }) => log.warn('管线 ' + stage + ' 出错', String(error)),
   })
@@ -148,7 +149,7 @@ export function createTransport({
         })) return
         const detail = event === 'message-deleted' && notice?.channelId && notice.messageId
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
-        if (event === 'message-deleted') quotes.recall(bot, detail as MessageDeletion)
+        if (event === 'message-deleted') void quotes.recall(bot, detail as MessageDeletion).catch(error => log.warn('记录撤回失败', String(error)))
         if (beforeEvent(event, detail, bot) === false) return
         if (notice) emit(event, notice)
         emit('adapter/' + event, { platform, botId: bot.id, payload: detail })

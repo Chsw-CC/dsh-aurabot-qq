@@ -163,7 +163,7 @@ export function apply(ctx) {
   }
   secrets()
   seedPersonas(true)
-  initUsage()
+  initUsage(() => mods?.services.get('database') ?? null)
 
   // ---------- 人格与规则：通过提示词变量注入到 Aurabot 的两个 preset ----------
   const variable = (n, fn) => ctx.effect(() => ctx.systemPrompt.variable(n, (...args) => captureSystemPrompt(n, cleanText(fn(...args)))), `aurabot: 变量 ${n}`)
@@ -207,7 +207,7 @@ export function apply(ctx) {
   })
   const { flushOutbox } = gateway
   const { botRegistry, adapterRegistry, pipeline, dispatchInbound, closeQuoteHistory } = createTransport({
-    pairing, directory, getConfig, log: logger.child('adapter'),
+    pairing, directory, database: () => mods?.services.get('database'), getConfig, log: logger.child('adapter'),
     speak: async text => { const voice = await tts.speak(text); return typeof voice === 'string' ? voice : String(voice?.file ?? '') },
     emit: (event, payload) => mods?.emit(event, payload),
     hasListeners: event => mods?.hasListeners(event) ?? false,
@@ -473,7 +473,7 @@ export function apply(ctx) {
     messageCounts.stats.save(true)
     directory.close()
     hub.dispose()
-    closeUsage()
+    void closeUsage()
     bridge.dispose()
     mods.dispose()
     closeMessageLogsUnder(dataDir())
@@ -566,7 +566,7 @@ export function apply(ctx) {
   // ?range=today|yesterday|7|30|all —— 面板点哪张指标卡就按哪个区间出明细
   route('/usage', async req => {
     const { range, from, to } = query(req)
-    try { return { ok: true, ...usageReport({ range, from, to }) } }
+    try { return { ok: true, ...await usageReport({ range, from, to }) } }
     catch (error) { return { ok: false, message: error instanceof RangeError ? error.message : '用量暂时无法读取' } }
   })
   registerConfigRoutes({ listener:consoleListener(ctx,log), bootId, resetError, archiveSessions: async () => {

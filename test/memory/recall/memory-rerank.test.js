@@ -1,3 +1,4 @@
+import { testDatabase } from '../../helpers/database.js'
 // Reranker：配置收敛、OpenAI 兼容 /rerank 请求、排序、失败回退。全部假 fetch，不联网。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -83,14 +84,14 @@ test('重排接口失败后退避：下一条消息不再等满超时，直接�
   assert.ok(r.backoff().skipUntil > Date.now())
 })
 
-test('检索排序、手动测试各记一次服务上报的数值', async () => {
+test('检索排序、手动测试各记一次服务上报的数值', async t => {
   const {mkdtempSync,rmSync}=await import('node:fs'),{tmpdir}=await import('node:os'),{join}=await import('node:path')
   const u=await import('../../../src/core/llm/usage/usage.ts'); const dir=mkdtempSync(join(tmpdir(),'rerank-usage-'))
-  const old=process.env.AURABOT_DATA_DIR; process.env.AURABOT_DATA_DIR=dir; u.initUsage()
+  const old=process.env.AURABOT_DATA_DIR; process.env.AURABOT_DATA_DIR=dir; const storage = await testDatabase(t); u.initUsage(() => storage)
   try {
     const cfg=normalize({memory:{rerank:{enabled:true,baseUrl:'https://example.test/v1',model:'rank'}}})
     const service=createReranker({getConfig:()=>cfg,log,fetchImpl:async()=>({ok:true,text:async()=>JSON.stringify({usage:{total_tokens:11},results:[{index:0,relevance_score:1},{index:1,relevance_score:0.5}]})})})
     await service.rank('q',hits()); await service.test('q')
-    const [row]=u.usageReport({range:'all'}).current.byMemoryTask; assert.equal(row.key,'记忆检索排序'); assert.equal(row.runs,2); assert.equal(row.totalTokens,22)
+    const [row]=(await u.usageReport({range:'all'})).current.byMemoryTask; assert.equal(row.key,'记忆检索排序'); assert.equal(row.runs,2); assert.equal(row.totalTokens,22)
   } finally {u.closeUsage(); if(old===undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR=old; cleanupDir(dir)}
 })

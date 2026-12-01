@@ -3,6 +3,8 @@ import type { BotLike } from '../../types/adapter/bot.ts'
 import type { MessageQuote } from '../../types/core/session.ts'
 import type { TargetType } from '../../types/core/target.ts'
 import { h, toText } from '../message/element/element.ts'
+import type { Database } from 'minato'
+import { bindDatabaseStore } from '../store/database-binding.ts'
 import { openQuoteIndex } from '../store/quote-index.ts'
 
 export interface MessageDeletion {
@@ -14,10 +16,9 @@ function roomKey(bot: BotLike, channel: Pick<InboundMessage, 'type' | 'channelId
   return JSON.stringify([bot.platform, bot.id, bot.selfId, channel.type, channel.channelId])
 }
 
-export function createQuoteHistory(file: () => string) {
-  let index: ReturnType<typeof openQuoteIndex> | undefined
+export function createQuoteHistory(file: () => string, database: () => Database | null | undefined) {
   let closed = false
-  const db = () => (index ??= openQuoteIndex(file()))
+  const db = bindDatabaseStore(database, service => openQuoteIndex(service, file()))
   async function resolve(
     bot: BotLike,
     message: InboundMessage,
@@ -25,7 +26,7 @@ export function createQuoteHistory(file: () => string) {
     id: string,
   ): Promise<MessageQuote> {
     const channelId = message.channelId
-    const cached = db().get(room, channelId, id)
+    const cached = await (await db())?.get(room, channelId, id)
     if (cached) return cached
     const ref = { id, channelId }
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -45,7 +46,7 @@ export function createQuoteHistory(file: () => string) {
         (result.channelType && result.channelType !== message.type)
       )
         return ref
-      const updated = db().get(room, channelId, id)
+      const updated = await (await db())?.get(room, channelId, id)
       if (updated) return updated
       return {
         ...ref,
@@ -66,7 +67,7 @@ export function createQuoteHistory(file: () => string) {
       const [quote] = h.select(message.elements || [], 'quote')
       const id = String(quote?.attrs.id || '')
       if (message.messageId && !closed)
-        db().record(
+        await (await db())?.record(
           room,
           message.messageId,
           message.userId,
@@ -75,18 +76,17 @@ export function createQuoteHistory(file: () => string) {
         )
       if (id && id !== message.messageId) return resolve(bot, message, room, id)
     },
-    recall(bot: BotLike, message: MessageDeletion) {
+    async recall(bot: BotLike, message: MessageDeletion) {
       if (
         !closed &&
         message?.messageId &&
         message.channelId &&
         ['private', 'group', 'channel'].includes(message.type)
       )
-        db().recall(roomKey(bot, message), message.messageId, Date.now())
+        await (await db())?.recall(roomKey(bot, message), message.messageId, Date.now())
     },
     close() {
       closed = true
-      index?.close()
     },
   }
 }

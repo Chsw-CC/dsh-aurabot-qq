@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 // 插件卸载后会话仍可保留；再次加载时必须绑定新中枢，不能继续调用旧工具。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -605,7 +606,8 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
 test('用量接入：真实会话事件记一次，失败重试分别记，非 Aurabot 会话不记', async (t) => {
   const s = setup(t)
   const usage = await import('../../src/core/llm/usage/usage.ts')
-  usage.initUsage()
+  const storage = await testDatabase(t)
+  usage.initUsage(() => storage)
   t.after(() => usage.closeUsage())
   await s.hub.onMessage(event('建立用量测试会话'))
   await settle()
@@ -616,13 +618,13 @@ test('用量接入：真实会话事件记一次，失败重试分别记，非 A
   s.hub.onSessionEvent({ id: sid }, e)
   s.hub.onSessionEvent({ id: sid }, e)
   s.hub.onSessionEvent({ id: 'session-unrelated' }, e)
-  const read = () => usage.usageReport({ range: 'all' }).current
-  assert.equal(read().totalTokens, 1010)
-  assert.equal(read().byChat[0].key, CHAT)
+  const read = async () => (await usage.usageReport({ range: 'all' })).current
+  assert.equal((await read()).totalTokens, 1010)
+  assert.equal((await read()).byChat[0].key, CHAT)
   s.hub.onSessionEvent({ id: sid }, { seq: 10001, time: at, type: 'llm/retry-started', data: { turn: 70, step: 0 } })
   s.hub.onSessionEvent({ id: sid }, { ...e, seq: 10002 })
-  assert.equal(read().runs, 2)
-  assert.equal(read().totalTokens, 2020)
+  assert.equal((await read()).runs, 2)
+  assert.equal((await read()).totalTokens, 2020)
 })
 
 test('QQ 私聊模型收到本轮消息 ID，按 Satori 引用且可关闭时间注入', async t => {

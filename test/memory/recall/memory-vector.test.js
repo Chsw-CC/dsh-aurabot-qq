@@ -1,3 +1,4 @@
+import { testDatabase } from '../../helpers/database.js'
 // 向量检索只使用假接口，不访问网络。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -489,10 +490,10 @@ test('网络失败保留原始 message 及 cause.code，隐藏请求中的凭证
 
 test('一次远程请求只计一笔；两条输入不重复计数，缓存命中不收费', async t => {
   const s = setup(t, async (_, opt) => ({ok:true, json: async () => ({usage:{prompt_tokens:15,total_tokens:15},data:JSON.parse(opt.body).input.map((_,index)=>({index,embedding:[1,0]}))})}))
-  initUsage()
+  const storage = await testDatabase(t); initUsage(() => storage)
   try {
     const index=s.index(); await index.sync(items()); await index.queryVector('猫'); await index.queryVector('猫')
-    const [r]=usageReport({range:'all'}).current.byMemoryTask
+    const [r]=(await usageReport({range:'all'})).current.byMemoryTask
     assert.equal(r.key,'生成记忆向量'); assert.equal(r.runs,2); assert.equal(r.totalTokens,30)
   } finally { closeUsage() }
 })
