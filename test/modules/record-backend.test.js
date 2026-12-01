@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { $ } from 'minato'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
 import { startRecordDatabase } from '../../packages/modules/database/record-engine.ts'
+import { messageLogOf } from '../../src/core/store/messages.ts'
+import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
 import { openDatabase } from '../../packages/modules/database/transfer.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -110,6 +112,35 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
     await engine.close()
   }
 })
+test('driver handoff and restart keep committed chat, memory and authority', async t => {
+  const { dir, directory, sqlite, records, open } = await setup(t)
+  const account = { platform: 'qq', botId: 'bot', kind: 'user', id: 'member' }
+  const message = { t: 1, who: '成员', text: '跨驱动聊天流水' }
+  const state = { items: [{ id: 'fact', text: '跨驱动记忆' }] }
+  let engine = await open(sqlite)
+  try {
+    const journal = await messageLogOf(engine.service, 'persona', dir)
+    const memory = (await openPersonaMemories(engine.service, [])).open('persona')
+    await journal.append('2026-12-01', message)
+    await memory.run(() => memory.save(state))
+    await directory.observe(account, {type:'private', channelId:account.id, userId:account.id})
+    await directory.grantFromConsole(account, 4)
+    for (const target of [records, sqlite]) {
+      const release = await engine.migrate(target)
+      release()
+      await engine.close()
+      engine = await open(target)
+      const reopened = await messageLogOf(engine.service, 'persona', dir)
+      assert.deepEqual(await reopened.read('2026-12-01'), [message])
+      const memories = await openPersonaMemories(engine.service, [])
+      assert.deepEqual(memories.open('persona').load(), state)
+      assert.equal(directory.level(account), 4)
+    }
+  } finally {
+    await engine.close()
+  }
+})
+
 test('legacy SQL journal is imported once and incomplete trailing bytes are ignored', async (t) => {
   const { records, dir, open } = await setup(t)
   writeFileSync(
