@@ -27,8 +27,9 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   let build, calls = 0, tools, senders
   chatTools({ tool: fn => { build = fn }, bots: { get: () => bot, list: () => [bot] }, chat: { available: true },
     root: { get config() { return cfg }, update(fn) { save(fn(cfg)) } }, require: () => directory })
+  const warnings = []
   const transport = createTransport({ getConfig: () => cfg, directory, pairing, beforeMessage() {}, emit() {}, hasListeners: () => false,
-    log: { warn() {}, error(...msg) { throw Error(msg.join(' ')) } },
+    log: { warn(...args) { warnings.push(args.join(' ')) }, error(...msg) { throw Error(msg.join(' ')) } },
     async respond(session) {
       calls++
       senders = [session.userId]
@@ -58,6 +59,14 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   await send('private','boss','boss',bot,pairing.issue('alpha','bot','self').code)
   assert.equal(await group('boss'), false)
   assert.equal(await pm('guest'), false)
+  const mention = userId => transport.dispatchInbound(bot, { type: 'group', channelId: 'room', userId,
+    elements: [{type:'at', attrs:{id:'self'}}, {type:'text', attrs:{content:'还在吗？'}}] }, true)
+  await mention('guest')
+  assert.equal(warnings.length, 0)
+  await mention('boss')
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /白名单.*room.*boss.*还在吗/)
+  assert.equal(calls, 0)
   assert.equal(await pm('boss'), true)
   assert.equal((await allow('group','room')).ok, true)
   assert.equal((await allow('group','room')).message, '这个群已经在白名单里了。')
@@ -76,6 +85,11 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   const scope = {platform:'alpha',botId:'bot'}
   await directory.authorize(scope, { type:'group',channelId:'room',userId:'boss' }, 'admin', 4)
   assert.equal(await pm('admin'), false)
+  assert.match(warnings.at(-1), /白名单.*私聊 admin.*hi/)
+  const previousWarnings = warnings.length
+  await transport.dispatchInbound(bot, { type:'group',channelId:'elsewhere',userId:'admin',
+    elements:[{type:'at',attrs:{id:'guest'}}],content:'今天打游戏吗？' }, true)
+  assert.equal(warnings.length, previousWarnings)
   await group('admin')
   assert.equal(tool('chat_whitelist'), undefined)
   assert.equal(tool('chat_blacklist'), undefined)
