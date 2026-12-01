@@ -12,7 +12,7 @@ import {
 import { pluginPackage, publisherScope } from './plugin-package.ts'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
-import { DatabaseSync } from 'node:sqlite'
+import { acquireConfigLock } from './sqlite-lock.ts'
 
 const hostRoot = () => resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
 export const storageRoot = () =>
@@ -141,9 +141,8 @@ export function prepareStorage() {
   const existingLock = lstatSync(lockFile, { throwIfNoEntry: false })
   if (existingLock && (!existingLock.isFile() || existingLock.nlink !== 1))
     throw Error('配置锁文件不是独立文件')
-  const lock = new DatabaseSync(lockFile)
+  const lock = acquireConfigLock(lockFile)
   try {
-    lock.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
     if (!existsSync(marker)) {
       const entries = readdirSync(root).filter((name) => !folders.includes(name))
       if (

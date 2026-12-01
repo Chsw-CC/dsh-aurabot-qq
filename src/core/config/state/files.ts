@@ -1,4 +1,4 @@
-import { DatabaseSync } from 'node:sqlite'
+import { acquireConfigLock } from '../../store/sqlite-lock.ts'
 import {
   existsSync,
   lstatSync,
@@ -137,7 +137,7 @@ function transaction<T>(
     else if (existsSync(path)) unlinkSync(path)
   }
   regularFile(join(dir, '.lock.sqlite'))
-  const lock = new DatabaseSync(join(dir, '.lock.sqlite'))
+  const lock = acquireConfigLock(join(dir, '.lock.sqlite'))
   const journal = join(dir, '.pending.json')
   function replay(job: Parts, recovering = false) {
     if (job.format === 3) {
@@ -162,7 +162,6 @@ function transaction<T>(
     unlinkSync(journal)
   }
   try {
-    lock.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
     if (existsSync(journal)) replay(parse(journal), true)
     if (!existsSync(index) && readdirSync(dir).some((name) => name.startsWith('@'))) {
       // Never treat existing scoped settings as a fresh installation if the index was removed.
