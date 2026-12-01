@@ -302,11 +302,11 @@ for (const backend of ['json', 'sqlite']) {
     // 三簇，每簇超过 maxItems，才能发现「把全簇一起标过时」的回归。
     for (let group = 0; group < 3; group++) for (let i = 0; i < COMPRESS.maxItems + 3; i++) state.items.push({
       ...template, id: `cluster-${group}-${i}`, text: `小明和朋友一起练习手作，留下了作品${i}`,
-      source: ['auto', 'event', 'diary'][i % 3], chatId: `group:${700 + group}#qq/adapter-qq-onebot-v11`, at: Date.now() - (20 + i) * DAY,
+      source: ['auto', 'event', 'diary'][i % 3], chatId: `group:${700 + group}#qq/adapter-onebot`, at: Date.now() - (20 + i) * DAY,
     })
-    for (const source of ['tool', 'panel', 'import']) state.items.push({ ...template, id: source, source, text: `手动保留的${source}原文`, chatId: 'group:700#qq/adapter-qq-onebot-v11' })
-    state.items.push({ ...template, id: 'core', source: 'auto', tier: 'core', text: '一直保留的重要印象', chatId: 'group:700#qq/adapter-qq-onebot-v11' })
-    state.items.push({ ...template, id: 'numeric-core', source: 'auto', tier: 0, text: '数字永久档也一直保留', chatId: 'group:700#qq/adapter-qq-onebot-v11' })
+    for (const source of ['tool', 'panel', 'import']) state.items.push({ ...template, id: source, source, text: `手动保留的${source}原文`, chatId: 'group:700#qq/adapter-onebot' })
+    state.items.push({ ...template, id: 'core', source: 'auto', tier: 'core', text: '一直保留的重要印象', chatId: 'group:700#qq/adapter-onebot' })
+    state.items.push({ ...template, id: 'numeric-core', source: 'auto', tier: 0, text: '数字永久档也一直保留', chatId: 'group:700#qq/adapter-onebot' })
     const dir = setup(t, state, backend === 'json')
     const cfg = normalize({ owners: [{ platform: 'qq', userId: '10000001' }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: -1 } })
     const { mem, calls } = business(cfg, [], ({ system }) => system.includes('下面是你记得的一些具体的事') ? '{"text":"朋友们相处融洽，常常一起练习手作"}' : '[]')

@@ -12,7 +12,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 const OWNER = '10000001'
 const DAY = 86400_000
 const log = { info() {}, warn() {}, debug() {} }
-const privateChat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-qq-onebot-v11` })
+const privateChat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-onebot` })
 
 function setup(t, answer = () => '[]') {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-crystallize-'))
@@ -46,9 +46,9 @@ test('印象结晶：被想起够多次的到期印象留成永久记忆，没�
   const s = setup(t)
   const now = Date.now()
   s.put({ items: [], gists: [
-    { id: 'often', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, scope: '', level: 2, text: '主人爱我', at: now - 366 * DAY, saidAt: now - 400 * DAY, hits: 5 },
-    { id: 'cold', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, scope: '', level: 2, text: '聊过一次围棋', at: now - 366 * DAY, saidAt: now - 500 * DAY, hits: 1 },
-    { id: 'fresh', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, scope: '', level: 2, text: '最近很开心', at: now - 100 * DAY, saidAt: now - 100 * DAY, hits: 9 },
+    { id: 'often', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, scope: '', level: 2, text: '主人爱我', at: now - 366 * DAY, saidAt: now - 400 * DAY, hits: 5 },
+    { id: 'cold', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, scope: '', level: 2, text: '聊过一次围棋', at: now - 366 * DAY, saidAt: now - 500 * DAY, hits: 1 },
+    { id: 'fresh', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, scope: '', level: 2, text: '最近很开心', at: now - 100 * DAY, saidAt: now - 100 * DAY, hits: 9 },
   ] })
   const mem = s.make()
   await mem.consolidate()
@@ -57,7 +57,7 @@ test('印象结晶：被想起够多次的到期印象留成永久记忆，没�
   assert.ok(kept, '被反复想起的印象要结晶成记忆')
   assert.equal(kept.tier, 0, '结晶出的是永久档')
   assert.equal(kept.source, 'gist')
-  assert.equal(kept.chatId, `private:${OWNER}#qq/adapter-qq-onebot-v11`)
+  assert.equal(kept.chatId, `private:${OWNER}#qq/adapter-onebot`)
   assert.ok(!items.some((m) => m.text === '聊过一次围棋'), '没人想的印象不结晶')
   assert.deepEqual(s.state().gists.map((g) => g.id), ['fresh'], '到期的印象都清掉，没到期的留下')
   assert.match(mem.recallHint(privateChat(OWNER), '主人爱我'), /主人爱我/, '结晶出的记忆还能被想起')
@@ -68,7 +68,7 @@ test('印象结晶：关掉梗概功能时不结晶也不清印象，行为不�
   s.cfg.memory.gistEnabled = false
   const now = Date.now()
   s.put({ items: [], gists: [
-    { id: 'often', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, scope: '', level: 2, text: '主人爱我', at: now - 366 * DAY, hits: 5 },
+    { id: 'often', kind: 'gist', chatId: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, scope: '', level: 2, text: '主人爱我', at: now - 366 * DAY, hits: 5 },
   ] })
   const mem = s.make()
   await mem.consolidate()

@@ -58,7 +58,7 @@ before(async () => {
     setupDone: true,
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     allow: { private: [OWNER, GUEST], groups: [G555, G556] },
-    ext: { 'adapter-qq-onebot-v11': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     group: { interjectChance: 0, burstMax: 50 },
@@ -73,13 +73,13 @@ before(async () => {
   await until(() => mock.connected() > 0)
 
   // 种子记忆：模拟提炼/面板写入的真实产物（主人私聊来源、群来源、群公共、别的群、本人私聊）
-  api.memory.add({ text: CANARY.ownerOwn, about: OWNER, aboutName: '主人', source: 'tool', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, importance: 0.9 })
-  api.memory.add({ text: CANARY.ownerAboutGuest, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, importance: 0.9 })
+  api.memory.add({ text: CANARY.ownerOwn, about: OWNER, aboutName: '主人', source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
+  api.memory.add({ text: CANARY.ownerAboutGuest, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
   api.memory.add({ text: CANARY.ownerDiary, source: 'diary', importance: 0.8 })
-  api.memory.add({ text: CANARY.groupOther, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G556}#qq/adapter-qq-onebot-v11`, importance: 0.9 })
-  api.memory.add({ text: CANARY.groupSameChat, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G555}#qq/adapter-qq-onebot-v11`, importance: 0.8 })
-  api.memory.add({ text: CANARY.groupPublic, scope: 'group', chatId: `group:${G555}#qq/adapter-qq-onebot-v11`, source: 'auto', importance: 0.8 })
-  api.memory.add({ text: CANARY.guestPrivate, about: GUEST, aboutName: '群友小七', source: 'tool', chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, importance: 0.8 })
+  api.memory.add({ text: CANARY.groupOther, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
+  api.memory.add({ text: CANARY.groupSameChat, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G555}#qq/adapter-onebot`, importance: 0.8 })
+  api.memory.add({ text: CANARY.groupPublic, scope: 'group', chatId: `group:${G555}#qq/adapter-onebot`, source: 'auto', importance: 0.8 })
+  api.memory.add({ text: CANARY.guestPrivate, about: GUEST, aboutName: '群友小七', source: 'tool', chatId: `private:${GUEST}#qq/adapter-onebot`, importance: 0.8 })
 })
 
 after(async () => {
@@ -109,7 +109,7 @@ test('F1：群聊最终 prompt 不含主人私聊来源的记忆，也不含别�
 
 test('F2：群聊 recall_memory 不返回主人私聊/别的群的记忆，也不返回不在场人物记忆', async () => {
   // 先补一条“不在场人物”的记忆，确认群聊工具不会按 about 翻出来
-  api.memory.add({ text: 'ABSENT_PERSON_CANARY 关于不在场的某人2的篮球私事', about: OTHER, aboutName: '某人2', source: 'auto', chatId: `group:${G556}#qq/adapter-qq-onebot-v11`, importance: 0.9 })
+  api.memory.add({ text: 'ABSENT_PERSON_CANARY 关于不在场的某人2的篮球私事', about: OTHER, aboutName: '某人2', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
   const turn = await nextTurn(() => mock.push(grp(GUEST, '翻记忆 篮球 欠钱 500 外卖 密码 私事 某人2')))
   const call = (turn.toolCalls || []).find((c) => c.name === 'recall_memory')
   assert.ok(call, '这一轮应该调用 recall_memory')
@@ -136,7 +136,7 @@ test('F1：主人私聊仍能回忆全部（不受影响）', async () => {
   const turn = await nextTurn(() => mock.push(priv(OWNER, '密码 外卖 篮球 欠钱 周六 私事 500')))
   const prompt = promptOf(turn)
   // prompt 里的相关记忆每轮最多 4 条；这里直接查 store 证明主人视角不受可见性过滤影响
-  const hits = api.memory.recall('密码 外卖 篮球 欠钱 周六 私事 500 你怎么看', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, includeGroup: true, limit: 20 })
+  const hits = api.memory.recall('密码 外卖 篮球 欠钱 周六 私事 500 你怎么看', { where: `private:${OWNER}#qq/adapter-onebot`, includeGroup: true, limit: 20 })
   const seen = hits.map((h) => h.it.text).join('\n')
   assert.match(seen, /OWNER_OWN_CANARY/)
   assert.match(seen, /OWNER_ABOUT_GUEST_CANARY/)

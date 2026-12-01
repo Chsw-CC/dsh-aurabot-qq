@@ -16,7 +16,7 @@ const OWNER = '10000001'
 const GUEST = '10000002'
 const DAY = 86400_000
 const log = { info() {}, warn() {}, debug() {} }
-const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+const ownerChat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
 const date = (y, m = 1, d = 1) => new Date(y, m - 1, d).getTime()
 const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
@@ -53,7 +53,7 @@ function setup(t, options = {}) {
   return { mem, make, cfg, calls, rows, hub, dsh, state, seed }
 }
 
-const addPair = (mem, about = OWNER, chatId = `private:${OWNER}#qq/adapter-qq-onebot-v11`) => {
+const addPair = (mem, about = OWNER, chatId = `private:${OWNER}#qq/adapter-onebot`) => {
   const a = mem.add({ text: '小明喜欢摄影', about, chatId })
   const b = mem.add({ text: '小明喜欢摄影，周末背着相机去公园拍鸟记录迁徙', about, chatId })
   assert.ok(a.id && b.id)
@@ -198,19 +198,19 @@ test('相关引用至多六条，容量淘汰也清理双向引用', (t) => {
 test('相关召回可以带无关键词的另一条，但不绕过聊天/人物/群权限或数量和字数限制', (t) => {
   const { mem, seed } = setup(t)
   const now = Date.now() - 1000
-  const item = (id, text, extra = {}) => ({ id, text, about: GUEST, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.9, ...extra })
+  const item = (id, text, extra = {}) => ({ id, text, about: GUEST, chatId: `private:${GUEST}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.9, ...extra })
   seed([
     item('seed', '相机', { related: ['safe', 'private', 'owner', 'group', 'outdated'] }),
     item('safe', '周末会去湿地看鸟', { related: ['seed'] }),
-    item('private', '私聊密码线索', { chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, related: ['seed'] }),
+    item('private', '私聊密码线索', { chatId: `private:${OWNER}#qq/adapter-onebot`, related: ['seed'] }),
     item('owner', '主人的私事', { about: OWNER, related: ['seed'] }),
-    item('group', '群里的公共事', { scope: 'group', about: '', chatId: 'group:999#qq/adapter-qq-onebot-v11', related: ['seed'] }),
+    item('group', '群里的公共事', { scope: 'group', about: '', chatId: 'group:999#qq/adapter-onebot', related: ['seed'] }),
     item('outdated', '已经结束的近况', { invalidAt: now, validUntil: now, related: ['seed'] }),
   ])
-  const opts = { where: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, onlyAbout: [GUEST], requireAbout: true, limit: 6, shown: false }
+  const opts = { where: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, onlyAbout: [GUEST], requireAbout: true, limit: 6, shown: false }
   assert.deepEqual(mem.recall('相机', opts).map((h) => h.it.id), ['seed', 'safe'])
   assert.equal(mem.recall('相机', { ...opts, limit: 1 }).length, 1)
-  const hint = mem.recallHint({ kind: 'private', userId: GUEST, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11` }, '相机')
+  const hint = mem.recallHint({ kind: 'private', userId: GUEST, chatId: `private:${GUEST}#qq/adapter-onebot` }, '相机')
   assert.match(hint, /湿地看鸟/)
   assert.doesNotMatch(hint, /密码|主人的私事|公共事|已经结束/)
   assert.ok(hint.length < 450, '现有 300 字正文限制仍生效')
@@ -269,7 +269,7 @@ test('时间轴类型和平台筛选使用 meta.platform / via 汇总，路由�
   const { mem, seed, cfg, hub, dsh } = setup(t)
   seed([], { gists: [
     { id: 'qq', kind: 'gist', chatId: ownerChat.chatId, level: 1, text: '聊了天气', at: Date.now(), via: ['custom-chat', 'other-chat'] },
-    { id: 'old-via', kind: 'gist', chatId: 'group:999#qq/adapter-qq-onebot-v11', level: 2, text: '相处愉快', at: Date.now() - 1000, via: 'legacy-platform' },
+    { id: 'old-via', kind: 'gist', chatId: 'group:999#qq/adapter-onebot', level: 2, text: '相处愉快', at: Date.now() - 1000, via: 'legacy-platform' },
   ] })
   const seen = mem.addEvent({ kind: 'seen', meta: { title: '候鸟', platform: 'custom-video' } })
   assert.deepEqual(mem.timeline({ kind: 'seen' }).map((m) => m.id), [seen.id])

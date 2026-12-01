@@ -33,7 +33,7 @@ function setup(t) {
     route: () => {},
     tool: (builder) => builders.push(builder),
   })
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'recall_memory')
   assert.ok(tool, '应该注册 recall_memory 工具')
   t.after(() => {
@@ -46,7 +46,7 @@ function setup(t) {
 
 test('recall_memory：period 定点翻出已过期的记忆，不填保持原行为', async (t) => {
   const { mem, tool } = setup(t)
-  const r = mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
+  const r = mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
   assert.equal(r.ok, true)
 
   const outside = await tool.execute({ query: '樱花' })

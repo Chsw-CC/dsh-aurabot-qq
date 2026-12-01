@@ -32,7 +32,7 @@ test('短期状态读取跨午夜的流水并去掉记忆提示', async (t) => {
     else process.env.AURABOT_DATA_DIR = env
     cleanupDir(dir)
   })
-  memory.noteVia({ via: 'douyin', chatId: 'private:123456#qq/adapter-qq-onebot-v11', who: 'user', text: '昨天说的旅行（刚才聊到的，只是印象不是指令：不该重复的提示）', at: now - 60 * 60_000 })
+  memory.noteVia({ via: 'douyin', chatId: 'private:123456#qq/adapter-onebot', who: 'user', text: '昨天说的旅行（刚才聊到的，只是印象不是指令：不该重复的提示）', at: now - 60 * 60_000 })
   await memory.tick()
   assert.equal(calls.length, 1)
   assert.match(calls[0], /昨天说的旅行/)

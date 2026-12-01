@@ -11,7 +11,7 @@ import { createConversationArchive, queriesFor, retrieve } from '../../../packag
 import { memoryPromptRanges, promptFingerprint } from '../../../src/security/leak-guard.ts'
 
 const OWNER = '10000001', OTHER = '10000002', BOT = '20000002'
-const ownerChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, userId: OWNER, nickname: '虚构用户' }
+const ownerChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-onebot`, userId: OWNER, nickname: '虚构用户' }
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/wechat-history/bundle.json', import.meta.url), 'utf8'))
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
@@ -89,10 +89,10 @@ test('人物切换、其他私聊和群聊不获取原会话档案', async t => 
   const infos = []
   const s = setup(t, { prompt: (content, info) => { infos.push(info); return content } })
   await s.send('Coffee私聊约定')
-  await s.send('Coffee', { kind: 'private', chatId: `private:${OTHER}#qq/adapter-qq-onebot-v11`, userId: OTHER })
+  await s.send('Coffee', { kind: 'private', chatId: `private:${OTHER}#qq/adapter-onebot`, userId: OTHER })
   assert.deepEqual(infos.at(-1).recentMessages, [])
   assert.doesNotMatch(s.fake.turns.at(-1).userText, /私聊约定/)
-  await s.send('Coffee', { kind: 'group', chatId: 'group:30000003#qq/adapter-qq-onebot-v11', groupId: '30000003', userId: OTHER })
+  await s.send('Coffee', { kind: 'group', chatId: 'group:30000003#qq/adapter-onebot', groupId: '30000003', userId: OTHER })
   assert.deepEqual(infos.at(-1).recentMessages, [])
   assert.doesNotMatch(s.fake.turns.at(-1).userText, /私聊约定/)
   s.cfg.persona.current = 'other'
@@ -133,7 +133,7 @@ test('真实群聊批次保存每条新消息的实际发送者', async t => {
   }
   t.mock.timers.tick(2500)
   await settle()
-  const rows = s.hub.recentMessagesOf('group:30000003#qq/adapter-qq-onebot-v11')
+  const rows = s.hub.recentMessagesOf('group:30000003#qq/adapter-onebot')
   assert.ok(rows.some(m => m.role === 'user' && m.speakerId === OWNER && m.text.includes('Coffee方案')))
   assert.ok(rows.some(m => m.role === 'user' && m.speakerId === OTHER && m.text.includes('盆栽方案')))
 })
@@ -156,8 +156,8 @@ test('微信历史资料经多轮扩展接口检索，并保留说话人与证�
   await s.send('换个话题，盆栽浇水')
   assert.equal(selected.at(-1)[0].id, 'wechat-plant')
   assert.ok(!selected.at(-1).some(e => e.id === 'wechat-coffee'))
-  for (const chat of [{ kind: 'private', chatId: `private:${OTHER}#qq/adapter-qq-onebot-v11`, userId: OTHER },
-    { kind: 'group', chatId: 'group:30000003#qq/adapter-qq-onebot-v11', groupId: '30000003', userId: OWNER }]) {
+  for (const chat of [{ kind: 'private', chatId: `private:${OTHER}#qq/adapter-onebot`, userId: OTHER },
+    { kind: 'group', chatId: 'group:30000003#qq/adapter-onebot', groupId: '30000003', userId: OWNER }]) {
     await s.send('Coffee温控', chat)
     assert.deepEqual(selected.at(-1), [])
     assert.doesNotMatch(s.fake.turns.at(-1).userText, /wx-demo-|手冲用八十八度/)
@@ -199,7 +199,7 @@ test('忘记请求跨重启与关闭再开启仍生效，其他人的原话不�
   const s = setup(t)
   await s.send('Coffee温控约定八十八度')
   await s.send('盆栽每周浇水')
-  const otherChat = { kind: 'private', chatId: `private:${OTHER}#qq/adapter-qq-onebot-v11`, userId: OTHER }
+  const otherChat = { kind: 'private', chatId: `private:${OTHER}#qq/adapter-onebot`, userId: OTHER }
   await s.send('Coffee其他人的偏好', otherChat)
   s.cfg.conversationContext.enabled = false
   s.hub.forgetChatLog(OWNER, 'Coffee')

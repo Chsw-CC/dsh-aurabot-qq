@@ -15,7 +15,7 @@ const FRIEND = '10000002'
 const STRANGER = '10000003'
 const DAY = 86400_000
 const log = { info() {}, warn() {}, debug() {}, error() {} }
-const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapter-qq-onebot-v11`, userId: qq })
+const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapter-onebot`, userId: qq })
 const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 const fact = (patch = {}) => ({ text: '主人公司正在裁员，还在等通知', about: '主人', about_qq: OWNER, speaker: OWNER, status: 'fact', tier: 3, follow_up: { question: '公司裁员的事后来怎么样了？' }, ...patch })
 
@@ -31,7 +31,7 @@ function setup(t, options = {}) {
     speakUp: { allow: [FRIEND], awakeFrom: 0, awakeTo: 24, nudge: false, idleMinutes: 1, minIntervalMinutes: 1, maxIntervalMinutes: 1, maxPerDay: 2 },
     ext: { purpose: { enabled: false, minMaterials: 2 } },
   })
-  const rows = options.rows || [{ chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, uid: OWNER, who: '主人', text: '公司最近在裁员，我还在等通知，有点担心', t: now - 1000 }]
+  const rows = options.rows || [{ chatId: `private:${OWNER}#qq/adapter-onebot`, uid: OWNER, who: '主人', text: '公司最近在裁员，我还在等通知，有点担心', t: now - 1000 }]
   const extraction = options.extraction || { facts: [fact()] }
   const calls = [], pushed = [], generated = [], delivered = []
   const dsh = { get: () => null, llm: { async *stream({ system, messages }) {
@@ -57,7 +57,7 @@ function setup(t, options = {}) {
   const pending = (patch = {}) => {
     const qq = patch.about || OWNER
     return mem.add({ text: '主人公司正在裁员，还在等通知', about: qq, aboutName: qq, speaker: qq, status: 'fact', tier: 3,
-      source: 'auto', chatId: `private:${qq}#qq/adapter-qq-onebot-v11`, saidAt: now - 5 * DAY,
+      source: 'auto', chatId: `private:${qq}#qq/adapter-onebot`, saidAt: now - 5 * DAY,
       followUp: { at: now - 1000, question: '裁员的事后来怎么样了？' }, ...patch }).id
   }
   const state = () => readMemoryState(dir)
@@ -99,9 +99,9 @@ for (const [label, patch] of [
 }
 
 for (const [label, qq, id, allowed] of [
-  ['白名单私聊', FRIEND, `private:${FRIEND}#qq/adapter-qq-onebot-v11`, true],
-  ['非白名单私聊', STRANGER, `private:${STRANGER}#qq/adapter-qq-onebot-v11`, false],
-  ['白名单在群里说', FRIEND, 'group:20000001#qq/adapter-qq-onebot-v11', false],
+  ['白名单私聊', FRIEND, `private:${FRIEND}#qq/adapter-onebot`, true],
+  ['非白名单私聊', STRANGER, `private:${STRANGER}#qq/adapter-onebot`, false],
+  ['白名单在群里说', FRIEND, 'group:20000001#qq/adapter-onebot', false],
 ]) {
   test(`提炼范围：${label}`, async (t) => {
     const s = setup(t, { rows: [{ chatId: id, uid: qq, who: '朋友', text: '我下周要面试，还没结果，很在意', t: Date.now() - 1000 }],
@@ -218,7 +218,7 @@ test('目的引擎只在开启时使用同一事实；发出才延期，不复�
   assert.deepEqual(purposeState.goals, [])
   s.cfg.memory.followUp = false
   assert.equal((await s.purpose.preview()).stats.followUp, 0)
-  s.muted.add(`private:${OWNER}#qq/adapter-qq-onebot-v11`)
+  s.muted.add(`private:${OWNER}#qq/adapter-onebot`)
   assert.equal((await s.purpose.fire()).outcome, 'muted')
 })
 

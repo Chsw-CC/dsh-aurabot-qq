@@ -19,10 +19,10 @@ const GUEST = '10000111'
 const OTHER = '20000222'
 const G555 = '555'
 const G556 = '556'
-const OWNER_CHAT = `private:${OWNER}#qq/adapter-qq-onebot-v11`
-const GUEST_CHAT = `private:${GUEST}#qq/adapter-qq-onebot-v11`
-const G555_CHAT = `group:${G555}#qq/adapter-qq-onebot-v11`
-const G556_CHAT = `group:${G556}#qq/adapter-qq-onebot-v11`
+const OWNER_CHAT = `private:${OWNER}#qq/adapter-onebot`
+const GUEST_CHAT = `private:${GUEST}#qq/adapter-onebot`
+const G555_CHAT = `group:${G555}#qq/adapter-onebot`
+const G556_CHAT = `group:${G556}#qq/adapter-onebot`
 const log = { info () {}, warn () {}, debug () {} }
 
 /** 每个用例一个独立数据目录：dataDir() 每次读 env，切目录即可隔离。 */

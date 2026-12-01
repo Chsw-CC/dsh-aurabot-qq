@@ -67,7 +67,7 @@ function countInHint(hint) {
 test('直接想起和联想各自限量，最后合起来交给模型（不再是写死的 4 条）', (t) => {
   const s = setup(t, { memory: { assoc: { hops: 1, recall: 3 }, recallCount: 6, recallTotal: 0 } })
   const now = Date.now()
-  const mk = (id, text, extra = {}) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.6, ...extra })
+  const mk = (id, text, extra = {}) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.6, ...extra })
   // 4 条直接命中 + 3 条联想
   s.seed([
     mk('d1', '周末计划想看剧'), mk('d2', '周末计划想做饭'), mk('d3', '周末计划想睡觉'), mk('d4', '周末计划想去玩'),
@@ -78,7 +78,7 @@ test('直接想起和联想各自限量，最后合起来交给模型（不再�
     d3: [['a3', 0.8, 0]], a3: [['d3', 0.8, 0]],
   } })
   const mem = s.make()
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   const hint = mem.recallHint(chat, '周末计划')
   const n = countInHint(hint)
   // 以前写死 slice(0,4)，4 条直接命中就把联想全砍了；现在联想能进来
@@ -89,13 +89,13 @@ test('直接想起和联想各自限量，最后合起来交给模型（不再�
 test('联想条数 = 0 时，交付只剩直接命中的', (t) => {
   const s = setup(t, { memory: { assoc: { hops: 1, recall: 0 }, recallCount: 6 } })
   const now = Date.now()
-  const mk = (id, text, extra = {}) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.6, ...extra })
+  const mk = (id, text, extra = {}) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.6, ...extra })
   s.seed([
     mk('d1', '周末计划想看剧'), mk('d2', '周末计划想做饭'),
     mk('a1', '最近追了一部剧'),
   ], { assoc: { d1: [['a1', 0.8, 0]], a1: [['d1', 0.8, 0]] } })
   const mem = s.make()
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   const hint = mem.recallHint(chat, '周末计划')
   assert.ok(!hint.includes('最近追了一部剧'), 'assoc.recall=0 时联想一条都不该进来')
 })
@@ -104,24 +104,24 @@ test('直接想起 = 0 时，联想也没有起点，交付为空', (t) => {
   const s = setup(t, { memory: { assoc: { hops: 2, recall: 4 }, recallCount: 0 } })
   const now = Date.now()
   s.seed([
-    { id: 'd1', text: '周末计划想看剧', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.6 },
-    { id: 'a1', text: '最近追了一部剧', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.6 },
+    { id: 'd1', text: '周末计划想看剧', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.6 },
+    { id: 'a1', text: '最近追了一部剧', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.6 },
   ], { assoc: { d1: [['a1', 0.8, 0]], a1: [['d1', 0.8, 0]] } })
   const mem = s.make()
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   assert.equal(countInHint(mem.recallHint(chat, '周末计划')), 0, '没有直接命中就没有联想起点')
 })
 
 test('想起总数上限生效：设成 3 就只交 3 条', (t) => {
   const s = setup(t, { memory: { assoc: { hops: 1, recall: 3 }, recallCount: 6, recallTotal: 3 } })
   const now = Date.now()
-  const mk = (id, text) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.6 })
+  const mk = (id, text) => ({ id, text, about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.6 })
   s.seed([
     mk('d1', '周末计划想看剧'), mk('d2', '周末计划想做饭'), mk('d3', '周末计划想睡觉'), mk('d4', '周末计划想去玩'),
     mk('a1', '最近追了一部剧'),
   ], { assoc: { d1: [['a1', 0.8, 0]], a1: [['d1', 0.8, 0]] } })
   const mem = s.make()
-  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11` }
+  const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   const n = countInHint(mem.recallHint(chat, '周末计划'))
   assert.ok(n <= 3, `总数上限 3，实际 ${n} 条`)
 })
@@ -166,7 +166,7 @@ test('cleanAssocMap：按权重排序并截到度上限', () => {
 
 test('联想召回受总条数上限约束，且分数不超过起点', () => {
   const now = Date.now() - 1000
-  const item = (id, text, extra = {}) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, at: now, saidAt: now, importance: 0.6, ...extra })
+  const item = (id, text, extra = {}) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, at: now, saidAt: now, importance: 0.6, ...extra })
   const items = [
     item('seed', '现在睡不好', { importance: 0.9 }),
     ...['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => item(id, `联想条目${i}`)),
@@ -193,7 +193,7 @@ test('联想召回受总条数上限约束，且分数不超过起点', () => {
 
 test('多跳：A→B→C 能走通，但跳数、总量、成环三重封顶', () => {
   const now = Date.now() - 1000
-  const mk = (id, text) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, at: now, saidAt: now, importance: 0.6 })
+  const mk = (id, text) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, at: now, saidAt: now, importance: 0.6 })
   // A→B→C→D→E 一条链
   const items = [mk('A', '甲的睡不好'), mk('B', '乙的熬夜'), mk('C', '丙的考试'), mk('D', '丁的加班'), mk('E', '戊的咖啡')]
   const assocMap = { A: [['B', 0.9]], B: [['A', 0.9], ['C', 0.9]], C: [['B', 0.9], ['D', 0.9]], D: [['C', 0.9], ['E', 0.9]], E: [['D', 0.9]] }
@@ -220,7 +220,7 @@ test('多跳：A→B→C 能走通，但跳数、总量、成环三重封顶', (
 
 test('多跳分数按跳数打折，越远越低', () => {
   const now = Date.now() - 1000
-  const mk = (id, text) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, at: now, saidAt: now, importance: 0.6 })
+  const mk = (id, text) => ({ id, text, chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, at: now, saidAt: now, importance: 0.6 })
   const items = [mk('A', '甲的睡不好'), mk('B', '乙的熬夜'), mk('C', '丙的考试')]
   const assocMap = { A: [['B', 0.9]], B: [['A', 0.9], ['C', 0.9]], C: [['B', 0.9]] }
   const idx = buildIndex(items)
@@ -236,7 +236,7 @@ test('多跳分数按跳数打折，越远越低', () => {
 test('稠密图 + 最大跳数也不会失控（总量严格受上限约束）', () => {
   const now = Date.now() - 1000
   // 40 条全互连，每对都有边
-  const items = Array.from({ length: 40 }, (_, i) => ({ id: `d${i}`, text: `第 ${i} 条跟别的都像`, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, at: now, saidAt: now, importance: 0.6 }))
+  const items = Array.from({ length: 40 }, (_, i) => ({ id: `d${i}`, text: `第 ${i} 条跟别的都像`, chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, at: now, saidAt: now, importance: 0.6 }))
   const assocMap = {}
   for (let i = 0; i < 40; i++) {
     assocMap[`d${i}`] = []
@@ -253,9 +253,9 @@ test('联想不能绕过可见性：群友私事不会被带进别人的私聊',
   const now = Date.now() - 1000
   const item = (id, text, extra = {}) => ({ id, text, at: now, saidAt: now, importance: 0.6, ...extra })
   const items = [
-    item('seed', '现在睡不好', { chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST }),
-    item('leak', '另一个人的私事', { chatId: `private:${STRANGER}#qq/adapter-qq-onebot-v11`, about: STRANGER }),
-    item('fine', '同一段聊天里聊的', { chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST }),
+    item('seed', '现在睡不好', { chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST }),
+    item('leak', '另一个人的私事', { chatId: `private:${STRANGER}#qq/adapter-onebot`, about: STRANGER }),
+    item('fine', '同一段聊天里聊的', { chatId: `private:${GUEST}#qq/adapter-onebot`, about: GUEST }),
   ]
   const assocMap = {
     seed: [['leak', 0.9], ['fine', 0.9]],
@@ -264,8 +264,8 @@ test('联想不能绕过可见性：群友私事不会被带进别人的私聊',
   }
   const idx = buildIndex(items)
   const hits = search(idx, '现在睡不好', {
-    limit: 3, where: `private:${GUEST}#qq/adapter-qq-onebot-v11`, about: GUEST, onlyAbout: [GUEST],
-    requireAbout: true, ownerScope: false, scopeChatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, now, assocMap,
+    limit: 3, where: `private:${GUEST}#qq/adapter-onebot`, about: GUEST, onlyAbout: [GUEST],
+    requireAbout: true, ownerScope: false, scopeChatId: `private:${GUEST}#qq/adapter-onebot`, now, assocMap,
   })
   const ids = hits.map((h) => h.it.id)
   assert.ok(ids.includes('fine'), '同聊天的联想可以带出来')
@@ -276,8 +276,8 @@ test('删除或忘掉后，联想边跟着清干净', (t) => {
   const s = setup(t)
   const now = Date.now()
   s.seed([
-    { id: 'a', text: '最近老是睡不好', about: GUEST, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now },
-    { id: 'b', text: '总在熬夜刷手机', about: GUEST, chatId: `private:${GUEST}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now },
+    { id: 'a', text: '最近老是睡不好', about: GUEST, chatId: `private:${GUEST}#qq/adapter-onebot`, at: now, saidAt: now },
+    { id: 'b', text: '总在熬夜刷手机', about: GUEST, chatId: `private:${GUEST}#qq/adapter-onebot`, at: now, saidAt: now },
   ], { assoc: { a: [['b', 0.8, 0]], b: [['a', 0.8, 0]] } })
   const mem = s.make()
   assert.equal(mem.list('').find((m) => m.id === 'a').assocItems.length, 1)
@@ -309,14 +309,14 @@ test('被反复想起：importance 按天涨、封顶 0.85，够门槛升档；t
   const now = Date.now()
   // 一条 12 天前记下、已经被想起 12 天的琐碎事实：0.6 + 0.02*12 = 0.84，够 0.75 的「重要」门槛
   s.seed([{
-    id: 'p', text: '主人很在意考试的事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`,
+    id: 'p', text: '主人很在意考试的事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`,
     tier: 1, importance: 0.6, hitDays: 12, hits: 20, at: now - 12 * DAY, saidAt: now - 12 * DAY, tierSince: now - 12 * DAY,
   }, {
-    id: 'p0', text: '永久档的事实', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`,
+    id: 'p0', text: '永久档的事实', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`,
     tier: 0, importance: 0.5, hitDays: 30, at: now - 30 * DAY, saidAt: now - 30 * DAY, tierSince: now - 30 * DAY,
   }])
   // touch 只在 recall 里发生；这里用 recall 把它真正想起来
-  assert.ok(mem.recall('考试', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true }).length > 0)
+  assert.ok(mem.recall('考试', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true }).length > 0)
   const p = s.state().items.find((x) => x.id === 'p')
   assert.ok(p.importance > 0.6, 'importance 要涨')
   assert.ok(p.importance <= 0.85, '不能超过 cap')
@@ -331,8 +331,8 @@ test('没凑够想起天数时不涨 importance：偶然想起一次不该变重
   const s = setup(t)
   const mem = s.make()
   const now = Date.now()
-  s.seed([{ id: 'q', text: '偶尔提过一次的琐事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.4, hitDays: 1, at: now - 30 * DAY, saidAt: now - 30 * DAY }])
-  mem.recall('琐事', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true })
+  s.seed([{ id: 'q', text: '偶尔提过一次的琐事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.4, hitDays: 1, at: now - 30 * DAY, saidAt: now - 30 * DAY }])
+  mem.recall('琐事', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true })
   const q = s.state().items.find((x) => x.id === 'q')
   assert.equal(q.importance, 0.4, 'hitDays 不够，importance 不该涨')
   assert.equal(q.tier, 1, '档位也不该升')
@@ -343,8 +343,8 @@ test('老记忆第一次进入可增长状态时不能一次涨到顶（不能�
   const mem = s.make()
   const now = Date.now()
   // 3 个月前记下、已经被想起 10 天的老记忆，没有 tierSince
-  s.seed([{ id: 'ancient', text: '很久以前记下的琐碎事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.3, hitDays: 10, at: now - 90 * DAY, saidAt: now - 90 * DAY }])
-  mem.recall('琐碎事', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true })
+  s.seed([{ id: 'ancient', text: '很久以前记下的琐碎事', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.3, hitDays: 10, at: now - 90 * DAY, saidAt: now - 90 * DAY }])
+  mem.recall('琐碎事', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true })
   const m = s.state().items.find((x) => x.id === 'ancient')
   assert.equal(m.importance, 0.3, '第一次只记下起点，不能按 90 天一次涨满')
   assert.ok(m.tierSince > now - 60_000, 'tierSince 必须钉在现在，不能是 at')
@@ -354,11 +354,11 @@ test('surfaced 的联想条目只算命中、不单独升档，但边权要按�
   const s = setup(t)
   const now = Date.now()
   s.seed([
-    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.5, at: now, saidAt: now },
-    { id: 'link', text: '连着熬夜好几天了', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.5, at: now, saidAt: now },
+    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.5, at: now, saidAt: now },
+    { id: 'link', text: '连着熬夜好几天了', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.5, at: now, saidAt: now },
   ], { assoc: { base: [['link', 0.6, 4]], link: [['base', 0.6, 4]] } })
   const mem = s.make()
-  mem.recall('睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true })
+  mem.recall('睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true })
   const st = s.state()
   assert.equal(st.items.find((x) => x.id === 'link').tier, 1, '联想带出来的那条不升档')
   // 走过第 5 次边，权重 +0.01；两边都要涨，不然会被当成单向引用清掉
@@ -373,16 +373,16 @@ test('联想边不会让 importance 全体普涨（限量的意义）', (t) => {
   const s = setup(t)
   // 10 条互相相似、都连到 seed 的记忆，一次召回只许带 2 条联想
   const now = Date.now()
-  const items = [{ id: 'seed', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.5, hitDays: 10, at: now, saidAt: now }]
+  const items = [{ id: 'seed', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.5, hitDays: 10, at: now, saidAt: now }]
   const assoc = { seed: [] }
   for (let i = 0; i < 10; i++) {
-    items.push({ id: `m${i}`, text: `相似的琐事${i}`, about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, tier: 1, importance: 0.5, hitDays: 0, at: now, saidAt: now })
+    items.push({ id: `m${i}`, text: `相似的琐事${i}`, about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, tier: 1, importance: 0.5, hitDays: 0, at: now, saidAt: now })
     assoc.seed.push([`m${i}`, 0.7])
     assoc[`m${i}`] = [['seed', 0.7]]
   }
   s.seed(items, { assoc })
   const mem = s.make()
-  mem.recall('睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 20, shown: true })
+  mem.recall('睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 20, shown: true })
   const st = s.state()
   const bumped = st.items.filter((x) => x.id !== 'seed' && x.importance !== 0.5)
   assert.equal(bumped.length, 0, '联想带出来的条目 importance 不许普涨')
@@ -406,13 +406,13 @@ test('touch 走 storage.save 也必须清理联想边（不能把指向失效记
   const s = setup(t)
   const now = Date.now()
   s.seed([
-    { id: 'a', text: '甲的文本内容', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.5, hitDays: 4, tier: 1 },
-    { id: 'b', text: '乙的文本内容', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.5, invalidAt: now },
+    { id: 'a', text: '甲的文本内容', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.5, hitDays: 4, tier: 1 },
+    { id: 'b', text: '乙的文本内容', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.5, invalidAt: now },
   ], { assoc: { a: [['b', 0.8, 3]], b: [['a', 0.8, 3]] } })
   const mem = s.make()
   // 命中 a 会走 touch() —— 它为了省事直接 storage.save，跳过 save() 里的 cleanAssocMap。
   // 不在这里再清一遍，指向已失效 b 的边就会一直存着。
-  assert.ok(mem.recall('甲的文本内容', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true }).length > 0)
+  assert.ok(mem.recall('甲的文本内容', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true }).length > 0)
   const st = s.state()
   assert.equal(st.items.find((m) => m.id === 'a').hitDays, 5, 'touch 确实跑了')
   assert.deepEqual(st.assoc, {}, '指向失效条目的边必须被清掉')
@@ -422,9 +422,9 @@ test('无档位的普通记忆也能升档（新用户默认就是无档位，�
   const s = setup(t)
   const now = Date.now()
   // add() 默认不设 tier，新用户的记忆全是 undefined —— 这是合法状态，必须能升档
-  s.seed([{ id: 'plain', text: '主人最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now - 6 * DAY, saidAt: now - 6 * DAY, importance: 0.62, hitDays: 5, tierSince: now - 2 * DAY }])
+  s.seed([{ id: 'plain', text: '主人最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now - 6 * DAY, saidAt: now - 6 * DAY, importance: 0.62, hitDays: 5, tierSince: now - 2 * DAY }])
   const mem = s.make()
-  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true })
+  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true })
   const m = s.state().items[0]
   assert.equal(m.tier, 2, '无档位记忆够门槛就该升到 2（以前被 return 掉，新用户永远升不了）')
 })
@@ -432,14 +432,14 @@ test('无档位的普通记忆也能升档（新用户默认就是无档位，�
 test('档位只有 0~3 才参与升档：core 长期印象、无档位旧记忆都不许被凭空改档', (t) => {
   const s = setup(t)
   const now = Date.now()
-  const common = { about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, hitDays: 20 }
+  const common = { about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, hitDays: 20 }
   s.seed([
     { ...common, id: 'core1', text: '长期印象：主人很顾家', importance: 0.85, tier: 'core', source: 'abstract' },
     { ...common, id: 't0', text: '永久档事实', importance: 0.9, tier: 0 },
     { ...common, id: 'none', text: '没有档位的旧记忆', importance: 0.8 },
   ])
   const mem = s.make()
-  mem.recall('顾家 永久 旧记忆', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 8, shown: true })
+  mem.recall('顾家 永久 旧记忆', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 8, shown: true })
   const st = s.state()
   const byId = (id) => st.items.find((x) => x.id === id)
   // 'core' 是压缩产物。以前 Number.isInteger('core') === false 会被当成 -1，
@@ -454,9 +454,9 @@ test('档位只有 0~3 才参与升档：core 长期印象、无档位旧记忆�
 test('cap 配成 0 时真的不许自动涨（0 不能被 || 当成没配）', (t) => {
   const s = setup(t, { memory: { tierGrow: { cap: 0 } } })
   const now = Date.now()
-  s.seed([{ id: 'z', text: '会涨的记忆', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, importance: 0.7, hitDays: 10, tier: 1, tierSince: now - 20 * DAY }])
+  s.seed([{ id: 'z', text: '会涨的记忆', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, importance: 0.7, hitDays: 10, tier: 1, tierSince: now - 20 * DAY }])
   const mem = s.make()
-  mem.recall('记忆', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 5, shown: true })
+  mem.recall('记忆', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 5, shown: true })
   assert.equal(s.state().items[0].importance, 0, 'cap=0 就该停在 0，不能被默认值 0.85 顶替')
 })
 
@@ -479,17 +479,17 @@ test('联想也算加深：被联想带出的记忆会涨 hitDays，但一天最
   const s = setup(t, { memory: { assoc: { hops: 1, recall: 3 } } })
   const now = Date.now()
   s.seed([
-    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.55, hitDays: 6 },
-    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.55, hitDays: 4 },
+    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.55, hitDays: 6 },
+    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.55, hitDays: 4 },
   ], { assoc: { base: [['link', 0.8, 0]], link: [['base', 0.8, 0]] } })
   const mem = s.make()
   // assocPerHitDay 默认 2：联想两次才折算「想起来一天」
-  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 3, shown: true })
+  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 3, shown: true })
   assert.equal(s.state().items.find((m) => m.id === 'link').hitDays, 4, '联想 1 次还不够折算一天')
-  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 3, shown: true })
+  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 3, shown: true })
   assert.equal(s.state().items.find((m) => m.id === 'link').hitDays, 5, '联想 2 次折算 1 天')
   // 同一天再联想 100 次也只能折算这一次
-  for (let i = 0; i < 100; i++) mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 3, shown: true })
+  for (let i = 0; i < 100; i++) mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 3, shown: true })
   const st = s.state()
   const link = st.items.find((m) => m.id === 'link')
   assert.equal(link.hitDays, 5, '同一天最多折算一天，不能暴涨')
@@ -501,13 +501,13 @@ test('旧模块残留的 assocHits 不能被当成「已攒次数」，否则白
   const now = Date.now()
   // 旧模块 memory-constellation 留下的形状：assocHits=1 + assocDay + assocLast
   s.seed([
-    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 6 },
-    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 4,
+    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 6 },
+    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 4,
       assocHits: 1, assocDay: new Date(now - 3 * DAY).toDateString(), assocLast: now - 3 * DAY },
   ], { assoc: { base: [['link', 0.8, 0]], link: [['base', 0.8, 0]] } })
   const mem = s.make()
   // 读新字段 assocSeen（从 0 起算），不该拿旧的 assocHits=1 当「已攒 1 次」
-  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 3, shown: true })
+  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 3, shown: true })
   const link = s.state().items.find((m) => m.id === 'link')
   assert.equal(link.hitDays, 4, '联想 1 次不该直接折算一天（旧 assocHits 必须忽略）')
   assert.equal(link.assocSeen, 1, '用新字段从 1 开始累计')
@@ -518,12 +518,12 @@ test('联想加深能真的升档：被联想够多够久，档位会往上走',
   const s = setup(t, { memory: { assoc: { hops: 1, recall: 3 }, tierGrow: { assocPerHitDay: 1 } } })
   const now = Date.now()
   s.seed([
-    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 12 },
+    { id: 'base', text: '最近老是睡不好', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.6, hitDays: 12 },
     // 已经攒了 4 天、importance 0.62：再被联想折算一天就够 5 天 → 升 tier2
-    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-qq-onebot-v11`, at: now, saidAt: now, tier: 1, importance: 0.62, hitDays: 4, tierSince: now - 30 * DAY },
+    { id: 'link', text: '连着熬夜好几天', about: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot`, at: now, saidAt: now, tier: 1, importance: 0.62, hitDays: 4, tierSince: now - 30 * DAY },
   ], { assoc: { base: [['link', 0.8, 0]], link: [['base', 0.8, 0]] } })
   const mem = s.make()
-  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-qq-onebot-v11`, about: OWNER, limit: 3, shown: true })
+  mem.recall('最近老是睡不好', { where: `private:${OWNER}#qq/adapter-onebot`, about: OWNER, limit: 3, shown: true })
   const link = s.state().items.find((m) => m.id === 'link')
   assert.equal(link.hitDays, 5, '联想折算了一天')
   assert.equal(link.tier, 2, '联想带出来的记忆也能升档')
