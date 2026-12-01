@@ -70,7 +70,7 @@ await bundleSdk(ROOT, join(STAGE.dist, 'sdk'))
 
 copyAssets(join(ROOT, 'src'), join(STAGE.lib, 'src'))
 copyAssets(join(ROOT, 'packages'), join(STAGE.lib, 'packages'))
-copyFileSync(join(STAGE.dist, 'sdk/aurabot.d.ts'), join(STAGE.lib, 'packages/sdk/aurabot.d.ts'))
+copyAssets(join(STAGE.dist, 'sdk/types'), join(STAGE.lib, 'packages/sdk/types'))
 copyAssets(join(ROOT, 'client'), STAGE.dist)
 
 /** 把 stage 里的文件逐个覆盖到 target，再删掉 target 里已经没有的旧文件。 */

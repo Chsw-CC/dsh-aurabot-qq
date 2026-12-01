@@ -1,0 +1,5 @@
+export type { TableData, RecordBackend, NativeBackend } from '../../../src/types/plugin/database.ts'
+export type { Element, ElementSource, Selector, ElementFactory } from '../../../src/types/core/element.ts'
+export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from '../../../src/types/adapter/bot.ts'
+export type { Target } from '../../../src/types/core/target.ts'
+export type { MessageQuote } from '../../../src/types/core/session.ts'

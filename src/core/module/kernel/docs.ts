@@ -1,7 +1,7 @@
 // 给写模块的人的两份文件：接口说明（API.md）与类型提示（aurabot.d.ts），每次启动覆盖成当前版本。
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { API_VERSION, PKG, DOC, DOC_SRC, TYPES, TYPES_SRC } from '../loader.ts'
 
 export interface CreateDocsOptions {
@@ -19,9 +19,11 @@ export function createDocs({ userDir, version }: CreateDocsOptions) {
         .replaceAll('{{API}}', String(API_VERSION))
       const dest = join(userDir(), DOC)
       if (!existsSync(dest) || readFileSync(dest, 'utf8') !== doc) writeFileSync(dest, doc, 'utf8')
-      // 类型提示：模块开头写 /** @type {import('../../aurabot').AurabotModule} */，编辑器就有补全
-      const built = join(PKG, '..', 'dist', TYPES_SRC)
-      const types = readFileSync(existsSync(built) ? built : join(PKG, TYPES_SRC), 'utf8')
+      // Resolve beside the installed SDK so VSCode also finds its dependencies.
+      const source = join(PKG, TYPES_SRC).replace(/\.d\.ts$/, '.js')
+      let specifier = relative(userDir(), source).split(sep).join('/')
+      if (!specifier.startsWith('.') && !specifier.includes(':')) specifier = './' + specifier
+      const types = 'export * from ' + JSON.stringify(specifier) + '\n'
       const tdest = join(userDir(), TYPES)
       if (!existsSync(tdest) || readFileSync(tdest, 'utf8') !== types) writeFileSync(tdest, types, 'utf8')
     } catch (error) {}
