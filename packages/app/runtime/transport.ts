@@ -2,7 +2,7 @@ import { accountOwners } from '../../../src/core/config/owners.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
 import type { OwnerPairing } from '../../../src/core/bot/owner-pairing.ts'
-import { acceptsInbound, listMembership } from '../../../src/chat/inbound/filter/global-access.ts'
+import { acceptsInbound, defaultInboundAccess, listMembership } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { h, isElement, normalize, toText } from '../../../src/core/message/element/element.ts'
 import type { createSendEvents } from '../../../src/core/bot/send-events.ts'
@@ -22,6 +22,19 @@ import type { ConnectedBot as BotLike } from '../../../src/types/adapter/protoco
 import type { LlmHandler } from '../../../src/types/plugin/pipeline.ts'
 import type { AurabotConfig } from '../../../src/core/config/shape/defaults.ts'
 import type { AreaLogger } from '../../../src/core/support/log/logger.ts'
+import { redact } from '../../../src/core/support/log/redact.ts'
+
+function addressedToBot(bot: BotLike, message: InboundMessage, wakeWords: string[]) {
+  if (message.type === 'private') return true
+  const elements = message.elements ?? []
+  if (bot.selfId && elements.some(el =>
+    (el.type === 'at' && el.attrs.type !== 'all' && String(el.attrs.id) === bot.selfId) ||
+    (el.type === 'quote' && el.children?.some(child => child.type === 'author' && String(child.attrs.id) === bot.selfId))
+  )) return true
+  if (elements.some(el => el.type === 'at')) return false
+  const text = elements.length ? elements.filter(el => el.type === 'text').map(el => el.attrs.content).join('') : message.content || ''
+  return wakeWords.some(word => word && text.includes(word))
+}
 
 interface TransportOptions {
   pairing?: OwnerPairing
@@ -81,8 +94,13 @@ export function createTransport({
       }
       if (!hasOwner(bot)) return
       const scope = { platform: bot.platform, botId: bot.id }
-      if (!acceptsInbound(gate, bot, message)) {
-        if (listMembership(gate, bot, message) === 'blacklisted') await directory.observe(scope,message)
+      const membership = listMembership(gate ?? defaultInboundAccess, bot, message)
+      if (membership !== 'whitelisted') {
+        if (membership === 'blacklisted') await directory.observe(scope, message)
+        else if (addressedToBot(bot, message, getConfig().wakeWords) && directory.authority(scope, message) >= 4) {
+          const preview = redact(code).replace(/[\r\n\t]+/g, ' ').slice(0, 160)
+          log.warn(`未回复管理员：会话不在白名单 · ${bot.platform}/${bot.id} · ${message.type === 'private' ? '私聊' : '群组/频道'} ${message.channelId} · 发送者 ${message.userId}`, preview)
+        }
         return
       }
       const authority = await directory.observe(scope, message)

@@ -938,7 +938,7 @@ function usePanelStyle(css: string) {
   }, [css])
   return ref
 }
-function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, saveOverride = undefined }) {
+function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, accounts = [], saveOverride = undefined }) {
   const [Comp, setComp] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -990,6 +990,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
       <div className="ab-plugin-panel">
         <Comp
           running={Boolean(m.running)}
+          accounts={accounts.map(({ platform, id, selfId, nickname }) => ({ platform, id, selfId, nickname }))}
           settings={settings}
           draftSettings={draftSettings}
           setSettings={setSettings}
@@ -1199,6 +1200,7 @@ function ExtPage({
       {m.usage && <PluginUsage usage={m.usage} />}
       {m.panel ? (
         <ExtPanel
+          accounts={st.connections}
           key={m.id + m.startedAt}
           m={m}
           settings={settings}
