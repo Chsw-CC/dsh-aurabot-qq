@@ -1,111 +1,117 @@
-import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
-import { dirname } from 'node:path'
+import type { Database } from 'minato'
 import { randomUUID } from 'node:crypto'
 import type { SandboxMessage } from './protocol.ts'
+import { importLegacyTables } from '../../../src/core/store/migrations/sqlite.ts'
 
 export const PAGE_SIZE = 100
+const prefix = '/_sandbox/assets/'
+const chunkSize = 256 * 1024
 type Channel = { id: string; name: string; type: number; directUser?: string }
 type User = { id: string; name: string }
+declare module 'minato' {
+  interface Tables {
+    sandbox_message: { scope: string; id: string; seq: number; channel: string; body: SandboxMessage }
+    sandbox_channel: { scope: string; id: string; body: Channel }
+    sandbox_user: { scope: string; id: string; body: User }
+    sandbox_asset: { scope: string; id: string; name: string; mime: string; size: number }
+    sandbox_asset_chunk: { scope: string; asset: string; part: number; bytes: ArrayBuffer }
+    sandbox_attachment: { scope: string; message: string; asset: string }
+  }
+}
 
-export function openHistory(file = ':memory:') {
-  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true })
-  const db = new DatabaseSync(file)
-  db.exec(`
-    PRAGMA busy_timeout = 3000;
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS messages (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, body TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS messages_channel ON messages(channel, seq);
-    CREATE TABLE IF NOT EXISTS channels (id TEXT PRIMARY KEY, body TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, body TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS message_assets (message TEXT NOT NULL, asset TEXT NOT NULL, PRIMARY KEY(message, asset));
-    CREATE INDEX IF NOT EXISTS message_assets_asset ON message_assets(asset);
-    CREATE TABLE IF NOT EXISTS assets (id TEXT PRIMARY KEY, mime TEXT NOT NULL, name TEXT NOT NULL, bytes BLOB NOT NULL);
-  `)
-  const decode = (row): SandboxMessage => JSON.parse(row.body)
-  const save = db.prepare('INSERT INTO messages(id,channel,body) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body')
-  const get = db.prepare('SELECT body FROM messages WHERE channel=? AND id=?')
-  const saveChannel = db.prepare('INSERT OR REPLACE INTO channels VALUES(?,?)')
-  const saveUser = db.prepare('INSERT OR REPLACE INTO users VALUES(?,?)')
-  const putAsset = db.prepare('INSERT INTO assets VALUES(?,?,?,?)')
-  const prefix = '/_sandbox/assets/'
-  const attachments = db.prepare('SELECT asset FROM message_assets WHERE message=?')
-  const unlink = db.prepare('DELETE FROM message_assets WHERE message=?')
-  const link = db.prepare('INSERT OR IGNORE INTO message_assets(message,asset) VALUES (?,?)')
-  const collect = db.prepare('DELETE FROM assets WHERE id=? AND NOT EXISTS (SELECT 1 FROM message_assets WHERE asset=?)')
-  function write(id: string, message?: SandboxMessage) {
-    db.exec('BEGIN IMMEDIATE')
-    try {
-      const previous = attachments.all(id)
-      unlink.run(id)
-      if (message) {
-        save.run(id, message.channelId, JSON.stringify(message))
-        if (message.direction === 'out' || message.rich) {
-          for (const match of message.content.matchAll(/\bsrc="\/_sandbox\/assets\/([\w-]+)"/g)) link.run(id, match[1])
-        }
-      } else db.prepare('DELETE FROM messages WHERE id=?').run(id)
-      for (const row of previous) collect.run(row.asset, row.asset)
-      db.exec('COMMIT')
-    } catch (error) { db.exec('ROLLBACK'); throw error }
-  }
-  function slice(limit: number, cursor: string, channel: string, after: boolean) {
-    const where = [], params: Array<string | number> = []
-    if (channel) { where.push('channel=?'); params.push(channel) }
-    if (cursor) {
-      where.push('seq ' + (after ? '>' : '<') + ' (SELECT seq FROM messages WHERE id=?' + (channel ? ' AND channel=?' : '') + ')')
-      params.push(cursor)
-      if (channel) params.push(channel)
+export async function openHistory(db: Database, scope: string, file?: string) {
+  const fields = { scope:'string', id:'string' } as const
+  db.extend('sandbox_message',{ ...fields, seq:'double', channel:'string', body:'json' },
+    { primary:['scope','id'], unique:[['scope','seq']], indexes:[['scope','channel','seq']] })
+  db.extend('sandbox_channel',{ ...fields, body:'json' },{ primary:['scope','id'] })
+  db.extend('sandbox_user',{ ...fields, body:'json' },{ primary:['scope','id'] })
+  db.extend('sandbox_asset',{ ...fields, name:'text', mime:'string', size:'unsigned' },{ primary:['scope','id'] })
+  db.extend('sandbox_asset_chunk',{ scope:'string', asset:'string', part:'unsigned', bytes:'binary' },{ primary:['scope','asset','part'] })
+  db.extend('sandbox_attachment',{ scope:'string', message:'string', asset:'string' },{ primary:['scope','message','asset'], indexes:[['scope','asset']] })
+  await db.prepared()
+
+  async function putBytes(tx: Database, id: string, bytes: Buffer, mime: string, name: string) {
+    await tx.create('sandbox_asset', { scope, id, size:bytes.length, mime, name })
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+      const chunk = Uint8Array.from(bytes.subarray(offset, offset + chunkSize))
+      await tx.create('sandbox_asset_chunk', { scope, asset:id, part:offset / chunkSize, bytes:chunk.buffer })
     }
-    const sql = 'SELECT body FROM messages' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY seq ' + (after ? 'ASC' : 'DESC') + ' LIMIT ?'
-    const rows = db.prepare(sql).all(...params, limit + 1)
-    const messages = rows.slice(0, limit).map(decode)
-    if (!after) messages.reverse()
-    return { messages, more: rows.length > limit }
   }
+  if (file) await importLegacyTables(db, file, 'sandbox-v1:' + scope, {
+    messages: (r, tx) => tx.create('sandbox_message',{ scope, id:r.id, seq:r.seq, channel:r.channel, body:JSON.parse(r.body) }),
+    channels: (r, tx) => tx.create('sandbox_channel',{ scope, id:r.id, body:JSON.parse(r.body) }),
+    users: (r, tx) => tx.create('sandbox_user',{ scope, id:r.id, body:JSON.parse(r.body) }),
+    assets: (r, tx) => putBytes(tx,r.id,Buffer.from(r.bytes),r.mime,r.name),
+    message_assets: (r, tx) => tx.create('sandbox_attachment',{ scope,message:r.message, asset:r.asset }),
+  })
+  async function write(id: string, message?: SandboxMessage) {
+    await db.withTransaction(async tx => {
+      const previous = await tx.get('sandbox_attachment',{ scope, message:id })
+      await tx.remove('sandbox_attachment',{ scope, message:id })
+      if (message) {
+        const [old] = await tx.get('sandbox_message',{ scope,id },['seq'])
+        const seq = old?.seq ?? (((await tx.get('sandbox_message',{ scope },{ sort:{seq:'desc'},limit:1,fields:['seq'] }))[0]?.seq ?? 0) + 1)
+        await tx.upsert('sandbox_message',[{ scope,seq,id,channel:message.channelId,body:message }])
+        if (message.direction === 'out' || message.rich) {
+          const assets = new Set(Array.from(message.content.matchAll(/\bsrc="\/_sandbox\/assets\/([\w-]+)"/g), m => m[1]))
+          for (const asset of assets) await tx.create('sandbox_attachment',{ scope,message:id,asset })
+        }
+      } else await tx.remove('sandbox_message',{ scope,id })
+      for (const { asset } of previous) {
+        if ((await tx.get('sandbox_attachment',{ scope,asset },{limit:1})).length) continue
+        await tx.remove('sandbox_asset_chunk',{ scope,asset })
+        await tx.remove('sandbox_asset',{ scope,id:asset })
+      }
+    })
+  }
+  async function slice(limit: number, cursor: string, channel: string, after: boolean) {
+    const room = { scope, ...(channel && {channel}) }
+    const pivot = cursor && (await db.get('sandbox_message',{ ...room,id:cursor },['seq']))[0]
+    if (cursor && !pivot) return { messages:[], more:false }
+    const rows = await db.get('sandbox_message',{ ...room,...(pivot && { seq: after ? { $gt:pivot.seq } : { $lt:pivot.seq } }) },
+      { sort:{ seq:after ? 'asc':'desc' }, limit:limit+1 })
+    const messages = rows.slice(0,limit).map(row => row.body)
+    return { messages:after ? messages:messages.reverse(), more:rows.length>limit }
+  }
+
   return {
-    save: (m: SandboxMessage) => write(m.id, m),
-    get(channel: string, id: string) {
-      const row = get.get(channel, id)
-      return row && decode(row)
-    },
+    save: (message: SandboxMessage) => write(message.id,message),
+    async get(channel: string, id: string) { return (await db.get('sandbox_message',{scope,channel,id}))[0]?.body },
     remove: (id: string) => write(id),
-    page(limit: number, before = '', channel = '') {
-      const { messages, more } = slice(limit, before, channel, false)
-      return { messages, hasEarlier: more }
+    async page(limit: number, before='', channel='') {
+      const { messages, more } = await slice(limit,before,channel,false)
+      return { messages, hasEarlier:more }
     },
-    messageList(channel: string, limit: number, cursor: string, direction: string, order: string) {
+    async messageList(channel: string, limit: number, cursor: string, direction: string, order: string) {
       const after = direction === 'after'
       if ((after || direction === 'around') && !cursor) throw Error('此查询方向需要消息游标')
       let data: SandboxMessage[]
       if (direction === 'around') {
-        const center = db.prepare('SELECT body FROM messages WHERE channel=? AND id=?').get(channel, cursor)
-        if (!center) return { data: [] }
-        const older = slice(Math.floor((limit - 1) / 2), cursor, channel, false).messages
-        data = [...older, decode(center), ...slice(limit - 1 - older.length, cursor, channel, true).messages]
-      } else {
-        data = slice(limit, cursor, channel, after).messages
-      }
+        const [center] = await db.get('sandbox_message',{scope,channel,id:cursor})
+        if (!center) return {data:[]}
+        const older = (await slice(Math.floor((limit-1)/2),cursor,channel,false)).messages
+        data = [...older,center.body,...(await slice(limit-1-older.length,cursor,channel,true)).messages]
+      } else data = (await slice(limit,cursor,channel,after)).messages
       const first = data[0]?.id, last = data.at(-1)?.id
-      const older = first && slice(1, first, channel, false).messages.length ? first : undefined
-      const newer = last && slice(1, last, channel, true).messages.length ? last : undefined
-      return { data: order === 'desc' ? data.reverse() : data, prev: older, next: newer }
+      const prev = first && (await slice(1,first,channel,false)).messages.length ? first : undefined
+      const next = last && (await slice(1,last,channel,true)).messages.length ? last : undefined
+      return { data:order === 'desc' ? data.reverse():data, prev, next }
     },
-    channels: () => db.prepare('SELECT body FROM channels').all().map(row => JSON.parse(String(row.body)) as Channel),
-    users: () => db.prepare('SELECT body FROM users').all().map(row => JSON.parse(String(row.body)) as User),
-    saveChannel: (channel: Channel) => saveChannel.run(channel.id, JSON.stringify(channel)),
-    saveUser: (user: User) => saveUser.run(user.id, JSON.stringify(user)),
-    putAsset(bytes: Buffer, mime: string, name: string) {
+    channels: async () => (await db.get('sandbox_channel',{scope})).map(r => r.body),
+    users: async () => (await db.get('sandbox_user',{scope})).map(r => r.body),
+    saveChannel: (body: Channel) => db.upsert('sandbox_channel',[{scope,id:body.id,body}]),
+    saveUser: (body: User) => db.upsert('sandbox_user',[{scope,id:body.id,body}]),
+    async putAsset(bytes: Buffer, mime: string, name: string) {
       const id = randomUUID()
-      putAsset.run(id, mime, name, bytes)
-      return prefix + id
+      await db.withTransaction(tx => putBytes(tx,id,bytes,mime,name))
+      return prefix+id
     },
-    asset(path: string) {
-      return db.prepare('SELECT name,mime,length(bytes) AS size FROM assets WHERE id=?').get(path.slice(prefix.length)) as
-        { name: string; mime: string; size: number } | undefined
+    async asset(path: string) { return (await db.get('sandbox_asset',{scope,id:path.slice(prefix.length)}))[0] },
+    async bytes(path: string, start: number, count: number) {
+      if (count<=0) return Buffer.alloc(0)
+      const rows=await db.get('sandbox_asset_chunk',{scope,asset:path.slice(prefix.length),part:{
+        $gte:Math.floor(start/chunkSize), $lte:Math.floor((start+count-1)/chunkSize) }},{sort:{part:'asc'}})
+      return Buffer.concat(rows.map(r=>Buffer.from(r.bytes))).subarray(start%chunkSize,start%chunkSize+count)
     },
-    bytes(path: string, start: number, count: number) {
-      return db.prepare('SELECT substr(bytes,?,?) AS chunk FROM assets WHERE id=?').get(start + 1, count, path.slice(prefix.length))?.chunk as Uint8Array
-    },
-    close: () => db.close(),
   }
 }

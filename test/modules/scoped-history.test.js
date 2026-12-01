@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../../packages/modules/chat-tools/index.ts'
@@ -31,7 +32,7 @@ test('同号群、好友与第二个 QQ 实例按回合目标查历史', async (
 })
 
 test('同一读取器通过 Satori 沙盒获取原始频道 ID、发送者和上一页', async t => {
-  const server = createSandboxServer({ port: 0 })
+  const server = createSandboxServer({ storage: await testDatabase(t), port: 0 })
   const { url } = await server.start()
   const spec = satoriAdapter()
   let bot

@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 // 聊天沙盒：服务端 + Satori 适配器 + 网页那一路的收发，全走真实实现。
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -28,7 +29,7 @@ const postJson = (url, body) => fetch(url, {
 })
 
 test('聊天沙盒：网页发消息进适配器，机器人回复回到网页', async (t) => {
-  const server = createSandboxServer({ port: 0, token: 'sandbox-token', platform: 'sandbox' })
+  const server = createSandboxServer({ storage: await testDatabase(t), port: 0, token: 'sandbox-token', platform: 'sandbox' })
   await server.start()
   const registry = new BotRegistry()
   const notices = []
@@ -87,7 +88,7 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
 })
 
 test('聊天沙盒：令牌不对就连不上', async (t) => {
-  const server = createSandboxServer({ port: 0, token: 'right' })
+  const server = createSandboxServer({ storage: await testDatabase(t), port: 0, token: 'right' })
   await server.start()
   t.after(() => server.close())
   const registry = new BotRegistry()
@@ -104,7 +105,7 @@ test('聊天沙盒：网页能拿到状态', async (t) => {
   assert.equal(sandboxModule.Config.defaults().sandbox, undefined)
   assert.equal(sandboxModule.Config.defaults().portStart, undefined)
   assert.equal(sandboxModule.Config.defaults().portEnd, undefined)
-  const server = createSandboxServer({ port: 0 })
+  const server = createSandboxServer({ storage: await testDatabase(t), port: 0 })
   await server.start()
   t.after(() => server.close())
   const page = await fetch(`${server.url}/`)
@@ -124,7 +125,7 @@ test('聊天沙盒：网页能拿到状态', async (t) => {
 
 test('沙盒重启后按原会话读取消息、附件和翻页游标', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-sandbox-'))
-  const options = { database: join(dir, 'chat.sqlite'), port: 0 }
+  const options = { storage: await testDatabase(t), database: join(dir, 'chat.sqlite'), port: 0 }
   let server = createSandboxServer(options)
   t.after(async () => { await server.close(); rmSync(dir, { recursive: true, force: true }) })
   await server.start()
@@ -138,7 +139,7 @@ test('沙盒重启后按原会话读取消息、附件和翻页游标', async t 
   const privateRow = await (await upload({ text: '私聊记录', kind: 'private' })).json()
   const img = new URL('../../assets/dafeiyu.jpg', import.meta.url)
   const wav = readFileSync(new URL('../../assets/service-probe.wav', import.meta.url))
-  const prepared = server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/>')
+  const prepared = await server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/>')
   const [sent] = await rpc('message.create', { channel_id: 'sandbox-1', content: prepared })
   const oversized = Buffer.alloc(1120000)
   readFileSync(img).copy(oversized)

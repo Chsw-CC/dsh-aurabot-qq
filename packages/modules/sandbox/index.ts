@@ -11,6 +11,7 @@ import { createSandboxServer, type SandboxServerOptions } from './server.ts'
 export { Config, Config as config } from './config.ts'
 import { icon } from './client.ts'
 
+export const inject = ['database']
 export const name = '聊天沙盒'
 export const version = '1.0.0'
 export const description = '通过本地 Satori 连接测试指令、插件与 AI 对话'
@@ -18,7 +19,7 @@ export const reloadOnConfig = true
 
 export function apply(ctx: PluginContext, settings: SandboxServerOptions & { autoConnect: boolean }) {
   const platform = 'sandbox'
-  const server = createSandboxServer({ ...settings, themes: () => registeredThemes(ctx.services), database: ctx.dataDir('chat.sqlite'), platform, defaultUserId: 'admin', defaultUserName: 'Admin',
+  const server = createSandboxServer({ ...settings, themes: () => registeredThemes(ctx.services), database: ctx.dataDir('chat.sqlite'), storage: ctx.database, storeScope: ctx.instanceId, platform, defaultUserId: 'admin', defaultUserName: 'Admin',
     commands(actor) {
       const bot = adapter?.bot
       if (!bot || !acceptsInbound(ctx.root.config.inboundAccess, bot, actor)) return []

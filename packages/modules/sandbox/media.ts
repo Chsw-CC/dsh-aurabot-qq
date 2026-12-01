@@ -24,14 +24,14 @@ export function mediaType(bytes: Buffer, hint = '', type = '') {
   return playable.test(hint) ? hint.toLowerCase() : 'application/octet-stream'
 }
 
-type Store = (bytes: Buffer, mime: string, name: string) => string
+type Store = (bytes: Buffer, mime: string, name: string) => Promise<string>
 
-export function archiveMedia(content: string, store: Store, origin: string, local = false) {
+export async function archiveMedia(content: string, store: Store, origin: string, local = false) {
   if (!/<(?:img|image|audio|voice|video|file)\b/i.test(content)) return content
   const tree = fromSatori(content)
-  function visit(nodes: typeof tree) {
+  async function visit(nodes: typeof tree) {
     for (const node of nodes) {
-      if (node.children) visit(node.children)
+      if (node.children) await visit(node.children)
       if (!['image','voice','video','file'].includes(node.type)) continue
       const src = String(node.attrs.url || node.attrs.src || '')
       if (src.startsWith(origin + '/_sandbox/assets/')) {
@@ -59,9 +59,9 @@ export function archiveMedia(content: string, store: Store, origin: string, loca
         if (mime === 'application/octet-stream') throw Error('本机文件未识别为图片、音频或视频')
         filename ||= basename(path)
       } else continue
-      node.attrs.url = store(bytes, mime, filename || ({ image: '图片', voice: '语音', video: '视频', file: '文件' }[node.type]))
+      node.attrs.url = await store(bytes, mime, filename || ({ image: '图片', voice: '语音', video: '视频', file: '文件' }[node.type]))
     }
   }
-  visit(tree)
+  await visit(tree)
   return toSatoriBody(tree)
 }

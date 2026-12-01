@@ -54,9 +54,9 @@ class SatoriBot extends Bot {
   private state: BotStatus = 'registered'
   private reason = ''
 
-  private readonly prepareContent: (body: string) => string
+  private readonly prepareContent: (body: string) => string | Promise<string>
 
-  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string) {
+  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string | Promise<string>) {
     super()
     this.prepareContent = prepareContent
     this.platform = platform
@@ -109,7 +109,7 @@ class SatoriBot extends Bot {
 
   async sendMessage(channelId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
     this.assertOnline('sendMessage')
-    return this.client.call('message.create', { channel_id: String(channelId), content: this.prepareContent(render(content)) })
+    return this.client.call('message.create', { channel_id: String(channelId), content: await this.prepareContent(render(content)) })
   }
 
   async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
@@ -221,7 +221,7 @@ class SatoriBot extends Bot {
     const raw = await this.api('message.update', {
       channel_id: String(channelId),
       message_id: String(messageId),
-      content: this.prepareContent(render(content)),
+      content: await this.prepareContent(render(content)),
     })
     return mapMessage(raw, channelId)
   }
@@ -273,7 +273,7 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(prepareContent = (body: string) => body, webSocketImpl?: typeof WebSocket): AdapterSpec {
+export function satoriAdapter(prepareContent: (body: string) => string | Promise<string> = body => body, webSocketImpl?: typeof WebSocket): AdapterSpec {
   return {
     platform: 'satori',
     // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
