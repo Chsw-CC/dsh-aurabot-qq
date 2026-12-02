@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 人格隔离：每个人格自己的记忆、会话、聊天流水；根目录归「数据归属人格」，路径和标题与老版本一致。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -33,7 +34,7 @@ let fake
 let api
 let dataDir
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-persona-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-persona-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })

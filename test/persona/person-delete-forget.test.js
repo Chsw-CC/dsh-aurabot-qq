@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -25,7 +26,7 @@ const extraction = (qq = A) => ({
 
 function fixture(t, initial = { items: [] }) {
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'person-delete-forget-'))
+  const dir = tempV2Dir(join(tmpdir(), 'person-delete-forget-'))
   process.env.AURABOT_DATA_DIR = dir
   writeFileSync(join(dir, 'memories.json'), JSON.stringify(initial))
   const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: ['777'], private: [A, B] }, model: { provider: 'p', model: 'm' }, memory: { dailyConsolidate: false, compress: false, gistEnabled: false, keepChatlogDays: 7, extractDailyBatches: 100 } })

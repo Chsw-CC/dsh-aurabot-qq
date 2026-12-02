@@ -1,14 +1,15 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 人设图存储与视觉解析：隔离数据目录，不请求真实模型。
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
+import { rmSync, existsSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 const previous = process.env.AURABOT_DATA_DIR
-const root = mkdtempSync(join(tmpdir(), 'aurabot-look-'))
+const root = tempV2Dir(join(tmpdir(), 'aurabot-look-'))
 process.env.AURABOT_DATA_DIR = root
 const { readLook, lookImage, lookReferences, configureLookImage, lookMime, saveLookImage, deleteLookImage, saveAppearance, appearanceBlock, describeLook, MAX_LOOK_BYTES } = await import('../../src/persona/persona-look.ts')
 const { savePersona, deletePersona, resolvePersonaId } = await import('../../src/persona/personas.ts')

@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 心情项（情绪向量）与「向量下沉到心情模块」的回归。
 //
 // 背景（2026-11-17 合并）：合并前有两套心情——
@@ -9,7 +10,7 @@
 //   · 心情项可配置（mood.emotions）：增删改名、正负倾向与强弱都可调。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMood } from '../../packages/modules/mood/state.ts'
@@ -23,7 +24,7 @@ const HOUR = 3600_000
 
 function setup(t, patch = {}, now = new Date(2026, 10, 17, 12, 0).getTime()) {
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-mood-emotions-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-mood-emotions-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
@@ -151,7 +152,7 @@ test('心情模块：模块关着 / 调试模式时 feel 静默，不落盘', (t
   assert.equal(off.mood.feel('lonely'), null)
   const debug = normalize({ mood: { enabled: true }, debug: true })
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-mood-emotions-debug-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-mood-emotions-debug-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => { process.env.AURABOT_DATA_DIR = previous })
   const m = createMood({ getConfig: () => debug })

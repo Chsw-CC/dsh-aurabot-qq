@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 心情归属：原因跟着产生它的聊天走，不把别人的私聊/群聊事件带进当前会话（issue #273）；
 // 说话人标签带 QQ，同名群友也能分清是谁。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMood } from '../../packages/modules/mood/state.ts'
@@ -13,7 +14,7 @@ const now = new Date(2026, 10, 4, 14, 0).getTime()
 
 function setup(t, patch = {}, dsh) {
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-mood-attribution-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-mood-attribution-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR

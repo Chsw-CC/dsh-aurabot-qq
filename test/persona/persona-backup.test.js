@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 非根目录人格的记忆库（persona-data/<id>/）和根目录一样：锁内取快照备份，恢复时整组替换。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openPersonaMemories } from '../../packages/modules/memory/engine/store/store.ts'
@@ -14,7 +15,7 @@ try { ({ DatabaseSync: Database } = await import('node:sqlite')) } catch {}
 const log = { info() {}, warn() {}, debug() {} }
 
 test('persona-data 里的记忆库使用数据库逻辑快照备份，恢复后内容完整', { skip: !Database }, async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-persona-backup-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-persona-backup-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   t.after(() => {

@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMood } from '../../packages/modules/mood/state.ts'
@@ -12,7 +13,7 @@ const HOUR = 3600_000
 const now = new Date(2026, 10, 4, 14, 0).getTime()
 function setup(t, patch = {}, dsh) {
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-mood-time-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-mood-time-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
