@@ -57,9 +57,9 @@ export async function apply(ctx, config) {
   const repository = await openPersonaMemories(ctx.database,roots)
   const rooms = roomMemory(() => ctx.database, () => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
   ctx.provide('room-memory', rooms)
-  ctx.effect(() => rooms.close())
+  ctx.on('dispose', () => rooms.close())
   const supervisor = createSuperAgent(() => ctx.database, () => ctx.dataDir('group-replies.sqlite'), () => ctx.root.config)
-  ctx.effect(() => supervisor.close())
+  ctx.on('dispose', () => supervisor.close())
   ctx.on('send', event => {
     // Only a turn with an assigned persona can contribute to its shared recollections.
     if (personaScope.getStore()) return supervisor.remember(event, personaNow(ctx.root.config))
@@ -70,7 +70,7 @@ export async function apply(ctx, config) {
   const { chat: hub, server: http } = ctx
   const stores = new Map() // 目录 → 记忆库
   const scoped = new Map()
-  ctx.effect(() => {
+  ctx.on('dispose', () => {
     for (const store of stores.values()) store.close()
     stores.clear()
     scoped.clear()
@@ -138,7 +138,7 @@ export async function apply(ctx, config) {
   const memoryCommands = { remember: '记下事实', forget: '撤回记忆' }
   for (const [action, name] of Object.entries(memoryCommands)) {
     const remember = action === 'remember'
-    privateChat.command(name + ' <内容:text>').alias(...(remember ? ['记下'] : ['忘掉', '忘记'])).description(remember ? '记下你自己的长期事实' : '撤回关于你的记忆').action(async ({ session, args }) => {
+    privateChat.command(name + ' <内容:text>').alias(...(remember ? ['记下'] : ['忘掉', '忘记'])).description(remember ? '记下你自己的长期事实' : '撤回关于你的记忆').action(async ({ session, rawArgs: args }) => {
       handledRequests.add(session)
       if (!ctx.root.config.enabled || !ctx.root.config.memory.enabled) {
         return session.send('即时记忆指令已关闭')
@@ -178,7 +178,7 @@ export async function apply(ctx, config) {
     const hint = await supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
     return hint ? [{ type: 'text', text: hint }, ...content] : content
   })
-  ctx.setInterval(60_000, () => memory.tick(), '整理记忆')
+  ctx.setInterval(() => memory.tick(), 60_000, '整理记忆')
 
   ctx.tool(({ chat, level, sessionId }) => {
     if (!ctx.root.config.memory.enabled || chat.kind === 'system') return []
