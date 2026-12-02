@@ -222,6 +222,12 @@ for (const bot of ctx.bots.list()) {
 
 ## 消息元素
 
+`h.parse()` 将标记解析为具有 `type`、`attrs` 和可选 `children` 的有序树，保留格式正确的自定义元素。适配器从 `@aurabot/plugin-api` 导入 `MessageEncoder`，在 Bot 的 `createMessageEncoder(channelId, options)` 中为每次发送创建实例。编码器用 `visit(element)` 处理平台支持的元素，用 `await this.render(children)` 保留包装元素内的内容，用 `flush()` 调用平台接口并返回回执。已有适配器也可直接实现 `sendMessage`，接收同一份元素树。
+
+OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })` 或 `<onebot:poke id="12345"/>`；OneBot 也接受 `<poke/>`。会话回复可省略目标，群内主动发送须指定目标。通过 `bot.supports("onebot:poke")` 查询能力。
+
+AI 输出须包含完整的 `<message>`。标准元素可直接使用，额外允许 AI 使用的平台标签可通过机器人实例的 `readonly replyElements = ['demo:badge']` 声明。文本平台可以跳过图片并继续处理其后的文字。沙盒可以将图文、文件和视频放在同一条消息里。
+
 消息是 Satori 元素树。`h` 由宿主注入到全局，也可以从 `@aurabot/plugin-api` 导入。
 
 ```ts
@@ -235,7 +241,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | `text` / `at` / `quote` | `text` / `at` / `quote` |
 | `image` / `voice` / `video` / `file` | 同名 |
 | `face` | `face`（平台表情，ID 由适配器的表情表解释） |
-| `forward` / `poke` / `reaction` | 同名 |
+| `forward` / `reaction` | 同名 |
 
 内核把图片、文件等元素交给适配器。适配器可以发送原始媒体、转换成文字或跳过该元素。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。
 

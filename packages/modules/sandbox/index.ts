@@ -29,7 +29,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
       return ctx.commands(session).flatMap(({ name, aliases, description }) =>
         [...new Set([name, ...(aliases || [])])].map(name => ({ name, description })))
     },
-    ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message) })
+    ...consoleNetwork(), host: '127.0.0.1', log: message => ctx.logger.info(message), warn: message => ctx.logger.warn(message) })
   let adapter: AdapterHandle | undefined
   let disposed = false
   let error = ''

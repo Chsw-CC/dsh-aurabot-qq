@@ -11,7 +11,6 @@ export interface GroupEventDeps {
   authority?: (session: {type: string; channelId: string; userId: string}) => number
   recordNotice: (event: any) => Promise<void>
   hooks: any
-  lastPoker: Map<string, string>
   groupResponseMode: (cfg: any, groupId: string, where?: any) => string
   onMessage: (ev: any) => Promise<any>
   log: any
@@ -58,7 +57,6 @@ export function createGroupEvents (deps: GroupEventDeps) {
     if (chat.groupId && deps.groupResponseMode(deps.getConfig(), chat.groupId, chat) !== 'chat') return deps.recordNotice(ev)
     const poker = chat.userId
     if (!poker || poker === self) return
-    deps.lastPoker.set(chat.chatId, poker)
     if (Date.now() - (pokeAt.get(chat.chatId) || 0) < 20_000) return deps.recordNotice(ev)
     pokeAt.set(chat.chatId, Date.now())
     let nickname = poker

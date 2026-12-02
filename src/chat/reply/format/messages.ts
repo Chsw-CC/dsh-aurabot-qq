@@ -1,7 +1,7 @@
 import { messageRanges } from '../../../core/message/element/parse.ts'
 import { codeRanges, insideCode } from './tool-ranges.ts'
 
-export const MESSAGE_FORMAT = '使用 Satori 消息格式。每条要发的话都放在一对 <message> 和 </message> 里。块外内容不投递；块内的纯文字可省略 <text>，图片写 <img src="…"/>。分两条时写 <message>第一句话</message><message>第二句话</message>。在块内贴代码可直接用 Markdown 围栏和真实换行，围栏内的标签按文字发送。其余正文可用 <br/> 换行，字面的 &、<、> 分别写为 &amp;、&lt;、&gt;。'
+export const MESSAGE_FORMAT = '使用 Satori 消息格式。每条要发的话都放在一对 <message> 和 </message> 里。块外内容不投递；块内的纯文字可省略 <text>，图片、文件、视频分别用 <img src="…"/>、<file src="…"/>、<video src="…"/>，可与文字放在同一条里。分两条时写 <message>第一句话</message><message>第二句话</message>。在块内贴代码可直接用 Markdown 围栏和真实换行，围栏内的标签按文字发送。其余正文可用 <br/> 换行，字面的 &、<、> 分别写为 &amp;、&lt;、&gt;。'
 
 export function splitReplyMessages(raw: string, framedOnly = false) {
   const messages: Array<{ body: string; framed: boolean }> = []
@@ -31,7 +31,7 @@ export function splitReplyMessages(raw: string, framedOnly = false) {
     }
     masked += raw.slice(offset)
     // Legacy action tags may be unpaired. They are interpreted by parseReply after framing.
-    masked = masked.replace(/<(?:at|reply|sticker|face)[:：][^<>]*>|<poke(?:\s[^<>]*)?>/gi, tag => ' '.repeat(tag.length))
+    masked = masked.replace(/<(?:at|reply|sticker|face)[:：][^<>]*>/gi, tag => ' '.repeat(tag.length))
     for (const range of messageRanges(masked)) {
       legacy(cursor, range.start)
       add(range.contentStart, range.contentEnd, true)

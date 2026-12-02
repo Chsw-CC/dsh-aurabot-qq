@@ -23,10 +23,12 @@ export type Capability =
   | 'html'
   | 'satori'
   | 'quote'
-  | 'poke'
+  | `${string}:${string}`
   | 'reaction'
 
 export interface SendOptions {
+  /** Author of the incoming message when sending a reply. */
+  sourceUserId?: string
   proactive?: boolean
   proactiveCause?: string
   replyTo?: string
@@ -107,6 +109,9 @@ export interface FileRef {
 
 export interface BotLike {
   /** Native actions explicitly supported by the current adapter connection. */
+  /** Adapter-specific element names accepted from model replies. */
+  readonly replyElements?: readonly string[]
+  readonly replyElementHint?: string
   readonly nativeActions?: readonly string[]
   readonly id: string
   readonly platform: string

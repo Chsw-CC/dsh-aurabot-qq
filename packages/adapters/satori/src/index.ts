@@ -22,8 +22,10 @@ import type {
   User,
 } from '../../../../src/types/adapter/bot.ts'
 import { LEGACY_SATORI_PLATFORMS } from '../../../../src/core/config/state/satori-platform.ts'
+import { MessageEncoder } from '../../../../src/core/message/element/encoder.ts'
+import type { Element } from '../../../../src/types/core/element.ts'
 import { Bot } from '../../../../src/core/bot/index.ts'
-import { isElement, toText } from '../../../../src/core/message/element/element.ts'
+import { normalize, toText } from '../../../../src/core/message/element/element.ts'
 import { fromSatori, toSatoriBody } from '../../../../src/core/message/satori/satori.ts'
 import { UnsupportedApiError } from '../../../../src/core/bot/index.ts'
 import { SatoriClient, SatoriHttpError, type SatoriEvent, type SatoriLogin } from './client.ts'
@@ -84,6 +86,19 @@ const routes: Record<string, string> = {
   setGuildMemberRole: 'guild.member.role.set',
   unsetGuildMemberRole: 'guild.member.role.unset',
   clearReaction: 'reaction.clear',
+}
+
+class SatoriMessageEncoder extends MessageEncoder {
+  private elements: Element[] = []
+  private readonly submit: (elements: Element[]) => Promise<unknown>
+
+  constructor(submit: (elements: Element[]) => Promise<unknown>) {
+    super()
+    this.submit = submit
+  }
+
+  protected visit(element: Element) { this.elements.push(element) }
+  protected flush() { return this.submit(this.elements) }
 }
 
 class SatoriBot extends Bot {
@@ -153,9 +168,13 @@ class SatoriBot extends Bot {
     return CAPABILITIES.includes(capability)
   }
 
-  async sendMessage(channelId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
+  protected createMessageEncoder(channelId: string) {
     this.assertOnline('sendMessage')
-    return this.client.call('message.create', { channel_id: String(channelId), content: await this.prepareContent(render(content)) })
+    return new SatoriMessageEncoder(async elements => {
+      const body = await this.prepareContent(render(elements))
+      if (!body.trim()) return { ok: false, skipped: true }
+      return this.client.call('message.create', { channel_id: String(channelId), content: body })
+    })
   }
 
   async sendPrivateMessage(userId: string, content: unknown, _options?: SendOptions): Promise<unknown> {
@@ -352,9 +371,15 @@ class SatoriBot extends Bot {
 
 /** 元素树 → Satori content；已经是字符串就原样当消息体（含标签时按元素解析）。 */
 function render(content: unknown): string {
-  if (typeof content === 'string') return toSatoriBody(content)
-  if (isElement(content) || Array.isArray(content)) return toSatoriBody(content as never)
-  return toSatoriBody(String(content ?? ''))
+  function supported(elements: Element[]): Element[] {
+    return elements.flatMap(element => {
+      if (element.type === 'poke' || element.type === 'onebot:poke') return []
+      if (!element.children?.length) return [element]
+      const children = supported(element.children)
+      return children.length ? [{ ...element, children }] : []
+    })
+  }
+  return toSatoriBody(supported(normalize(content as Parameters<typeof normalize>[0])))
 }
 
 /** 事件 → InboundMessage。认不出来的事件返回 null。 */
@@ -459,13 +484,6 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
             runtime.statusChanged?.()
           }
           if (bot.status !== 'online') return
-          if (event.type === 'internal') {
-            const inner = event._data as Record<string, unknown> | undefined
-            if (inner?.sub_type === 'poke' || /(?:^|[./-])poke$/.test(String(event._type || ''))) {
-              runtime.emitEvent?.('poke', { ...event, targetId: inner?.target_id, user: event.user ?? { id: String(inner?.user_id || '') },
-                channel: event.channel ?? { id: String(inner?.group_id ?? inner?.user_id ?? ''), type: inner?.group_id ? 0 : 1 } })
-            }
-          }
           const message = inboundOf(event, bot)
           if (message) {
             runtime.emitMessage(message)

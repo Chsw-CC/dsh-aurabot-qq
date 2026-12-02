@@ -6,7 +6,7 @@ interface Step {
   params: Record<string, unknown>
 }
 
-export function planPokes(action: string, target: { user_id?: string; group_id?: string }, segments: OneBotSegment[]): Step[] {
+export function planPokes(action: string, target: { user_id?: string; group_id?: string }, segments: OneBotSegment[], sender?: string): Step[] {
   const steps: Step[] = []
   let message: OneBotSegment[] = []
   const flush = () => {
@@ -18,7 +18,7 @@ export function planPokes(action: string, target: { user_id?: string; group_id?:
       message.push(segment)
       continue
     }
-    const id = String(segment.data.id || target.user_id || '')
+    const id = String(segment.data.id || target.user_id || sender || '')
     if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id)) || Number(id) < 1) throw new Error('戳一戳需要有效的 QQ 用户 ID')
     if (target.user_id && target.user_id !== id) throw new Error('私聊只能戳当前接收人')
     flush()

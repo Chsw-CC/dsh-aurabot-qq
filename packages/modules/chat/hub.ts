@@ -153,6 +153,7 @@ export function createHub({
     (chatId) => isOwnerRoom(getConfig(), chatId),
     (chatId) => hooks?.secrets?.({ chatId }) ?? [],
     (message) => log.warn(message),
+    () => botOf()?.replyElements,
   )
 
   let disposed = false
@@ -215,7 +216,6 @@ export function createHub({
     noticesFor,
   })
 
-  const lastPoker = new Map() // chatId → 最近戳她的人（她戳回去用）
   const lastSpeaker = new Map()
 
   const outbound = createOutbound({
@@ -245,21 +245,19 @@ export function createHub({
     settleOutbound,
     noteProactive,
     pause,
-    lastPoker,
-    lastSpeaker,
   })
   const {
     targetOf,
     sendSegments,
     sendText,
     sendVoice,
-    pokeBack,
     sendVoiceFile,
     sendFile,
     sendSticker,
     localImageBlocked,
     sendImage,
     silenceTurn,
+    sendReplyElements,
     checkSendableFile,
     flushOutbox,
   } = outbound
@@ -297,6 +295,7 @@ export function createHub({
     buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
+    replyElementHint: () => botOf()?.replyElementHint,
     toolsGeneration,
     turnState,
     turnGuard,
@@ -379,10 +378,10 @@ export function createHub({
     sendText,
     sendVoice,
     sendSticker,
-    pokeBack,
     localImageBlocked,
     sendImage,
     sendFile,
+    sendReplyElements,
     logChat,
     onActivity,
     noteTurnActivity,
@@ -421,7 +420,6 @@ export function createHub({
     bot: botOf,
     userName,
     hooks,
-    lastPoker,
     recordNotice: notices.onNotice,
     authority: event => { const bot = botOf(); return bot ? services?.('session-authority')?.read({platform:bot.platform,botId:bot.id},event) ?? 0 : 0 },
     groupResponseMode,

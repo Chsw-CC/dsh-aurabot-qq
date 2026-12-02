@@ -1,7 +1,5 @@
 import type { Element } from '../../../types/core/element.ts'
 
-const supported = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'sticker', 'poke', 'quote', 'reply', 'forward', 'message', 'author', 'br',
-  'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
 const entities: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' }
 
 export function decodeEntities(value: string): string {
@@ -15,7 +13,7 @@ export function decodeEntities(value: string): string {
 type Frame = { start: number; contentStart: number; type: string; attrs: Record<string, unknown>; children: Element[] }
 
 function finish({ type, attrs, children }: Frame): Element {
-  if (['img', 'audio', 'video', 'file'].includes(type) && attrs.src !== undefined) {
+  if (['img', 'image', 'audio', 'voice', 'video', 'file'].includes(type) && attrs.src !== undefined) {
     attrs.url = attrs.src
     delete attrs.src
   }
@@ -34,9 +32,9 @@ type Discard = (start: number, end: number) => void
 
 export function parse(source: string): Element[] { return parseElements(source) }
 
-export function discardedElementRanges(source: string) {
+export function discardedElementRanges(source: string, accept?: (type: string) => boolean) {
   const ranges: Array<{ start: number; end: number }> = []
-  parseElements(source, (start, end) => ranges.push({ start, end }))
+  parseElements(source, (start, end) => ranges.push({ start, end }), undefined, accept)
   return ranges
 }
 
@@ -49,7 +47,7 @@ export function messageRanges(source: string): MessageRange[] {
   return ranges
 }
 
-function parseElements(source: string, discard?: Discard, message?: (range: MessageRange) => void): Element[] {
+function parseElements(source: string, discard?: Discard, message?: (range: MessageRange) => void, accept?: (type: string) => boolean): Element[] {
   const input = String(source ?? '')
   const root: Element[] = []
   const stack: Frame[] = []
@@ -122,7 +120,7 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
         ? true : decodeEntities(field[2] ?? field[3] ?? field[4])
       offset = attribute.lastIndex
     }
-    if (!supported.has(type) || offset !== sourceAttrs.length) {
+    if ((accept && !accept(type)) || offset !== sourceAttrs.length) {
       if (!empty) ignored = { type, depth: 1, start: match.index }
       else discard?.(match.index, cursor)
       continue

@@ -6,6 +6,7 @@ export function createDeliverySources(
   ownerRoom: (chatId: string) => boolean,
   secrets: (chatId: string) => Iterable<string>,
   warn: (message: string) => void,
+  replyElements?: () => readonly string[] | undefined,
 ) {
   const outputSources = new Map<string, PromptSources>()
   const outputScope = new AsyncLocalStorage<OutputScope>()
@@ -34,6 +35,7 @@ export function createDeliverySources(
       ],
       userText: sources?.userText ?? '',
       ownerPrivate: ownerRoom(chatId),
+      replyElements: replyElements?.(),
     }
   }
   return { outputScope, outputSources, sourcesFor, cleaningFor }

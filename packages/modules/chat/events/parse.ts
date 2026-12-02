@@ -141,7 +141,7 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
         case 'flash_file': texts.push(attrs.title ? `[闪传文件：${attrs.title}]` : '[闪传文件]'); break
         case 'json': texts.push(cardText(attrs.data)); break
         case 'xml': texts.push('[卡片消息]'); break
-        case 'poke': texts.push('[戳一戳]'); break
+        case 'onebot:poke': texts.push('[戳一戳]'); break
         case 'forward':
           hasForward = true
           if (el.children?.length) walk(el.children.flatMap((child) => child.type === 'message' ? child.children ?? [] : [child]), true)

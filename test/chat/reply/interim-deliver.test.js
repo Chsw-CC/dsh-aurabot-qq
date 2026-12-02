@@ -107,3 +107,22 @@ for (const width of [3, 4]) {
     ])
   })
 }
+
+test('模型的混合消息保留元素顺序；一个失效的 file URI 不影响后续视频和文字', async t => {
+  const { hub, calls, png } = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
+  const { pathToFileURL } = await import('node:url')
+  const base = new URL('.', pathToFileURL(png))
+  const file = new URL('sample%20note.txt', base)
+  writeFileSync(file, '示例')
+  const video = new URL('sample.mp4', base)
+  writeFileSync(video, 'adapter fixture')
+  const result = await hub.deliver('private:1#qq/adapter-onebot',
+    '<message>开始<img src="' + pathToFileURL(png).href + '"/><file src="' + file.href +
+    '"/><file src="' + new URL('missing.txt', base).href + '"/><video src="' + video.href + '"/>结束</message>',
+    { modelReply: true })
+  const parts = segmentsOf(calls)
+  assert.deepEqual(parts.map(part => part.type), ['text', 'image', 'file', 'video', 'text'])
+  assert.equal(parts.at(-1).data.text, '结束')
+  assert.equal(result.failed, 1)
+  assert.equal(calls.filter(call => call.params?.message).length, 1)
+})

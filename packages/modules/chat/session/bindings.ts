@@ -16,6 +16,7 @@ export function createSessionBindings({
   buildTools,
   hooks,
   botSelfId,
+  replyElementHint,
   toolsGeneration,
   turnState,
   turnGuard,
@@ -274,6 +275,8 @@ export function createSessionBindings({
               if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
 
               if (getConfig().chat?.thinkingGuard?.enabled !== false) parts.push(codeFenceInstruction())
+              const hint = replyElementHint?.()
+              if (hint) parts.push(hint)
             } catch (error) {}
             for (const p of contextProviders || []) {
               try {

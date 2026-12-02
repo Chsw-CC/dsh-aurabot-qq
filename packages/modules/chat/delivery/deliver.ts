@@ -22,8 +22,8 @@ export function createDeliver(deps: DeliverDeps) {
     getConfig, log, hooks, stickers, groupRefs, groupSaid, groupEngaged, ENGAGE_MS, saidElsewhere, askModel,
     outputScope, outputSources, currentPromptSources, groupChatAllowed,
     cleaningFor, random, mood, silenceTurn, guardOutgoing, parseReply, hasSuspectTagShape, tidyPunctuation,
-    cleanOutboundSegments, itemsToLine, bubbleDelay, pause, sendText, sendVoice, sendSticker, pokeBack,
-    localImageBlocked, sendImage, sendFile, logChat, onActivity, noteTurnActivity, isDisposed,
+    cleanOutboundSegments, itemsToLine, bubbleDelay, pause, sendText, sendVoice, sendSticker,
+    localImageBlocked, sendImage, sendFile, sendReplyElements, logChat, onActivity, noteTurnActivity, isDisposed,
   } = deps
 
   // ---------- ACP 模型兜底（默认关，chat.acpSanitize.modelFallback 打开才用） ----------
@@ -204,7 +204,7 @@ export function createDeliver(deps: DeliverDeps) {
     items = limitReplyStickers(items)
     const inGroup = isSharedRoom(chatId)
     // 群里别刷屏：一段最多 3 条。超了不静默截断——整段并成一条发出去，条数照样不涨
-    if (inGroup && items.length > 3) {
+    if (inGroup && !opts.modelReply && items.length > 3) {
       const mergedText = items.filter((i) => i.kind === 'text').map((i) => i.value.trim()).filter(Boolean).join('\n')
       if (mergedText) {
         items = [{ kind: 'text', value: mergedText }, ...items.filter((i) => i.kind !== 'text')]
@@ -250,7 +250,7 @@ export function createDeliver(deps: DeliverDeps) {
       if (turnRefs.has(String(ref.mid))) turnRefs.set(String(ref.mid), ref)
     }
     const explicit = items.some((item) => item.replyTo)
-    const firstSendable = items.findIndex((item) => item.kind === 'text' || item.kind === 'voice' || item.kind === 'image' || item.kind === 'file' || (item.kind === 'sticker' && cfg.stickers.enabled && Boolean(item.value && typeof item.value === 'object' ? item.value : stickers.match(item.value))))
+    const firstSendable = items.findIndex((item) => item.kind === 'elements' || item.kind === 'text' || item.kind === 'voice' || item.kind === 'image' || item.kind === 'file' || (item.kind === 'sticker' && cfg.stickers.enabled && Boolean(item.value && typeof item.value === 'object' ? item.value : stickers.match(item.value))))
     const missedAt = [] // 写了 @ 却没对上群里人的名字
     const failures = []
     const interacted = new Set()
@@ -272,7 +272,11 @@ export function createDeliver(deps: DeliverDeps) {
         // 这条真发出去没有，看 outputScope 的 sent 计数有没有涨（sendSegments 只在真发/捕获时计数；
         // 总开关关闭时不涨 → sentTexts 为空，她没说出口的话不能算说过）。
         const sentBefore = outputScope.getStore().sent
-        if (it.kind === 'text') await sendText(chatId, it.value, replyId, missedAt, userId)
+        if (it.kind === 'elements') {
+          it.value = await sendReplyElements(chatId, it.value, replyId, userId, opts.sourceUserId || opts.autoReply?.uid)
+          const words = it.value.filter(el => el.type === 'text').map(el => el.attrs.content).join('')
+          if (words) sentTexts.push(words)
+        } else if (it.kind === 'text') await sendText(chatId, it.value, replyId, missedAt, userId, { literal: opts.modelReply })
         else if (it.kind === 'voice') {
           const asVoice = cfg.voice.enabled
           if (asVoice) await sendVoice(chatId, it.value, replyId, userId, opts)
@@ -282,8 +286,10 @@ export function createDeliver(deps: DeliverDeps) {
           if (asVoice && !opts.simulate && next && (next.kind === 'text' || next.kind === 'image' || next.kind === 'sticker')) await pause(1200)
         } else if (it.kind === 'sticker') await sendSticker(chatId, it.value, replyId, userId)
         // `<file>路径</file>`：平台能发文件就发文件；发文件关着/目录不允许时由 sendFile 抛出原因，按发送失败记。
-        else if (it.kind === 'file') await sendFile(chatId, it.value, it.name)
-        else if (it.kind === 'poke') { if (!opts.simulate) await pokeBack(chatId, it.value || undefined) }
+        else if (it.kind === 'file') {
+          try { await sendFile(chatId, it.value, it.name) }
+          catch (error) { failures.push(error.message); log.warn(`附件未发送（file）：${error.message}`) }
+        }
         else if (it.kind === 'image') {
           if (localImageBlocked(chatId, it.value)) log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
           else await sendImage(chatId, it.value, replyId, userId)
@@ -302,7 +308,7 @@ export function createDeliver(deps: DeliverDeps) {
     if (opts.simulate) return items
     // 一条都没发出去：不记流水，她没说出口的话不能算说过
     const receipt = { sentTypes: [...outputScope.getStore().sentTypes], queuedTypes: [...outputScope.getStore().queuedTypes] }
-    if (failures.length && failures.length >= items.filter((i) => i.kind !== 'poke').length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
+    if (failures.length && !sentItems.length) return { missedAt, failed: failures.length, errors: failures, sent: sentTexts.join(' '), ...receipt }
     if (inGroup) {
       const said = (groupSaid.get(chatId) || []).filter((t) => Date.now() - t < 3600_000)
       said.push(Date.now())

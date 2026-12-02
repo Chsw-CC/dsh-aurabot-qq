@@ -8,7 +8,7 @@ import { discardedElementRanges } from '../../../core/message/element/parse.ts'
 import { codeRanges, insideCode, toolTag, toolTextRanges, withoutToolRanges, mergeRanges } from './tool-ranges.ts'
 export { codeRanges, insideCode, hasInvalidVoiceMarkup } from './tool-ranges.ts'
 export type ToolTextRangesOptions = Partial<Record<'ownerPrivate', any>>
-export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>>
+export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>> & { replyElements?: readonly string[] }
 
 export const SILENCE = '[沉默]'
 
@@ -236,11 +236,6 @@ function silenceMarkRanges(text) {
   return ranges
 }
 
-// 戳一戳只有 <poke> / <poke/> 是动作；</poke> 是模型收尾时漏出来的闭合标签，
-// 任何出口都不能把标签文字发出去（2026-11 群友截图：「嗯？ <poke>」）。
-// 只删闭合标签，<poke> 原样留给 parseReply 触发真戳一戳。
-const POKE_CLOSE_TAG = /[ \t]*<\s*\/\s*poke\s*>[ \t]*/gi
-
 // 目的引擎内部备忘（【目的】【需求】【情绪】【感受】【类型】【状态】【待续】【持续】）。
 // 目的回合直接在她的聊天会话里跑，提示词模板和带备忘的回答会留在会话历史里；
 // 之后普通回复模型照猫画虎也写备忘，而普通回复不走目的模块的 cleanReply——
@@ -256,14 +251,6 @@ function memoLeakRanges(raw) {
   for (const m of text.matchAll(MEMO_HEADER)) hits.push({ start: m.index, end: m.index + m[0].length })
   if (hits.length < 2) return []
   return [{ start: hits[0].start, end: text.length }]
-}
-
-/** 收集 poke 闭合标签的删除区间；统一出站清洗和 parseReply 共用。 */
-function pokeCloseTagRanges(text) {
-  const ranges = []
-  const re = new RegExp(POKE_CLOSE_TAG.source, 'gi')
-  for (const m of String(text || '').matchAll(re)) ranges.push({ start: m.index, end: m.index + m[0].length })
-  return ranges
 }
 
 // ---------- ACP 协议标记（DSH 上下文代理的传输层包装） ----------
@@ -389,11 +376,14 @@ function visibleContent(text) {
   return isSilence(content) ? '' : content.replace(/^[\s\p{P}]*|[\s\p{P}]*$/gu, '').trim()
 }
 
-function outboundMarkupRanges(raw: string, toolRanges) {
+const modelElements = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'sticker', 'quote', 'reply', 'forward', 'message', 'author', 'br',
+  'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
+
+function outboundMarkupRanges(raw: string, toolRanges, replyElements?: readonly string[]) {
   if (!raw.includes('<')) return []
   const protectedRanges = [...codeRanges(raw), ...toolRanges]
   // QQ 对话的旧模型指令由 parseReply 与 mentions 消费；遮蔽只影响语法检查的那份副本。
-  const controls = /<(?:at|reply|sticker|face)[:：][^<>]+>|<poke(?:\s+id\s*=\s*["']\d+["'])?\s*\/?>|<\/sticker\s*>/gi
+  const controls = /<(?:at|reply|sticker|face)[:：][^<>]+>|<\/sticker\s*>/gi
   for (const m of raw.matchAll(controls)) protectedRanges.push({ start: m.index, end: m.index + m[0].length })
   const ranges = mergeRanges(protectedRanges)
   let cursor = 0, masked = ''
@@ -401,11 +391,14 @@ function outboundMarkupRanges(raw: string, toolRanges) {
     masked += raw.slice(cursor, range.start) + ' '.repeat(range.end - range.start)
     cursor = range.end
   }
-  return discardedElementRanges(masked + raw.slice(cursor))
+  const source = masked + raw.slice(cursor)
+  const discarded = discardedElementRanges(source, type => modelElements.has(type) || Boolean(replyElements?.includes(type)))
+  for (const m of source.matchAll(/<\s+\/\s*[\w:-]+\s*>/g)) discarded.push({ start: m.index, end: m.index + m[0].length })
+  return discarded
 }
 
 /** 所有投递路径共用这一份清洗，区间也交给消息段出口使用。 */
-export function cleanOutboundText(text, { warn, promptSources, fingerprint, userText, ownerPrivate = false, allowPromptEcho = false, onPromptDecision, onRanges } : CleanOutboundTextOptions = {}) {
+export function cleanOutboundText(text, { warn, promptSources, fingerprint, userText, ownerPrivate = false, allowPromptEcho = false, onPromptDecision, onRanges, replyElements } : CleanOutboundTextOptions = {}) {
   const active = currentPromptSources()
   const sources = promptSources ?? [...(active?.system.values() || []), active?.context || '', ...(active?.memory || [])]
   const raw = String(text || '')
@@ -419,7 +412,6 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
   const stateRanges = stateTagRanges(raw)
   // 模型自己编的格式化聊天记录同样不是提示词复读，按整行删除，避免冒充「对方发言」。
   const recordRanges = [...chatRecordRanges(raw), ...memoryTranscriptRanges(raw)]
-  const pokeRanges = pokeCloseTagRanges(raw)
   const memoRanges = memoLeakRanges(raw)
   // ACP 协议标记（DSH 上下文代理的传输层包装）被模型复述时漏进正文：
   // 这是所有出站口的**公共必经点**，放这里一次就覆盖 deliver / sendText / sendSegments / 语音 /
@@ -427,9 +419,9 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
   const acpRanges = acpLeakRanges(raw)
   // 图片句柄与真实附件路径同样在这一层一次收干净。
   const imageRanges = imageHandleRanges(raw)
-  const markupCuts = outboundMarkupRanges(raw, toolRanges)
+  const markupCuts = outboundMarkupRanges(raw, toolRanges, replyElements)
   const noiseCount = toolRanges.length + contextRanges.length + markupCuts.length + acpRanges.length + imageRanges.length
-  const tools = [...toolRanges, ...contextRanges, ...silence, ...stateRanges, ...recordRanges, ...pokeRanges, ...memoRanges, ...acpRanges, ...imageRanges]
+  const tools = [...toolRanges, ...contextRanges, ...silence, ...stateRanges, ...recordRanges, ...memoRanges, ...acpRanges, ...imageRanges]
     .sort((a, b) => a.start - b.start || b.end - a.end)
   const baseRanges = mergeRanges([...tools, ...markupCuts, ...mediaCuts])
   const toolClean = withoutToolRanges(raw, baseRanges)
@@ -452,7 +444,7 @@ export function cleanOutboundText(text, { warn, promptSources, fingerprint, user
     ranges = mergeRanges([...baseRanges, ...prompts.map((p) => ({ start: offsets[p.start], end: offsets[p.end - 1] + 1 }))])
   }
   let clean = withoutToolRanges(raw, ranges)
-  // 只有沉默标记/state 标签/中文时间注入/伪造聊天记录/poke 闭合标签/假媒体动作时按正常沉默或内部残留处理，不要误报成工具调用或提示词复读。
+  // 只有沉默标记/state 标签/中文时间注入/伪造聊天记录/假媒体动作时按正常沉默或内部残留处理，不要误报成工具调用或提示词复读。
   const fakeMediaOnly = mediaCuts.length > 0 && isSilence(visibleContent(withoutToolRanges(raw, mediaCuts)))
   if ((noiseCount > 0 || removePrompts || fakeMediaOnly) && isSilence(visibleContent(clean))) {
     warn?.(removePrompts ? '模型输出整段都是提示词复读，已拦下并按沉默处理'

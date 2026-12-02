@@ -8,7 +8,7 @@ import { loginSnapshot } from '../bot/instance/protocol.ts'
 import type { MessageEvent } from '../../types/core/session.ts'
 import type { ConnectedBot as BotLike } from '../../types/adapter/protocol.ts'
 import type { SendOptions, User } from '../../types/adapter/bot.ts'
-import type { Element, ElementSource } from '../../types/core/element.ts'
+import type { Element } from '../../types/core/element.ts'
 import type { PipelineResult, PipelineRunner } from '../../types/plugin/pipeline.ts'
 import type { MessageQuote, SessionInit, SessionLike } from '../../types/core/session.ts'
 import type { Target, TargetType } from '../../types/core/target.ts'
@@ -40,18 +40,6 @@ function sentTextOf(content: unknown): string {
     }
   }
   return String(content ?? '').trim()
-}
-
-function replyContent(content: unknown, sender: string): unknown {
-  if (typeof content === 'string' ? !/<poke\b/i.test(content) :
-    !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
-  const elements = normalize(content as ElementSource)
-  if (!h.select(elements, el => el.type === 'poke' && !el.attrs.id).length) return content
-  const address = (el: Element): Element => {
-    if (el.type === 'poke' && !el.attrs.id) return h.poke(sender)
-    return el.children ? h(el.type, el.attrs, el.children.map(address)) : el
-  }
-  return elements.map(address)
 }
 
 export class Session implements SessionLike {
@@ -147,10 +135,10 @@ export class Session implements SessionLike {
   async send(content: unknown, options?: SendOptions): Promise<string[]> {
     assertCommandActive()
     this.sentCount += 1
-    const reply = replyContent(content, this.userId)
+    const replyOptions = { ...options, sourceUserId: this.userId }
     const result = await withSendSession(this, () => this.type === 'private'
-      ? this.bot.sendPrivateMessage(this.userId, reply, options)
-      : this.bot.sendMessage(this.channelId, reply, options))
+      ? this.bot.sendPrivateMessage(this.userId, content, replyOptions)
+      : this.bot.sendMessage(this.channelId, content, replyOptions))
     if (acknowledged(result)) this.rememberSent(content)
     return sentIds(result)
   }

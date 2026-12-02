@@ -302,8 +302,10 @@ test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', asy
   const m = parseMessageEvent({ message_type: 'group', group_id: 1, user_id: 2, message: [{ type: 'forward', data: { id: 'abc' } }] }, '9')
   assert.deepEqual(m.forwards, [{ id: 'abc', outerId: '', content: null }])
   assert.match(m.text, /合并转发/)
-  assert.deepEqual(parseReply('干嘛<poke>').items.map((i) => i.kind), ['text', 'poke'])
-  assert.equal(parseReply('<poke><poke>').items.filter((i) => i.kind === 'poke').length, 1, '一轮最多戳一次')
+  const reply = '<message>干嘛<onebot:poke/></message>'
+  assert.deepEqual(parseReply(reply, { modelReply: true }).items, [{ kind: 'text', value: '干嘛' }])
+  const [item] = parseReply(reply, { modelReply: true, replyElements: ['onebot:poke'] }).items
+  assert.deepEqual(item.value.map(el => el.type), ['text', 'onebot:poke'])
 })
 
 test('旧版允许所有人管理名单的配置升级为仅主人，显式关闭继续生效', async () => {

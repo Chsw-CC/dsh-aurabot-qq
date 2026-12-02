@@ -46,6 +46,7 @@ export interface SandboxServerOptions {
   platform?: string
   defaultUserId?: string
   defaultUserName?: string
+  warn?: (message: string) => void
   log?: (message: string) => void
 }
 
@@ -520,7 +521,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   }
 
   return {
-    prepareMedia: (content: string) => archiveMedia(content, history.putAsset, addressOf(), true),
+    prepareMedia: (content: string) => archiveMedia(content, history.putAsset, addressOf(), true, options.warn),
     get url() {
       return addressOf()
     },

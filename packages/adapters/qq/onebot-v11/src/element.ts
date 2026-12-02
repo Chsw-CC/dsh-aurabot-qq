@@ -16,6 +16,7 @@ const ONEBOT_TO_TYPE: Record<string, string> = {
   reply: 'quote',
   forward: 'forward',
   node: 'forward',
+  poke: 'onebot:poke',
 }
 
 const TYPE_TO_ONEBOT: Record<string, string> = {
@@ -28,6 +29,7 @@ const TYPE_TO_ONEBOT: Record<string, string> = {
   face: 'face',
   quote: 'reply',
   poke: 'poke',
+  'onebot:poke': 'poke',
   forward: 'forward',
 }
 

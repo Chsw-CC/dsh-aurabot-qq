@@ -1,3 +1,4 @@
+import { MessageEncoder } from '../../../../src/core/message/element/encoder.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import type { InboundMessage } from '../../../../src/types/adapter/adapter.ts'
@@ -67,26 +68,40 @@ export function inbound(message: WireMessage, sn: number, self: Person): Inbound
   }
 }
 
-export function outbound(content: unknown, replyTo?: string) {
-  const parts: string[] = []
-  const entities: {type: 'text_link'; offset: number; length: number; url: string}[] = []
-  let length = 0
-  const append = (text: string) => { parts.push(text); length += text.length }
-  function visit(elements: Element[]) {
-    for (const element of elements) {
-      const { type, attrs } = element
-      if (type === 'quote') replyTo ??= String(attrs.id)
-      else if (type === 'text') append(String(attrs.content ?? ''))
-      else if (type === 'br') append('\n')
-      else if (type === 'at') {
-        const label = '@' + (attrs.name || attrs.id)
-        if (/^\d+$/.test(String(attrs.id))) entities.push({ type: 'text_link', offset: length, length: label.length, url: 'tg://user?id=' + attrs.id })
-        append(label)
-      } else if (element.children) visit(element.children)
-    }
+interface TextPayload {
+  text: string
+  entities: { type: 'text_link'; offset: number; length: number; url: string }[]
+  reply_parameters?: { message_id: number }
+}
+
+export class TelegramMessageEncoder<Result> extends MessageEncoder<Result> {
+  private text = ''
+  private entities: TextPayload['entities'] = []
+  private replyTo: string | undefined
+  private readonly submit: (payload: TextPayload) => Promise<Result>
+
+  constructor(submit: (payload: TextPayload) => Promise<Result>, replyTo?: string) {
+    super()
+    this.submit = submit
+    this.replyTo = replyTo
   }
-  visit(h.normalize(content as Parameters<typeof h.normalize>[0]))
-  const text = parts.join('')
-  if (!text.trim() || [...text].length > 4096) throw new Error('Telegram 文本消息需包含 1 至 4096 个字符')
-  return { text, entities, ...(replyTo ? { reply_parameters: { message_id: Number(replyTo) } } : {}) }
+
+  protected async visit({ type, attrs, children }: Element) {
+    if (type === 'quote') this.replyTo ??= String(attrs.id)
+    else if (type === 'text') this.text += String(attrs.content ?? '')
+    else if (type === 'br') this.text += '\n'
+    else if (type === 'at') {
+      const label = '@' + (attrs.name || attrs.id)
+      if (/^\d+$/.test(String(attrs.id))) this.entities.push({
+        type: 'text_link', offset: this.text.length, length: label.length, url: 'tg://user?id=' + attrs.id,
+      })
+      this.text += label
+    } else if (children) await this.render(children)
+  }
+
+  protected flush() {
+    if ([...this.text].length > 4096) throw new Error('Telegram 文本消息超过 4096 个字符')
+    return this.submit({ text: this.text, entities: this.entities,
+      ...(this.replyTo ? { reply_parameters: { message_id: Number(this.replyTo) } } : {}) })
+  }
 }

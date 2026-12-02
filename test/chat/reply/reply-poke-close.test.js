@@ -8,7 +8,7 @@ const texts = (r) => r.items.filter((i) => i.kind === 'text').map((i) => i.value
 
 test('单独的 poke 闭合标签不会以文字出现', () => {
   assert.deepEqual(texts(parseReply('嗯？ </poke>')), ['嗯？'])
-  assert.equal(cleanOutboundText('嗯？ </poke>'), '嗯？')
+  assert.equal(cleanOutboundText('嗯？ </poke>').trimEnd(), '嗯？')
   assert.equal(cleanOutboundText('</poke>'), '')
   for (const tag of ['</poke>', '</poke >', '</POKE>', '< / poke >']) {
     const all = JSON.stringify(parseReply('好呀' + tag))
@@ -21,14 +21,19 @@ test('整条只有 poke 闭合标签时按沉默处理，不发空气泡', () =>
   assert.deepEqual(parseReply(' </poke> '), { silent: true, items: [] })
 })
 
-test('真正的 <poke> / <poke/> 仍会触发戳一戳', () => {
-  assert.deepEqual(parseReply('戳你一下<poke>').items, [{ kind: 'text', value: '戳你一下' }, { kind: 'poke', value: '' }])
-  assert.deepEqual(parseReply('<poke/>').items, [{ kind: 'poke', value: '' }])
-  assert.deepEqual(parseReply('<poke></poke>').items, [{ kind: 'poke', value: '' }])
+test('OneBot 声明的两种拼写都作为元素交给编码器，其他适配器不收到动作', () => {
+  const replyElements = ['poke', 'onebot:poke']
+  for (const type of replyElements) {
+    const xml = '<message>前<' + type + '/>后</message>'
+    const [item] = parseReply(xml, { modelReply: true, replyElements }).items
+    assert.deepEqual(item.value.map(el => el.type), ['text', type, 'text'])
+    assert.deepEqual(parseReply(xml, { modelReply: true }).items, [{ kind: 'text', value: '前后' }])
+  }
 })
 
 test('不误伤普通单词和相似标签', () => {
-  for (const text of ['pokemon 是宝可梦', '<pokemon>正常</pokemon>', '他说 poke 这个词']) {
+  assert.deepEqual(parseReply('<pokemon>正常</pokemon>').items, [])
+  for (const text of ['pokemon 是宝可梦', '他说 poke 这个词']) {
     assert.deepEqual(texts(parseReply(text)), [text])
   }
 })

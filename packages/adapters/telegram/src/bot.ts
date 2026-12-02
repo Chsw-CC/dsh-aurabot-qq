@@ -2,7 +2,7 @@ import { Bot } from '../../../../src/core/bot/index.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
 import type { BotStatus, Capability, Message, SendOptions } from '../../../../src/types/adapter/bot.ts'
 import type { Api } from './api.ts'
-import { displayName, outbound, type Chat, type Person, type WireMessage } from './message.ts'
+import { displayName, TelegramMessageEncoder, type Chat, type Person, type WireMessage } from './message.ts'
 
 export class TelegramBot extends Bot {
   readonly platform = 'telegram'
@@ -36,9 +36,12 @@ export class TelegramBot extends Bot {
     if (!channel.guildId) throw new Error('此 ID 对应私聊')
     return { id: channel.guildId, name: channel.name }
   }
-  async sendMessage(channelId: string, content: unknown, options?: SendOptions) {
-    const result = await this.api<WireMessage>('sendMessage', { chat_id: channelId, ...outbound(content, options?.replyTo) }, options?.timeoutMs)
-    return { id: String(result.message_id), channelId: String(result.chat.id) }
+  protected createMessageEncoder(channelId: string, options?: SendOptions) {
+    return new TelegramMessageEncoder(async payload => {
+      if (!payload.text.trim()) return { ok: false, skipped: true }
+      const result = await this.api<WireMessage>('sendMessage', { chat_id: channelId, ...payload }, options?.timeoutMs)
+      return { id: String(result.message_id), channelId: String(result.chat.id) }
+    }, options?.replyTo)
   }
   sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
     return this.sendMessage(userId, content, options)
@@ -47,7 +50,8 @@ export class TelegramBot extends Bot {
     await this.api('deleteMessage', { chat_id: channelId, message_id: Number(messageId) })
   }
   async updateMessage(channelId: string, messageId: string, content: unknown): Promise<Message> {
-    const { text, entities } = outbound(content)
+    const { text, entities } = await new TelegramMessageEncoder(async payload => payload).send(content as Parameters<typeof h.normalize>[0])
+    if (!text.trim()) throw new Error('Telegram 编辑后的文本不能为空')
     const edited = await this.api<WireMessage>('editMessageText', { chat_id: channelId, message_id: Number(messageId), text, entities })
     return { channelId, id: String(edited.message_id), content: edited.text ?? text, elements: [h.text(edited.text ?? text)], userId: this.selfId }
   }

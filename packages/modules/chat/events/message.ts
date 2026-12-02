@@ -240,7 +240,7 @@ export function createIncomingMessages({
     }
 
     const triggers = cfg.chat?.triggers || {}
-    const poke = session.trigger === 'poke' || (session.elements?.length && session.elements.every(el => el.type === 'poke'))
+    const poke = session.trigger === 'poke' || (session.elements?.length && session.elements.every(el => el.type === 'onebot:poke'))
     if (poke ? triggers.poke !== true : msg.kind === 'private' && triggers.private === false) {
       await logIncoming()
       return

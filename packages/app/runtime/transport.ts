@@ -162,26 +162,21 @@ export function createTransport({
         if (!allowed(bot) || !hasOwner(bot)) return
         const notice = platformNotice(event, payload, bot)
         if (event === 'chat-notice' && payload && typeof payload === 'object' && 'action' in payload &&
-            (payload.action === 'poke' || payload.action === 'file')) {
+            ('resourceEvent' in payload || payload.action === 'file')) {
           const actor = payload as Record<string, unknown>
           if (!acceptsInbound(getConfig().inboundAccess, bot, {
             type: actor.type === 'private' ? 'private' : 'group', channelId: String(actor.channelId ?? ''), userId: String(actor.userId ?? ''),
           })) return
-        } else if (event === 'poke' && notice && !acceptsInbound(getConfig().inboundAccess, bot, {
-          type: notice.type, channelId: notice.channelId || notice.guildId || '', userId: notice.userId || '',
-        })) return
+        }
         const detail = event === 'message-deleted' && notice?.channelId && notice.messageId
           ? { type: notice.type, channelId: notice.channelId, messageId: notice.messageId, raw: payload } : payload
         if (event === 'message-deleted') void quotes.recall(bot, detail as MessageDeletion).catch(error => log.warn('记录撤回失败', String(error)))
-        if (event === 'poke' && notice) {
-          const poke = { action: 'poke', type: notice.type, channelId: notice.channelId, userId: notice.userId, targetId: notice.data.targetId }
-          if (beforeEvent('chat-notice', poke, bot) === false) return
-        }
         if (beforeEvent(event, detail, bot) === false) return
-        if (event === 'chat-notice' && (payload as any)?.action === 'poke') {
-          const poke = payload as {type:string;userId:string;channelId:string;targetId:string}
-          const resource = platformNotice('poke',{...poke,user:{id:poke.userId},channel:{id:poke.channelId,type:poke.type === 'private' ? 1 : 0}},bot)
-          emit('poke',resource)
+        if (event === 'chat-notice') {
+          const resource = (payload as { resourceEvent?: { name: string; data: unknown } })?.resourceEvent
+          if (resource && bot.supportsEvent?.(resource.name)) {
+            emit(resource.name, platformNotice(resource.name, resource.data, bot, true))
+          }
         }
         if (notice) emit(event, notice)
         emit('adapter/' + event, { platform, botId: bot.id, payload: detail })

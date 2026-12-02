@@ -4,7 +4,7 @@ const resourceEvents = new Set([
   'guild-added', 'guild-updated', 'guild-removed', 'guild-request', 'friend-request', 'friend-added',
   'guild-member-added', 'guild-member-updated', 'guild-member-removed', 'guild-member-request',
   'guild-role-created', 'guild-role-updated', 'guild-role-deleted', 'message-deleted', 'message-updated',
-  'reaction-added', 'reaction-removed', 'interaction/button', 'interaction/command', 'poke',
+  'reaction-added', 'reaction-removed', 'interaction/button', 'interaction/command',
 ])
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -13,8 +13,8 @@ const id = (resource: unknown) => {
   return value == null ? undefined : String(value)
 }
 
-export function platformNotice(event: string, payload: unknown, bot: BotLike) {
-  if (!resourceEvents.has(event)) return
+export function platformNotice(event: string, payload: unknown, bot: BotLike, extension = false) {
+  if (!extension && !resourceEvents.has(event)) return
   const source = record(payload)
   const data = event === 'message-deleted' && source.messageId != null && source.channelId != null
     ? { ...source, message: { id: source.messageId }, channel: { id: source.channelId, type: source.type === 'private' ? 1 : 0 } } : source

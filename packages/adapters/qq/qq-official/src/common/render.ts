@@ -34,7 +34,7 @@ function join(elements: Element[], options: RenderQQTextOptions): string {
     }
     if (element.children) { out += join(element.children, options); continue }
     if (element.type === 'br') { out += '\n'; continue }
-    out += `[${element.type}]`
+    if (element.type === 'quote') out += '[quote]'
   }
   return out
 }

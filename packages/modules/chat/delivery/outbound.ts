@@ -1,5 +1,5 @@
 import { isOwnerRoom } from '../../../../src/core/config/owners.ts'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cleanOutboundText, cleanOutboundSegments, capOutboundSegments, stripAcpLeak } from '../../../../src/chat/reply/index.ts'
@@ -12,8 +12,6 @@ import { dataDir } from '../../../../src/core/store/index.ts'
 import { fetchImage } from '../../../../src/core/net/index.ts'
 import { sharedRoomId, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { reallySent } from '../../../../src/core/message/receipt.ts'
-import { h } from '../../../../src/core/message/element/element.ts'
-import { acknowledged } from '../../../../src/core/bot/send-events.ts'
 import { isDefiniteFailure } from '../../../../src/core/bot/delivery.ts'
 
 type SendOptions = Record<string, any>
@@ -32,7 +30,7 @@ export function createOutbound(deps: OutboundDeps) {
     getConfig, log, bot: botOf, outbox, stickers, tts, hooks, isDisposed, bump, pnow, sentIds,
     outputScope, outputSources, currentPromptSources, groupEngaged, groupEngagedRun, groupInterjects,
     groupChatAllowed, cleaningFor, membersOf, faces, wantsOutbound, passOutbound, settleOutbound,
-    noteProactive, pause, lastPoker, lastSpeaker,
+    noteProactive, pause,
   } = deps
 
   function targetOf(chatId) {
@@ -43,10 +41,10 @@ export function createOutbound(deps: OutboundDeps) {
   const text = (content) => ({ type: 'text', attrs: { content: String(content ?? '') } })
   const partText = (part) => String(part?.attrs?.content ?? '')
 
-  function transmit(tgt, message, timeoutMs) {
+  function transmit(tgt, message, timeoutMs, sourceUserId?: string) {
     const bot = botOf()
     if (!bot) throw Object.assign(new Error('机器人不在线'), { code: 'AURABOT_DELIVERY', outcome: 'rejected' })
-    const options = timeoutMs ? { timeoutMs } : undefined
+    const options = timeoutMs || sourceUserId ? { timeoutMs, sourceUserId } : undefined
     return tgt.kind === 'private' ? bot.sendPrivateMessage(tgt.id, message, options) : bot.sendMessage(tgt.id, message, options)
   }
 
@@ -142,7 +140,7 @@ export function createOutbound(deps: OutboundDeps) {
       ? hooks?.deliveryScope?.(chatId, pnow(), botOf()?.selfId)
       : null
     try {
-      const r: any = await transmit(tgt, message, timeoutMs)
+      const r: any = await transmit(tgt, message, timeoutMs, opts.sourceUserId)
       if (r?.cancelled || r?.ok === false) return settleOutboundFailed(verdict)
       const sentId = r?.message_id ?? r?.id ?? (Array.isArray(r) ? r.find((x) => x?.message_id ?? x?.id)?.message_id : undefined)
       if (sentId !== undefined) {
@@ -207,7 +205,7 @@ export function createOutbound(deps: OutboundDeps) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return settleOutboundFailed(verdict)
     const useFaces = getConfig().stickers.faces && botOf()?.supports('face') !== false
-    const chunks = fencedParts(body)
+    const chunks = opts.literal ? [{ value: body, code: true }] : fencedParts(body)
     const members = isSharedRoom(chatId) && chunks.some(({ value, code }) => !code && hasMention(value))
       ? await membersOf(sharedRoomId(chatId)) : null
     const parts = chunks.flatMap(({ value, code }) => {
@@ -268,26 +266,6 @@ export function createOutbound(deps: OutboundDeps) {
     }
   }
 
-  async function pokeBack(chatId, userId?: string) {
-    const cfg = getConfig()
-    const room = targetOf(chatId)
-    if (!room) return
-    const target = userId || (room.kind === 'private' ? room.id : lastPoker.get(chatId) || lastSpeaker.get(chatId))
-    if (!target) return
-    if (!cfg.enabled) return log.info(`总开关关着（没真戳）→ ${chatId}：戳了戳 ${target}`)
-    try {
-      const bot = botOf()
-      if (!bot?.supports('poke')) return
-      const content = h.poke(target)
-      const receipt = await transmit(room, content, 0)
-      if (!acknowledged(receipt)) return
-      recordDeliveryTypes(chatId, [{ type: 'poke' }])
-      log.info(`${chatId}：她戳了戳 ${target}`)
-    } catch (error) {
-      log.warn('戳一戳失败：', error.message)
-    }
-  }
-
   async function sendVoiceFile(chatId, file, note) {
     if (isDisposed()) return null
     const b64 = readFileSync(file).toString('base64')
@@ -299,7 +277,7 @@ export function createOutbound(deps: OutboundDeps) {
   const voicePart = (b64) => ({ type: 'voice', attrs: { url: 'base64://' + b64 } })
   const FILE_TIMEOUT_MS = 120_000
   const FILE_BASE64_MAX = 30 * 1024 * 1024
-  const isExternalFile = (s) => /^(https?:\/\/|base64:\/\/)/i.test(s)
+  const isExternalFile = (s) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(s)
   const fileLabel = (name, src) => String(name || '').trim() || basename(src.split(/[?#]/)[0]) || '文件'
   const fileRootsOf = (cfg) => [workspaceDirOf(cfg), ...(Array.isArray(cfg?.files?.dirs) ? cfg.files.dirs : [])]
     .filter(Boolean)
@@ -315,22 +293,66 @@ export function createOutbound(deps: OutboundDeps) {
   }
 
   function checkSendableFile(cfg, file) {
-    const src = String(file ?? '').trim()
+    const input = String(file ?? '').trim()
+    const src = /^file:/i.test(input) ? fileURLToPath(input) : input
     if (!src) throw new Error('要发哪个文件？')
     const external = isExternalFile(src)
     const maxBytes = Math.max(1, Number(cfg.files.maxMB) || 50) * 1024 * 1024
     let size = 0
+    const inline = /^(?:base64:\/\/|data:[\w.+/-]+;base64,)/i.exec(src)
+    if (inline && Buffer.byteLength(src.slice(inline[0].length), 'base64') > maxBytes) throw Error('附件超过文件大小上限')
     if (!external) {
+      if (/^(?:\\\\|\/\/)/.test(src)) throw Error('仅支持本机文件')
       if (!isAbsolute(src)) throw new Error('要发本机文件得给绝对路径')
       if (!existsSync(src)) throw new Error(`找不到这个文件：${src}`)
       const st = statSync(src)
       if (!st.isFile()) throw new Error(`这不是文件：${src}`)
       size = st.size
       const roots = fileRootsOf(cfg)
-      if (roots.length && !insideRoots(src, roots)) throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
+      if (roots.length && !insideRoots(realpathSync(src), roots.filter(existsSync).map(root => realpathSync(root)))) throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
       if (size > maxBytes) throw new Error(`文件太大（${(size / 1024 / 1024).toFixed(1)} MB），上限 ${Math.round(maxBytes / 1024 / 1024)} MB`)
     }
     return { src, external, size, maxBytes }
+  }
+
+  // Content and element order belong to the adapter. Local reads still obey the
+  // configured roots and size limit, including attachments in nested elements.
+  async function sendReplyElements(chatId, elements, replyId, userId, sourceUserId) {
+    const cfg = getConfig()
+    async function prepare(nodes) {
+      const prepared = []
+      for (const node of nodes) {
+        try {
+          if (['image', 'file', 'video', 'voice'].includes(node.type)) {
+            if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
+            const { src, external, maxBytes } = checkSendableFile(cfg, node.attrs.url)
+            const attrs = { ...node.attrs, url: external ? src : pathToFileURL(src).href }
+            if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, src)
+            // Use the same guarded download and byte limit as the other chat media paths.
+            if (/^https?:\/\//i.test(src) && botOf()?.supports(node.type) !== false) {
+              const data = await fetchImage(src, { maxBytes })
+              attrs.url = 'base64://' + data.toString('base64')
+            }
+            prepared.push({ ...node, attrs })
+          } else prepared.push(node.children ? { ...node, children: await prepare(node.children) } : node)
+        } catch (error) {
+          log.warn(`附件未发送（${node.type}）：${error.message}`)
+          failStore.getStore()?.push(error.message)
+        }
+      }
+      return prepared
+    }
+    const nodes = await prepare(elements)
+    if (!nodes.length) return []
+    const head = [...quote(replyId), ...mention(userId, nodes)]
+    const options = { queue: false, throwOnError: true, sourceUserId }
+    try {
+      return await sendSegments(chatId, [...head, ...nodes], '[结构化消息]', options) ? nodes : []
+    } catch (error) {
+      // An adapter may have already delivered an earlier part of this message.
+      failStore.getStore()?.push(error.message)
+      return []
+    }
   }
 
   async function sendFile(chatId, file, name) {
@@ -465,7 +487,7 @@ export function createOutbound(deps: OutboundDeps) {
 
   return {
     targetOf, recordDeliveryTypes, reportDelivery, stripAcpSegments, sendSegments, settleOutboundFailed,
-    quote, mention, sendText, sendVoice, pokeBack, sendVoiceFile, sendFile, sendSticker,
-    localImageBlocked, sendImage, silenceTurn, checkSendableFile, flushOutbox,
+    quote, mention, sendText, sendVoice, sendVoiceFile, sendFile, sendSticker,
+    localImageBlocked, sendImage, sendReplyElements, silenceTurn, checkSendableFile, flushOutbox,
   }
 }

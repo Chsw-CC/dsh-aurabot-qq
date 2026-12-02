@@ -1,5 +1,7 @@
 // 解析一轮回复：拆气泡、认语音/表情/戳一戳/引用，并给出「她说过的话」的一行文本。
 
+import { fromSatori } from '../../../core/message/satori/satori.ts'
+import { toText } from '../../../core/message/element/element.ts'
 import { fencedParts } from './code-fences.ts'
 import { splitReplyMessages } from './messages.ts'
 import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
@@ -7,26 +9,23 @@ import { SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelA
 
 /** 模型偶尔把协议标签写成中文参数语法（<参数 name="sticker">名字<参数>）；转成可解析标签。 */
 function normalizeParamTags (text) {
-  return String(text || '').replace(/[<＜]\s*参数\s+name\s*=\s*["'“”]?\s*(sticker|voice|poke)\s*["'“”]?\s*[>＞]([\s\S]*?)[<＜]\s*\/?\s*参数\s*[>＞]/gi, (match, name, body) => {
+  return String(text || '').replace(/[<＜]\s*参数\s+name\s*=\s*["'“”]?\s*(sticker|voice)\s*["'“”]?\s*[>＞]([\s\S]*?)[<＜]\s*\/?\s*参数\s*[>＞]/gi, (match, name, body) => {
     if (name.toLowerCase() === 'sticker') return `<sticker:${body.trim()}>`
     if (name.toLowerCase() === 'voice') return `<voice>${body.trim()}</voice>`
-    return '<poke>'
+    return match
   })
 }
 
 /** 解析一轮回复；在拆气泡/语音前清洗，避免协议里的竖线被误作气泡分隔符。 */
 export function parseReply(text, options) {
-  // 模型偶尔把「戳人」写成方括号动作（[戳了戳你：尾巴往回一收]），插件不认这种写法，
-  // 会原样当文字发出去。这里统一转成 <poke>，让戳一戳变成真的系统动作。
-  // 模型偶尔写中文参数标签 <参数 name="sticker">…<参数>，同样在解析前归一成协议标签。
   const source = String(text || '')
-  const forwarded = options?.modelReply ? source : normalizeParamTags(source).replace(/[[【]\s*戳了戳(?:你|他|她)?[^\]】]*[\]】]/g, '<poke>')
+  const forwarded = options?.modelReply ? source : normalizeParamTags(source)
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
   const clean = cleanOutboundText(forwarded, options)
   const cleaned = fencedParts(clean).map(({ value, code }) => code ? value
     : value.replace(/\S[\s\S]*\S|\S/, chunk => stripModelArtifacts(chunk))).join('')
   const code = codeRanges(cleaned)
-  const raw = cleaned.replace(/<br\s*\/?>/gi, (tag, offset) => insideCode(code, offset, offset + tag.length) ? tag : '\n').trim()
+  const raw = options?.modelReply ? cleaned.trim() : cleaned.replace(/<br\s*\/?>/gi, (tag, offset) => insideCode(code, offset, offset + tag.length) ? tag : '\n').trim()
   if (isSilence(raw)) return { silent: true, items: [] }
   // 工具显式指定语音：仍经过同一份清洗，但正文不再当作媒体/气泡指令解析。
   if (options?.voice === true) {
@@ -42,8 +41,12 @@ export function parseReply(text, options) {
       replyTo = ''
     }
   }
-  const bubbles = splitReplyMessages(raw)
+  const bubbles = splitReplyMessages(raw, Boolean(options?.modelReply))
   for (const { body, framed } of bubbles) {
+    if (options?.modelReply && framed) {
+      items.push(...modelMessageItems(body))
+      continue
+    }
     // Keep adapter-specific lookups (member IDs, sticker library, platform faces) in the existing delivery path.
     const protectedCode = codeRanges(body)
     // Text-only delivery flattens inline styling without introducing another message.
@@ -57,19 +60,20 @@ export function parseReply(text, options) {
       })
     const partCode = part === inline ? inlineCode : codeRanges(part)
     // 依次切出 poke / reply / voice / sticker / markdown 图片，其余是文字
-    const re = /<poke(?:\s+id\s*=\s*["']\d+["'])?\s*\/?>|<\/poke\s*>|<reply:\s*(\d+)\s*>|<voice>([\s\S]*?)<\/voice>|<sticker:([^>]+?)>(?:\s*<\/sticker>)?|!\[[^\]]*\]\(\s*([^)\s]+)\s*\)|\[表情[:：]\s*([^\]\n]+?)\s*\]|<text>([\s\S]*?)<\/text>|<file(?:\s+name\s*=\s*["']([^"']*)["'])?>([\s\S]*?)<\/file>|<quote\s+id\s*=\s*["']([^"'<>]+)["']\s*\/>|<(img|file)\s+(?:[^'"<>]|"[^"]*"|'[^']*')*\/>/g
+    const re = /<reply:\s*(\d+)\s*>|<voice>([\s\S]*?)<\/voice>|<sticker:([^>]+?)>(?:\s*<\/sticker>)?|!\[[^\]]*\]\(\s*([^)\s]+)\s*\)|\[表情[:：]\s*([^\]\n]+?)\s*\]|<text>([\s\S]*?)<\/text>|<file(?:\s+name\s*=\s*["']([^"']*)["'])?>([\s\S]*?)<\/file>|<quote\s+id\s*=\s*["']([^"'<>]+)["']\s*\/>|<(img|file)\s+(?:[^'"<>]|"[^"]*"|'[^']*')*\/>|<([\w:-]+)\b(?:[^'\"<>]|\"[^\"]*\"|'[^']*')*\/>/g
     let last = 0
     let m
     while ((m = re.exec(part)) !== null) {
       if (insideCode(partCode, m.index, re.lastIndex)) continue
       // In model replies an implicit text node cannot request a media action.
       if (options?.modelReply && (m[4] !== undefined || m[5] !== undefined)) continue
+      if (m[11] && !options?.replyElements?.includes(m[11])) continue
       let from = items.length
       pushText(items, part.slice(last, m.index), framed)
       attach(from)
       from = items.length
-      if (m[0].startsWith('<poke')) {
-        if (!items.some((i) => i.kind === 'poke')) items.push({ kind: 'poke', value: /["'](\d+)["']/.exec(m[0])?.[1] ?? '' })
+      if (m[11]) {
+        items.push({ kind: 'elements', value: parse(m[0]) })
       } else if (m[10] !== undefined) {
         const el = parse(m[0])[0]
         const url = String(el?.attrs.url ?? '')
@@ -116,6 +120,48 @@ export function parseReply(text, options) {
   }
   if (items.length === 0) return { silent: true, items: [] }
   return { silent: false, items: bubbles.some(bubble => bubble.framed) ? items : capBubbles(items) }
+}
+
+/** Parse public model output once into framework elements. Only bot actions that
+ * need conversation state (speech synthesis, sticker lookup, quotes) become commands. */
+function modelMessageItems(body: string) {
+  const ranges = codeRanges(body)
+  const markup = body.replace(/<[^<>]*>|[<>]/g, (tag, offset) => {
+    if (insideCode(ranges, offset, offset + tag.length)) return tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    const legacy = /^<(at|reply|face|sticker):([^<>"]+)>$/i.exec(tag)
+    if (legacy) {
+      const attr = ['at', 'reply'].includes(legacy[1]) ? 'id' : 'name'
+      return '<' + legacy[1] + ' ' + attr + '="' + legacy[2].trim() + '"/>'
+    }
+    return tag
+  })
+  const items = []
+  let elements = []
+  let replyTo = ''
+  function add(item) {
+    if (replyTo) { item.replyTo = replyTo; replyTo = '' }
+    items.push(item)
+  }
+  function flush() {
+    if (!elements.length) return
+    if (elements.every(el => el.type === 'text')) {
+      const value = toText(elements)
+      if (value.trim() && !isSilence(value)) add({ kind: 'text', value })
+    } else add({ kind: 'elements', value: elements })
+    elements = []
+  }
+  for (const el of fromSatori(markup)) {
+    if (el.type === 'quote' || el.type === 'reply') {
+      flush()
+      replyTo = (el.type === 'quote' ? 'id:' : '') + String(el.attrs.id || '')
+    } else if ((el.type === 'sticker' && el.attrs.name)
+      || (el.type === 'voice' && !el.attrs.url && el.children?.length)) {
+      flush()
+      add({ kind: el.type, value: String(el.attrs.name ?? el.attrs.id ?? toText(el.children || [])) })
+    } else elements.push(el)
+  }
+  flush()
+  return items
 }
 
 const MAX_BUBBLES = 5
@@ -169,6 +215,7 @@ export function itemsToLine(items, resolveSticker: (value?: unknown) => any = ()
   return (items || [])
     .map((i) => {
       if (!i) return ''
+      if (i.kind === 'elements') return i.value.map(el => el.type === 'text' ? el.attrs.content : '[' + el.type + ']').join('')
       if (i.kind === 'text' || i.kind === 'voice') return String(i.value ?? '')
     if (i.kind === 'file') return '[文件] ' + (i.name || i.value)
       if (i.kind === 'sticker') {

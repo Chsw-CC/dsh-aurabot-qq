@@ -160,8 +160,7 @@ function isProtocolResidue (text) {
 export function codeFenceInstruction () {
   return '【贴代码/命令行时】回复里如果要给对方看代码、命令行、日志，请用 ``` 围栏包起来（例如 ```js … ```）。'
     + '没包起来的长文本会被当成超长内容拦下，包起来就不会。'
-    + '\n【做动作时】想戳对方就写 <message><poke/></message>（会变成 QQ 的戳一戳），不要用方括号写「[戳了戳你…]」——'
-    + '方括号里的动作会原样当成文字发出去。'
+
 }
 
 /**

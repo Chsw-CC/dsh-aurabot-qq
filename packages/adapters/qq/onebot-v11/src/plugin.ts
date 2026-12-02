@@ -84,7 +84,10 @@ export function apply(ctx: PluginContext, config: Config) {
             const notice = oneBotNotice(event, ++sn)
             if (notice) runtime.emitEvent?.(notice.type, notice)
             const chat = chatNotice(event)
-            if (chat) runtime.emitEvent?.('chat-notice', chat)
+            if (chat) runtime.emitEvent?.('chat-notice', chat.action === 'poke' ? {
+              ...chat, resourceEvent: { name: 'poke', data: { ...chat, user: { id: chat.userId },
+                channel: { id: chat.channelId, type: chat.type === 'private' ? 1 : 0 } } },
+            } : chat)
             runtime.emitEvent?.('onebot', event)
           }
         },

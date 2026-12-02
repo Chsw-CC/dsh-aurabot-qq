@@ -10,8 +10,9 @@ import type { InboundMessage } from '../../../../../src/types/adapter/adapter.ts
 import type { BotStatus, Capability, SendOptions } from '../../../../../src/types/adapter/bot.ts'
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
+import { MessageEncoder } from '../../../../../src/core/message/element/encoder.ts'
 import { renderQQText } from './common/render.ts'
-import { normalize, select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
+import { select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
 
 /** QQ 官方机器人 `POST /v2/groups/{group_openid}/messages` 的入参。 */
 export interface QQOfficialMessageParams {
@@ -117,52 +118,27 @@ export class QQOfficialBot extends Bot {
     this.incoming.run(message, deliver)
   }
 
-  /** 群聊：`group_openid` 来自入站事件的 `group_openid`。 */
-  async sendMessage(groupOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
+  protected createMessageEncoder(id: string, options?: SendOptions, direct = false) {
     this.assertOnline('sendMessage')
-    return this.deliver('group', groupOpenId, content, options)
-  }
-
-  /** 单聊：`user_openid` 来自入站事件的 `author.user_openid`。 */
-  async sendPrivateMessage(userOpenId: string, content: unknown, options?: SendOptions): Promise<unknown> {
-    this.assertOnline('sendPrivateMessage')
-    return this.deliver('private', userOpenId, content, options)
-  }
-
-  private async deliver(type: 'group' | 'private', id: string, content: unknown, options?: SendOptions) {
-    const path = '/v2/' + (type === 'group' ? 'groups' : 'users') + '/' + encodeURIComponent(id)
+    const type = direct ? 'private' : 'group'
+    const path = '/v2/' + (direct ? 'users' : 'groups') + '/' + encodeURIComponent(id)
     const send = (body: QQOfficialMessageParams) => {
       this.assertOnline('sendMessage')
       return this.api.request('POST', path + '/messages', { ...body, ...this.replyFields(type, id, options) })
     }
-    const render = (part: unknown) => renderQQText(part, { supports: cap => this.supports(cap) })
-    if (!this.voiceData || !select(content as ElementSource, 'voice').length)
-      return send({ msg_type: 0, content: render(content) })
-    const receipts: unknown[] = []
-    let text = ''
-    const flush = async () => {
-      if (text.trim()) receipts.push(await send({ msg_type: 0, content: text }))
-      text = ''
-    }
-    const walk = async (elements: Element[]) => {
-      for (const el of elements) {
-        if (el.type === 'voice') {
-          const source = String(el.attrs.url || el.attrs.file || el.attrs.src || '')
-          if (!source) throw Error('QQ 语音元素缺少音频文件')
-          const data = await this.voiceData(source)
-          await flush()
-          const upload = await this.api.request<{file_info?: string}>('POST', path + '/files', {
-            file_type: 3, file_data: data, srv_send_msg: false,
-          })
-          if (!upload.file_info) throw Error('QQ 语音上传未返回 file_info')
-          receipts.push(await send({ msg_type: 7, media: { file_info: upload.file_info } }))
-        } else if (el.children && select(el.children, 'voice').length) await walk(el.children)
-        else text += render(el)
-      }
-    }
-    await walk(normalize(content as ElementSource))
-    await flush()
-    return receipts.length === 1 ? receipts[0] : receipts
+    const uploadVoice = this.voiceData && (async (source: string) => {
+      const data = await this.voiceData!(source)
+      const upload = await this.api.request<{ file_info?: string }>('POST', path + '/files', {
+        file_type: 3, file_data: data, srv_send_msg: false,
+      })
+      if (!upload.file_info) throw Error('QQ 语音上传未返回 file_info')
+      return upload.file_info
+    })
+    return new QQOfficialMessageEncoder(send, element => renderQQText(element, { supports: cap => this.supports(cap) }), uploadVoice, this.log)
+  }
+
+  async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
+    return this.createMessageEncoder(userId, options, true).send(content as ElementSource)
   }
 
   private replyFields(type: 'group' | 'private', id: string, options?: SendOptions) {
@@ -184,5 +160,55 @@ export class QQOfficialBot extends Bot {
       this.log?.warn(`官方机器人 ${this.id} 不在线，不能 ${action}`)
       throw new BotStateError(this, action)
     }
+  }
+}
+
+class QQOfficialMessageEncoder extends MessageEncoder {
+  private text = ''
+  private receipts: unknown[] = []
+  private attachmentError?: Error
+  private readonly log?: QQOfficialBotInit['log']
+  private readonly submit: (body: QQOfficialMessageParams) => Promise<unknown>
+  private readonly renderText: (element: Element) => string
+  private readonly uploadVoice?: (source: string) => Promise<string>
+
+  constructor(submit: (body: QQOfficialMessageParams) => Promise<unknown>, renderText: (element: Element) => string,
+    uploadVoice?: (source: string) => Promise<string>, log?: QQOfficialBotInit['log']) {
+    super()
+    this.submit = submit
+    this.renderText = renderText
+    this.uploadVoice = uploadVoice
+    this.log = log
+  }
+
+  protected async visit(element: Element) {
+    if (this.uploadVoice && element.type === 'voice') {
+      const source = String(element.attrs.url || element.attrs.file || element.attrs.src || '')
+      await this.flushText()
+      let file_info: string
+      try {
+        if (!source) throw Error('QQ 语音元素缺少音频文件')
+        file_info = await this.uploadVoice(source)
+      } catch (error) {
+        this.attachmentError = error
+        this.log?.warn('官方 QQ 语音上传失败：' + error.message)
+        return
+      }
+      this.receipts.push(await this.submit({ msg_type: 7, media: { file_info } }))
+    } else if (this.uploadVoice && element.children && select(element.children, 'voice').length) {
+      await this.render(element.children)
+    } else this.text += this.renderText(element)
+  }
+
+  private async flushText() {
+    if (this.text.trim()) this.receipts.push(await this.submit({ msg_type: 0, content: this.text }))
+    this.text = ''
+  }
+
+  protected async flush() {
+    await this.flushText()
+    if (!this.receipts.length && this.attachmentError) throw this.attachmentError
+    if (!this.receipts.length) return { ok: false, skipped: true }
+    return this.receipts.length === 1 ? this.receipts[0] : this.receipts
   }
 }

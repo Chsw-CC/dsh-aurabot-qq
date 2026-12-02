@@ -1,5 +1,13 @@
-import type { ConnectedBot } from './platform.js'
+import type { Element, ElementSource, ConnectedBot } from './platform.js'
 import type { BotStatus, Capability, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
+
+export declare abstract class MessageEncoder<Result = unknown> {
+  send(content: ElementSource): Promise<Result>
+  protected prepare(): void | Promise<void>
+  protected render(elements: readonly Element[]): Promise<void>
+  protected abstract visit(element: Element): void | Promise<void>
+  protected abstract flush(): Result | Promise<Result>
+}
 
 export interface ModuleSendOptions extends SendOptions {
   proactive?: boolean
@@ -8,6 +16,9 @@ export interface ModuleSendOptions extends SendOptions {
 
 /** 一个已上线的机器人。资源方法对齐 Satori；平台不支持的会抛 UnsupportedApiError。 */
 export declare abstract class Bot {
+  /** Adapter-specific element names accepted from model replies. */
+  readonly replyElements?: readonly string[]
+  readonly replyElementHint?: string
   readonly nativeActions?: readonly string[]
   abstract readonly id: string
   abstract readonly platform: string
@@ -15,7 +26,8 @@ export declare abstract class Bot {
   abstract readonly status: BotStatus
   abstract supports(capability: Capability): boolean
 
-  abstract sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
+  protected createMessageEncoder(channelId: string, options?: SendOptions): MessageEncoder
+  sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
   abstract sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
 
   getSelfId(): string

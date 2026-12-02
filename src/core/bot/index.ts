@@ -15,6 +15,8 @@ import type {
   SendOptions,
   User,
 } from '../../types/adapter/bot.ts'
+import type { MessageEncoder } from '../message/element/encoder.ts'
+import type { ElementSource } from '../../types/core/element.ts'
 import type { Target } from '../../types/core/target.ts'
 
 // 老代码一直从 core/bot.ts 取这些类型，这里原样转发，别让调用方跟着改 import 路径。
@@ -66,13 +68,21 @@ export class UnsupportedApiError extends Error {
  * 适配器继承 `Bot`，只覆盖自己真能实现的那些。
  */
 export abstract class Bot implements BotLike {
+  readonly replyElements?: readonly string[]
+  readonly replyElementHint?: string
   abstract readonly id: string
   abstract readonly platform: string
   abstract readonly selfId: string
   abstract readonly status: BotStatus
 
   abstract supports(capability: Capability): boolean
-  abstract sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
+  protected createMessageEncoder(channelId: string, options?: SendOptions): MessageEncoder {
+    throw new UnsupportedApiError(this, 'sendMessage')
+  }
+
+  async sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown> {
+    return this.createMessageEncoder(channelId, options).send(content as ElementSource)
+  }
   abstract sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>
 
   async internal<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T> {

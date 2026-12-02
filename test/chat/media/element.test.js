@@ -42,10 +42,12 @@ test('解析：孤立闭标签直接丢，正常回复一个字都不能少', ()
   assert.equal(toText(tree), '\n你好啊 很高兴第二次遇到你')
 })
 
-test('解析：不认识的标签整块丢掉（连正文），后面的文字照常保留', () => {
-  const tree = parse('<acp>这是别的框架的内部块</acp>之后')
-  assert.equal(toText(tree), '之后')
-  assert.equal(select(tree, 'acp').length, 0)
+test('元素解析保留扩展节点，模型出口丢弃未声明的内部标签及其正文', async () => {
+  const { parseReply } = await import('../../../src/chat/reply/index.ts')
+  const body = '<acp>这是别的框架的内部块</acp>之后'
+  assert.equal(select(parse(body), 'acp').length, 1)
+  assert.deepEqual(parseReply('<message>' + body + '</message>', { modelReply: true }).items,
+    [{ kind: 'text', value: '之后' }])
 })
 
 test('解析：不认识的标签没闭合，只保留块前文字', () => {
@@ -161,11 +163,11 @@ test('会话戳发言人，原生动作与气泡依次投递，私聊校验先�
   await session.send('甲<poke/>乙')
   assert.deepEqual(calls.map(call => call.action), ['send_group_msg', 'send_poke', 'send_group_msg'])
   assert.deepEqual(calls[1].params, { group_id: '23', user_id: 45 })
-  assert.equal(toText(degrade('甲<poke/>乙', () => false)), '甲[戳一戳]乙')
-  assert.deepEqual(await bot.sendPrivateMessage('45', h.poke()), { ok: true })
-  await assert.rejects(bot.sendPrivateMessage('45', [h.text('前'), h.poke(67)]), /当前接收人/)
-  await assert.rejects(bot.sendMessage('23', h.poke()), /用户 ID/)
+  assert.equal(toText(degrade('甲<poke/>乙', () => false)), '甲乙')
+  assert.deepEqual(await bot.sendPrivateMessage('45', h('onebot:poke')), { ok: true })
+  await assert.rejects(bot.sendPrivateMessage('45', [h.text('前'), h('onebot:poke', { id: 67 })]), /当前接收人/)
+  await assert.rejects(bot.sendMessage('23', h('onebot:poke')), /用户 ID/)
   assert.equal(calls.length, 4)
-  await bot.sendMessage('23', h.forward([h.poke(45)]))
+  await bot.sendMessage('23', h.forward([h('onebot:poke', { id: 45 })]))
   assert.deepEqual(calls.at(-1).params.message, [{ type: 'text', data: { text: '[戳一戳]' } }])
 })

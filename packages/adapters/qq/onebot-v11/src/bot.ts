@@ -16,10 +16,10 @@ import type {
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { createForwardExpansion, forwardBudget } from './message/project.ts'
 import { messageSource } from './message/source.ts'
-import { planPokes, sendPoke } from './message/poke.ts'
-import { toOneBot, fromOneBot } from './element.ts'
-import { isElement, normalize, degrade, toText, type ElementSource } from '../../../../../src/core/message/element/element.ts'
-import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
+import { OneBotMessageEncoder } from './message/encoder.ts'
+import { fromOneBot } from './element.ts'
+import { toText, type ElementSource } from '../../../../../src/core/message/element/element.ts'
+import { type VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
 
 export interface OneBotCall {
   (action: string, params?: Record<string, unknown>, options?: { retries?: number; timeoutMs?: number }): Promise<any>
@@ -37,10 +37,12 @@ export interface OneBotBotInit {
   log?: { warn: (...args: any[]) => void }
 }
 
-const CAPABILITIES: Capability[] = ['text', 'at', 'face', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'poke']
+const CAPABILITIES: Capability[] = ['text', 'at', 'face', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'onebot:poke']
 
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
+  readonly replyElements = ['onebot:poke', 'poke']
+  readonly replyElementHint = '想戳对方时可写 <message><onebot:poke/></message>；指定群成员可用 id 属性。'
   readonly call: OneBotCall
   readonly expandForwards: ReturnType<typeof createForwardExpansion>
   private readonly connected: () => boolean
@@ -142,18 +144,20 @@ export class OneBotBot extends Bot {
     return CAPABILITIES.includes(capability)
   }
 
-  async sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown> {
-    return this.deliver('send_group_msg', { group_id: String(channelId) }, content, options)
+  protected createMessageEncoder(id: string, options?: SendOptions, direct = false) {
+    const self = this.selfId
+    const call = (method: string, params: Record<string, unknown>, retries?: number) => {
+      if (this.status !== 'online' || this.selfId !== self) throw new BotStateError(this, method)
+      return this.call(method, params, { timeoutMs: options?.timeoutMs, retries })
+    }
+    return new OneBotMessageEncoder(direct ? { user_id: id } : { group_id: id }, call, options?.sourceUserId,
+      this.speak, this.recordFile, this.log)
   }
 
-  async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown> {
-    return this.deliver('send_private_msg', { user_id: String(userId) }, content, options)
+  async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
+    return this.createMessageEncoder(userId, options, true).send(content as ElementSource)
   }
 
-  /**
-   * 字符串原样发；OneBot 消息段数组直接透传；元素树序列化成消息段。
-   * 带 `<voice>文字</voice>` 的先合成音频（能力由宿主注入，适配器不自己找 TTS）。
-   */
   async getSelf(): Promise<User> {
     const info = await this.callApi('get_login_info')
     const id = String(info?.user_id ?? this.selfId)
@@ -344,46 +348,7 @@ export class OneBotBot extends Bot {
     return this.call(action, params)
   }
 
-  private async deliver(action: string, target: { user_id?: string; group_id?: string }, content: unknown, options?: SendOptions): Promise<unknown> {
-    const self = this.selfId
-    const call = (method: string, params: Record<string, unknown>, retries?: number) => {
-      if (this.status !== 'online' || this.selfId !== self) throw new BotStateError(this, method)
-      return this.call(method, params, { timeoutMs: options?.timeoutMs, retries })
-    }
-    let message = content
-    const markup = typeof content === 'string' ? /[<&]/.test(content) : isElement(content) || Array.isArray(content) && content.every(isElement)
-    if (markup) {
-      const elements = normalize(content as ElementSource)
-      const resolved = this.speak && needsVoiceResolve(elements) ? await resolveVoice(elements, this.speak, this.log) : elements
-      const segments = toOneBot(degrade(resolved, cap => this.supports(cap)))
-      message = segments
-    }
-    if (Array.isArray(message) && this.recordFile) {
-      const converted = []
-      for (const seg of message) {
-        if (seg?.type === 'record' && typeof seg.data?.file === 'string') {
-          converted.push({ ...seg, data: { ...seg.data, file: await this.recordFile(seg.data.file) } })
-        } else converted.push(seg)
-      }
-      message = converted
-    }
-    if (markup && Array.isArray(message)) {
-      if (message.some(seg => seg.type === 'poke')) {
-        const receipts: unknown[] = []
-        for (const step of planPokes(action, target, message)) {
-          receipts.push(step.action === 'send_poke'
-            ? await sendPoke(step.params, call)
-            : await call(step.action, step.params, 0))
-        }
-        return receipts.length === 1 ? receipts[0] : receipts
-      }
-    }
-    if (message === '' || Array.isArray(message) && !message.length) return { ok: false, skipped: true }
-    return call(action, { ...target, message })
-  }
 }
-
-
 
 export function mapMessage(raw: any, channelId: string): Message {
   const elements = fromOneBot(raw?.message ?? raw?.raw_message ?? '')
