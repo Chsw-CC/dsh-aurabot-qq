@@ -22,7 +22,7 @@ type PurposeConfigOptions = Partial<Record<'speakUp' | 'ext' | 'enabled' | 'owne
 type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
-import { MINUTE, MOOD_PREFIX, SILENCE, clip, clampInt, purposeConfig, cleanReply } from './config.ts'
+import { MINUTE, MOOD_PREFIX, SILENCE, clip, clampInt, purposeConfig, cleanPurposeMessages } from './config.ts'
 export { purposeConfig, cleanReply } from './config.ts'
 import { createReminders } from './reminders.ts'
 
@@ -43,7 +43,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
   const stateFile = (friend?) => purposeDir(...(!channel && friend ? ['friends', `${friend}.json`] : ['purpose-state.json']))
   const nudgeFile = () => purposeDir('nudge.json')
 
-  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanReply(raw, {}, getConfig()) })
+  const { addReminder, closeReminder, reminderList, tickReminders, claimCare } = createReminders({ getConfig, log, hub, purposeDir, channel, clean: raw => cleanPurposeMessages(raw, {}, getConfig()) })
 
   // ---------- 状态 ----------
   function loadState(config, now = Date.now(), friend = '') {
@@ -357,7 +357,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       log.warn?.('目的：生成出错：', error?.message)
     }
     const memo = parsePurposeMemo(raw)
-    const text = cleanReply(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
+    const text = cleanPurposeMessages(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
     let outcome
     if (!text) {
       outcome = genError ? 'failed' : 'silent' // 模型有权跳过（【状态】跳过 / [沉默]），silent 不硬发
@@ -383,7 +383,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
           const cred = friend ? null : engineCredential() // 朋友各有各的账本，仍走引擎自己直投
           // 不带 own:true：这条是别处（目的回合）发的，hub 只把「实际成功发出」的文本记进 saidElsewhere，
           // 主人私聊回复时补进她的上下文，按真发出结果记。
-          const deliverOpts: Record<string, any> = { userText: MOOD_PREFIX }
+          const deliverOpts: Record<string, any> = { userText: MOOD_PREFIX, modelReply: true }
           if (cred) { deliverOpts.enginePolicy = cred; deliverOpts.enginePolicyName = 'purpose' }
           const r = await hub.deliver(chatIdOf(cfg, friend), text, deliverOpts)
           // 真发出去过才算 sent：deliver 返回 {sent, failed}，sent 空 = 一条都没发出去（吞错/拦截）

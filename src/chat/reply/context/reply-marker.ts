@@ -19,7 +19,7 @@ const CLOSE_RE = /(?:⟦|\[\[|【)\s*\/\s*REPLY\s*(?:⟧|\]\]|】)?|\/\s*REPLY\s
 /** 注入给模型的格式要求（放在系统提示里，不动人格文件）。 */
 export function markerInstruction () {
   return '【输出格式｜必须遵守】你要发给对方的话，整段包进这两个标记里：'
-    + `${REPLY_OPEN}你要说的话${REPLY_CLOSE}。`
+    + `${REPLY_OPEN}<message>你要说的话</message>${REPLY_CLOSE}。`
     + '标记外面写的东西（思考、草稿、计划、英文备注）不会被发出去；'
     + '没有任何标记＝这条消息发不出去，会要求你重写一次。'
     + '标记内只写对方能看到的话，不要带标记本身以外的格式说明。'

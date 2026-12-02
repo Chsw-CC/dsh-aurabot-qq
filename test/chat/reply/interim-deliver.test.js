@@ -78,3 +78,32 @@ test('中间段里的标签还是解析的：markdown 图片不会当文字发',
   const text = segs.filter((x) => x.type === 'text').map((x) => x.data && x.data.text).join('')
   assert.ok(!text.includes('!['), 'markdown 语法不该漏成文字：' + text)
 })
+
+test('模型回复只交付完整消息块：文字可省 text，纯图片进入发送链路', async t => {
+  const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
+  const room = 'private:1#qq/adapter-onebot'
+  for (const raw of ['裸文本', '<text>裸文本</text>', '<message>未闭合']) {
+    assert.equal((await s.hub.deliver(room, raw, { modelReply: true })).silent, true)
+  }
+  await s.hub.deliver(room, '草稿<message><text>好</text>呀</message>尾注', { modelReply: true })
+  await s.hub.deliver(room, '<message><img src="' + s.png + '"/></message>', { modelReply: true })
+  const segments = segmentsOf(s.calls)
+  assert.deepEqual(segments.map(item => item.type), ['text', 'image'])
+  assert.equal(segments[0].data.text, '好呀')
+})
+
+for (const width of [3, 4]) {
+  test('模型代码块逐字送达且不会触发块内动作，围栏长度 ' + width, async t => {
+    const s = setup(t, { voice: { enabled: false }, stickers: { enabled: false } })
+    const fence = '`'.repeat(width)
+    const literal = [fence, '晚风', '<message>晚安</message>', '', '  <img src="demo.png"/> <at:123456> <face:笑>', fence].join('\n')
+    const compact = fence + ' 晚风 <message>晚安'
+    const room = 'group:1#qq/adapter-onebot'
+    const opts = { modelReply: true }
+    await s.hub.deliver(room, fence + '\n<message>代码里的示例</message>\n' + fence, opts)
+    await s.hub.deliver(room, '<message>' + compact + '</message>块外文字<message>' + literal + '</message>', opts)
+    assert.deepEqual(segmentsOf(s.calls).map(segment => [segment.type, segment.data.text]), [
+      ['text', compact], ['text', literal],
+    ])
+  })
+}

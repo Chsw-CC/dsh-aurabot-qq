@@ -1,3 +1,4 @@
+import { MESSAGE_FORMAT } from '../../chat/reply/format/messages.ts'
 import { isOwnerRoom, mainRoom, ownerRoom } from '../config/owners.ts'
 import { roomOf } from '../bot/room.ts'
 // 联动：让 DSH 里别的插件、别的会话，还有电脑上别的程序也能用她。
@@ -26,7 +27,7 @@ interface BridgeContext {
 
 /** 消息中枢里联动要用的两个动作。 */
 interface BridgeHub {
-  deliver (target: string, text: string): Promise<unknown>
+  deliver (target: string, text: string, options?: { modelReply: boolean }): Promise<unknown>
   runSystemTurn (source: string, label: string, prompt: string): Promise<unknown>
 }
 
@@ -146,9 +147,9 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
       if (!String(prompt || '').trim()) return { ok: false, message: 'prompt 不能空' }
       const dest = to ? resolveTarget(to) : ''
       if (to) { const why = canSend(dest); if (why) return { ok: false, message: why } }
-      const reply = await hub.runSystemTurn('bridge', '联动', `【系统提醒·来自联动接口】${prompt}\n（只写你要说的话。不想说就输出 [沉默]）`)
+      const reply = await hub.runSystemTurn('bridge', '联动', `【系统提醒·来自联动接口】${prompt}\n（${dest ? MESSAGE_FORMAT : '只写你要说的话。'}不想说就输出 [沉默]）`)
       const text = String(reply || '').trim()
-      if (dest && text && text !== '[沉默]') await hub.deliver(dest, text)
+      if (dest && text && text !== '[沉默]') await hub.deliver(dest, text, { modelReply: true })
       return { ok: true, reply: text }
     },
     /** 调某个模块导出的函数：call('memory', 'recall', '香菜')。模块导出了什么看面板「扩展」和 API.md。 */

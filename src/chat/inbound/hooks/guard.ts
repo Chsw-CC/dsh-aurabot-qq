@@ -160,7 +160,7 @@ function isProtocolResidue (text) {
 export function codeFenceInstruction () {
   return '【贴代码/命令行时】回复里如果要给对方看代码、命令行、日志，请用 ``` 围栏包起来（例如 ```js … ```）。'
     + '没包起来的长文本会被当成超长内容拦下，包起来就不会。'
-    + '\n【做动作时】想戳对方就单独写 <poke>（会变成 QQ 的戳一戳），不要用方括号写「[戳了戳你…]」——'
+    + '\n【做动作时】想戳对方就写 <message><poke/></message>（会变成 QQ 的戳一戳），不要用方括号写「[戳了戳你…]」——'
     + '方括号里的动作会原样当成文字发出去。'
 }
 
@@ -168,13 +168,20 @@ export function codeFenceInstruction () {
  * 出站文本的最后一道闸。
  *
  * @param {string} text 准备发出去的文字
- * @param {{ source?: 'message'|'reasoning'|'interim' }} [opts] 来源：正文块 / 从思考里捞的 / 分条中间段
+ * @param {{ framed?: boolean, source?: 'message'|'reasoning'|'interim' }} [opts] 来源：正文块 / 从思考里捞的 / 分条中间段
  * @returns {{ ok: boolean, text: string, reason: string }}
  *   ok=false 时调用方应当不发这一条（宁可沉默），并把 reason 记日志。
  */
-export function guardOutgoing (text, opts = {}) { // eslint-disable-line no-unused-vars
+export function guardOutgoing (text, opts: { source?: string; framed?: boolean } = {}) { // eslint-disable-line no-unused-vars
   const raw = String(text || '').trim()
   if (!raw) return { ok: false, text: '', reason: 'empty' }
+
+  // 已由投递入口取出完整消息块。图片不需要文字，块内也允许讨论思考过程。
+  if (opts.framed) {
+    return raw.length > (CODE_FENCE.test(raw) ? MAX_CODE_CHARS : MAX_GUARD_CHARS)
+      ? { ok: false, text: '', reason: 'too-long' }
+      : { ok: true, text: raw, reason: '' }
+  }
 
   // 干活时贴的代码块整段豁免：她发给主人的代码、命令行、日志不是「思考」。
   // 只对围栏外面的部分切思考前缀，围栏里一个字都不动；长度上限也放宽。

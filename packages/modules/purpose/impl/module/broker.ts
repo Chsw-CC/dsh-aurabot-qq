@@ -13,7 +13,7 @@ import {
 type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
-import { SILENCE, purposeConfig, cleanReply } from './config.ts'
+import { SILENCE, purposeConfig, cleanPurposeMessages } from './config.ts'
 
 export function createBroker(deps: Record<string, any>) {
   const { moodOf, memoryOf, chatIdOf, getConfig, hub, log, mood, memory, personaText, channel } = deps
@@ -195,14 +195,14 @@ export function createBroker(deps: Record<string, any>) {
       `（另：这与你自己的主动搭话计划无关，不影响你下次什么时候找${ownerName}，也不占你的说话次数。）`,
       '输出规则（只输出下面三种之一，不要解释）：',
       '· 原样发：只输出 原样',
-      `· 改写后发：直接输出改写后的那句话（会原文转发给${ownerName}，不要加引号或前缀）`,
+      `· 改写后发：用 <message> 和 </message> 包住改写后的那句话（会原文转发给${ownerName}，不要加引号或前缀）`,
       `· 不发：只输出 ${SILENCE}`,
     ].filter(Boolean).join('\n')
     try {
       log.info?.(`目的（代发决断）：模块「${srcModule}」提交了「${String(text || '').slice(0, 30)}」`)
       const raw = channel ? await channel.review(prompt) : await hub.runSystemTurn('purpose-broker', '目的引擎（代发决断）', prompt, { timeoutMs: 120000, noTools: true })
       const verdict = String(raw ?? '').trim()
-      const cleaned = cleanReply(verdict, { warn: (message) => log.warn?.(`目的：${message}`) })
+      const cleaned = verdict === '原样' ? verdict : cleanPurposeMessages(verdict, { warn: (message) => log.warn?.(`目的：${message}`) })
       // 原样代发 / 沉默 / 改写后的文本
       if (!cleaned || cleaned.replace(/\s/g, '').startsWith(SILENCE)) {
         log.info?.(`目的（代发决断）：模块「${srcModule}」这条决定不发`)

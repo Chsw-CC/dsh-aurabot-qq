@@ -7,18 +7,7 @@ import { type ToolTextRangesOptions, stripMarkdown, stripZeroWidth, FULLWIDTH, E
 export function codeRanges (raw) {
   const ranges = []
   const chars = String(raw).split('')
-  // 代码围栏既可能从行首开始（~~~ / 未闭合 ```，由 fenceRanges 认），
-  // 也可能夹在行内（```js…```）；两路合并后再挖掉，避免收尾 ``` 与后面的行内反引号误配。
-  const fences = []
-  for (const m of raw.matchAll(/```[\s\S]*?```/g)) fences.push({ start: m.index, end: m.index + m[0].length })
-  for (const f of fenceRanges(raw)) fences.push({ start: f.start, end: f.end })
-  const mergedFences = []
-  for (const f of fences.sort((a, b) => a.start - b.start || a.end - b.end)) {
-    const prev = mergedFences[mergedFences.length - 1]
-    if (prev && f.start <= prev.end) prev.end = Math.max(prev.end, f.end)
-    else mergedFences.push({ ...f })
-  }
-  for (const f of mergedFences) {
+  for (const f of fenceRanges(raw)) {
     ranges.push({ ...f, fence: true })
     for (let i = f.start; i < f.end; i++) chars[i] = ' '
   }

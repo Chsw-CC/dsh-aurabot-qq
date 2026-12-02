@@ -1,12 +1,13 @@
 import { messageRanges } from '../../../core/message/element/parse.ts'
 import { codeRanges, insideCode } from './tool-ranges.ts'
 
-export const MESSAGE_FORMAT = '使用 Satori 消息格式。每条要发的话都放在一对 <message> 和 </message> 里。分两条时写 <message>第一句话</message><message>第二句话</message>。同一条内可用 <br/> 换行，字面的 &、<、> 分别写为 &amp;、&lt;、&gt;。'
+export const MESSAGE_FORMAT = '使用 Satori 消息格式。每条要发的话都放在一对 <message> 和 </message> 里。块外内容不投递；块内的纯文字可省略 <text>，图片写 <img src="…"/>。分两条时写 <message>第一句话</message><message>第二句话</message>。在块内贴代码可直接用 Markdown 围栏和真实换行，围栏内的标签按文字发送。其余正文可用 <br/> 换行，字面的 &、<、> 分别写为 &amp;、&lt;、&gt;。'
 
-export function splitReplyMessages(raw: string) {
+export function splitReplyMessages(raw: string, framedOnly = false) {
   const messages: Array<{ body: string; framed: boolean }> = []
   const code = raw.includes('`') || raw.includes('~~~') ? codeRanges(raw) : []
   function legacy(start: number, end: number) {
+    if (framedOnly) return
     let cursor = start
     for (const match of raw.slice(start, end).matchAll(/\|{3,}/g)) {
       const index = start + match.index
@@ -39,4 +40,10 @@ export function splitReplyMessages(raw: string) {
   }
   legacy(cursor, raw.length)
   return messages
+}
+
+/** Only complete top-level envelopes authorize an assistant message for delivery. */
+export function replyMessageFrames(raw: string): string {
+  return splitReplyMessages(raw, true)
+    .map(part => '<message>' + part.body + '</message>').join('')
 }

@@ -246,7 +246,7 @@ test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收
       action: request[1] === '移除' ? 'remove' : 'add', kind: 'private', id: request[2],
     })
     if (result?.ok) await callTool('collect_sticker', { index: 1, name: '新表情' })
-    return result?.ok ? '名单已更新' : '无权修改'
+    return result?.ok ? '<message>名单已更新</message>' : '<message>无权修改</message>'
   } })
   t.after(async () => {
     fake.dispose()
@@ -631,7 +631,7 @@ test('QQ 私聊模型收到本轮消息 ID，按 Satori 引用且可关闭时间
   const inputs = []
   const { hub, calls } = setup(t, {
     cfg: config({ ext: { chat: { timeContext: false } } }),
-    brain: async ({ text }) => { inputs.push(text); return '<quote id="1"/>收到' },
+    brain: async ({ text }) => { inputs.push(text); return '<message><quote id="1"/>收到</message>' },
   })
   await hub.onMessage(event())
   await settle()

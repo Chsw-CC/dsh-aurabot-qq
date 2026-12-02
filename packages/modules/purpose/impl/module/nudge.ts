@@ -14,7 +14,7 @@ import {
 type RunOnceOptions = Partial<Record<'reason' | 'config' | 'state' | 'force' | 'friend', any>>
 type BrokerReviewOptions = Partial<Record<'to' | 'text' | 'moduleId' | 'itemId', any>>
 
-import { MINUTE, MOOD_PREFIX, SILENCE, purposeConfig, cleanReply } from './config.ts'
+import { MINUTE, MOOD_PREFIX, SILENCE, purposeConfig, cleanPurposeMessages } from './config.ts'
 
 export function createNudge(deps: Record<string, any>) {
   const { channel, chatIdOf, nudgeFile, recentInbound, state, getConfig, hub, log } = deps
@@ -49,7 +49,7 @@ export function createNudge(deps: Record<string, any>) {
     const prompt = [
       `【系统提醒，不是${owner}说的话】你刚才跟${owner}说「${String(lb.text || '').slice(-60)}」，到现在 ${idle} 分钟没有回你。`,
       recentBlock,
-      `这一轮不能用工具，直接输出你要发的那句话。可以轻轻追一句（比如「人呢」「睡着啦？」，或者换个话题），别催、别抱怨；觉得${owner}在忙就只回 ${SILENCE}。`,
+      `这一轮不能用工具，把要发的话放在 <message> 和 </message> 内。可以轻轻追一句（比如「人呢」「睡着啦？」，或者换个话题），别催、别抱怨；觉得${owner}在忙就只回 ${SILENCE}。`,
       // time-context 串台的正本清源：静默时长只有下面这一个数字是真的，
       // 不许拿别的「距上次对话过了多久」来推算，否则又会说出「22 小时没回了」这种与事实不符的话。
       `注意：${idle} 分钟就是${owner}没回你的真实时长。不要用任何其它来源的「过了多久」来替代或叠加它，也不要把它说成更大的数。`,
@@ -91,7 +91,7 @@ export function createNudge(deps: Record<string, any>) {
   async function runNudgeTurn(cfg, prompt) {
     if (channel) {
       if (channel.busy()) return 'busy'
-      const text = cleanReply(await channel.generate(prompt), {}, getConfig())
+      const text = cleanPurposeMessages(await channel.generate(prompt), {}, getConfig())
       if (!text) return 'silent'
       return await channel.send(text) ? 'sent' : 'unknown'
     }
@@ -99,8 +99,8 @@ export function createNudge(deps: Record<string, any>) {
     if (typeof hub.runTurnInChat !== 'function') {
       // 旧宿主没有这个入口：退回系统会话，但提示词里已经给了真实静默分钟数（见 maybeNudge 的说明）。
       const raw = await hub.runSystemTurn('purpose-nudge', 'QQ · 主动搭话（追问）', prompt, { timeoutMs: 120000, noTools: true })
-      const text = cleanReply(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
-      if (text) await hub.deliver(chatId, text, { userText: MOOD_PREFIX }) // 不带 own:true，hub 桥接进下次对话
+      const text = cleanPurposeMessages(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
+      if (text) await hub.deliver(chatId, text, { userText: MOOD_PREFIX, modelReply: true }) // 不带 own:true，hub 桥接进下次对话
       return text ? 'sent' : 'silent'
     }
     // 在真私聊里生成：回复由 hub 的 turn/end 正常落地（logChat + saidElsewhere + 心情链路全复用），

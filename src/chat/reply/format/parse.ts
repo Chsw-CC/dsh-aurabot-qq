@@ -1,5 +1,6 @@
 // 解析一轮回复：拆气泡、认语音/表情/戳一戳/引用，并给出「她说过的话」的一行文本。
 
+import { fencedParts } from './code-fences.ts'
 import { splitReplyMessages } from './messages.ts'
 import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
 import { SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
@@ -18,9 +19,12 @@ export function parseReply(text, options) {
   // 模型偶尔把「戳人」写成方括号动作（[戳了戳你：尾巴往回一收]），插件不认这种写法，
   // 会原样当文字发出去。这里统一转成 <poke>，让戳一戳变成真的系统动作。
   // 模型偶尔写中文参数标签 <参数 name="sticker">…<参数>，同样在解析前归一成协议标签。
-  const forwarded = normalizeParamTags(String(text || '')).replace(/[[【]\s*戳了戳(?:你|他|她)?[^\]】]*[\]】]/g, '<poke>')
+  const source = String(text || '')
+  const forwarded = options?.modelReply ? source : normalizeParamTags(source).replace(/[[【]\s*戳了戳(?:你|他|她)?[^\]】]*[\]】]/g, '<poke>')
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
-  const cleaned = stripModelArtifacts(cleanOutboundText(forwarded, options))
+  const clean = cleanOutboundText(forwarded, options)
+  const cleaned = fencedParts(clean).map(({ value, code }) => code ? value
+    : value.replace(/\S[\s\S]*\S|\S/, chunk => stripModelArtifacts(chunk))).join('')
   const code = codeRanges(cleaned)
   const raw = cleaned.replace(/<br\s*\/?>/gi, (tag, offset) => insideCode(code, offset, offset + tag.length) ? tag : '\n').trim()
   if (isSilence(raw)) return { silent: true, items: [] }
@@ -58,6 +62,8 @@ export function parseReply(text, options) {
     let m
     while ((m = re.exec(part)) !== null) {
       if (insideCode(partCode, m.index, re.lastIndex)) continue
+      // In model replies an implicit text node cannot request a media action.
+      if (options?.modelReply && (m[4] !== undefined || m[5] !== undefined)) continue
       let from = items.length
       pushText(items, part.slice(last, m.index), framed)
       attach(from)
@@ -178,12 +184,22 @@ export function itemsToLine(items, resolveSticker: (value?: unknown) => any = ()
 
 function pushText(items, s, framed: boolean) {
   // 写坏的引用标签、落单的 <text> 直接去掉；混在正文里的沉默标记也全部剥掉，整行只剩标记时按沉默跳过。
-  const raw = String(s || '').replace(/<\/?reply[^>]*>/g, '').replace(/<\/?text\s*>/gi, '')
-  const t = stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
+  const source = String(s || '')
+  if (framed && /`{3,}|~{3,}/.test(source)) {
+    const value = fencedParts(source).map(({ value, code }) => code ? decodeEntities(value)
+      : value.replace(/\S[\s\S]*\S|\S/, chunk => decodeEntities(cleanText(chunk)))).join('').trim()
+    if (value && !isSilence(value)) items.push({ kind: 'text', value })
+    return
+  }
+  const t = cleanText(source)
   if (!t || isSilence(t)) return
-  // 代码块在 stripMarkdown 之后围栏就没了，必须在原文里先判断，整段保留不拆行。
-  const lines = framed ? [decodeEntities(t)] : /```|~~~/.test(raw) ? [t] : splitLines(t)
+  const lines = framed ? [decodeEntities(t)] : /```|~~~/.test(source) ? [t] : splitLines(t)
   for (const line of lines) if (!isSilence(line)) items.push({ kind: 'text', value: line })
+}
+
+function cleanText(s: string) {
+  const raw = s.replace(/<\/?reply[^>]*>/g, '').replace(/<\/?text\s*>/gi, '')
+  return stripSilenceMarks(stripMarkdown(tidyPunctuation(raw)))
 }
 
 /** 对方是不是明确要她发语音（「用语音说」「发个语音」「语音回我」……）。 */

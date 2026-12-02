@@ -122,7 +122,7 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
       if (!account || account.selfId !== self) return false
       let sent = false
       const source = timeline()
-      for (const { body, framed } of literalReminder ? [{ body: text, framed: false }] : splitReplyMessages(text)) {
+      for (const { body, framed } of literalReminder ? [{ body: text, framed: false }] : splitReplyMessages(text, true)) {
         // 主动私聊只发送文字与换行，草稿里的资源引用不会触发上传。
         const content = framed ? spokenText(fromSatori(body)).trim() : body
         if (!content) continue

@@ -1,4 +1,4 @@
-import { splitReplyMessages } from '../../../../src/chat/reply/format/messages.ts'
+import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
 // 聊天中枢的公共上下文：工作区常量、出站消息类型、模拟测试用的 AsyncLocalStorage、
 // 以及几个不依赖 hub 实例的纯辅助。index.ts 负责装配，这里只放「谁都能用」的东西。
 
@@ -98,20 +98,11 @@ export const activeCapture = (): CapturedList | null => {
 // 模拟测试专用：capture 只拦发送还不够，模块自己写流水时也要拦住。
 export const simulationStore = new AsyncLocalStorage<boolean>()
 export const failStore = new AsyncLocalStorage<string[]>() // deliver 这一次里发失败的原因，好让调用方如实告诉她
-/**
- * 工具步骤里只接收明确标记的聊天正文，保留分条边界交给出站解析器。
- * 无工具的普通回复继续兼容纯文本。
- */
-export function assistantReplyText (message, allowMessageFrames = true) {
-  if (!message || !Array.isArray(message.content)) return ''
-  const text = message.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n').trim()
-  const hasToolCall = message.content.some((b) => b && (b.type === 'tool-call' || b.type === 'tool_use'))
-  if (hasToolCall && !extractMarkedReply(text).found) {
-    if (!allowMessageFrames || !/<message\b/i.test(text)) return ''
-    return splitReplyMessages(text).filter(part => part.framed)
-      .map(part => '<message>' + part.body + '</message>').join('')
-  }
-  return text
+export function assistantReplyText(message, requireMarker = false) {
+  if (!Array.isArray(message?.content)) return ''
+  const text = message.content.filter(b => b?.type === 'text' && typeof b.text === 'string')
+    .map(b => b.text).join('\n')
+  return replyMessageFrames(requireMarker ? extractMarkedReply(text).text : text)
 }
 
 /**

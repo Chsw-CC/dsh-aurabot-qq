@@ -50,7 +50,7 @@ async function setup(t, { fails = false } = {}) {
   return { hub, calls, dir }
 }
 
-const textOf = (message) => ({ content: [{ type: 'text', text: message }] })
+const textOf = (message) => ({ content: [{ type: 'text', text: '<message>' + message + '</message>' }] })
 const step = (turn, s, text) => ({ type: 'assistant/message', data: { turn, step: s, message: textOf(text) } })
 const end = (turn) => ({ type: 'turn/end', data: { turn, reason: { kind: 'completed' } } })
 

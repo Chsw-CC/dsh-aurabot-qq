@@ -121,7 +121,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     return { ok: true, message: '这个小闹钟已关闭' }
   }
   function reminderPrompt(reminder, owner) {
-    return `【系统提醒，不是${owner}说的话】你之前给自己定的小闹钟到时间了：${reminder.atText}「${reminder.note}」。现在可以主动找${owner}说这件事；如果你觉得现在不适合打扰，就只回 [沉默]。`
+    return `【系统提醒，不是${owner}说的话】你之前给自己定的小闹钟到时间了：${reminder.atText}「${reminder.note}」。现在可以用 <message> 和 </message> 包住要对${owner}说的话；如果你觉得现在不适合打扰，就只回 [沉默]。`
   }
   async function attemptReminder(reminder, now = Date.now()) {
     const cfg = getConfig()
@@ -149,7 +149,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       const text = clean(turn.raw || '')
       if (!text) return { ok: true }
       sendingId = reminder.id
-      const sent = channel ? await channel.send(text) : (await hub.deliver(room, text, { userText: '小闹钟' }))?.sent
+      const sent = channel ? await channel.send(text) : (await hub.deliver(room, text, { userText: '小闹钟', modelReply: true }))?.sent
       return { ok: Boolean(sent), error: '投递未确认' }
     }
     const outcome = await dispatch().catch(error => ({ ok: false, error: error.message }))

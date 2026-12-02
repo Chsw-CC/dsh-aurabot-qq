@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cleanOutboundText, cleanOutboundSegments, capOutboundSegments, stripAcpLeak } from '../../../../src/chat/reply/index.ts'
+import { fencedParts } from '../../../../src/chat/reply/format/code-fences.ts'
 import { textToElements, stripFaceTags, splitSpeakable } from '../../../../src/chat/reply/format/speech.ts'
 import { expandMentions, hasMention } from '../format/mentions.ts'
 import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
@@ -203,8 +204,15 @@ export function createOutbound(deps: OutboundDeps) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return settleOutboundFailed(verdict)
     const useFaces = getConfig().stickers.faces && botOf()?.supports('face') !== false
-    let parts = useFaces ? textToElements(body, faces.idOf) : [text(stripFaceTags(body))]
-    if (isSharedRoom(chatId) && hasMention(body)) parts = expandMentions(parts, await membersOf(sharedRoomId(chatId)), missed)
+    const chunks = fencedParts(body)
+    const members = isSharedRoom(chatId) && chunks.some(({ value, code }) => !code && hasMention(value))
+      ? await membersOf(sharedRoomId(chatId)) : null
+    const parts = chunks.flatMap(({ value, code }) => {
+      if (code || !value.trim()) return [text(value)]
+      const segments = useFaces ? textToElements(value, faces.idOf)
+        : [text(value.replace(/\S[\s\S]*\S|\S/, stripFaceTags))]
+      return members && hasMention(value) ? expandMentions(segments, members, missed) : segments
+    })
     if (!parts.length || (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())) return settleOutboundFailed(verdict)
     return sendSegments(chatId, [...quote(replyId), ...mention(userId, parts), ...parts], (replyId ? '[引用] ' : '') + body.slice(0, 60), verdict ? { ...opts, outboundVerdict: verdict } : opts)
   }

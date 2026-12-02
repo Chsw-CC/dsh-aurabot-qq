@@ -5,6 +5,7 @@ import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { cleanOutboundText, cleanOutboundSegments, parseReply, itemsToLine, tidyPunctuation, hasSuspectTagShape, bubbleDelay } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
+import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
 import { failStore } from '../context/context.ts'
 
 /** 一条回复的调用参数：字段名固定，值由调用方传。 */
@@ -133,6 +134,10 @@ export function createDeliver(deps: DeliverDeps) {
   async function deliverTurn(chatId, text, opts : DeliverTurnOptions = {}) {
     if (isDisposed()) return
     const cfg = getConfig()
+    if (opts.modelReply) {
+      text = replyMessageFrames(text)
+      if (!text) return opts.interim ? { silent: true } : silenceTurn(chatId)
+    }
     text = cleanOutboundText(text, cleaningFor(chatId))
     if (text.trim() && hooks?.reply) {
       try {
@@ -156,8 +161,9 @@ export function createDeliver(deps: DeliverDeps) {
     }
     // 出站污染闸：模型偶尔会把思考直接写进正文（英文判断 + 中文真话），或者思考塌缩成复读。
     // 这里切掉思考前缀、拦住退化内容；拦下就当她这轮没说话，宁可沉默也不发半句思考。
+    if (opts.modelReply) text = replyMessageFrames(text)
     if (cfg.chat?.thinkingGuard?.enabled !== false) {
-      const guarded = guardOutgoing(text, { source: opts.fromThinking ? 'reasoning' : (opts.interim ? 'interim' : 'message') })
+      const guarded = guardOutgoing(text, { framed: Boolean(opts.modelReply), source: opts.fromThinking ? 'reasoning' : (opts.interim ? 'interim' : 'message') })
       if (!guarded.ok) {
         // 带上被拦原文的前 80 字：blank / thinking-only 这类判定看不出拦了什么，排查时只能靠它。
         log.info(`${chatId}：这条没发出去（${guarded.reason}）：${String(text || '').replace(/\s+/g, ' ').slice(0, 80)}`)
@@ -166,7 +172,7 @@ export function createDeliver(deps: DeliverDeps) {
       }
       text = guarded.text
     }
-    const r = parseReply(text, { ...cleaningFor(chatId), voice: opts.voice === true })
+    const r = parseReply(text, { ...cleaningFor(chatId), voice: opts.voice === true, modelReply: opts.modelReply })
     if (r.silent) return silenceTurn(chatId)
     let items = r.items
     // 分条发出的中间段（chat.everyStep）：只发她当时说的原话，不做语音转换、不补表情、不按概率改形态，

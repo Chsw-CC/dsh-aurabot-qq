@@ -207,6 +207,7 @@ export function createSessionBindings({
                   if (!isCurrent()) return
                   if (slowNoticeSent.has(sid)) return
                   const state = turnState.get(sid)
+                  if (state?.system || state?.suppressDelivery) return
                   const said = fixedNotice || String(state?.toolText || state?.text || '').trim()
                   if (!said) return
                   slowNoticeSent.add(sid)

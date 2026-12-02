@@ -112,7 +112,7 @@ export function mergeStepText(prev, next) {
  * 阈值由 chat.dupSimilarity 控制，默认 0.45——2026-11-24 那对真重复实测 0.49，真补充 0.03。
  */
 export function similarText(a, b) {
-  const norm = (x) => String(x || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '')
+  const norm = (x) => String(x || '').toLowerCase().replace(/<\/?message>/g, '').replace(/[\s\p{P}\p{S}]+/gu, '')
   const x = norm(a)
   const y = norm(b)
   if (!x || !y) return 0

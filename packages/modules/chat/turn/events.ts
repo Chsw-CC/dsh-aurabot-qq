@@ -11,7 +11,8 @@ import {
   takeInterim,
   rescueFromThinking,
 } from './steps.ts'
-import { markerApplies, extractMarkedReply, stripMarkers } from '../../../../src/chat/reply/context/reply-marker.ts'
+import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
+import { markerApplies, extractMarkedReply } from '../../../../src/chat/reply/context/reply-marker.ts'
 import { randomUUID } from 'node:crypto'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 
@@ -87,27 +88,22 @@ export function createTurnEvents({
       const hasToolCall = Boolean(
         d.message?.content?.some((b) => b && (b.type === 'tool-call' || b.type === 'tool_use')),
       )
-      const requireMarker = markerApplies(getConfig(), chatId)
-      const raw = assistantReplyText(d.message, !requireMarker)
-      const toolText = hasToolCall
-        ? (d.message?.content || [])
-            .filter((b) => b && b.type === 'text' && typeof b.text === 'string')
-            .map((b) => b.text)
-            .join('\n')
-            .trim()
-        : ''
-
-      st.toolText = requireMarker ? extractMarkedReply(toolText).text : toolText
+      const internal = st.system || st.suppressDelivery || chatId.startsWith('system:')
+      const requireMarker = !internal && markerApplies(getConfig(), chatId)
+      const body = textOf(d.message)
+      const raw = internal ? (hasToolCall ? '' : body) : assistantReplyText(d.message, requireMarker)
+      if (requireMarker && body && !hasToolCall) st.missingReplyMarker = !extractMarkedReply(body).found
+      st.toolText = !internal && hasToolCall ? raw : ''
 
       if (hasToolCall) st.sawToolCall = true
 
-      const framedToolReply = hasToolCall && raw.startsWith('<message>') && !extractMarkedReply(raw).found
-      if (framedToolReply && !requireMarker && !st.system && !st.suppressDelivery && !chatId.startsWith('system:')) {
+      const framedToolReply = hasToolCall && raw.startsWith('<message>')
+      if (framedToolReply && !internal) {
         const calls = d.message.content.filter(block => block.type === 'tool-call' || block.type === 'tool_use')
         const stepKey = JSON.stringify([d.turn, d.step, calls.map(call => call.id), raw])
         if (st.toolPreface?.key === stepKey) return
         const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
-        const options = { own: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken) }
+        const options = { own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken) }
         const delivery = chainSend(chatId, () => deliver(chatId, text, options), '工具前回复发送出错：')
         st.toolPreface = { key: stepKey, turn: d.turn, delivery, text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text) }
         st.lastTurn = d.turn
@@ -127,7 +123,7 @@ export function createTurnEvents({
         st.text = st.mergedText || st.text
       }
 
-      if (raw && !st.suppressDelivery && everyStepOn(getConfig().chat?.everyStep, st)) {
+      if (raw && !internal && everyStepOn(getConfig().chat?.everyStep, st)) {
         const dupThreshold = Number(getConfig().chat?.dupSimilarity ?? 0.45)
         const prevSameTurn = st.interimTurn === d.turn ? String(st.interimText || '') : ''
         const repeated = Boolean(prevSameTurn) && similarText(prevSameTurn, raw) >= dupThreshold
@@ -141,7 +137,7 @@ export function createTurnEvents({
           const incomingReply = Boolean(st.turnToken)
           chainSend(
             chatId,
-            () => deliver(chatId, prev, { own: true, interim: true, onDelivered, incomingReply }),
+            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, incomingReply }),
             '分条发送出错：',
           )
         }
@@ -170,7 +166,10 @@ export function createTurnEvents({
         st.thinking &&
         st.thinking.turn === d.turn
       ) {
-        const rescued = rescueFromThinking(st.thinking.text)
+        const draft = rescueFromThinking(st.thinking.text)
+        const rescued = st.system || st.suppressDelivery ? draft : replyMessageFrames(
+          markerApplies(getConfig(), chatId) ? extractMarkedReply(draft).text : draft,
+        )
         if (rescued) {
           text = rescued
           fromThinking = true
@@ -178,12 +177,9 @@ export function createTurnEvents({
         }
       }
 
-      if (text && completed && markerApplies(getConfig(), chatId)) {
-        const marked = extractMarkedReply(text)
-        if (marked.found) {
-          text = stripMarkers(marked.text)
-          fromThinking = false
-        } else if (!st.markerRetried) {
+      if (!text && completed && st.missingReplyMarker && markerApplies(getConfig(), chatId)) {
+        st.missingReplyMarker = false
+        if (!st.markerRetried) {
           st.markerRetried = true
           const rec = mounted.get(key)
           const agent = rec && rec.agent
@@ -197,7 +193,7 @@ export function createTurnEvents({
                 content: [
                   {
                     type: 'text',
-                    text: '（系统提醒，不是对方说的话）你刚才的输出没有正文标记，这条发不出去。现在重新输出：只写 ⟦REPLY⟧你要说的话⟦/REPLY⟧，标记外面不要有任何内容。',
+                    text: '（系统提醒，不是对方说的话）你刚才的输出没有正文标记，这条发不出去。现在重新输出：只写 ⟦REPLY⟧<message>你要说的话</message>⟦/REPLY⟧，标记外面不要有任何内容。',
                   },
                 ],
                 source: {
@@ -273,6 +269,7 @@ export function createTurnEvents({
       st.autoReply = null
       st.text = ''
       st.markerRetried = false
+      st.missingReplyMarker = false
 
       st.senders = st.pendingSenders || new Set()
       st.pendingSenders = new Set()
@@ -331,7 +328,7 @@ export function createTurnEvents({
           wantVoice,
           autoReply, quoteIds,
           userText: st.lastText || '',
-          own: true,
+          own: true, modelReply: true,
           onDelivered,
           fromThinking,
           incomingReply: Boolean(turnToken),
