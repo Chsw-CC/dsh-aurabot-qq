@@ -39,7 +39,7 @@ with sync_playwright() as pw:
         expect(field("标题")).to_have_value("示例")
         field("标题").fill(" ")
         result = save()
-        assert not result["ok"], result
+        assert not result["ok"], "空白标题被保存"
         field("标题").fill("控件验收")
         field("说明").fill("第一行\n第二行")
         assert field("说明").evaluate("e => e.tagName === 'TEXTAREA' && parseFloat(getComputedStyle(e).borderRadius)>0")
@@ -119,6 +119,9 @@ with sync_playwright() as pw:
         expect(row("条件值").get_by_role("spinbutton").last).to_have_value("9")
         form = view.locator(".ab-schema-form")
         assert form.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+        for control in [field("备注"), view.locator(".ab-schema-fold summary")]:
+            bounds = control.bounding_box()
+            assert 0 <= bounds["x"] and bounds["x"] + bounds["width"] <= width, bounds
         page.screenshot(path=output / f"schema-{width}.png")
         view.get_by_role("button", name="恢复默认配置项", exact=True).click()
         assert save()["ok"]
@@ -126,6 +129,19 @@ with sync_playwright() as pw:
         expect(field("标题")).to_have_value("示例")
         expect(field("高级阈值")).to_have_count(0)
         expect(field("附加设置")).to_have_count(0)
+        expect(field("说明")).to_have_value("")
+        expect(field("密钥")).not_to_have_attribute("placeholder", "已保存，留空保留")
+        expect(field("日期时间")).to_have_value("")
+        expect(field("颜色")).to_have_value("#448855")
+        expect(field("时刻")).to_have_value("09:30")
+        expect(field("数量")).to_have_value("2")
+        expect(field("比例")).to_have_value("0.5")
+        expect(field("多选")).to_have_values([])
+        expect(field("乙")).not_to_be_checked()
+        expect(field("键")).to_have_count(0)
+        expect(row("元组").get_by_role("spinbutton")).to_have_value("0")
+        expect(row("列表").get_by_role("textbox")).to_have_count(0)
+        expect(row("条件值").get_by_role("spinbutton")).to_have_value("0")
         expect(row("表格").get_by_role("textbox")).to_have_count(0)
         expect(field("写")).not_to_be_checked()
         expect(view.get_by_role("button", name="选择文件或目录")).to_be_visible()
