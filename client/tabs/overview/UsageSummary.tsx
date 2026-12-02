@@ -1,7 +1,7 @@
 import React from '../../core/ui/react.ts'
-import { useEffect, useState } from '../../core/ui/react.ts'
+import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { DateRange } from './date-range.ts'
-import { API } from '../../core/api/api.ts'
+import { API, CACHE_TTL } from '../../core/api/api.ts'
 import { fmtTokens } from '../../core/ui/format.ts'
 import { Btn, Card, Seg } from '../../core/ui/ui.ts'
 
@@ -20,28 +20,40 @@ export function UsageSummary() {
     [from, setFrom] = useState(today),
     [to, setTo] = useState(today)
   const [result, setResult] = useState(null),
+    [failure, setFailure] = useState(null),
     [revision, refresh] = useState(0)
-  const query = new URLSearchParams({ range, ...(range === 'custom' && { from, to }) }).toString()
-  const earliestDate = new Date(today() + 'T00:00:00Z')
+  // 每份用量报告都包含所有预设区间的汇总；只有自定义区间需要单独查询。
+  const query = range === 'custom' ? new URLSearchParams({ range, from, to }).toString() : 'range=today'
+  const lastReport = useRef(null)
+  const day = today()
+  const earliestDate = new Date(day + 'T00:00:00Z')
   earliestDate.setUTCDate(earliestDate.getUTCDate() - 89)
   const earliest = earliestDate.toISOString().slice(0, 10)
-  const invalid = range === 'custom' && (!from || !to || from > to || from < earliest || to > today())
+  const invalid = range === 'custom' && (!from || !to || from > to || from < earliest || to > day)
   useEffect(() => {
     if (invalid) return
+    setFailure(null)
+    const last = lastReport.current
+    if (range !== 'custom' && last?.day === day && last.revision === revision && Date.now() - last.at < CACHE_TTL) return
     const controller = new AbortController()
     fetch(API + '/usage?' + query, { signal: controller.signal, cache: 'no-store' })
       .then(async (r) => {
         const value = await r.json()
         if (!r.ok || !value.ok) throw Error(value.message || '读取用量失败')
-        if (!controller.signal.aborted) setResult({ query, value })
+        if (controller.signal.aborted) return
+        lastReport.current = { day, revision, at: Date.now() }
+        setResult({ query, day, value })
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setResult({ query, error: error.message })
+        if (!controller.signal.aborted) setFailure({ query, day, message: error.message })
       })
     return () => controller.abort()
-  }, [query, revision, invalid])
-  const value = !invalid && result?.query === query && result.value
-  const current = value?.current
+  }, [query, range, day, revision, invalid])
+  const value = result?.day === day ? result.value : undefined
+  const current = range === 'custom'
+    ? (result?.query === query && value?.current)
+    : value?.ranges[range === '7' ? 'last7' : range]
+  const error = failure?.day === day && failure.query === query && failure.message
   return (
     <Card
       title="Token 用量"
@@ -57,7 +69,7 @@ export function UsageSummary() {
           from={from}
           to={to}
           min={earliest}
-          max={today()}
+          max={day}
           onChange={(a, b) => {
             setFrom(a)
             setTo(b)
@@ -81,8 +93,9 @@ export function UsageSummary() {
           <small className="ab-muted">按北京时间统计最近 90 天。输入包含缓存读写。</small>
         </div>
       ) : (
-        <p role="status">{(result?.query === query && result.error) || '正在读取用量…'}</p>
+        !error && <p role="status">正在读取用量…</p>
       )}
+      {!invalid && error && <p role="alert">{error}</p>}
     </Card>
   )
 }
