@@ -1,3 +1,4 @@
+import { isRoutineDeparture } from '../engine/plan/materials.ts'
 import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
 import {
@@ -42,6 +43,7 @@ export function createNudge(deps: Record<string, any>) {
     const owner = cfg.ownerName || '主人'
     const idle = Math.round(quietMs / MINUTE)
     const recent = recentInbound(cfg, '', 2)
+    if (isRoutineDeparture(String(recent.at(-1)?.text ?? ''))) return false
     const recentBlock = recent.length
       ? `\n【${owner}最近真的对你说过的话（真实聊天记录，越靠后越新）】\n${
         recent.map((e) => `${owner}：${e.text.slice(0, 80)}`).join('\n')}\n`
@@ -49,7 +51,7 @@ export function createNudge(deps: Record<string, any>) {
     const prompt = [
       `【系统提醒，不是${owner}说的话】你刚才跟${owner}说「${String(lb.text || '').slice(-60)}」，到现在 ${idle} 分钟没有回你。`,
       recentBlock,
-      `这一轮不能用工具，把要发的话放在 <message> 和 </message> 内。可以轻轻追一句（比如「人呢」「睡着啦？」，或者换个话题），别催、别抱怨；觉得${owner}在忙就只回 ${SILENCE}。`,
+      `这一轮不能用工具，把要发的话放在 <message> 和 </message> 内。有值得接续且仍未解答的话可以轻轻追一句；看过后文再决定，别猜对方此刻在做什么。觉得${owner}在忙就只回 ${SILENCE}。`,
       // time-context 串台的正本清源：静默时长只有下面这一个数字是真的，
       // 不许拿别的「距上次对话过了多久」来推算，否则又会说出「22 小时没回了」这种与事实不符的话。
       `注意：${idle} 分钟就是${owner}没回你的真实时长。不要用任何其它来源的「过了多久」来替代或叠加它，也不要把它说成更大的数。`,

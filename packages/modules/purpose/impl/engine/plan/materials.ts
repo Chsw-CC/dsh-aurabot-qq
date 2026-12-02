@@ -16,6 +16,11 @@ function messageText(msg) {
   return clip(redactNumbers(msg?.text ?? msg?.plain ?? msg?.tail ?? ''), 220);
 }
 
+// 单纯报一下去向只留作对话背景。有请求、感受或其他描述的复句仍交给模型理解。
+export function isRoutineDeparture(text: string) {
+  return /^(?:那|好[的啦吧]?[,， ]*)?(?:我|我们)?(?:现在|这就)?(?:先|得|要|该)?(?:去|回去)?(?:上课|上班|开会|吃饭|睡觉|洗澡|赶车|回家)(?:去)?[了啦咯喽啊哈哦~～!！。.\s]*$/.test(text.trim());
+}
+
 function messageAt(msg) {
   const at = Number(msg?.time);
   return Number.isFinite(at) && at > 0 ? at : 0;
@@ -53,7 +58,7 @@ export function collectMaterials({
   const due = followUpRecords.filter((m) => m?.followUp && m.followUp.at <= now && m.followUp.tries < 3)
     .sort((a, b) => a.followUp.at - b.followUp.at)[0];
   if (due) {
-    push({ id: `follow:${due.id}`, source: 'memory', kind: 'memory-follow-up', at: due.followUp.at,
+    push({ id: `follow:${due.id}`, source: 'memory', kind: 'memory-follow-up', at: Number(due.saidAt || due.at) || 0,
       who: '对方', text: due.text, meta: { question: due.followUp.question }, weight: FOLLOW_UP_WEIGHT });
     stats.followUp = 1;
   }
@@ -64,7 +69,8 @@ export function collectMaterials({
     const recent = (Array.isArray(ownerConv.recentMessages) ? ownerConv.recentMessages : [])
       .filter((m) => m && messageAt(m) >= windowStart)
       .slice(-30);
-    for (const m of recent) {
+    // 相同原话出现多次时，去重后保留最近一次真实发言的时间。
+    for (const m of recent.toReversed()) {
       const text = messageText(m);
       if (!text || text.startsWith('[拍一拍]')) continue;
       const kind = m.isSelf ? 'self' : (m.isOwner ? 'owner' : 'member');
@@ -269,9 +275,9 @@ export function hashId(text) {
   return (h >>> 0).toString(36);
 }
 
-function tokenSet(text) {
+export function tokenSet(text): Set<string> {
   const s = String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
-  const set = new Set();
+  const set = new Set<string>();
   for (const part of s.split(/\s+/)) {
     if (!part) continue;
     if (/^[a-z0-9]{2,}$/.test(part)) set.add(part);

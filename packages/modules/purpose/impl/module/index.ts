@@ -1,3 +1,4 @@
+import { followUpStatus } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
 import { roomKey, roomOf } from '../../../../../src/core/bot/room.ts'
@@ -74,7 +75,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
           text: String(m.text),
           importance: Math.round((Number(m.importance) || 0) * 100),
           emotional: 0, // aurabot 记忆没有情绪分字段，留 0
-          lastSeenAt: m.lastHit || m.at,
+          lastSeenAt: m.saidAt || m.at,
           createdAt: m.at,
           pinned: false, anchor: false, isInitial: false,
         }))
@@ -281,7 +282,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const upcoming = planner?.suggest?.(reminderList(now).filter(row => row.owner === channel.target.id), now)
     const careSeed = upcoming && {
       kind: 'care', need: 'connect', action: 'care', text: upcoming.careTopic,
-      source: 'reminder', sourceId: upcoming.id, weight: 3, at: now,
+      source: 'reminder', sourceId: upcoming.id, weight: 3, at: upcoming.createdAt || 0,
       evidence: upcoming.careTopic,
     }
     const hasEnough = Boolean(careSeed || ctx.followUp) || (friend
@@ -307,6 +308,12 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       saveState(state, friend)
       log.info?.(`目的（${reason}）：这轮没选出目的，改约下一次`)
       return { outcome: 'skipped-no-candidate' }
+    }
+
+    if (channel && followUpStatus(channel.recent(), picked.purpose.evidence || picked.purpose.text, picked.purpose.at || 0, now)) {
+      markPurposeSkip(state, { now, reason: 'topic-closed', nextFireAt: planNextFire({ now, config, lastRunAt: state.lastRunAt, countToday: state.countToday, replyHours: state.replyHours, replyWeekday: state.replyWeekday }) })
+      saveState(state, friend)
+      return { outcome: 'skipped-topic-closed' }
     }
 
     const care = upcoming && picked.purpose.sourceId === upcoming.id
@@ -359,7 +366,8 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const memo = parsePurposeMemo(raw)
     const text = cleanPurposeMessages(raw, { warn: (message) => log.warn?.(`目的：${message}`) }, getConfig())
     let outcome
-    if (!text) {
+    const topicClosed = text && channel && followUpStatus(channel.recent(), text, 0) === 'declined'
+    if (!text || topicClosed) {
       outcome = genError ? 'failed' : 'silent' // 模型有权跳过（【状态】跳过 / [沉默]），silent 不硬发
     } else {
       const live = getConfig()
@@ -397,7 +405,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const following = picked.purpose.kind === 'memory-follow-up'
     if (following && outcome === 'sent') memoryOf()?.markFollowUpAsked?.(ctx.followUp.id)
     // 模型的「待续」不能把事实跟进再复制进 purpose.pending。
-    applyPurposeOutcome(state, { now: Date.now(), config, outcome, text, memo: following || care ? null : memo, planned: picked.purpose })
+    applyPurposeOutcome(state, { now: Date.now(), config, outcome, text, memo: following || care || topicClosed ? null : memo, planned: picked.purpose })
     if (!friend) reportMood(picked.purpose, outcome, memo, chatIdOf(cfg, friend))
     saveState(state, friend)
     log.info?.(`目的：回合结束 ${outcome}（今天第 ${state.countToday} 次）`)

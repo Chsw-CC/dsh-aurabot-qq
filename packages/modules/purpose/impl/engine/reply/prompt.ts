@@ -168,7 +168,7 @@ export function buildPurposePrompt({
     if (selected.emotionLabel) lines.push(selected.emotion === 'content'
       ? '（说这句话时你心里挺平静的，不用直接说出来。）'
       : `（说这句话时你心里有点${selected.emotionLabel}，不用直接说出来。）`);
-    if (selected.evidence) lines.push(`【为什么是这件事】${selected.evidence}`);
+    if (selected.evidence) lines.push(`【为什么是这件事】${relTime(selected.at, now)}的依据：${selected.evidence}`);
     if (selected.goalOwner === 'member') {
       lines.push('（这是群友的目标，不是你的。你可以跟主人聊聊他们在玩什么，但不要写成「我也好想玩」。）');
     } else if (selected.goalOwner === 'media') {
@@ -180,7 +180,7 @@ export function buildPurposePrompt({
     if (Number(selected.risk) >= 0.5) {
       lines.push('（这件事风险偏高：只能问主人「能不能」，不要自己装、买、花钱或联系别人。）');
     }
-    lines.push('（可以改写，也可以换；不要为了完成任务硬发。）');
+    lines.push('先决定是否还值得开口。后文已有答案、对方要求结束这个话题、或只有一句普通告别时，直接跳过，不换角度追问细节。');
     lines.push('');
   }
 
@@ -198,7 +198,7 @@ export function buildPurposePrompt({
   lines.push(`2) 按这个目的给${owner}发 1~2 条私聊（只发私聊，不要 @ 人、不要发群）：`);
   lines.push('   - 分享：说具体的那件事 / 那个念头 / 那点🧀（你脑子里刚冒出来的想法），别只发「想你了」；');
   lines.push('   - 索取：要具体、要小 —— 想让他陪你聊会儿、想知道一件事、想让他给你看个东西、想一起做点什么；不要要钱、不要要贵重东西，除非主人之前主动提过；');
-  lines.push('   - 关心：问一件具体的事，别查户口；');
+  lines.push('   - 关心：对照原话时间和后来的对话。普通告别可以就此结束；已经说过结果、已问过或对方不想谈，就放下。不知道对方现在在做什么时，只在确实值得惦记时问先前那件事的感受或结果，否则跳过。请给对方留出说自己经历的空间，不替他编过程；');
   lines.push('   - 不要每句都提问；不要复述素材原文；不要透露其他人的账号或群号；群友的私事只说事不说人。');
   lines.push('3) 像突然想起来一样自然。不要写「定时 / 机制 / 任务 / 我刚醒 / 系统提示」，也不要说「我刚看到你的消息」（根本没有消息）。');
   lines.push('4) ' + MESSAGE_FORMAT + ' 主动私聊只发文字。');
@@ -376,6 +376,8 @@ export function parsePurposeMemo(text) {
 }
 
 export function addPendingPurpose(state, {
+  at = 0,
+  evidence = '',
   text = '',
   kind = 'curiosity',
   need = '',
@@ -391,6 +393,10 @@ export function addPendingPurpose(state, {
   if (existing) {
     existing.hits = Math.min(99, (Number(existing.hits) || 0) + 1);
     existing.createdAt = existing.createdAt || now;
+    if (evidence && at > (existing.at || 0)) {
+      existing.at = at;
+      existing.evidence = clip(evidence, 120);
+    }
     if (need) existing.need = need;
     if (action) existing.action = action;
     if (emotion) existing.emotion = emotion;
@@ -405,6 +411,8 @@ export function addPendingPurpose(state, {
     action: String(action || '').slice(0, 20),
     emotion: String(emotion || '').slice(0, 20),
     source: 'memo',
+    at: Number(at) || 0,
+    evidence: clip(evidence, 120),
     createdAt: now,
     expiresAt: now + ttl,
     hits: 0,

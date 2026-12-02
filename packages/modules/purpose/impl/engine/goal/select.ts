@@ -9,6 +9,7 @@ import { needAffinity } from '../state/drives.ts'
 import { topNeedOf } from '../state/drives.ts'
 import { appraiseMaterial } from '../state/drives.ts'
 import { hashId } from '../plan/materials.ts'
+import { isRoutineDeparture } from '../plan/materials.ts'
 import { actionForNeed } from './goals.ts'
 import { QUESTION_RE } from '../state/drives.ts'
 import { PLAN_RE } from '../state/drives.ts'
@@ -65,7 +66,8 @@ export function minePurposeSeeds({
     });
   };
 
-  for (const m of materials) {
+  const topics = materials.filter(m => m.kind !== 'owner' || !isRoutineDeparture(String(m.text ?? '')));
+  for (const m of topics) {
     const text = String(m.text ?? '');
     if (m.kind === 'memory-follow-up') {
       add('memory-follow-up', `想顺口问问：${m.meta.question}`, m, FOLLOW_UP_WEIGHT, { need: 'care', action: 'follow' });
@@ -131,9 +133,9 @@ export function minePurposeSeeds({
   //    这一层只产出「明确说出口/明确欠着」的种子；否则群友想玩会被误当成她想玩。
 
   // 没有可靠种子时给两个很轻的兜底，避免「素材有、但一条目的都提不出来」。
-  if (!seeds.length && materials.length > 0) {
-    add('share', '把最近看到的一件小事讲给主人听', materials[0], 0.5, { need: 'share', action: 'share' });
-    add('ask', '想问主人一件一直没问出口的小事', materials[0], 0.45, { need: 'connect', action: 'ask' });
+  if (!seeds.length && topics.length > 0) {
+    add('share', '把最近看到的一件小事讲给主人听', topics[0], 0.5, { need: 'share', action: 'share' });
+    add('ask', '想问主人一件一直没问出口的小事', topics[0], 0.45, { need: 'connect', action: 'ask' });
   }
 
   // 同一件事只留权重最高的一条；同 need+topic 也只留一条（避免「想玩A」写三遍）。

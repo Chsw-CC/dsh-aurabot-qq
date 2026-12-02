@@ -34,7 +34,7 @@ export type AddOptions = Partial<Record<'need' | 'emotion' | 'action' | 'topic',
 export type SelectPurposeOptions = Partial<Record<'seeds' | 'goals' | 'pending' | 'history' | 'config' | 'drives' | 'now' | 'lastMasterAt' | 'random' | 'emotions', any>>
 export type BuildPurposePromptOptions = Partial<Record<'now' | 'config' | 'mode' | 'ownerUin' | 'ownerName' | 'token' | 'contextBlocks' | 'materials' | 'candidates' | 'selected' | 'pending' | 'history' | 'stats' | 'drives' | 'emotions', any>>
 export type ParseFeelingsOptions = Partial<Record<'need', any>>
-export type AddPendingPurposeOptions = Partial<Record<'text' | 'kind' | 'need' | 'action' | 'emotion' | 'now' | 'config', any>>
+export type AddPendingPurposeOptions = Partial<Record<'at' | 'evidence' | 'text' | 'kind' | 'need' | 'action' | 'emotion' | 'now' | 'config', any>>
 export type SummarizePurposeStateOptions = Partial<Record<'config' | 'now' | 'emotions', any>>
 
 export const PURPOSE_STATE_VERSION = 1;

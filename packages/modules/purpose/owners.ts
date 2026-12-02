@@ -89,7 +89,9 @@ export function openOwnerChannel(ctx: PluginContext, target: Target, bot: BotLik
     }
     const generate = (publish: boolean) => ctx.llm.generate({
       system: [card.body, '你正在' + target.platform + (friend ? '的朋友私聊' : '的主人私聊') + '中准备主动发言。聊天记录供参考。', publish && MESSAGE_FORMAT].filter(Boolean).join('\n'),
-      text: JSON.stringify({ history: state.messages, instruction: prompt }), maxTokens: 900,
+      text: JSON.stringify({ history: state.messages.map(({ at, ...line }) => ({
+        ...line, time: at ? new Date(at).toISOString() : undefined,
+      })), now: new Date(Date.now()).toISOString(), instruction: prompt }), maxTokens: 900,
     })
     return { valid, generate, card }
   }

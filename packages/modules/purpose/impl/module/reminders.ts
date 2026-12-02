@@ -1,3 +1,4 @@
+import { followUpStatus } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId, personRoom } from '../../../../../src/core/config/owners.ts'
 // 明确预约按时投递，自主跟进到时由模型决定。两种预约均可在投递前撤销。
@@ -121,7 +122,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
     return { ok: true, message: '这个小闹钟已关闭' }
   }
   function reminderPrompt(reminder, owner) {
-    return `【系统提醒，不是${owner}说的话】你之前给自己定的小闹钟到时间了：${reminder.atText}「${reminder.note}」。现在可以用 <message> 和 </message> 包住要对${owner}说的话；如果你觉得现在不适合打扰，就只回 [沉默]。`
+    return `【系统提醒，不是${owner}说的话】你在${reminderText(reminder.createdAt)}记下这个念头，现在到了预定复看时间：${reminder.atText}「${reminder.note}」。先看原话之后的私聊：已有结果、已经问过或对方不想谈就保持沉默。普通告别不用追问。只有近况有依据才问现在的状态；否则，有值得惦记的事可以回顾当时的感受或结果。可以用 <message> 和 </message> 包住要对${owner}说的话；如果你觉得现在不适合打扰，就只回 [沉默]。`
   }
   async function attemptReminder(reminder, now = Date.now()) {
     const cfg = getConfig()
@@ -139,6 +140,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
           : (await hub.deliver(personRoom(cfg, owner), text, { userText: '小闹钟' }))?.sent
         return { ok: Boolean(sent), error: '投递未确认' }
       }
+      if (channel && followUpStatus(channel.recent(), reminder.note, reminder.createdAt, now)) return { ok: true }
       const prompt = reminderPrompt(reminder, cfg.ownerName || '主人')
       const room = personRoom(cfg, owner)
       if (channel?.busy()) return { ok: false, error: '私聊忙或账号离线' }
@@ -147,7 +149,7 @@ export function createReminders({ getConfig, log, hub, purposeDir, channel, clea
       if (!turn.ok) return { ok: false, error: turn.error || turn.reason }
       if (!stillPending()) return { ok: false, error: '提醒已撤销或目标已变更' }
       const text = clean(turn.raw || '')
-      if (!text) return { ok: true }
+      if (!text || (channel && followUpStatus(channel.recent(), text, 0) === 'declined')) return { ok: true }
       sendingId = reminder.id
       const sent = channel ? await channel.send(text) : (await hub.deliver(room, text, { userText: '小闹钟', modelReply: true }))?.sent
       return { ok: Boolean(sent), error: '投递未确认' }

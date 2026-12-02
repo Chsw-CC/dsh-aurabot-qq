@@ -14,7 +14,7 @@ import { cleanTopic } from '../state/drives.ts'
 import { extractTopic } from '../state/drives.ts'
 import { PURPOSE_NEEDS } from '../state/drives.ts'
 import { GOAL_OWNERS } from '../state/drives.ts'
-import { hashId } from '../plan/materials.ts'
+import { hashId, isRoutineDeparture } from '../plan/materials.ts'
 import { GOAL_STATUSES } from '../state/drives.ts'
 import { appraiseMaterial } from '../state/drives.ts'
 import { RELATION_RE } from '../state/drives.ts'
@@ -134,6 +134,8 @@ function normalizeGoal(raw, now = Date.now()) {
   const intent = clip(raw.intent, 120);
   if (!domain || !intent) return null;
   const owner = GOAL_OWNERS.includes(raw.owner) ? raw.owner : 'self';
+  if (owner === 'owner' && Array.isArray(raw.evidence) && raw.evidence.length &&
+      raw.evidence.every(row => isRoutineDeparture(String(row?.text ?? '')))) return null;
   const object = isPlainObject(raw.object) ? raw.object : { type: 'topic', name: clip(raw.object ?? '', 32) };
   return {
     id: String(raw.id ?? '').slice(0, 24) || `g-${hashId(`${owner}|${domain}|${object.name}|${intent}`)}`,
@@ -213,6 +215,7 @@ function makeGoal({
   ttlDays = 7, source = 'event', status = 'hypothesis',
 } : MakeGoalOptions = {}) {
   const cleanAction = String(action || 'share').slice(0, 16);
+  const observedAt = Math.max(0, ...evidence.map(row => Number(row?.at) || 0)) || now;
   return {
     id: `g-${hashId(`${owner}|${domain}|${object?.name ?? ''}|${intent}`)}`,
     owner, domain,
@@ -228,8 +231,8 @@ function makeGoal({
     status,
     emotion: String(emotion || '').slice(0, 20),
     createdAt: now,
-    lastSeenAt: now,
-    expiresAt: now + Math.max(1, Number(ttlDays) || 7) * DAY,
+    lastSeenAt: observedAt,
+    expiresAt: observedAt + Math.max(1, Number(ttlDays) || 7) * DAY,
     attempts: 0,
     lastActionAt: 0,
     lastFeedbackAt: 0,
@@ -273,7 +276,7 @@ function hypothesesForEvent(event, { drives, now, lastMasterAt, hoursSinceMaster
     const meaningful = (ownerText.length >= 6 || looksPlan)
       && !/^(早|早安|晚安|在吗|在嘛|嗨|哈喽|你好|好|嗯|哦|哈哈)[~～!！。. ]*$/.test(ownerText);
     if (!isPrivate) return out;
-    if (!meaningful) return out;
+    if (!meaningful || isRoutineDeparture(ownerText)) return out;
     if (!isLife) {
       out.push(makeGoal({
         owner: 'owner', domain: event.domain, object: event.object,
@@ -612,6 +615,8 @@ export function formGoalHypotheses({
 /** 目标 → 选目的用的候选（保留归属/置信度/风险，提示词会显示）。 */
 export function goalToCandidate(goal) {
   if (!goal) return null;
+  // 旧状态的 lastSeenAt 可能是上次扫描时间。原话和时间取自同一条证据。
+  const latest = goal.evidence?.reduce((best, row) => !best || row.at > best.at ? row : best, null);
   return {
     id: goal.id,
     goalId: goal.id,
@@ -628,8 +633,8 @@ export function goalToCandidate(goal) {
     text: goal.intent,
     source: 'goal',
     sourceId: goal.id,
-    at: goal.lastSeenAt,
-    evidence: goal.evidence?.[0]?.text || '',
+    at: latest?.at || 0,
+    evidence: latest?.text || '',
     nextStep: goal.nextStep,
     weight: 1,
     fromPending: false,

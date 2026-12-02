@@ -181,6 +181,7 @@ export function buildIntentPrompt({ selfState = '', skillIndex = '', observation
     '- 每个候选 evidence 必须引用 ≥2 条**不同时间**的观察条目 id（第二次惦记才升级为想做）；',
     '- tag 只能从词表里选：' + TAG_VOCAB.map((x) => x.tag).join('/') + '；',
     '- reason 必填：说清「因为哪天哪次经历」，说不出出处就别给这条。',
+    '- 普通告别可以自然结束。有值得跟进的事，先对照原话时间和后续观察；已经有答案或对方不想谈就放下。',
     '- 小而具体：一个念头不是宏大计划。',
     '- 允许全灭：真的没有想做的，就输出 []。',
     '',

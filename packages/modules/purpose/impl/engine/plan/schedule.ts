@@ -138,6 +138,8 @@ function normalizePendingEntry(raw) {
     emotion: String(raw.emotion ?? '').slice(0, 20),
     text,
     source: String(raw.source ?? '').slice(0, 20),
+    at: Number(raw.at) || 0,
+    evidence: clip(raw.evidence, 120),
     createdAt: Number(raw.createdAt) || Date.now(),
     expiresAt: Number(raw.expiresAt) || 0,
     hits: clampInt(raw.hits, 0, 0, 99),
@@ -425,6 +427,8 @@ export function applyPurposeOutcome(state, {
         need: need || planned?.need || '',
         action: action || planned?.action || '',
         emotion: emotion || planned?.emotion || '',
+        at: planned?.at,
+        evidence: planned?.evidence,
         now,
         config,
       });
@@ -443,6 +447,8 @@ export function applyPurposeOutcome(state, {
         need: need || planned?.need || '',
         action: action || planned?.action || '',
         emotion: emotion || planned?.emotion || '',
+        at: planned?.at,
+        evidence: planned?.evidence,
         now,
         config,
       });
