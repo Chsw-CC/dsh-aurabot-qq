@@ -229,15 +229,42 @@ test('后台 noTools 与长任务、调试共存，实际不挂模块工具', as
 
 test('群聊图片直接投递给该群的最终模型，长任务不扩权', async (t) => {
   for (const model of ['see', 'blind']) await t.test(model, async (t) => {
-    const s = setup(t, { config: { longTasks: true, model: { provider: 'p', model: model === 'see' ? 'blind' : 'see' },
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const s = setup(t, { config: { longTasks: true, group: { ownerTools: 'off' }, inboundAccess: { groups: [{ platform: 'qq', id: '777' }] }, model: { provider: 'p', model: model === 'see' ? 'blind' : 'see' },
       chatModels: { groups: { '777': { provider: 'p', model } } } } })
     await s.hub.onMessage({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
       group_id: 777, user_id: Number(OWNER), message_id: 99, sender: { nickname: '主人' },
       message: [{ type: 'at', data: { qq: BOT } }, ...image] })
     await settle()
-    assert.equal(s.fake.turns.length, 1)
+    t.mock.timers.tick(90_000)
+    await settle()
+    assert.equal(s.fake.turns.length, 1, s.fake.logs.join('\n'))
     assert.equal(s.fake.turns[0].images, 1)
+    assert.equal(s.fake.turns[0].ctxText.split('读群聊时').length - 1, 1)
     assert.equal(s.fake.turns[0].preset, 'aurabot-social')
+  })
+})
+
+test('群图已读取但附件接纳失败时，本轮明确提示模型实际可见的图片', async (t) => {
+  for (const failed of [false, true]) await t.test(failed ? '全部失败' : '部分失败', async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+    const s = setup(t, { config: { inboundAccess: { groups: [{ platform: 'qq', id: '777' }] } } })
+    const attachments = s.fake.ctx.get('attachments')
+    const admit = attachments.admitPromptContent
+    attachments.admitPromptContent = async content => {
+      if (failed) throw new Error('附件服务暂不可用')
+      let images = 0
+      return admit(content.filter(block => block.type !== 'image' || ++images === 1))
+    }
+    await s.hub.onMessage({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
+      group_id: 777, user_id: Number(OWNER), message_id: 101, sender: { nickname: '主人' },
+      message: [{ type: 'at', data: { qq: BOT } }, ...image, ...image] })
+    await settle()
+    t.mock.timers.tick(90_000)
+    await settle()
+    const turn = s.fake.turns[0]
+    assert.equal(turn.images, failed ? 0 : 1)
+    assert.match(turn.userText, failed ? /图片附件未送达/ : /本轮实际附图 1 张/)
   })
 })
 

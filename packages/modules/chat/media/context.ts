@@ -1,8 +1,8 @@
 import { createImageReader } from './images.ts'
 import { createQuoteResolver } from '../format/quote.ts'
 import { elementBytes } from '../../../../src/core/net/index.ts'
-import { fileLimitBytes, mediaLimits } from '../../../../src/core/message/media/limits.ts'
-import { GROUP_IMAGE_MAX, GROUP_IMAGE_WINDOW_MS } from '../context/group-media.ts'
+import { fileLimitBytes } from '../../../../src/core/message/media/limits.ts'
+import { groupImageBatches } from '../context/group-media.ts'
 import { createGroupPromptBuilder } from '../context/group-prompt.ts'
 
 export function createMessageMedia({
@@ -12,7 +12,6 @@ export function createMessageMedia({
   bot,
   store,
   groups,
-  turnGuard,
   faces,
   activity,
   sentIds,
@@ -21,7 +20,6 @@ export function createMessageMedia({
 }) {
   const { isBeforeMemoryReset, historyVisible } = store
   const { groupNames, groupBuf, groupRefs, groupEngagedRun } = groups
-  const { pending } = turnGuard
 
   const recentMediaOf = (chatId, userId?) =>
     currentMedia()?.images.get(chatId, userId).filter((item) => !isBeforeMemoryReset(chatId, item.userId, item.at)) ?? []
@@ -106,52 +104,42 @@ export function createMessageMedia({
   }
   const localTranscribe = el => recognize(el, undefined, undefined, true)
 
-  async function addGroupImages(msg, entry = null) {
-    const p = pending.get(msg.chatId)
-    if (!p || p.images.length >= mediaLimits(getConfig().media).maxImages) return
-    try {
-      const imgs = await imagesOf(msg)
-      for (let i = 0; i < imgs.length && p.images.length < mediaLimits(getConfig().media).maxImages; i++)
-        p.images.push({
-          type: 'image',
-          data: imgs[i].data,
-          mediaType: imgs[i].mediaType,
-          name: imgs[i].name || `qq-${msg.messageId}-${i + 1}`,
-        })
-      if (imgs.length && entry) entry.mediaPending = true // 这些图已经进 pending.images，groupPrompt 不用再带
-      if (animatedNote(imgs))
-        p.images.push({ type: 'text', text: animatedNote(imgs) })
-    } catch (error) {}
-  }
-
-  async function freshGroupImages(fresh, room, chatId) {
-    const take = Math.min(GROUP_IMAGE_MAX, room)
-    if (take <= 0) return []
-    const out = []
-    let got = 0
-    const cutoff = Date.now() - GROUP_IMAGE_WINDOW_MS
-    for (const x of fresh.slice().reverse()) {
-      if (got >= take) break
-      if (x.mediaPending || !x.t || x.t < cutoff || (!x.images?.length && !x.stickers?.length)) continue
-      try {
-        const imgs = await imagesOf({ ...x, chatId })
-        for (const img of imgs) {
-          if (got >= take) break
-          got++
-          out.push({
-            type: 'image',
-            data: img.data,
-            mediaType: img.mediaType,
-            name: img.name || `qq-${x.mid || 'group'}-${got}`,
+  async function freshGroupImages(fresh, room, chatId, refOffset, triggers) {
+    const account = currentMedia()
+    const batches = groupImageBatches(fresh, triggers)
+    if (!batches.length) return []
+    // 优先保留一组相关原图；其他零散背景图沿用两张的预算。
+    const primarySize = batches[0].reduce((n, entry) => n + entry.media.length, 0)
+    let remaining = Math.min(room, Math.max(2, primarySize))
+    const selected = new Map()
+    for (const batch of batches) {
+      if (!remaining && selected.size) break
+      const count = batch.reduce((n, entry) => n + entry.mediaCount, 0)
+      let included = 0
+      for (const entry of batch) {
+        if (!remaining) break
+        if (!account || currentMedia() !== account) throw Error('群聊登录账号已改变')
+        const media = entry.media.slice(0, remaining)
+        remaining -= media.length
+        const images = await imagesOf({ media, chatId, messageId: entry.mid })
+        const attachments = []
+        for (const image of images) {
+          const row = fresh.indexOf(entry) + 1 + refOffset
+          attachments.push({ type: 'text', text: `[${row}] 第 ${image.index} 张图` }, {
+            type: 'image', data: image.data, mediaType: image.mediaType,
+            name: image.name || `qq-${entry.uid}-${entry.mid}-${image.index}`,
           })
         }
-        const note = animatedNote(imgs)
-        if (note) out.push({ type: 'text', text: note })
-      } catch (error) {
-        log.debug('群聊图片读取失败：', error.message)
+        const note = animatedNote(images)
+        if (note) attachments.push({ type: 'text', text: note })
+        selected.set(entry, attachments)
+        included += images.length
       }
+      const first = batch[0]
+      const rows = batch.map(entry => fresh.indexOf(entry) + 1 + refOffset).join('、')
+      selected.set(first, [{ type: 'text', text: `消息 [${rows}] 的图片，发送者 ${first.nick}(${first.uid})，共收到 ${count} 张，读取成功 ${included} 张。` }, ...(selected.get(first) || [])])
     }
-    return out
+    return fresh.flatMap(entry => selected.get(entry) || [])
   }
 
   const { groupPrompt } = createGroupPromptBuilder({
@@ -175,7 +163,6 @@ export function createMessageMedia({
     repliedToBot,
     transcribe,
     localTranscribe,
-    addGroupImages,
     imagesOf,
     fitForModel,
     animatedNote,

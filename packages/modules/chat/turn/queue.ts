@@ -204,7 +204,9 @@ export function createTurnQueue({
           groupMusts.set(chatId, arr)
         }
         const refOffset = Math.max(0, ...Object.keys(p.retryRefs || {}).map(Number))
-        const gp = await groupPrompt(p.chat, p.mode, Math.max(0, mediaLimits(getConfig().media).maxImages - p.images.length), refOffset, p.groupEntries)
+        const retainedImages = (p.retryContent || []).filter(block => block.type === 'image').length
+        const imageRoom = Math.max(0, mediaLimits(getConfig().media).maxImages - p.images.length - retainedImages)
+        const gp = await groupPrompt(p.chat, p.mode, imageRoom, refOffset, p.groupEntries)
         if (isDisposed() || busyTurns.get(chatId) !== turnToken) return
         if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
         const freshContent = [{ type: 'text', text: gp.text }, ...p.images, ...(gp.images || [])]

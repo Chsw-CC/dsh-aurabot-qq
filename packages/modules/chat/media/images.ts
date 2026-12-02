@@ -33,7 +33,8 @@ export function createImageReader({ bot, getConfig, log, recentMediaOf, currentM
     const account = currentMedia()
     const out = []
     const limits = mediaLimits(getConfig().media)
-    for (const el of [...msg.stickers, ...msg.images].slice(0, limits.maxImages)) {
+    const media = msg.media || [...msg.stickers, ...msg.images]
+    for (const [index, el] of media.slice(0, limits.maxImages).entries()) {
       if (!account || currentMedia() !== account) return []
       try {
         const raw = await elementBytes(el, bot(), { maxBytes: fileLimitBytes(getConfig()) })
@@ -41,8 +42,10 @@ export function createImageReader({ bot, getConfig, log, recentMediaOf, currentM
         const buf = await fitForModel(raw)
         const mime = mimeOf(buf)
         if (!mime.startsWith('image/')) continue
-        const source = msg.chatId && recentMediaOf(msg.chatId).find((x) => sameMedia(x.element, el) && /^-?[1-9]\d*$/.test(x.messageId || ''))
-        out.push({ data: buf.toString('base64'), mediaType: mime, frames, ...(source ? { name: `qqref-${source.messageId}-${source.imageIndex}` } : {}) })
+        const source = msg.chatId && recentMediaOf(msg.chatId).find((x) =>
+          (!msg.messageId || (x.messageId === String(msg.messageId) && x.imageIndex === index + 1)) &&
+          sameMedia(x.element, el) && /^-?[1-9]\d*$/.test(x.messageId || ''))
+        out.push({ data: buf.toString('base64'), mediaType: mime, frames, index: index + 1, ...(source ? { name: `qqref-${source.messageId}-${source.imageIndex}` } : {}) })
       } catch (error) {
         log.debug('图片下载失败：', error.message)
       }

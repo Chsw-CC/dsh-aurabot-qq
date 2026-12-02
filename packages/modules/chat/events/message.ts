@@ -42,7 +42,6 @@ export function createIncomingMessages({
     stickers,
     currentMedia,
     transcribe,
-    addGroupImages,
     imagesOf,
     animatedNote,
     quotes,
@@ -95,8 +94,8 @@ export function createIncomingMessages({
         replyId: msg.replyId,
         quoteRecord: msg.quote,
         ...(quoteDeleted ? { quote: null, quoteDeleted: true } : {}),
-        images: msg.images,
-        stickers: msg.stickers,
+        media: incoming.slice(0, limits.maxImages),
+        mediaCount: incoming.length,
         voicePromise: null,
         voiceText: '',
       }
@@ -312,7 +311,6 @@ export function createIncomingMessages({
         log.debug(`群 ${msg.groupId}：不回（${decision.reason}）`)
         await logIncoming()
 
-        if (pending.has(msg.chatId)) await addGroupImages(msg, groupEntry)
         return
       }
       groupEntry.direct = Boolean(
@@ -357,16 +355,11 @@ export function createIncomingMessages({
                 msg.replyId && !quoteDeleted ? promptQuote(msg.replyId, quoted) : undefined),
             },
           ]
-    const imgs = await imagesOf(msg)
+    // 群图在这一轮收齐后统一读取，触发消息和旁听消息共用顺序和限额。
+    const imgs = msg.kind === 'private' ? await imagesOf(msg) : []
     if (isDisposed() || wasCleared()) return
-    if (imgs.length && groupEntry) groupEntry.mediaPending = true // 这些图已经进 pending.images，groupPrompt 不用再带
     if (imgs.length) {
       for (let i = 0; i < imgs.length; i++) {
-        if (msg.kind === 'group')
-          content.push({
-            type: 'text',
-            text: `【图片 ${i + 1}/${imgs.length}，发送者 ${msg.nickname}(${msg.userId})】`,
-          })
         content.push({
           type: 'image',
           data: imgs[i].data,

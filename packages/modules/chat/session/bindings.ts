@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { type MountedRec, sessionKey } from '../context/context.ts'
 import { parseReply } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
@@ -5,6 +6,8 @@ import { markerApplies, markerInstruction } from '../../../../src/chat/reply/con
 import { codeFenceInstruction } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { cleanText } from '../../../../src/core/support/util/text.ts'
 import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
+
+const groupReadingGuide = readFileSync(new URL('../context/group-reading.md', import.meta.url), 'utf8').trim()
 
 export function createSessionBindings({
   log,
@@ -270,6 +273,7 @@ export function createSessionBindings({
           order: 905,
           text: () => {
             const parts = []
+            if (chat.kind === 'group') parts.push(groupReadingGuide)
 
             try {
               if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())

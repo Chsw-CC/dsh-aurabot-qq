@@ -396,7 +396,6 @@ export function createHub({
     bot: botOf,
     store,
     groups,
-    turnGuard,
     faces,
     activity,
     sentIds,

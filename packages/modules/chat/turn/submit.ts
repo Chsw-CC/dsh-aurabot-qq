@@ -41,17 +41,21 @@ export function createTurnSubmission({
     outputSources,
   } = memory
 
-  async function admit(agent, content) {
-    if (content.length === 1) return content
+  async function admit(content) {
+    const requested = content.filter(c => c.type === 'image').length
+    if (!requested) return content
     const att = dsh.attachments || dsh.get('attachments')
     if (att && typeof att.admitPromptContent === 'function') {
       try {
-        return await att.admitPromptContent(content)
+        const blocks = await att.admitPromptContent(content)
+        const admitted = blocks.filter(c => c.type === 'image').length
+        if (admitted < requested) return [...blocks, { type: 'text', text: `本轮实际附图 ${admitted} 张，其余附件未送达，只依据实际可见的图作答。` }]
+        return blocks
       } catch (error) {
         log.warn('图片交给 DSH 没成功（这轮只给文字）：', error.message)
       }
     }
-    return content.filter((c) => c.type === 'text')
+    return [...content.filter((c) => c.type === 'text'), { type: 'text', text: '本轮图片附件未送达，只收到文字记录。' }]
   }
 
   const historySeeded = new Set()
@@ -201,7 +205,7 @@ export function createTurnSubmission({
     if (getConfig().ext?.chat?.timeContext !== false) content.push({ type: 'text', text: currentTimeLine() })
     content = cleanContent(content)
     content = await seedHistoryOnce(sessionId, chat, content, new Set(opts.quoteIds || []))
-    const admitted = await admit(agent, content)
+    const admitted = await admit(content)
     for (const block of admitted.filter((c) => c.type === 'text')) {
       for (const r of memoryPromptRanges(block.text, { toEndOfText: true }))
         sources.memory.push(block.text.slice(r.start, r.end))
