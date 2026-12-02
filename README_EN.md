@@ -28,7 +28,7 @@ platform ⇄ adapter ⇄ pipeline ⇄ plugins
 ```bash
 pnpm install
 pnpm run build
-pnpm run dev      # watch: src → lib, client → dist; DSH hot-reloads
+pnpm run dev      # launch the DSH Web profile, load backend TypeScript and watch the panel
 ```
 
 Enable the plugin in DSH and open the panel. There is **no setup wizard**: the panel opens on the
@@ -59,6 +59,8 @@ export function apply(ctx: Ctx) {
 Saving a TypeScript file in the package reloads the plugin and releases its previous registrations. Single-file ESM utilities can live at `modules/<id>.mjs`. Marketplace packages include a manifest and a built JavaScript entry. See the [plugin SDK](packages/sdk/API.md) for the context, element tree, and adapter contracts.
 
 ## Development
+
+If Harness is already running and its Web profile loads this checkout, open a terminal at the repository root and run `pnpm run dev:client`. Keep the watcher running while editing TSX or CSS. Each successful rebuild updates `dist/client.js` and the Web client reloads AuraBot. For full development, use `pnpm run dev` and open the complete login URL printed by that launch. To reuse port 8787, close the existing instance first.
 
 ```bash
 pnpm run check

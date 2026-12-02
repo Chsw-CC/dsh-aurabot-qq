@@ -96,15 +96,16 @@ export function apply(ctx: Ctx) {
 ## 开发
 
 ```bash
-pnpm run dev          # 开发模式：起 DSH（8787）+ 前端 watch，插件直接跑 src/**/*.ts
+pnpm run dev          # 同时启动 DSH 和面板监听；优先使用 8787
+pnpm run dev:client   # 已经打开 DSH 时，在当前源码仓库单独启动编译监听
 pnpm run start        # 生产模式：起 DSH，插件走 lib/（编译产物）
 pnpm run check        # tsc 两套配置 + 生命周期检查，和 VS Code 报错一致
 pnpm run build
 pnpm test             # 分域跑，别全量并发，会卡机器
 ```
 
-- `dev` / `start` 的区别只有一个环境变量：`AURABOT_DEV=1` 时 `cordis.patch.yml` 把插件入口换成
-  `dev.mjs`（静态 re-export `packages/app/index.ts`），改 `.ts` 保存即热重载；`start` 走 `index.mjs` → `lib/`，和用户装的包一致。
+- 通过桌面或 BAT 启动 Harness 后，如果只改面板，请确认 Web 配置加载的是当前源码仓库，另开终端运行 `pnpm run dev:client`。保存 `client/tabs/about/Panel.tsx` 等文件后，监听终端会打印 `[dev] dist/client.js 已更新`，宿主会通知已打开的页面重载。
+- `pnpm run dev` 还会设置 `AURABOT_DEV=1` 并启用后端源码监听，入口为 `dev.mjs`。`pnpm run start` 使用编译后的 `lib/`。打开本次启动输出的完整登录链接；若要继续使用 8787，先正常退出占用它的旧实例。详见[开发环境与热重载排查](https://aureth-labs.github.io/dsh-aurabot-qq-docs/dev/develop-framework)。
 - 端口用 `DSH_PORT` 改，默认 8787；找不到 DSH 时用 `DSH_BIN` 指向 `.../@deepseek-ai/dsh/lib/bin.js`
 - 调试输出走 `ctx.logger.debug`，只在面板打开「调试模式」时出现
 - 日志文件在数据目录的 `logs/`，面板「日志」页可按文件查看
