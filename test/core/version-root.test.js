@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -46,6 +46,11 @@ test('首个取路径调用独立复制旧 v2 配置和数据库，断开写入�
   writeFileSync(join(base,'config/global.json'),'{"enabled":true}')
   writeFileSync(join(base,'data/framework/dev-build.pid'),'123')
   writeFileSync(join(base,'mappings/owned-sessions.jsonl'),'history')
+  const pluginHome = join(base, 'data/homes/example')
+  const pluginData = join(base, 'data/plugins/@local/example')
+  for (const dir of [pluginHome, pluginData]) mkdirSync(dir, {recursive:true})
+  symlinkSync(pluginData, join(pluginHome, 'data'), process.platform === 'win32' ? 'junction' : 'dir')
+  writeFileSync(join(pluginData, 'record'), 'from old v2')
   const old = new DatabaseSync(join(base,'data/framework/example.sqlite'))
   let fresh
   try {
@@ -56,6 +61,9 @@ test('首个取路径调用独立复制旧 v2 配置和数据库，断开写入�
     fresh.exec("UPDATE sample SET label='after'")
     assert.equal(old.prepare('SELECT label FROM sample').get().label,'before')
   } finally { fresh?.close(); old.close() }
+  assert.equal(readFileSync(join(storageRoot(), 'data/plugins/@local/example/record'), 'utf8'), 'from old v2')
+  assert.equal(existsSync(join(storageRoot(), 'data/homes/example/data')), false)
+  assert.equal(readFileSync(join(pluginHome, 'data/record'), 'utf8'), 'from old v2')
   assert.equal(existsSync(dataDir('dev-build.pid')),false)
   assert.equal(readFileSync(dataDir('owned-sessions.jsonl'),'utf8'),'history')
   rmSync(dataDir('owned-sessions.jsonl'))

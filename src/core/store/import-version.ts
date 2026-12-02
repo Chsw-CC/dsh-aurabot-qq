@@ -33,6 +33,9 @@ export function importPreviousV2(root: string) {
     const source = join(parent, rel)
     const info = lstatSync(source)
     snapshots.set(source, stamp(info))
+    // pluginHome() recreates these generated links against the new version root.
+    // Keep real files in the home and never traverse a link into the old installation.
+    if (info.isSymbolicLink() && /^data\/homes\/(?:@?[^/]+\/)?[^/]+\/(?:instances\/[^/]+\/)?(?:data|dist)$/.test(rel)) return
     if (info.isDirectory()) {
       mkdirSync(join(stage, rel), { mode: info.mode })
       for (const name of readdirSync(source)) copy(rel + '/' + name)
