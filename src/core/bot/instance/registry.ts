@@ -67,18 +67,24 @@ export class BotRegistry {
 const arrayTrap = Symbol('bots-array')
 
 export function createBotsAccessor(registry: BotRegistry): BotsAccessor {
-  const lookup = (id: string, platform?: string) => registry.get(id, platform)
+  return botCollection(() => registry.list(), (id, platform) => registry.get(id, platform))
+}
+
+export function botCollection(
+  list: () => BotLike[],
+  lookup: (id: string, platform?: string) => BotLike | undefined,
+): BotsAccessor {
   const accessor = lookup as BotsAccessor
   Object.defineProperties(accessor, {
     get: { value: lookup },
-    list: { value: () => registry.list() },
+    list: { value: list },
   })
   return new Proxy(accessor, {
     get(target, prop, receiver) {
-      if (prop === arrayTrap) return registry.list()
-      if (prop === 'length') return registry.list().length
-      if (typeof prop === 'string' && /^\d+$/.test(prop)) return registry.list()[Number(prop)]
-      if (prop === Symbol.iterator) return registry.list()[Symbol.iterator].bind(registry.list())
+      if (prop === arrayTrap) return list()
+      if (prop === 'length') return list().length
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) return list()[Number(prop)]
+      if (prop === Symbol.iterator) return () => list()[Symbol.iterator]()
       return Reflect.get(target, prop, receiver)
     },
   }) as BotsAccessor
