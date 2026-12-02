@@ -84,7 +84,7 @@ export function apply(ctx: Context) {
     async run({ city, days }) {
       const url = new URL('https://weather.example/v1')
       url.search = new URLSearchParams({ city, days: String(days) }).toString()
-      const response = await fetch(url, { signal: ctx.signal })
+      const response = await ctx.http.get(url)
       return response.text()
     },
   }))
@@ -326,7 +326,7 @@ export async function apply(ctx, config) {
 - 保存即热重载（监听整个插件文件夹）。
 - 日志在 `<数据目录>/logs/`。
 
-交互式指令可调用 `await session.prompt(30000)` 等待同一机器人、会话、发送者的下一条文字。传入 `{ question: "请发送动图", elements: true }` 可先登记等待，再发送提示并取得原始消息元素，交给 `h.select(reply, "image")` 选图。`ctx.ffmpeg.run` 启动的进程也会在调用方或 FFmpeg 插件停用时取消。指令和中间件的等待会随插件实例停用或重载而结束。需要中断插件发起的下载或子进程时，将框架提供的 `ctx.signal` 传给对应 API。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
+交互式指令可调用 `await session.prompt(30000)` 等待同一机器人、会话、发送者的下一条文字。传入 `{ question: "请发送动图", elements: true }` 可先登记等待，再发送提示并取得原始消息元素，交给 `h.select(reply, "image")` 选图。`ctx.ffmpeg.run` 启动的进程也会在调用方或 FFmpeg 插件停用时取消。指令和中间件的等待会随插件实例停用或重载而结束。插件使用 `ctx.http`、`ctx.media.download`、`ctx.ffmpeg.run` 和 `ctx.puppeteer.launch` 时自动绑定调用方实例。直接对接 Node.js 原生 I/O 时可以使用 `await ctx.scope.run(signal => work(signal))`。每次重载都会创建新的 scope，延迟返回的旧结果会以取消异常结束。实例状态可通过只读的 `ctx.scope.isActive` 检查。超时或取消返回 null。等待语音等消息可用 `session.promptMessage(timeoutMs, { signal, accept })`，过滤条件不匹配的消息继续走正常管线。
 
 ### QQ 语音编码
 

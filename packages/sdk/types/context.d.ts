@@ -24,6 +24,11 @@ export declare function defineTool<T>(spec: {
  */
 export interface Ctx {
   tools: { define(tool: ToolSpec): () => void }
+  readonly scope: {
+    readonly isActive: boolean
+    run<T>(work: (signal: AbortSignal) => T | PromiseLike<T>, cancellation?: AbortSignal): Promise<T>
+  }
+  /** @deprecated Framework APIs inherit the instance lifetime. Use scope.run for native I/O. */
   readonly signal: AbortSignal
   readonly instanceId: string
   readonly id: string

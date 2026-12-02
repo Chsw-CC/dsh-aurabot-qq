@@ -329,6 +329,11 @@ export interface FfmpegService {
 
 export interface PluginContext extends ScopeFactory {
   readonly background: { think(prompt: string, options?: ThinkOptions): Promise<string>; cooldown(key?: string): { retryAt: number; message?: string } | null }
+  readonly scope: {
+    readonly isActive: boolean
+    run<T>(work: (signal: AbortSignal) => T | PromiseLike<T>, cancellation?: AbortSignal): Promise<T>
+  }
+  /** @deprecated Framework APIs inherit the instance lifetime. Use scope.run for native I/O. */
   readonly signal: AbortSignal
   tools: { define(tool: { name: string; execute: Function }): () => void }
   readonly puppeteer: {

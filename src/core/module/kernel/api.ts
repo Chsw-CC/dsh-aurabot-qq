@@ -108,11 +108,17 @@ export function createApi(deps: ApiDeps) {
       }
     }
     const track = (off) => {
-      if (typeof off === 'function') {
-        if (active()) rec.offs.push(off)
-        else cleanup(off)
+      if (typeof off !== 'function') return off
+      let pending = true
+      const release = () => {
+        if (!pending) return
+        pending = false
+        remove(rec.offs, release)
+        return off()
       }
-      return off
+      if (active()) rec.offs.push(release)
+      else cleanup(release)
+      return release
     }
     // 内置模块和替换它的版本用原来的路径（内置的面板页照常能用）；新模块放在 /ext/模块id/ 下
     // 额外实例再往下一层：/ext/<id>/i/<实例名>，主实例的路径保持不变。
@@ -121,7 +127,7 @@ export function createApi(deps: ApiDeps) {
       : (routesAtRoot(id) ? '' : `/ext/${id}`)
     const def = rec.def
     const config = pluginSettings(def, rec.instance, () => getConfig().ext?.[id] ?? {}, message =>
-      mlog.warn(`模块「${rec.key}」配置无效，沿用上次有效配置或默认值：${message}`))
+      mlog.warn(`模块「${rec.key}」配置无效，沿用上次有效配置：${message}`))
     const canUpdateConfig = () => active() || Boolean(rec.cleaning && !live.has(rec.key))
     const updateRoot = (patch) => {
       const current = getConfig()
@@ -237,9 +243,10 @@ export function createApi(deps: ApiDeps) {
         return track(() => clearInterval(t))
       },
       later: (ms, fn) => {
-        const t = setTimeout(() => { personaScope.run(personaNow(getConfig()), () => Promise.resolve().then(() => { if (active()) return fn() }).catch((error) => note(rec.key, '延时任务', error))) }, Math.max(0, Number(ms) || 0))
+        const t = setTimeout(() => { release(); personaScope.run(personaNow(getConfig()), () => Promise.resolve().then(() => { if (active()) return fn() }).catch((error) => note(rec.key, '延时任务', error))) }, Math.max(0, Number(ms) || 0))
         t.unref?.()
-        return track(() => clearTimeout(t))
+        const release = track(() => clearTimeout(t))
+        return release
       },
       route: (path, handler, options: RouteOptions) => {
         if (!active()) return () => {}
@@ -275,7 +282,7 @@ export function createApi(deps: ApiDeps) {
       media: {
         download: (url: string, maxBytes: number) => {
           if (!/^https?:\/\//i.test(url)) throw new Error('图片需要 HTTP 地址')
-          return fetchImage(url, { maxBytes, allowLocal: false })
+          return fetchImage(url, { maxBytes, allowLocal: false, signal: rec.lifetime.signal })
         },
         inspect: (bytes: Buffer) => ({ ...imageSize(bytes), mime: mimeOf(bytes) }),
       },

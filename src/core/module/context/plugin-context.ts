@@ -29,7 +29,8 @@ import type {
 } from '../../../types/plugin/ctx.ts'
 import type { CommandOptions, Middleware, MiddlewareOptions, SessionFilter } from '../../../types/plugin/pipeline.ts'
 import type { Target } from '../../../types/core/target.ts'
-import { findBot } from '../../bot/instance/registry.ts'
+import { botCollection, findBot } from '../../bot/instance/registry.ts'
+import { createPluginScope } from './scope.ts'
 import { createChatFacade } from './chat-facade.ts'
 
 export type {
@@ -95,7 +96,10 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   const value = (key: string, v: unknown) => Object.defineProperty(ctx, key, { enumerable: true, configurable: true, writable: true, value: v })
   const getter = (key: string, get: () => unknown) => Object.defineProperty(ctx, key, { enumerable: true, configurable: true, get })
 
-  value('signal', api.signal)
+  const lifetime = api.signal ?? new AbortController().signal
+  const scope = createPluginScope(lifetime)
+  value('scope', scope)
+  value('signal', lifetime)
   value('id', api.id)
   value('instanceId', api.instanceId ?? api.id)
   value('version', api.version)
@@ -176,19 +180,31 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   getter('sing', () => services?.get('sing') ?? null)
   getter('model', () => services?.get('database') ?? null)
   getter('database', () => services?.get('database') ?? null)
-  getter('puppeteer', () => services?.get('puppeteer') ?? null)
+  type BrowserService = NonNullable<PluginContext['puppeteer']>
+  const browserClients = new WeakMap<BrowserService, BrowserService>()
+  getter('puppeteer', () => {
+    const service = services?.get<BrowserService>('puppeteer')
+    if (!service) return null
+    let client = browserClients.get(service)
+    if (!client) {
+      client = {
+        executablePath: () => service.executablePath(),
+        touch: page => service.touch(page),
+        launch: (options = {}) => scope.run(signal => service.launch({ ...options, signal }), options.signal),
+      }
+      browserClients.set(service, client)
+    }
+    return client
+  })
   const ffmpegClients = new WeakMap<NonNullable<PluginContext['ffmpeg']>, NonNullable<PluginContext['ffmpeg']>>()
   getter('ffmpeg', () => {
     const service = services?.get<NonNullable<PluginContext['ffmpeg']>>('ffmpeg')
-    if (!service || !api.signal) return service ?? null
+    if (!service) return null
     let client = ffmpegClients.get(service)
     if (!client) {
-      const lifetime = api.signal
       client = {
         path: () => service.path(),
-        run: (args, options = {}) => service.run(args, {
-          ...options, signal: options.signal ? AbortSignal.any([options.signal, lifetime]) : lifetime,
-        }),
+        run: (args, options = {}) => scope.run(signal => service.run(args, { ...options, signal }), options.signal),
       }
       ffmpegClients.set(service, client)
     }
@@ -206,9 +222,9 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('chat', createChatFacade(api.core))
   getter('http', () => {
     const service = services?.get('http')
-    return service?.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http, api.displayName) ?? null
+    return service?.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http, api.displayName, lifetime) ?? null
   })
-  value('media', api.media)
+  value('media', { ...api.media, download: (url: string, maxBytes: number) => scope.run(() => api.media.download(url, maxBytes)) })
   value('turnFromOwner', (sessionId: string) => api.turnFromOwner(sessionId))
   value('text', api.text)
   value('tempDir', (...parts: string[]) => api.tempDir(...parts))
@@ -333,6 +349,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   // 页面注册：先统一进宿主的页面表，侧栏按这份表渲染。
   value('page', (page: any) => {
     if (!extras.registerPage) return () => {}
+    api.assertActive?.()
     return extras.registerPage(page)
   })
 
@@ -388,20 +405,7 @@ function makeBotAccessor(bots?: BotsAccessor, fallback?: BotLike): BotAccessor {
 /** 只保留满足条件的机器人；取法（下标 / 调用 / list）保持一致。 */
 function filterBots(source: BotsAccessor, keep: (bot: BotLike) => boolean, wrap: (bot: BotLike) => BotLike = bot => bot): BotsAccessor {
   const list = (): BotLike[] => source.list().filter(keep).map(wrap)
-  const lookup = (id: string, platform?: string) => findBot(list(), String(id), platform)
-  const accessor = lookup as BotsAccessor
-  Object.defineProperties(accessor, {
-    get: { value: lookup },
-    list: { value: list },
-  })
-  return new Proxy(accessor, {
-    get(target, prop, receiver) {
-      if (prop === 'length') return list().length
-      if (typeof prop === 'string' && /^\d+$/.test(prop)) return list()[Number(prop)]
-      if (prop === Symbol.iterator) return list()[Symbol.iterator].bind(list())
-      return Reflect.get(target, prop, receiver)
-    },
-  }) as BotsAccessor
+  return botCollection(list, (id, platform) => findBot(list(), String(id), platform))
 }
 
 async function broadcast(
