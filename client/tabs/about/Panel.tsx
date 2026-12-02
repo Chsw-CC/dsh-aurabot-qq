@@ -234,7 +234,7 @@ function About({ st, openLayoutTour }) {
             ],
             [
               '其他署名',
-              <span key="tp">qq-bridge / QSH、surfcore purpose-engine 等，见 THIRD-PARTY-NOTICES.md</span>,
+              <a key="tp" href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party" target="_blank" rel="noreferrer">第三方声明与致谢</a>,
             ],
           ])}
         </div>,

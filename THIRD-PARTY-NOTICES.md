@@ -1,7 +1,13 @@
 # 第三方组件署名与许可（THIRD-PARTY NOTICES）
 
 本仓库是我们的原创作品（MIT，见 LICENSE），但部分文件从下列第三方项目移植/借鉴而来。
-按各许可要求，在此逐文件署名并附许可原文。
+完整致谢可在文档的[第三方声明与致谢](https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party)中阅读。
+
+## 架构与接口参考
+
+AuraBot 的插件上下文、服务注入和生命周期管理参考了 Koishi 的架构设计。AuraBot 使用 Cordis 4 管理插件实例。 [Koishi 项目](https://github.com/koishijs/koishi) · [MIT 许可证](https://github.com/koishijs/koishi/blob/master/LICENSE)
+
+Silk 服务的编解码接口参考了 idranme 的插件设计。[上游接口](https://github.com/idranme/koishi-plugin-silk/blob/main/src/index.ts)
 
 ## 桌宠
 
@@ -11,10 +17,7 @@
 
 - 项目：<https://github.com/Mieksido/surfcore>
 - 许可：MIT
-- 移植范围：`src/purpose/engine.js` 的纯逻辑核心（配置归一化、排程、素材摘要、目标假设、
-  候选选择、提示词构建、回执解析、状态迁移）移植自该项目的 `src/purpose-engine.js`，
-  并按 Aurabot 的模块与配置语境做了改写（接线层 `src/purpose/module.js`、独立模块
-  `src/modules/purpose/index.js` 是我们为 Aurabot 新写的，不属于移植范围）。
+- 移植范围：`packages/modules/purpose/impl/engine/` 中的排程、素材摘要、目标假设、候选选择、提示词构建、回执解析和状态迁移等逻辑，源自该项目的 `src/purpose-engine.js`。AuraBot 在内置目的引擎插件中接入这些逻辑。
 
 其原许可全文如下：
 
@@ -42,6 +45,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## 其他
+## 其他设计参考
 
-- `README.md` 的「致谢」一节还列出了在 DSH 插件机制上参考过思路的其他插件（MIT），那些只参考了踩坑经验，未复制代码。
+有关 QQ 桥接、主动搭话、心情和记忆功能的设计来源，见文档的[设计参考](https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party#设计参考)。

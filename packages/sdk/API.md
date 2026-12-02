@@ -337,10 +337,6 @@ export async function apply(ctx, config) {
 
 插件使用 `ctx.http`、`ctx.media.download`、`ctx.ffmpeg.run` 和 `ctx.puppeteer.launch` 时，框架会将资源绑定到调用方实例。停用调用方或 FFmpeg 服务都会取消相关的 FFmpeg 进程。每次重载都会创建新的 scope。插件直接调用 Node.js 原生 I/O 时，可用 `await ctx.scope.run(signal => work(signal))` 把取消信号传给原生接口。如果旧任务在停用后才完成，`scope.run` 会拒绝返回其结果。需要检查实例状态时，可读取 `ctx.scope.isActive`。
 
-### QQ 语音编码
-
-启用内置的「Silk 注册」服务后，`await ctx.silk(absolutePath)` 返回腾讯 SILK 音频的本地绝对路径。符合要求的单声道 PCM16 WAV 可以直接编码，其他支持的音频格式由 FFmpeg 解码。插件可以用返回的路径构造语音消息。服务停用时 `ctx.silk` 为 `null`。
-
 ### 浏览器服务
 
 启用浏览器服务后，插件可通过 `ctx.puppeteer.executablePath()` 取得当前可执行文件，并通过 `ctx.puppeteer.launch(options)` 启动独立浏览器。启动参数及返回的 Browser 和 Page 沿用 Puppeteer 接口。需要完整类型的插件可以安装开发依赖 `puppeteer-core@24`，并使用 `ctx.puppeteer.launch<import('puppeteer-core').Browser>()`。
