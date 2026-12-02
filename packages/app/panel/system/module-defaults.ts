@@ -17,22 +17,28 @@ export function moduleDefaults(mod, cfg) {
   const settings = structuredClone(mod.defaults || {})
   const flag = mod.flag && cfg.ext[mod.id]?.[mod.flag]
   if (typeof flag === 'boolean') settings[mod.flag] = flag
-  return { sections, settings }
+  // This timeout also appears in the local scripts editor. Reset only the leaf owned by video.
+  const shared = mod.builtin && mod.id === 'video' ? { local: { videoTimeoutMin: DEFAULTS.local.videoTimeoutMin } } : {}
+  return { sections, settings, shared }
 }
 
 export function resetModuleBase(cfg, mod) {
-  const { sections, settings } = moduleDefaults(mod, cfg)
+  const { sections, settings, shared } = moduleDefaults(mod, cfg)
   const instances = cfg.ext[mod.id]?.instances
   if (instances) settings.instances = instances
-  return { ...cfg, ...sections, ext: { ...cfg.ext, [mod.id]: settings } }
+  const sharedSections = Object.fromEntries(Object.entries(shared).map(([key, values]) => [key, { ...cfg[key], ...values }]))
+  return { ...cfg, ...sharedSections, ...sections, ext: { ...cfg.ext, [mod.id]: settings } }
 }
 
 export function resetPreview(mod, cfg, fields) {
   const reset = normalize(resetModuleBase(cfg, mod))
   const keys = mod.builtin ? sectionsByPlugin[mod.id] || [] : []
   const effective = deepMerge(mod.defaults || {}, cfg.ext[mod.id] || {})
-  const changed = keys.some(key => !isDeepStrictEqual(cfg[key], reset[key])) ||
+  const { shared } = moduleDefaults(mod, cfg)
+  const sharedChanged = Object.entries(shared).some(([group, values]) =>
+    Object.entries(values).some(([key, value]) => !isDeepStrictEqual(cfg[group]?.[key], value)))
+  const changed = sharedChanged || keys.some(key => !isDeepStrictEqual(cfg[key], reset[key])) ||
     !isDeepStrictEqual(effective, reset.ext[mod.id])
   const view = publicConfig(changed ? reset : cfg, fields)
-  return { changed, sections: Object.fromEntries(keys.map(key => [key, view[key]])), settings: view.ext[mod.id] }
+  return { changed, shared, sections: Object.fromEntries(keys.map(key => [key, view[key]])), settings: view.ext[mod.id] }
 }
