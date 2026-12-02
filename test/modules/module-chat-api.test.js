@@ -26,7 +26,7 @@ function setup(t, options = {}) {
   const fake = createFakeDsh({ brain: async () => '' }), rows = [], calls = [], memory = [], activity = [], deliveries = []
   let muted = false
   const recognizer = createRecognizer({ harness: fake.ctx, root: { config: cfg }, ...hostCtx(), config: {}, logger: { debug() {} } },
-    join(dir, 'media'), new AbortController().signal)
+    join(dir, 'media'))
   const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, selfId: '20002', asr: () => recognizer,
     log: { info() {}, warn() {}, debug() {}, error() {} },
     onebot: { connected: true, async call(action, params) {

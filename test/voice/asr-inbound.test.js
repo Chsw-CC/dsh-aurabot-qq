@@ -1,3 +1,4 @@
+import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -28,8 +29,9 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
     entered++
     return '明天是周五'
   } }
+  const lifetime = new AbortController()
   const ctx = { root: { config: { voice: { asr: true }, local: {}, enabled: true } }, config: { enabled: true },
-    ...hostCtx(), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
+    ...hostCtx(), scope: createPluginScope(lifetime.signal), bots: { get: () => bot }, harness: { get: () => stt }, logger: { debug() {} },
     effect: fn => { cleanup = fn }, provide() {}, get() {}, on: (name, fn) => { assert.equal(name, 'before-parse'); hook = fn } }
   let command
   ctx.config.registerCommands = true
@@ -70,7 +72,7 @@ test('语音归档并转写，拒绝越界文件和过期识别结果', async t 
   await hook(disabled)
   assert.deepEqual(disabled.elements, [h.voice(url)])
   ctx.root.config.voice.asr = true
-  stt.transcribe = async () => { cleanup(); return '已卸载的结果' }
+  stt.transcribe = async () => { lifetime.abort(); cleanup?.(); return '已卸载的结果' }
   await hook(disabled)
   assert.deepEqual(disabled.elements, [h.voice(url)])
 })

@@ -1,3 +1,4 @@
+import { createPluginScope } from '../../../src/core/module/context/scope.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -16,7 +17,9 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const disposers = []
+  const lifetime = new AbortController()
   t.after(() => {
+    lifetime.abort()
     for (const fn of disposers.reverse()) fn()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
@@ -38,6 +41,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
+    scope: createPluginScope(lifetime.signal),
     config: { enabled: true, history: 15 }, root: { config: cfg, read: () => cfg, update() {} },
     ...hostCtx({ personas: { current: () => card.body }, hub: {} }), bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
     services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
