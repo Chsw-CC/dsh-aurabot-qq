@@ -524,9 +524,6 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 :where(.ab-plugin-panel,.ab-schema-form) :where(input,textarea,select):where(:focus-visible) { outline:2px solid var(--ab-deep); outline-offset:1px; }
 :where(.ab-plugin-panel,.ab-schema-form) :where(input[type=file])::file-selector-button { font:inherit; color:var(--ab-text); background:var(--ab-card-2); border:1px solid var(--ab-line-2); border-radius:6px; padding:.3em .7em; margin-inline-end:.6em; cursor:pointer; }
 .ab-schema-disabled { border:0; margin:0; padding:0; min-width:0; opacity:.65; }
-.ab-schema-path { display:grid; grid-template-columns:minmax(0,1fr); gap:.5rem; min-width:0; max-width:100%; }
-.ab-schema-path .ab-btn,.ab-schema-path small { min-width:0; white-space:normal; overflow-wrap:anywhere; }
-.ab-schema-path select { min-width:0; }
 
 .ab-schema-dict-table { display:grid; gap:0; }
 .ab-schema-dict-table > .ab-flex { display:grid; grid-template-columns:minmax(5rem,1fr) minmax(6rem,2fr) auto; border-bottom:1px solid var(--ab-line); padding:.4rem 0; }

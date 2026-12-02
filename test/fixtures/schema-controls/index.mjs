@@ -25,6 +25,7 @@ export const config = Schema.intersect([
   ]),
   Schema.object({
     file: Schema.path({ filters: ['.txt', 'directory'], allowCreate: true }).title('示例文件'),
+    audio: Schema.path({ filters: ['.wav'] }).title('参考音频'),
     flags: Schema.bitset({ 读: 1, 写: 2 }).default(1).title('标志位'),
     colors: Schema.array(Schema.union(['红', '绿', '蓝'])).role('select').title('多选'),
     tags: Schema.array(Schema.union(['甲', '乙'])).role('checkbox').title('标签'),

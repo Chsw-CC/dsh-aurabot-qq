@@ -1,0 +1,70 @@
+.ab-schema-path { min-width: 0; max-width: 100%; }
+.ab-schema-path > .ab-btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.ab-path-dialog {
+  box-sizing: border-box;
+  inset: 0;
+  width: min(52rem, calc(100% - 2rem));
+  height: min(32rem, calc(100dvh - 2rem));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--ab-card);
+  color: var(--ab-ink);
+  border: 1px solid var(--ab-hair);
+  border-radius: 14px;
+  box-shadow: 0 16px 64px #10162238;
+}
+.ab-path-dialog::backdrop { background: rgb(10 14 22 / 55%); }
+.ab-path-body { display: flex; flex-direction: column; height: 100%; text-align: start; }
+.ab-path-header, .ab-path-footer, .ab-path-create {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .85rem 1rem;
+}
+.ab-path-header { border-bottom: 1px solid var(--ab-line); }
+.ab-path-header h3 { flex: 1; margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.ab-path-dialog .ab-path-header .ab-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.3rem;
+  padding: 0;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.ab-path-dialog .ab-path-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .65rem 1rem;
+}
+.ab-path-list p, .ab-path-body > p { margin: .5rem 1rem; color: var(--ab-sub); }
+.ab-path-entry {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: .5rem .65rem;
+  font: inherit;
+  text-align: start;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.ab-path-entry svg { flex: none; color: var(--ab-sub); }
+.ab-path-entry span { overflow-wrap: anywhere; }
+.ab-path-entry:is(:hover, :focus-visible), .ab-path-entry[aria-current] { background: var(--ab-accent-wash); }
+.ab-path-create .ab-input { flex: 1; min-width: 0; }
+.ab-path-footer { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--ab-line); }
+.ab-path-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ab-path-actions:last-child { margin-inline-start: auto; }
+.ab-path-actions input[hidden] { display: none; }
+@media (max-width: 540px) {
+  .ab-path-dialog { width: calc(100% - 1rem); max-width: none; }
+  .ab-path-header, .ab-path-footer, .ab-path-create, .ab-path-dialog .ab-path-list { padding: .65rem; }
+  .ab-path-entry { min-height: 44px; }
+}

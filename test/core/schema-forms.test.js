@@ -36,6 +36,9 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
   assert.equal(s.validate({ path: 'data/files/a.wav', slots: { bad: ['点'] } }).ok, false)
   assert.equal(s.toSettings()[3].disabled, true)
   assert.equal(validPickerPath('data/files/demo/file.wav'), true)
+  assert.equal(Schema.path({ filters: ['directory'] }).validate('data/files').ok, true)
+  assert.equal(Schema.path().validate('data/files').ok, false)
+  assert.equal(s.validate({ path: 'data/files' }).ok, false)
 })
 
 test('条件分组、联合类型、旧配置转换、按会话求值', () => {

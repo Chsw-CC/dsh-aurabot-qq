@@ -304,10 +304,11 @@ export class SchemaNode<T = unknown> {
         return Number.isFinite(date.getTime()) ? { ok: true, value: date as T } : { ok: false, error: '日期无效' }
       }
       case 'path': {
-        if (typeof input !== 'string' || (input && !validPickerPath(input)))
+        const filters = this.pathOptions?.filters
+        const pickerRoot = input === 'data/files' && filters?.includes('directory')
+        if (typeof input !== 'string' || (input && !pickerRoot && !validPickerPath(input)))
           return { ok: false, error: '请选择插件目录中的路径' }
         if (!input && this.isRequired) return { ok: false, error: '请选择文件或目录' }
-        const filters = this.pathOptions?.filters
         if (
           input &&
           filters?.length &&
