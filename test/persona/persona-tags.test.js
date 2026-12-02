@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -17,7 +18,7 @@ const log = { info() {}, debug() {}, warn() {}, error() {} }
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }
 function fixture(t, output = { facts: [] }) {
   const old = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'persona-tags-'))
+  const dir = tempV2Dir(join(tmpdir(), 'persona-tags-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => { if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(owner) }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 7 } })

@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { openEvidenceStore } from '../../src/core/store/evidence.ts'
 // 人物记忆面板：复用已有画像、事实、群印象和梗概，写入后要立即反映到记忆库。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
@@ -24,7 +25,7 @@ const CHARLIE = '30000003'
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-persona-panel-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-persona-panel-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const now = Date.now()
