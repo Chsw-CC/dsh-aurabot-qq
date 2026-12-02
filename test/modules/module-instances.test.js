@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { resolveChatModel } from '../../src/core/config/chat-model.ts'
 import { registerModuleRoutes } from '../../packages/app/panel/system/modules.ts'
 import { registerConnectionRoutes } from '../../packages/app/panel/platform/connect.ts'
@@ -7,7 +8,7 @@ import { qqScanSessions } from '../../packages/adapters/qq/qq-official/src/qr.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Schema } from '../../src/core/config/shape/schema.ts'
@@ -19,7 +20,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const silent = { info() {}, debug() {}, warn() {}, error() {} }
 
 function fixture(t, ext = {}, builtins = [], core = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-instances-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-instances-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   let cfg = { modules: Object.fromEntries(builtins.map(def => [def.id, { enabled: true }])), ext, safeMode: false, debug: false }

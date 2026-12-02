@@ -1,12 +1,13 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test, before, after } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 let push
-const root = mkdtempSync(join(tmpdir(), 'aurabot-backup-push-'))
+const root = tempV2Dir(join(tmpdir(), 'aurabot-backup-push-'))
 
 // 假 git：不真跑命令，把「执行过什么」记下来；行为按真实 git 的关键特征模拟
 // （init 建 .git、commit 失败时说 nothing to commit、push 成功退出 0）。

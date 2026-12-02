@@ -1,13 +1,14 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('平台权限限制指令、子会话与频道，跨实例封禁在插件事件前生效', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-identity-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-identity-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const plugin = join(dir, 'modules', 'authority-probe')

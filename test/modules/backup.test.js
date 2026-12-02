@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test, before } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -9,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { loadConfig, ownerAuthorizationRevision, saveConfig } from '../../src/core/config/index.ts'
 
 let api
-const root = mkdtempSync(join(tmpdir(), 'aurabot-backup-'))
+const root = tempV2Dir(join(tmpdir(), 'aurabot-backup-'))
 const put = (rel, text) => {
   const file = join(root, rel)
   mkdirSync(dirname(file), { recursive: true })
@@ -162,7 +163,7 @@ test('市场模块只记名字，会话带上并放回工作区目录，已有�
 
 test('仅配置备份：只带配置/人格，排除画作、表情、截图、聊天流水', async () => {
   const prev = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-config-only-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-config-only-'))
   try {
     process.env.AURABOT_DATA_DIR = dir
     const w = (rel, text) => { const f = join(dir, rel); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, text) }
@@ -191,7 +192,7 @@ test('仅配置备份：只带配置/人格，排除画作、表情、截图、�
 test('整机和配置备份仅排除已知的生活推进旧暂存，保留正式状态及备份', async () => {
   const previous = process.env.AURABOT_DATA_DIR
   const base = realpathSync(tmpdir())
-  const dir = mkdtempSync(join(base, 'aurabot-life-backup-'))
+  const dir = tempV2Dir(join(base, 'aurabot-life-backup-'))
   process.env.AURABOT_DATA_DIR = dir
   const id = 'ffffffff-ffff-4fff-bfff-ffffffffffff'
   const old = 'modules-data/life-advance/state-v2.json'
@@ -240,7 +241,7 @@ function isolatedBackup(t) {
   const previous = process.env.AURABOT_DATA_DIR
   const base = realpathSync(tmpdir())
   const sandbox = mkdtempSync(join(base, 'aurabot-backup-paths-'))
-  const dir = join(sandbox, 'data')
+  const dir = join(sandbox, 'v2')
   mkdirSync(dir)
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {

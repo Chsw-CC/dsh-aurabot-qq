@@ -1,14 +1,15 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // WebDAV 云备份：PUT 最新 zip、按保留份数 DELETE 旧文件，不碰 git。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 let push
 let okFetch
-const root = mkdtempSync(join(tmpdir(), 'aurabot-webdav-'))
+const root = tempV2Dir(join(tmpdir(), 'aurabot-webdav-'))
 const base = 'https://dav.example.com'
 const folder = base + '/aurabot-backups/'
 const calls = []

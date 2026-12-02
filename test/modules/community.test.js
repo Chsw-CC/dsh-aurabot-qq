@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
@@ -51,7 +52,7 @@ test('readZip 拒绝路径穿越、绝对路径和反斜杠', () => {
 
 let root, createCommunity, readZip
 before(async () => {
-  root = mkdtempSync(join(tmpdir(), 'aurabot-market-'))
+  root = tempV2Dir(join(tmpdir(), 'aurabot-market-'))
   process.env.AURABOT_DATA_DIR = root
   ;({ createCommunity, readZip } = await import('../../src/core/module/market/community.ts'))
 })

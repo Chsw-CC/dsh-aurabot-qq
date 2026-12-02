@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -32,7 +33,7 @@ test('旧配置关闭白名单时，仍只接受已列入名单的会话', () =>
 })
 
 test('通过权限配置保存的全局规则在插件事件、指令和中间件之前生效，主人和沙盒也受过滤', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-global-gate-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-global-gate-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const fixture = createFakeDsh({ brain: async () => '' })
