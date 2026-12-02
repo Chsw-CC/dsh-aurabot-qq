@@ -90,7 +90,7 @@ export function SchemaField({
   const scope = moduleId
     ? { id: moduleId, instance: instanceId, trail: [field.key] }
     : parent && { ...parent, trail: [...parent.trail, stepKey === undefined ? field.key : stepKey] }
-  const reset = () => onChange(saved && field.type === 'password' ? null : initial(field))
+  const reset = () => onChange(saved ? null : initial(field))
   const control = (
     <ResetValue
       label={field.label || field.key}
@@ -103,7 +103,7 @@ export function SchemaField({
     </ResetValue>
   )
   const content = field.collapsed ? (
-    <details>
+    <details className="ab-schema-fold">
       <summary>{field.label || field.key}</summary>
       {control}
     </details>
@@ -479,7 +479,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
         min={field.min}
         max={field.max}
         step={field.step}
-        placeholder={secret && saved ? '已保存，留空保留' : field.placeholder}
+        placeholder={saved ? '已保存，留空保留' : field.placeholder}
         onChange={(e) =>
           onChange(
             number && e.target.value !== ''

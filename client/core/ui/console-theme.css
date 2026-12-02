@@ -302,7 +302,10 @@
 .ab-root .ab-row:has(>.ab-ctl>.ab-setting-actions>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object))>.ab-label small{max-width:none}
 .ab-root .ab-ctl>.ab-setting-actions:has(>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object)){display:block;width:100%;max-width:none}
 .ab-ctl>.ab-setting-actions:has(>:is(.ab-schema-list,.ab-schema-table,.ab-schema-object))>.ab-field-reset{position:absolute;inset:8px 0 auto auto}
-.ab-schema-list,.ab-schema-object{display:grid;gap:6px;min-width:0}
+.ab-schema-fold{min-inline-size:0;inline-size:100%;box-sizing:border-box}
+.ab-root .ab-schema-fold>.ab-setting-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;width:100%;gap:4px}
+.ab-root .ab-schema-fold .ab-ctl,.ab-schema-fold .ab-setting-actions{min-inline-size:0}
+.ab-schema-list,.ab-schema-object{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
 .ab-schema-list>.ab-btn{justify-self:start;color:var(--ab-deep);margin-top:2px}
 .ab-schema-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
 .ab-root .ab-schema-item>.ab-setting-actions{display:flex;min-width:0;width:100%;max-width:none;gap:4px}
