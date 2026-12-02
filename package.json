@@ -19,6 +19,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "export:sdk-source": "node scripts/export-sdk-source.mjs",
     "pack:sdk": "pnpm run build && pnpm --dir dist/sdk pack --pack-destination ..",
     "dev": "node scripts/dsh.mjs dev",
     "start": "node scripts/dsh.mjs start",
