@@ -1,0 +1,11 @@
+{
+  "name": "@aurabot-test/schema-controls",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "aurabot": {
+    "api": 2,
+    "displayName": "配置控件验收"
+  }
+}
