@@ -55,7 +55,6 @@ export const inject = ['database']
 export async function apply(ctx, config) {
   const roots = personaDataRoots(ctx.root.config).map(({id,dir}) => ({scope:dir === dataDir() ? '' : id,dir}))
   const repository = await openPersonaMemories(ctx.database,roots)
-  let active = true
   const rooms = roomMemory(() => ctx.database, () => ctx.dataDir('rooms.sqlite'), () => ctx.root.config.memory?.enabled !== false)
   ctx.provide('room-memory', rooms)
   ctx.effect(() => rooms.close())
@@ -72,7 +71,6 @@ export async function apply(ctx, config) {
   const stores = new Map() // 目录 → 记忆库
   const scoped = new Map()
   ctx.effect(() => {
-    active = false
     for (const store of stores.values()) store.close()
     stores.clear()
     scoped.clear()
@@ -80,7 +78,7 @@ export async function apply(ctx, config) {
   let noMemory = null // 所有人格里设了「不再记住」的 QQ 号，任何一个人格都不记这些人
   const blocked = (qq) => (noMemory ||= new Set(personaDataRoots(ctx.root.config).flatMap(({ id }) => storeOf(id).noMemoryIds()))).has(qq)
   function storeOf(pid) {
-    if (!active) throw new Error('记忆模块已关闭')
+    if (!ctx.scope.isActive) throw new Error('记忆模块已关闭')
     const directory = personaDataDir(ctx.root.config, pid)
     if (!stores.has(directory)) {
       const storage = repository.open(directory === dataDir() ? '' : pid)

@@ -24,8 +24,6 @@ export const description = '生成图片并发送到当前会话'
 export const tab = 'imagegen'
 
 export function apply(ctx, config) {
-  let active = true
-  ctx.effect(() => { active = false })
   const hub = ctx.chat
   const local = ctx.get('local-scripts')
   const memory = ctx.lazy('memory')
@@ -141,7 +139,7 @@ export function apply(ctx, config) {
       const selfId = bot?.selfId
       const permitted = () => !ctx.root.config.imageGen.ownerOnly || ctx.turnFromOwner(sessionId) ||
         (chat.kind === 'group' && hub.turnDirectFromOwner(sessionId)) || privateCapabilityAllowed(ctx.root.config, chat, 'image')
-      const current = () => active && permitted() && bot?.status === 'online' &&
+      const current = () => ctx.scope.isActive && permitted() && bot?.status === 'online' &&
         bot.selfId === selfId && ctx.bots.get(target.botId, target.platform) === bot
       const changed = { ok: false, message: '接收账号或权限已变更，已停止投递。' }
       if (!current()) return { ok: false, message: '本轮未获绘图授权（当前开启了“只给主人画”），尚未开始生成。群聊也能画：请主人在群里直接 @ 我提出请求，改图时同时引用目标原图；多人同时提出请求时请分开发送。私聊也需要授权，转私聊不会自动放行。后续新请求会重新检查权限。' }

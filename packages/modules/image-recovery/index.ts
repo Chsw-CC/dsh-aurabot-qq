@@ -51,13 +51,13 @@ export function apply(ctx, config) {
     ctx.logger.warn('当前 DSH 缺少会话观察接口，图片上下文恢复未启用。')
     return {}
   }
-  let stopped = false, recovered = 0, omitted = 0
+  let recovered = 0, omitted = 0
   const pending = new Map()
   const owned = session => Boolean(roomOf(ctx.chat.chatOfSession(session.id)))
   async function recover(session, job) {
     const lease = await query.observeSession(session.id, { projectionMode: 'none' })
     try {
-      if (stopped || !owned(session) || ctx.harness.sessions.get(session.id) !== session) return
+      if (!ctx.scope.isActive || !owned(session) || ctx.harness.sessions.get(session.id) !== session) return
       const failure = job.event || lastImageRejection(lease.events)
       if (!failure || !isImageRejection(failure)) return
       const targets = imageTargets(session, lease.events, failure.seq)
@@ -70,7 +70,7 @@ export function apply(ctx, config) {
     } finally { lease[Symbol.dispose]() }
   }
   function schedule(session, event?) {
-    if (stopped || !owned(session)) return
+    if (!ctx.scope.isActive || !owned(session)) return
     const existing = pending.get(session.id)
     if (existing) { if (event) existing.event = event; return }
     const job = { event }
@@ -80,10 +80,10 @@ export function apply(ctx, config) {
       do {
         seen = job.event
         await recover(session, job)
-      } while (!stopped && job.event !== seen)
+      } while (ctx.scope.isActive && job.event !== seen)
     }
     run().catch(() => {
-      if (!stopped) ctx.logger.warn('历史图片恢复未完成；保留原会话，未重发请求。')
+      if (ctx.scope.isActive) ctx.logger.warn('历史图片恢复未完成；保留原会话，未重发请求。')
     }).finally(() => pending.delete(session.id))
   }
   const off = ctx.harness.on('session/event', (session, event) => {
@@ -92,7 +92,7 @@ export function apply(ctx, config) {
   // Cold resumes have no new error event yet. Inspect once at attachment;
   // only the last finished image-rejected turn qualifies for recovery.
   const offCreated = ctx.harness.on('session/created', session => schedule(session))
-  ctx.effect(() => { stopped = true; off(); offCreated() })
+  ctx.effect(() => { off(); offCreated() })
   for (const [chatId, entry] of Object.entries(ctx.chat.sessions()) as Array<[string, any]>) {
     if (!roomOf(chatId)) continue
     const session = ctx.harness.sessions.get(entry.sessionId)

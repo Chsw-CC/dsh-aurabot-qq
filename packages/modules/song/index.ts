@@ -21,7 +21,6 @@ export function nudgeMoodAfterSong(mood, title, chatId) {
 }
 
 export function apply(ctx) {
-  let active = true
   const local = ctx.get('local-scripts')
   function settings() {
     const root = ctx.root.config
@@ -51,10 +50,10 @@ export function apply(ctx) {
       ctx.emit('song/sung', { target, title, chatId })
     },
   })
-  ctx.effect(() => { active = false; studio.dispose() })
+  ctx.effect(() => { studio.dispose() })
   const request = (options, target, permitted, actor = target?.type === 'private' ? target.id : '') => {
     if (!target) return { ok: false, message: '缺少接收会话' }
-    const delivery = destination(ctx, target, () => active && settings().enabled && permitted())
+    const delivery = destination(ctx, target, () => ctx.scope.isActive && settings().enabled && permitted())
     if (delivery) {
       const timeline = ctx.get('room-timeline')
       delivery.actor = actor

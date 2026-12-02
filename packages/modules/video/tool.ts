@@ -29,8 +29,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
   const pending = new Map<string, { request: Request; stop(): void }>()
   const descriptions = new Map<string, { at: number; text: string }>()
   const preparing = new Set<string>()
-  let active = true
-  ctx.effect(() => { active = false; pending.clear(); descriptions.clear() })
+  ctx.effect(() => { pending.clear(); descriptions.clear() })
   const send = (r: Request, el: Element) => {
     const { target } = r
     const bot = ctx.bots.get(target.botId, target.platform)
@@ -88,7 +87,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
         const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
         const allowed = () => actors.length && actors.every(id => (ctx.services.get('identity-directory')?.level({kind:'user', id:id, platform:target.platform, botId:target.botId}) >= 4)) ||
           Boolean(delegated?.('video'))
-        const current = () => Boolean(active && service.ready() && (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
+        const current = () => Boolean(ctx.scope.isActive && service.ready() && (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) &&
           bot.status === 'online' && bot.selfId === self && ctx.bots.get(target.botId, target.platform) === bot && allowed())
         if (!current())
           return { ok: false, message: '当前会话没有生成视频的权限' }

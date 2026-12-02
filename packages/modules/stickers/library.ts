@@ -12,9 +12,8 @@ export const libraryDir = (platform: string, botId: string, selfId: string) =>
 
 export function stickerLibraries(ctx: PluginContext) {
   const entries = new Map<string, Entry>()
-  let active = true
   const source = (bot: BotLike) => ctx.get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))?.capture()
-  const live = (bot: BotLike, self: string) => active && bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot
+  const live = (bot: BotLike, self: string) => ctx.scope.isActive && bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot
 
   function drop(key: string) {
     entries.get(key)?.store.dispose()
@@ -22,7 +21,7 @@ export function stickerLibraries(ctx: PluginContext) {
   }
 
   function of(bot: BotLike): StickerStore {
-    if (!active) throw Error('表情库已卸载')
+    if (!ctx.scope.isActive) throw Error('表情库已卸载')
     const self = String(bot.selfId || '')
     const key = JSON.stringify([bot.platform, bot.id])
     const known = entries.get(key)
@@ -52,6 +51,6 @@ export function stickerLibraries(ctx: PluginContext) {
     const entry = entries.get(key)
     if (entry && !live(entry.bot, entry.self)) drop(key)
   })
-  ctx.effect(() => { active = false; for (const key of [...entries.keys()]) drop(key) })
+  ctx.effect(() => { for (const key of [...entries.keys()]) drop(key) })
   return { of, pick, source, live, stores: () => [...entries.values()].map(entry => entry.store) }
 }
