@@ -1,9 +1,10 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 import { testDatabase } from '../../helpers/database.js'
 import { openEvidenceStore } from '../../../src/core/store/evidence.ts'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../../helpers/fake-dsh.js'
@@ -18,7 +19,7 @@ const fixture = JSON.parse(readFileSync(new URL('../../fixtures/wechat-history/b
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
 async function setup(t, { storage, directory, enabled = true, brain = async () => '已收到', prompt } = {}) {
-  const root = directory || mkdtempSync(join(tmpdir(), 'aurabot-context-'))
+  const root = directory || tempV2Dir(join(tmpdir(), 'aurabot-context-'))
   process.env.AURABOT_DATA_DIR = root
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     workspaceDir: join(root, 'workspace'), conversationContext: { enabled }, persona: { current: 'paperboat' },
@@ -176,7 +177,7 @@ test('新增档案注入块纳入出口清洗，原话本身不作为系统规�
 })
 
 test('损坏的持久档案不会被静默清空，读取失败保留原始文件', async t => {
-  const directory = mkdtempSync(join(tmpdir(), 'aurabot-corrupt-context-'))
+  const directory = tempV2Dir(join(tmpdir(), 'aurabot-corrupt-context-'))
   const evidence = await openEvidenceStore(await testDatabase(t),directory)
   const store = () => Promise.resolve(evidence)
   const archive = createConversationArchive({ directory, store })

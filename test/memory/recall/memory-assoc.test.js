@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 // 记忆联想（向量建边 + 限量召回）与记忆加深（行为驱动的档位升档）。
 // 全部用假向量和假存储，不调模型、不联网、不碰真实数据。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../../src/core/config/index.ts'
@@ -28,7 +29,7 @@ const vectorOf = (text) => {
 }
 
 function setup(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-assoc-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-assoc-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({

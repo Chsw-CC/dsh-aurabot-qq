@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 // 记忆星图测试：算法正确性、tier 映射、新 API、以及**不干扰现有联想/加深系统**。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../../src/core/config/index.ts'
@@ -18,7 +19,7 @@ const DAY = 86400_000
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t, memoryOver = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'graph-'))
+  const dir = tempV2Dir(join(tmpdir(), 'graph-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', memory: { dailyConsolidate: false, vector: { enabled: false }, ...memoryOver } })

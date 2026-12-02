@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 每轮提示装配（contextFor / recallHint）的记忆读取成本：整库只读一次，不随条数放大。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -26,7 +27,7 @@ function seed(dir, { items = 1000, relations = 200, people = 30 } = {}) {
 }
 
 test('记忆和关系多时，contextFor / recallHint 不按条数反复读库', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-tip-cost-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-tip-cost-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
@@ -58,7 +59,7 @@ test('记忆和关系多时，contextFor / recallHint 不按条数反复读库',
 })
 
 test('聊天流水逐行 rememberedRow 不按每行整库读盘', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-row-cost-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-row-cost-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {

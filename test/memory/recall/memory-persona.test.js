@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 // 人物画像、聊天隔离与分层压缩的回归测试。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { readMemoryState, writeMemoryState } from '../../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +22,7 @@ const groupChat = (id) => ({ kind: 'group', groupId: id, chatId: `group:${id}#qq
 const row = (chatId, uid, text, t = Date.now() - DAY) => ({ chatId, uid, who: uid === OWNER ? '主人' : `用户${uid}`, text, t, interaction: [uid] })
 
 function setup(t, answer = () => '[]', memory = {}, fetchImpl) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-persona-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-persona-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const logs = new Map()
