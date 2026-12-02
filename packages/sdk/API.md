@@ -84,6 +84,7 @@ export function apply(ctx: Context) {
     async run({ city, days }) {
       const url = new URL('https://weather.example/v1')
       url.search = new URLSearchParams({ city, days: String(days) }).toString()
+      if (!ctx.http) throw Error('请启用 HTTP 服务')
       const response = await ctx.http.get(url)
       return response.text()
     },
