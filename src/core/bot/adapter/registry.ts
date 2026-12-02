@@ -23,6 +23,7 @@ export interface AdapterRegistryDeps {
 }
 
 interface ConnectionInfo {
+  nativeActions?: readonly string[]
   instance: string
   platform: string
   id: string
@@ -222,7 +223,7 @@ export class AdapterRegistry {
 
   connections(): ConnectionInfo[] {
     const online = [...this.entries.values()].map(({ instance, platform, bot, reason, profile }) => ({
-      ...profile, instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
+      ...profile, nativeActions: bot.nativeActions, instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
     }))
     const pending = [...this.connecting.values()].filter(row => !row.signal.aborted).map(({ instance, platform }) => ({
       instance, platform, id: '', selfId: '', status: 'connecting',

@@ -51,7 +51,13 @@ export class OneBotBot extends Bot {
   private readonly log?: { warn: (...args: any[]) => void }
   private state: BotStatus = 'registered'
   private lastError = ''
-  private implementation?: Promise<string>
+  private versionInfo?: Promise<{ app_name?: string; name?: string; app_version?: string } | undefined>
+  private loginGeneration = 0
+  private actions: readonly string[] = []
+
+  get nativeActions(): readonly string[] {
+    return this.status === 'online' ? this.actions : []
+  }
 
   constructor(init: OneBotBotInit) {
     super()
@@ -88,11 +94,16 @@ export class OneBotBot extends Bot {
   }
 
   markOnline(): void {
+    this.loginGeneration++
+    this.versionInfo = undefined
+    this.actions = []
     this.state = 'online'
   }
 
   markOffline(reason?: string): void {
-    this.implementation = undefined
+    this.loginGeneration++
+    this.actions = []
+    this.versionInfo = undefined
     this.state = 'offline'
     if (reason) this.lastError = reason
   }
@@ -100,6 +111,31 @@ export class OneBotBot extends Bot {
   markError(error: Error): void {
     this.state = 'error'
     this.lastError = error.message
+  }
+
+  private readVersion() {
+    return this.versionInfo ??= this.call('get_version_info', {}, { timeoutMs: 4000, retries: 0 })
+      .catch(() => undefined)
+  }
+
+  async discoverNativeActions(): Promise<void> {
+    const generation = this.loginGeneration
+    const opts = { timeoutMs: 4000, retries: 0 }
+    const result = await this.call('get_supported_actions', {}, opts).catch(() => undefined)
+    const names = Array.isArray(result) ? result : result?.actions
+    let actions: string[] = []
+    if (Array.isArray(names)) {
+      actions = names.filter((name): name is string => typeof name === 'string')
+    } else if (generation === this.loginGeneration && this.status === 'online') {
+      // SnowLuma ships QQ Space in its 1.14.17+ v1 API but has no action-list endpoint.
+      const version = await this.readVersion()
+      const match = /^1\.(\d+)\.(\d+)(?:-node)?$/.exec(String(version?.app_version))
+      if (String(version?.app_name ?? '').toLowerCase() === 'snowluma' && match &&
+          (+match[1] > 14 || (+match[1] === 14 && +match[2] >= 17))) {
+        actions = ['send_qzone_msg']
+      }
+    }
+    if (generation === this.loginGeneration && this.status === 'online') this.actions = actions
   }
 
   supports(capability: Capability): boolean {
@@ -271,11 +307,10 @@ export class OneBotBot extends Bot {
   async createReaction(channelId: string, messageId: string, emoji: string, channelType?: 'private' | 'group'): Promise<void> {
     if (!/^\d+$/.test(emoji) || !Number.isSafeInteger(Number(emoji))) throw new Error('OneBot 表情回应需要数字编号')
     const selfId = this.selfId
-    const connection = this.implementation ??= this._request('get_version_info', {}, { timeoutMs: 5000 })
-      .then(info => String(info?.app_name || info?.name || '').toLowerCase())
-      .catch(() => '')
-    const implementation = await connection
-    if (this.selfId !== selfId || this.implementation !== connection) throw new BotStateError(this, 'createReaction')
+    const connection = this.readVersion()
+    const version = await connection
+    if (this.selfId !== selfId || this.versionInfo !== connection) throw new BotStateError(this, 'createReaction')
+    const implementation = String(version?.app_name || version?.name || '').toLowerCase()
     if (implementation.includes('lagrange')) {
       if (channelType === 'private') throw new Error('该 OneBot 实现只支持群消息表情回应')
       await this._request('set_group_reaction', { group_id: channelId, message_id: messageId, code: emoji, is_add: true })

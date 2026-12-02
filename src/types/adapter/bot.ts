@@ -106,6 +106,8 @@ export interface FileRef {
 }
 
 export interface BotLike {
+  /** Native actions explicitly supported by the current adapter connection. */
+  readonly nativeActions?: readonly string[]
   readonly id: string
   readonly platform: string
   readonly selfId: string

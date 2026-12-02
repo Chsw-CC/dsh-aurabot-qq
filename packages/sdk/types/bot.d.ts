@@ -8,6 +8,7 @@ export interface ModuleSendOptions extends SendOptions {
 
 /** 一个已上线的机器人。资源方法对齐 Satori；平台不支持的会抛 UnsupportedApiError。 */
 export declare abstract class Bot {
+  readonly nativeActions?: readonly string[]
   abstract readonly id: string
   abstract readonly platform: string
   abstract readonly selfId: string

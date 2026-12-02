@@ -41,6 +41,7 @@ export function createOneBotV11Spec(options: OneBotV11SpecOptions): AdapterSpec 
       // 传输层是外置的：没连上就别假装上线，直接抛错让宿主什么都不注册
       if (!options.isConnected()) throw new Error('OneBot 网关还没连上')
       bot.markOnline()
+      await bot.discoverNativeActions()
       return bot
     },
     async disconnect() {
