@@ -49,7 +49,8 @@ import {
 } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/bots/client.ts'
 import { purposePages } from '../../packages/modules/purpose/web/client.ts'
-import { videoPages } from '../../packages/modules/video/web/client.ts'
+import { config as videoConfig } from '../../packages/modules/video/config.ts'
+import { rootConfigPage } from '../tabs/system/RootConfigForm.tsx'
 import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
 import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
@@ -94,7 +95,7 @@ const nativePages = {
   ...voicePages,
   ...stickerPages,
   ...imagePages,
-  ...videoPages,
+  video: rootConfigPage(videoConfig, '生视频'),
   ...purposePages,
   ...autotelicPages,
   ...moodPages,

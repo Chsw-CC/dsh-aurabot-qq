@@ -202,19 +202,23 @@ test('一次只跑一段', async () => {
   await s.done
 })
 
-test('面板注册齐全：标签、模块归属、分组、渲染、脏值、别名', () => {
+test('视频页使用同一份配置声明呈现接口分支和共用超时', async () => {
+  const { config } = await import('../../packages/modules/video/config.ts')
+  const fields = config.toSettings()
+  const paths = (provider) => fields
+    .filter(field => !field.when || field.when['video.provider'] === provider)
+    .map(field => field.key)
+  assert.ok(paths('local').includes('local.video'))
+  assert.ok(paths('minimax').includes('video.minimax.apiKey'))
+  assert.ok(!paths('minimax').includes('video.custom.headers'))
+  assert.ok(paths('custom').includes('video.custom.createUrl'))
+  for (const provider of ['local', 'minimax', 'custom']) {
+    assert.ok(paths(provider).includes('local.videoTimeoutMin'))
+    assert.ok(paths(provider).includes('video.confirm'))
+  }
   const c = readClientSource()
-  assert.match(c, /\{ id: 'video', label: '视频'/) // 后面跟着 flagFn 也算
-  assert.match(c, /video: \['video'\],/)
-  assert.match(c, /id: 'services'[^\n]*tabs: \[[^\]]*'video'/)
-  assert.match(c, /imagegen: ImageGen, video: Video,/)
+  assert.match(c, /video: rootConfigPage\(videoConfig,/)
   assert.match(c, /video: \['video', 'local'\],/)
-  assert.match(c, /video: '视频 生视频 拍视频'/)
-  // 补丁只应生效一次：标签与组件都不能重复
-  assert.equal((c.match(/id: 'video', label: '视频'/g) || []).length, 1)
-  assert.match(c, /flagFn: \(cfg\) =>/) // 视频标签按当前接口配没配好亮灯
-  assert.match(c, /t\.flagFn \? t\.flagFn\(cfg\)/) // 渲染处认 flagFn
-  assert.equal((c.match(/function Video\(/g) || []).length, 1)
 })
 
 test('记忆行带 QQ 号，重名分得清；已经带了就不重复', () => {
