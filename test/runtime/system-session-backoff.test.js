@@ -22,7 +22,7 @@ function setup(t) {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 5, 10, 12).getTime() })
   const root = mkdtempSync(join(tmpdir(), 'aurabot-session-backoff-'))
   const oldDir = process.env.AURABOT_DATA_DIR
-  process.env.AURABOT_DATA_DIR = join(root, 'data')
+  process.env.AURABOT_DATA_DIR = join(root, 'v2')
   const fake = createFakeDsh({ brain: async () => '' })
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     workspaceDir: join(root, 'workspace'), merge: { enabled: false }, voice: { enabled: false },
@@ -267,7 +267,7 @@ test('目的引擎首次挂载失败撤销预占次数，冷却跳过且不记�
   assert.equal(s.calls.length, 1)
   assert.equal(purpose.state().countToday, 0)
   assert.notEqual(purpose.state().lastOutcome, 'failed')
-  const stateFile = join(s.root, 'data', 'purpose', 'purpose-state.json')
+  const stateFile = join(s.root, 'v2', 'purpose', 'purpose-state.json')
   const beforeState = JSON.parse(readFileSync(stateFile, 'utf8'))
   assert.equal(beforeState.attempts, 0)
   assert.equal(beforeState.history.length, 0)

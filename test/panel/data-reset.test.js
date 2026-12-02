@@ -10,7 +10,7 @@ import { cleanupDir } from '../helpers/cleanup.js'
 
 test('重置可撤销，重启后从默认配置启动并保留可恢复的完整原目录', async t => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-reset-'))
-  const dir = join(root, 'data')
+  const dir = join(root, 'v2')
   mkdirSync(dir)
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -54,7 +54,7 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   assert.equal(config.modelConfirmed, false)
   assert.equal((await reset()).pending, false)
   assert.equal(existsSync(join(dir, 'data/framework/personal-notes')), false)
-  const archives = readdirSync(root).filter(name => name.startsWith('data-before-reset-'))
+  const archives = readdirSync(root).filter(name => name.startsWith('v2-before-reset-'))
   assert.equal(archives.length, 1)
   const archive = join(root, archives[0])
   assert.equal(readFileSync(join(archive, 'data/framework/personal-notes', 'record'), 'utf8'), 'original')
@@ -64,7 +64,7 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
 
 test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并从干净目录启动', { timeout: 20_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-reset-fiber-'))
-  const dir = join(root, 'data')
+  const dir = join(root, 'v2')
   const pluginDir = join(dir, 'modules', 'reset-probe')
   mkdirSync(pluginDir, { recursive: true })
   writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: 'reset-probe', main: 'index.mjs', aurabot: { api: 2 } }))
@@ -157,7 +157,7 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
   assert.equal(current.resetError, '')
   assert.equal((await host.call('/panel/config')).json().config.modelConfirmed, false)
   assert.equal(existsSync(pluginDir), false)
-  const archives = readdirSync(root).filter(name => name.startsWith('data-before-reset-'))
+  const archives = readdirSync(root).filter(name => name.startsWith('v2-before-reset-'))
   assert.equal(archives.length, 1)
   const archive = join(root, archives[0])
   assert.ok(existsSync(join(archive, 'data/modules', 'reset-probe', 'index.mjs')))
@@ -166,7 +166,7 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
 
 test('Windows 原地归档中断后使用同一个归档继续', { skip: process.platform !== 'win32' }, async t => {
   const parent = mkdtempSync(join(tmpdir(), 'aurabot-reset-resume-'))
-  const dir = join(parent, 'data')
+  const dir = join(parent, 'v2')
   mkdirSync(dir)
   const before = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -179,7 +179,7 @@ test('Windows 原地归档中断后使用同一个归档继续', { skip: process
   writeFileSync(join(dir, 'config.json'), '{}')
   scheduleReset()
   const { id } = JSON.parse(readFileSync(join(dir, '.aurabot-reset-request.json'), 'utf8'))
-  const archive = join(parent, 'data-before-reset-' + id)
+  const archive = join(parent, 'v2-before-reset-' + id)
   mkdirSync(archive)
   renameSync(join(dir, 'config.json'), join(archive, 'config.json'))
   writeFileSync(join(dir, 'note.txt'), 'remaining file')
@@ -192,7 +192,7 @@ test('Windows 原地归档中断后使用同一个归档继续', { skip: process
 
 test('无备份重置清除本实例的数据和临时文件，不跟随插件目录联接', async t => {
   const parent = mkdtempSync(join(tmpdir(), 'aurabot-purge-'))
-  const dir = join(parent, 'data')
+  const dir = join(parent, 'v2')
   mkdirSync(dir)
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -213,7 +213,7 @@ test('无备份重置清除本实例的数据和临时文件，不跟随插件�
   scheduleReset(false)
   applyPendingReset()
   assert.deepEqual(readdirSync(dir), [])
-  assert.deepEqual(readdirSync(parent).sort(), ['data', 'external'])
+  assert.deepEqual(readdirSync(parent).sort(), ['external', 'v2'])
   assert.ok(existsSync(join(parent, 'external', 'keep')))
   assert.equal(existsSync(audio), false)
 })

@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 端到端：假 DSH 宿主 + 假 QQ 网关，跑通 Aurabot 整条链路。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -112,7 +113,7 @@ let bigFilePath
 let outsideFilePath
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-e2e-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-e2e-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })

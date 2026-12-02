@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -22,7 +23,7 @@ const dayKey = (at) => {
 }
 
 function setup(t, answer) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-self-name-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-self-name-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {

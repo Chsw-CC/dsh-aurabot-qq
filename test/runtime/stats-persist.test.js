@@ -1,12 +1,13 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // #254：概览「今日统计」重启后归零。计数按日期落盘，同日重启继续累计，跨天重置。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
 
-const dir = mkdtempSync(join(tmpdir(), 'aurabot-stats-'))
+const dir = tempV2Dir(join(tmpdir(), 'aurabot-stats-'))
 process.env.AURABOT_DATA_DIR = dir
 
 const { createHub } = await import('../helpers/hub.js')
