@@ -47,6 +47,7 @@ export interface OutputScope {
   chatId: string
   sources: import('../../../../src/security/leak-guard.ts').PromptSources
   incomingReply?: boolean
+  replyToken?: { superseded?: boolean; replySenders?: Set<string> }
   sent: number
   sentTypes: Set<string>
   queuedTypes: Set<string>

@@ -81,7 +81,7 @@ export function createTurnEvents({
     }
     if (event.type === 'assistant/message') {
       const d = event.data || {}
-      if (d.interrupted) return
+      if (d.interrupted || st.turnToken?.superseded) return
 
       const th = reasoningOf(d.message)
       if (th) st.thinking = { turn: d.turn, text: th }
@@ -103,7 +103,7 @@ export function createTurnEvents({
         const stepKey = JSON.stringify([d.turn, d.step, calls.map(call => call.id), raw])
         if (st.toolPreface?.key === stepKey) return
         const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
-        const options = { own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken) }
+        const options = { own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken), replyToken: st.turnToken }
         const delivery = chainSend(chatId, () => deliver(chatId, text, options), '工具前回复发送出错：')
         st.toolPreface = { key: stepKey, turn: d.turn, delivery, text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text) }
         st.lastTurn = d.turn
@@ -134,10 +134,11 @@ export function createTurnEvents({
         if (prev && !repeated) {
           log.debug(`${chatId}：分条发出上一段（${prev.length} 字）`)
           const onDelivered = st.onDelivered
-          const incomingReply = Boolean(st.turnToken)
+          const replyToken = st.turnToken
+          const incomingReply = Boolean(replyToken)
           chainSend(
             chatId,
-            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, incomingReply }),
+            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, replyToken, incomingReply }),
             '分条发送出错：',
           )
         }
@@ -153,14 +154,14 @@ export function createTurnEvents({
       stopTyping(key)
       const d = event.data || {}
       const completed = d.reason && d.reason.kind === 'completed'
-      let text = st.lastTurn === d.turn ? st.text : ''
+      let text = !turnToken?.superseded && st.lastTurn === d.turn ? st.text : ''
       st.mergedText = '' // 本轮攒下的段落已交给 text，清掉免得带进下一轮
       const preface = st.toolPreface?.turn === d.turn ? st.toolPreface : null
       st.toolPreface = null
       let fromThinking = false
 
       if (
-        !text && !preface &&
+        !turnToken?.superseded && !text && !preface &&
         completed &&
         getConfig().chat?.rescueFromThinking &&
         st.thinking &&
@@ -177,7 +178,7 @@ export function createTurnEvents({
         }
       }
 
-      if (!text && completed && st.missingReplyMarker && markerApplies(getConfig(), chatId)) {
+      if (!turnToken?.superseded && !text && completed && st.missingReplyMarker && markerApplies(getConfig(), chatId)) {
         st.missingReplyMarker = false
         if (!st.markerRetried) {
           st.markerRetried = true
@@ -225,26 +226,25 @@ export function createTurnEvents({
       st.thinking = null
       st.toolText = ''
 
-      if (
-        completed &&
-        (text || preface) &&
-        st.archiveNamespace &&
-        !st.suppressDelivery &&
-        !chatId.startsWith('system:') &&
-        getConfig().conversationContext?.enabled === true
-      ) {
+      const archiveNamespace = st.archiveNamespace
+      const contextAt = st.archiveContextAt
+      const suppressArchive = st.suppressDelivery
+      const archiveReply = () => {
+        if (!completed || turnToken?.superseded || !(text || preface) || !archiveNamespace ||
+          suppressArchive || chatId.startsWith('system:') || getConfig().conversationContext?.enabled !== true) return
         try {
-          conversationArchive(st.archiveNamespace).append(chatId, {
+          conversationArchive(archiveNamespace).append(chatId, {
             role: 'assistant',
             text: mergeStepText(preface?.text, text),
             id: key + ':turn:' + d.turn,
-            contextAt: st.archiveContextAt,
+            contextAt,
             speakerId: selfId() || '',
           }).catch(error => log.warn('对话记忆保存失败：', error.message))
         } catch (error) {
           log.warn('对话记忆保存失败：', error.message)
         }
       }
+      if (!turnToken?.replySenders) archiveReply()
       if (st.pendingArchiveNamespace) {
         st.archiveNamespace = st.pendingArchiveNamespace
         st.pendingArchiveNamespace = ''
@@ -302,6 +302,7 @@ export function createTurnEvents({
       if (chatId.startsWith('system:')) return // 已超时的后台轮次不能误发到 QQ
       if (!text && preface) {
         return preface.delivery.then(result => {
+          if (turnToken?.replySenders && result?.sent) archiveReply()
           onTurnEnd?.({ ok: Boolean(result?.sent && !result.failed), silent: !result?.sent, result, error: result?.errors?.[0] || '' })
         }).catch(error => log.warn('工具前回复回执出错：', error.message)).finally(() => release(chatId, turnToken))
       }
@@ -331,9 +332,10 @@ export function createTurnEvents({
           own: true, modelReply: true,
           onDelivered,
           fromThinking,
-          incomingReply: Boolean(turnToken),
+          incomingReply: Boolean(turnToken), replyToken: turnToken,
         })
           .then((result) => {
+            if (turnToken?.replySenders && (result?.sent || result?.sentTypes?.length)) archiveReply()
             try {
               onTurnEnd?.({
                 ok: Boolean(result?.silent || (result && !result.failed && result.sent)),

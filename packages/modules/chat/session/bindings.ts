@@ -195,11 +195,11 @@ export function createSessionBindings({
               ...base,
               async execute(args, exec) {
                 let fired = false
-                const incomingReply = Boolean(turnState.get(sid)?.turnToken)
+                const replyToken = turnState.get(sid)?.turnToken
                 const isCurrent = () =>
                   !isDisposed() &&
                   running.has(chat.chatId) &&
-                  (!incomingReply || groupChatAllowed(chat.chatId))
+                  (!replyToken || (!replyToken.superseded && groupChatAllowed(chat.chatId)))
                 const timer = setTimeout(() => {
                   slowTimers.delete(timer)
                   if (fired) return

@@ -261,7 +261,7 @@ export function createDeliver(deps: DeliverDeps) {
     const sentItems = []
     await failStore.run(failures, async () => {
       for (let i = 0; i < items.length; i++) {
-        if (isDisposed()) return
+        if (isDisposed() || opts.replyToken?.superseded) return
         const it = items[i]
         const selected = it.replyTo?.startsWith('id:') ? turnRefs.get(it.replyTo.slice(3))
           : it.replyTo ? refs[it.replyTo] : (!explicit && i === firstSendable ? opts.autoReply : null)
@@ -297,6 +297,7 @@ export function createDeliver(deps: DeliverDeps) {
       }
     })
     if (isDisposed()) return
+    if (opts.replyToken?.superseded && !sentItems.length) return { silent: true }
     if (outputScope.getStore().blocked && !outputScope.getStore().sent) return silenceTurn(chatId)
     if (opts.simulate) return items
     // 一条都没发出去：不记流水，她没说出口的话不能算说过
@@ -354,11 +355,11 @@ export function createDeliver(deps: DeliverDeps) {
 
   /** 一轮回复落地：拆条、语音、表情。 */
   function deliver(chatId, text, opts : DeliverOptions = {}) {
-    if (opts.incomingReply && !groupChatAllowed(chatId)) return Promise.resolve({ silent: true })
+    if (opts.replyToken?.superseded || (opts.incomingReply && !groupChatAllowed(chatId))) return Promise.resolve({ silent: true })
     const active = currentPromptSources()
     const current = active || outputSources.get(chatId)
     const sources = current && { ...current, system: new Map(current.system), memory: [...current.memory] }
-    return outputScope.run({ chatId, sources, incomingReply: Boolean(opts.incomingReply), sent: 0, sentTypes: new Set(), queuedTypes: new Set(), blocked: false, allowPromptEcho: false }, () => deliverWithEnginePolicy(chatId, text, opts))
+    return outputScope.run({ chatId, sources, incomingReply: Boolean(opts.incomingReply), replyToken: opts.replyToken, sent: 0, sentTypes: new Set(), queuedTypes: new Set(), blocked: false, allowPromptEcho: false }, () => deliverWithEnginePolicy(chatId, text, opts))
   }
 
   /**

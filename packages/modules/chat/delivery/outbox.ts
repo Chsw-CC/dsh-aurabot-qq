@@ -4,7 +4,7 @@ import { dirname } from 'node:path'
 import { dataDir, ensureDir } from '../../../../src/core/store/index.ts'
 
 type CreateOutboxOptions = Partial<Record<'file' | 'log' | 'now' | 'maxItems' | 'maxBytes', any>>
-type AddOptions = Partial<Record<'message' | 'chatId' | 'note' | 'kind' | 'ttlMs' | 'incomingReply' | 'deliveryScope' | 'proactive', any>>
+type AddOptions = Partial<Record<'message' | 'chatId' | 'note' | 'kind' | 'ttlMs' | 'replySenders' | 'incomingReply' | 'deliveryScope' | 'proactive', any>>
 
 const DEFAULT_TTL = 5 * 60_000
 const DEFAULT_MAX_ITEMS = 100
@@ -17,6 +17,7 @@ export interface OutboxItem {
   note: string
   kind: string
   incomingReply?: boolean
+  replySenders?: string[]
   deliveryScope?: unknown
   proactive?: string
   createdAt: number
@@ -73,7 +74,7 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     return items.map((x) => ({ ...x }))
   }
 
-  function add ({ message, chatId = '', note = '', kind = 'reply', ttlMs, incomingReply = false, deliveryScope, proactive = '' } : AddOptions = {}) {
+  function add ({ message, chatId = '', note = '', kind = 'reply', ttlMs, incomingReply = false, replySenders, deliveryScope, proactive = '' } : AddOptions = {}) {
     const parts = Array.isArray(message) ? message : []
     if (!chatId || !parts.length) return { ok: false, message: '不是可补发的消息' }
     if (parts.some((part) => !part || !['text', 'at', 'quote', 'face'].includes(part.type))) {
@@ -95,7 +96,7 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
       chatId: String(chatId || ''),
       note: String(note || '').slice(0, 120),
       kind,
-      ...(incomingReply ? { incomingReply: true } : {}),
+      ...(incomingReply ? { incomingReply: true, replySenders } : {}),
       ...(deliveryScope ? { deliveryScope } : {}),
       ...(proactive ? { proactive: String(proactive).slice(0, 40) } : {}),
       createdAt: at,
@@ -115,6 +116,14 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     if (items.length !== before) save()
   }
 
+  function discardReplies(chatId: string, senderId: string) {
+    load()
+    const remaining = items.filter(item => item.chatId !== chatId || !item.replySenders?.includes(senderId))
+    if (remaining.length === items.length) return
+    items = remaining
+    save()
+  }
+
   async function flush (
     call: (item: OutboxItem) => Promise<unknown>,
     maySend: (item: OutboxItem) => boolean = () => true,
@@ -124,6 +133,7 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     let sent = 0
     let dropped = 0
     for (const item of list()) {
+      if (!items.some(current => current.id === item.id)) continue
       const at = now()
       if (item.expiresAt <= at) {
         remove(item.id)
@@ -180,5 +190,5 @@ export function createOutbox ({ file = dataDir('outbox', 'queue.json'), log, now
     return { count: items.length, oldestAt: items.length ? Math.min(...items.map((x) => x.createdAt)) : 0 }
   }
 
-  return { add, list, remove, prune, flush, status }
+  return { add, list, remove, discardReplies, prune, flush, status }
 }

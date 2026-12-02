@@ -79,7 +79,8 @@ export function createOutbound(deps: OutboundDeps) {
   async function sendSegments(chatId, message, note, opts : SendSegmentsOptions = {}) {
     const { force = false, isCurrent = null, throwOnError = false, timeoutMs, quiet = false, queueKind = 'reply', queueTtlMs, sensitive = false } = opts
     if (isDisposed()) return null
-    const replyCurrent = () => outputScope.getStore()?.chatId !== chatId || !outputScope.getStore()?.incomingReply || groupChatAllowed(chatId)
+    const scope = outputScope.getStore()
+    const replyCurrent = () => scope?.chatId !== chatId || !scope.incomingReply || (!scope.replyToken?.superseded && groupChatAllowed(chatId))
     if (!replyCurrent()) return null
     let verdict = opts.outboundVerdict || null
     if (wantsOutbound(opts)) {
@@ -159,11 +160,13 @@ export function createOutbound(deps: OutboundDeps) {
       reportDelivery(chatId, r, deliveryScope, isCurrent)
       return r
     } catch (error) {
+      if (!replyCurrent()) return settleOutboundFailed(verdict)
       if (opts.queue !== false && !sensitive && outbox && isDefiniteFailure(error)) {
         const q = outbox.add({
           message, chatId, note, kind: queueKind, ttlMs: queueTtlMs, deliveryScope,
           proactive: opts.proactive ? String(opts.proactiveCause || 'proactive') : '',
-          incomingReply: outputScope.getStore()?.chatId === chatId && Boolean(outputScope.getStore()?.incomingReply),
+          incomingReply: scope?.chatId === chatId && Boolean(scope.incomingReply),
+          replySenders: scope?.chatId === chatId && scope.replyToken?.replySenders ? [...scope.replyToken.replySenders] : undefined,
         })
         if (q.ok) {
           log.warn(`发到 ${chatId} 时网关还没就绪，已排队补发：${note || error.message}`)
@@ -356,6 +359,7 @@ export function createOutbound(deps: OutboundDeps) {
       return r
     } catch (error) {
       if (isDisposed()) return null
+      if (outputScope.getStore()?.replyToken?.superseded) return null
       const canRetryBase64 = isDefiniteFailure(error) && !external && size <= Math.min(FILE_BASE64_MAX, maxBytes)
       if (!canRetryBase64) {
         bump('errors')

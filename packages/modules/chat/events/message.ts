@@ -283,7 +283,7 @@ export function createIncomingMessages({
         relevance: topicRelevance(recentTexts, pol.interests, memScore),
         engagedUntil: groupEngaged.get(msg.chatId) || 0,
         engagedRun: groupEngagedRun.get(msg.chatId) || 0,
-        continuation: pending.get(msg.chatId)?.utterances.has(msg.userId),
+        continuation: pending.get(msg.chatId)?.utterances.has(msg.userId) || turnGuard.busyTurns.get(msg.chatId)?.replySenders?.has(msg.userId),
         mentioned: poke || (msg.mentioned && triggers.mention !== false),
         atOthers: cfg.group?.ignoreAtOthers ? msg.atOthers : false,
         atOthersAny: msg.atOthers,
@@ -321,6 +321,11 @@ export function createIncomingMessages({
       mode = decision.mode
       log.info(`群 ${msg.groupId}：${decision.reason} → 交给她`)
     }
+
+    // Invalidate only a conversational reply to this sender, after trigger and access checks.
+    const previous = turnGuard.busyTurns.get(msg.chatId)
+    if (previous?.replySenders?.has(msg.userId)) previous.superseded = true
+    conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
 
     if (msg.kind === 'private') void maybeReact(msg)
     let text = msg.text

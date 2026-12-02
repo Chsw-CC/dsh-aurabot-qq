@@ -151,7 +151,7 @@ export function createTurnQueue({
     }
 
 
-    if (isBusy(chatId) && p.chat.kind === 'private' && running.has(chatId)) {
+    if (isBusy(chatId) && p.chat.kind === 'private' && running.has(chatId) && !busyTurns.get(chatId)?.superseded) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
       const content: ContentBlock[] = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
@@ -184,7 +184,7 @@ export function createTurnQueue({
     pending.delete(chatId)
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
     let content
-    const turnToken = { signature: turnSignature(chatId) }
+    const turnToken = { signature: turnSignature(chatId), replySenders: p.senders, superseded: false }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
     clearRunning(chatId)

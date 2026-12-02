@@ -619,7 +619,7 @@ export function createHub({
       memoryScore,
     },
     media: { ...media, faces, stickers, currentMedia },
-    conversation: { stats, logChat, refreshFriends, repliedToBot, sendSegments },
+    conversation: { stats, logChat, refreshFriends, repliedToBot, sendSegments, outbox },
     enqueue,
   })
 

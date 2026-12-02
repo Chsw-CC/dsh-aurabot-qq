@@ -83,3 +83,20 @@ test('主动发言带来路，补发回调能看到原消息', async () => {
   await q.flush(async () => ({ message_id: 8 }), () => true, (item) => flushed.push(item))
   assert.equal('proactive' in flushed[1], false)
 })
+
+test('收到补充后仅丢弃本会话该发言人的待补发回复', async () => {
+  const q = make()
+  const add = (chatId, note, sender) => q.add({ message: text(note), chatId, note,
+    incomingReply: Boolean(sender), replySenders: sender ? [sender] : undefined })
+  add('group:a', '先处理的消息')
+  add('group:a', '旧回复', '甲')
+  add('group:a', '给乙的回复', '乙')
+  add('group:b', '另一群的回复', '甲')
+  const sent = []
+  await q.flush(async item => {
+    sent.push(item.note)
+    if (sent.length === 1) q.discardReplies('group:a', '甲')
+    return { message_id: sent.length }
+  })
+  assert.deepEqual(sent, ['先处理的消息', '给乙的回复', '另一群的回复'])
+})
