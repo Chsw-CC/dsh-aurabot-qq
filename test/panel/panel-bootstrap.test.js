@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 面板首屏提速：三条轻量 GET（/panel/bootstrap|pulse|config）+ /save 保存回执 回归测试
 //
 // 被测改动（feat/panel-firstscreen）：
@@ -9,7 +10,7 @@
 // 启动方式对齐 test/panel-access-gate.test.js：AURABOT_DATA_DIR 隔离 + createFakeDsh。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
@@ -22,7 +23,7 @@ let api
 let dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-panel-firstscreen-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-panel-firstscreen-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })

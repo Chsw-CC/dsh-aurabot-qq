@@ -1,13 +1,14 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('读取插件默认配置不落盘，保存接受后续编辑并保留其他插件及实例', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-defaults-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-defaults-'))
   process.env.AURABOT_DATA_DIR = root
   process.env.AURABOT_WORKSPACE = join(root, 'ws')
   const file = join(root, 'config.json')

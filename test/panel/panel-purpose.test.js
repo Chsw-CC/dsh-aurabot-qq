@@ -1,9 +1,10 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 面板集成：目的引擎的 /panel/* 代理与 /state 聚合。
 // fake-dsh 模式；AURABOT_DATA_DIR 隔离；不引入新依赖。
 // P1/Q1 拍板起 purpose 默认开：这里验证「默认开时的面板聚合」与「显式关掉后的降级语义」。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig } from '../../src/core/config/state/persist.ts'
@@ -24,7 +25,7 @@ let api
 let dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-panel-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-panel-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })

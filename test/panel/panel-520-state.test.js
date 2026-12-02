@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // #520：面板两个状态问题——保存后 dirty 基线不能用脱敏快照；vector.mode 要能从 publicConfig 读回。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { commitConfig, loadConfig, mergeFromPanel, normalize, publicConfig, saveConfig } from '../../src/core/config/index.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -29,7 +30,7 @@ test('保存回执的 dirty 基线用完整草稿而不是脱敏快照', () => {
 
 
 test('vector.mode 真的落盘：mergeFromPanel 后 commitConfig 返回 local，config.json 带 mode，重载仍 local', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-520-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-520-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   try {
     process.env.AURABOT_DATA_DIR = dir
@@ -80,7 +81,7 @@ test('在途编辑回执也同步 *Set 标志，避免假 dirty', () => {
 })
 
 test('默认 local 不写盘、旧客户端只传 baseUrl 仍能切在线', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-520b-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-520b-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   try {
     process.env.AURABOT_DATA_DIR = dir
