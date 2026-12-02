@@ -201,78 +201,80 @@ export function ConnectGuide({
           <i key={i} className={i <= step ? 'filled' : ''} />
         ))}
       </div>
-      <h3 ref={heading} tabIndex={-1}>
-        <small>{progress + ' / ' + visibleSteps.length}</small>
-        {steps[step]}
-      </h3>
-      {step === 0 && (
-        <div className="ab-guide-fields">
-          {platformIds.map((id) => option(id, platformLabel(id), platform, setPlatform))}
-          {!platformIds.length && <p className="ab-muted">请先在模块市场安装声明了平台的适配器。</p>}
-        </div>
-      )}
-      {step === 1 && (
-        <div className="ab-guide-fields">
-          {available.map((a) => option(a.id, adapterLabel(a), adapterId, changeAdapter))}
-        </div>
-      )}
-      {step === 4 && <PairNewBot instance={created} selfId={settings.selfId || ''} toast={toast} />}
-      {step === 2 && (
-        <div className="ab-schema-form">
-          {officialQQ && <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
-            {option('qr', '手机 QQ 扫码', method, setMethod)}
-            {option('manual', '手动填写凭据', method, setMethod)}
-          </div>}
-          {scanning && <QQScan state={scan.state} retry={scan.retry} />}
-          {scanning && scan.state.instance && <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />}
-          {!scanning && fields.map((f) => (
-            <Row key={f.key} label={f.label || f.key} hint={f.hint !== f.label ? f.hint : undefined}>
-              <SchemaField
-                field={f}
-                value={settings[f.key]}
-                saved={false}
-                onChange={(v) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }),
-                    [f.key]: v,
-                  }))
-                }
-              />
-            </Row>
-          ))}
-          {adapterId === 'adapter-satori' && (
-            <SatoriAccount
-              settings={settings}
-              platform={platform}
-              change={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
-            />
-          )}
-        </div>
-      )}
-      {step === 3 && (
-        <div className="ab-guide-fields">
-          <ConnectionProgress instance={created} enabled={st.config.enabled} />
-          {cards.length > 6 && (
-            <input
-              className="ab-input"
-              type="search"
-              placeholder="搜索人格名称或 ID"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              data-empty={(search ?? '') === '' || undefined}
-            />
-          )}
-          <div style={{ maxHeight: 'min(42vh,24rem)', overflowY: 'auto' }}>
-            {cards
-              .filter((card) =>
-                (card.name + ' ' + card.id).toLowerCase().includes(search.trim().toLowerCase()),
-              )
-              .map((card) => option(card.id, card.name, persona, setPersona))}
+      <div key={step} className="ab-guide-step">
+        <h3 ref={heading} tabIndex={-1}>
+          <small>{progress + ' / ' + visibleSteps.length}</small>
+          {steps[step]}
+        </h3>
+        {step === 0 && (
+          <div className="ab-guide-fields">
+            {platformIds.map((id) => option(id, platformLabel(id), platform, setPlatform))}
+            {!platformIds.length && <p className="ab-muted">请先在模块市场安装声明了平台的适配器。</p>}
           </div>
-          <small className="ab-muted">{platformLabel(platform) + ' · ' + adapter?.name}</small>
-        </div>
-      )}
+        )}
+        {step === 1 && (
+          <div className="ab-guide-fields">
+            {available.map((a) => option(a.id, adapterLabel(a), adapterId, changeAdapter))}
+          </div>
+        )}
+        {step === 4 && <PairNewBot instance={created} selfId={settings.selfId || ''} toast={toast} />}
+        {step === 2 && (
+          <div className="ab-schema-form">
+            {officialQQ && <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
+              {option('qr', '手机 QQ 扫码', method, setMethod)}
+              {option('manual', '手动填写凭据', method, setMethod)}
+            </div>}
+            {scanning && <QQScan state={scan.state} retry={scan.retry} />}
+            {scanning && scan.state.instance && <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />}
+            {!scanning && fields.map((f) => (
+              <Row key={f.key} label={f.label || f.key} hint={f.hint !== f.label ? f.hint : undefined}>
+                <SchemaField
+                  field={f}
+                  value={settings[f.key]}
+                  saved={false}
+                  onChange={(v) =>
+                    setSettings((prev) => ({
+                      ...prev,
+                      ...(adapterId === 'adapter-satori' && { selfId: '', loginPlatform: '' }),
+                      [f.key]: v,
+                    }))
+                  }
+                />
+              </Row>
+            ))}
+            {adapterId === 'adapter-satori' && (
+              <SatoriAccount
+                settings={settings}
+                platform={platform}
+                change={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+              />
+            )}
+          </div>
+        )}
+        {step === 3 && (
+          <div className="ab-guide-fields">
+            <ConnectionProgress instance={created} enabled={st.config.enabled} />
+            {cards.length > 6 && (
+              <input
+                className="ab-input"
+                type="search"
+                placeholder="搜索人格名称或 ID"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                data-empty={(search ?? '') === '' || undefined}
+              />
+            )}
+            <div style={{ maxHeight: 'min(42vh,24rem)', overflowY: 'auto' }}>
+              {cards
+                .filter((card) =>
+                  (card.name + ' ' + card.id).toLowerCase().includes(search.trim().toLowerCase()),
+                )
+                .map((card) => option(card.id, card.name, persona, setPersona))}
+            </div>
+            <small className="ab-muted">{platformLabel(platform) + ' · ' + adapter?.name}</small>
+          </div>
+        )}
+      </div>
       {error && (
         <p role="alert" className="ab-note err">
           {error}

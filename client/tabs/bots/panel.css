@@ -10,6 +10,23 @@
   text-align: center;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .ab-guide-step { position: relative; animation: ab-guide-arrive 320ms ease-out; }
+  .ab-guide-step::after {
+    content: ''; position: absolute; inset: -4px; pointer-events: none;
+    border-radius: 10px; box-shadow: 0 0 14px var(--acc);
+    animation: ab-guide-focus 370ms ease-out both;
+  }
+  @keyframes ab-guide-focus {
+    from { opacity: .34; transform: scale(1.05); }
+    to { opacity: 0; transform: scale(1); }
+  }
+  @keyframes ab-guide-arrive {
+    from { transform: scale(1.025); opacity: .65; }
+    to { transform: scale(1); opacity: 1; }
+  }
+}
+
 .ab-qq-scan img {
   max-width: 100%;
   height: auto;
