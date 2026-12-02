@@ -2,9 +2,9 @@ import React from '../../core/ui/react.ts'
 import { BrandMark } from '../../core/ui/brand-mark.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get } from '../../core/api/api.ts'
-import { Card } from '../../core/ui/ui.ts'
+import { Btn, Card } from '../../core/ui/ui.ts'
 import styles from './panel.css'
-function About({ st }) {
+function About({ st, openLayoutTour }) {
   const [storage, setStorage] = useState('—'),
     [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -123,6 +123,7 @@ function About({ st }) {
         <p>住在聊天里的 AI 伙伴</p>
         <small>灵境以太</small>
       </section>
+      <Card title="控制台导览"><Btn onClick={openLayoutTour}>重新查看导览</Btn></Card>
       <Card title="运行信息">
         {kv([
           [

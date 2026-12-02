@@ -533,7 +533,6 @@ function BotList({ rows, owners, toast, reload, go }) {
 function AddBotDialog({ data, st, go, toast, reload, close, welcome = false, error = null }) {
   const dialog = useRef(null)
   const completed = useRef(false)
-  const [started, setStarted] = useState(!welcome)
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     dialog.current?.showModal()
@@ -557,19 +556,12 @@ function AddBotDialog({ data, st, go, toast, reload, close, welcome = false, err
     >
       <style>{styles}</style>
       <header>
-        <h2 id="ab-add-bot-title">{welcome ? '欢迎使用 AuraBot' : '添加机器人'}</h2>
+        <h2 id="ab-add-bot-title">{welcome ? '接入机器人' : '添加机器人'}</h2>
         <Btn small kind="ghost" disabled={busy} onClick={() => dialog.current.close()}>
           {welcome ? '跳过引导' : '关闭'}
         </Btn>
       </header>
-      {!started ? (
-        <div className="ab-guide-intro">
-          <p>接入引导会带你连接平台账号，并为机器人绑定人格和主人。</p>
-          <Btn kind="primary" onClick={() => setStarted(true)}>
-            开始引导
-          </Btn>
-        </div>
-      ) : !data ? (
+      {!data ? (
         <p role={error ? 'alert' : 'status'}>{error || '正在读取适配器配置…'}</p>
       ) : (
         <ConnectGuide

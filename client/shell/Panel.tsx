@@ -11,6 +11,8 @@ import { appearancePages, initialAppearance } from '../tabs/appearance/client.ts
 import { watchServiceHealth } from './service-health.ts'
 import { askDialog, confirmAction } from '../core/ui/dialog.ts'
 import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../core/ui/react.ts'
+import { WelcomeAppearance } from './WelcomeAppearance.tsx'
+import { LayoutTour, tourSection } from './LayoutTour.tsx'
 import { RuntimeStatus } from './runtime-status.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
 import {
@@ -795,6 +797,7 @@ function AurabotPage() {
   }, [])
 
   const [guide, setGuide] = useState('auto')
+  const [tourStep, setTourStep] = useState(0)
 
   // 外壳先渲染：挂载即显示标题、基础导航、加载/失败提示与重试入口；bootstrap 返回前内容区只画中性骨架。
   // 上次页面（aurabot.navlast）在 bootstrap 水合完成后才恢复。
@@ -1234,6 +1237,8 @@ function AurabotPage() {
       return true
     return (TAB_KEYS[id] || []).some((k) => !settingsEqual(draft[k], base[k]))
   }
+  const pickTheme = guide === 'appearance' || (guide === 'auto' && !cfg.setupGuideDismissed)
+  const showTour = guide === 'tour'
   const accountCards = curTab.id === 'overview' && (
     <AccountCards
       rows={enabledAccounts}
@@ -1263,12 +1268,16 @@ function AurabotPage() {
       data-accent={appearance.accent}
     >
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
-      {(guide === 'open' || (guide === 'auto' && !cfg.setupGuideDismissed)) && (
+      {pickTheme && <WelcomeAppearance appearance={appearance} changeAppearance={changeAppearance} systemDark={systemDark}
+        extraThemes={boot?.themes || {}} next={() => setGuide('tour')} close={() => closeGuide(false)} />}
+      {showTour && <LayoutTour step={tourStep} setStep={setTourStep} close={() => closeGuide(false)} connect={() => setGuide('open')} />}
+      {guide === 'open' && (
         <WelcomeGuide st={st} go={go} toast={toast} reloadAccounts={reloadAccounts} close={closeGuide} />
       )}
       <PanelLayout
         navigation={
           <NavBar
+            tour={showTour ? tourSection(tourStep) : null}
             tabs={navTabs}
             cur={selected}
             go={go}
@@ -1481,6 +1490,7 @@ function AurabotPage() {
             <TabBoundary onHome={() => go('overview')}>
               <PageView
                 {...props}
+                openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
                 accountCards={accountCards}
                 appearance={appearance}
                 systemDark={systemDark}

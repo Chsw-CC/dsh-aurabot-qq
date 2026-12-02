@@ -206,7 +206,7 @@ const readFolded = (): string[] => {
   }
 }
 
-function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, add, remove, toast }: any) {
+function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, add, remove, toast }: any) {
   const root = useRef(null),
     drawer = useRef(null),
     launcher = useRef(null),
@@ -219,7 +219,7 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, 
   const [context, setContext] = useState(''),
     [notice, setNotice] = useState('')
   const wide = Boolean(cur.page) || cur.id === 'logs' || cur.id === 'database',
-    collapsed = collapsedFor(wide, narrow, manual)
+    collapsed = !tour && collapsedFor(wide, narrow, manual)
   const [openDrawer, setDrawer] = useState(false)
   useEffect(() => {
     const media = window.matchMedia('(max-width:640px)')
@@ -552,6 +552,8 @@ function NavBar({ tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, 
           <dialog
             ref={drawer}
             className="v2-drawer"
+            open={tour && ['entries', 'global', 'footer'].includes(tour) || undefined}
+            data-tour-preview={tour || undefined}
             aria-label="功能菜单"
             onKeyDown={(e) => {
               if (e.key !== 'Tab') return

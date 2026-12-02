@@ -18,7 +18,7 @@ test('面板源码契约：「关于」在独立侧栏底部，全局设置固�
 
   assert.ok(src.includes('about: About'), '组件表缺 about → About 的接线')
   assert.ok(src.includes("about: '关于 关于我们 版本 许可 鸣谢 开源'"), '搜索索引缺「关于」关键词')
-  assert.ok(src.includes('function About({ st })'), '缺 About 组件')
+  assert.ok(src.includes('function About({ st, openLayoutTour })'), '缺 About 组件')
 })
 
 test('面板源码契约：「关于」页有核心开发者卡，三个人一个不落', () => {
