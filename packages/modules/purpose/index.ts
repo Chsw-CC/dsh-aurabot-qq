@@ -23,7 +23,7 @@ export function apply(ctx, config) {
     use: (id) => ctx.get(id),
     personaText: () => ctx.chat.persona.current(),
   })
-  ctx.setInterval(60_000, () => purpose.tick(), '主动私聊')
+  ctx.setInterval(() => purpose.tick(), 60_000, '主动私聊')
   const ownerEngine = ({ chat, target }) => {
     if (chat?.kind !== 'private' || target?.type !== 'private' || String(chat.userId) !== target.id ||
         !(ctx.services.get('identity-directory')?.level({kind:'user', id:chat.userId, platform:target.platform, botId:target.botId}) >= 4) || purpose.settings(target)?.enabled !== true) return

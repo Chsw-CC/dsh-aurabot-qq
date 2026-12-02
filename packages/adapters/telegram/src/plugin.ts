@@ -75,7 +75,7 @@ async function poll(api: Api, bot: TelegramBot, runtime: AdapterRuntime, signal:
 export async function apply(ctx: PluginContext, settings: Settings) {
   if (!settings.token) return
   const controller = new AbortController()
-  ctx.effect(() => controller.abort())
+  ctx.on('dispose', () => controller.abort())
   let receive: (() => Promise<void>) | undefined
   await ctx.adapter({
     name, platform: 'telegram',

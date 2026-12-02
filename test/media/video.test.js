@@ -41,7 +41,7 @@ function setup({ owner = true, result = mp4, active = true, sendFails = false, c
     logger: { warn() {}, debug() {}, info() {} }, bots: { get: () => bot }, text: { sent: v => v?.ok === true },
     ask: async opts => { asked.push(opts); return '【扩写】镜头缓缓推进，暖光，胶片质感，大肥鱼在池塘里打滚，水面反光' },
     services: { get: () => ({level: ({id}) => owner && id === '7' ? 4 : 1}) },
-    turnFromOwner: () => sendersOwner, effect() {}, prompt() {}, rule: f => rules.push(f),
+    turnFromOwner: () => sendersOwner, on() {}, prompt() {}, rule: f => rules.push(f),
     tool: f => { tool = f }, middleware: f => { middleware = f }, setTimeout: () => () => {} }
   apply(ctx)
   return { calls, rules, sent, done, config, chat, services, bot,

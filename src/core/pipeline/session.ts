@@ -1,3 +1,4 @@
+import { sessionText } from '../module/context/koishi.ts'
 // Session：一条入站消息一个实例。
 // 群消息、私聊、定时任务、指令回调都走同一个工厂，插件拿到的永远是这一套字段。
 // 所有发送方法都是异步的，调用方一律 await。
@@ -124,6 +125,8 @@ export class Session implements SessionLike {
   get platform(): string {
     return this.bot.platform
   }
+
+  text(path: string, params?: object) { return sessionText(this.pipeline, path, params) }
 
   get isDirect(): boolean { return this.type === 'private' }
 

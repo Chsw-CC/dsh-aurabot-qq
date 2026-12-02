@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
+import { validDependencies, type Dependencies } from './dependency-declaration.ts'
 import type { SettingsField } from '../config/shape/schema.ts'
 
 export interface ModuleManifest {
@@ -27,7 +28,7 @@ export interface ModuleManifest {
   capabilities: string[]
   minPluginVersion: string
   api: number
-  inject: string[]
+  inject: Dependencies
   requires: string[]
   panel: string
   /** 面板保存设置后要不要重载这个模块（apply 里的 config 才会是新的）。默认 false。 */
@@ -136,7 +137,7 @@ export function readManifest(dir: string, options: { id?: string } = {}): Manife
       minPluginVersion: str(aurabot.minPluginVersion),
       api: Number(aurabot.api ?? 2) || 2,
       requires: strings(aurabot.requires),
-      inject: strings(aurabot.inject),
+      inject: validDependencies(aurabot.inject) ? aurabot.inject : strings(aurabot.inject),
       configSections: Array.isArray(aurabot.configSections) ? aurabot.configSections.filter(section =>
         typeof section?.title === 'string' && Array.isArray(section.fields) && section.fields.every(key => typeof key === 'string')) : undefined,
       settings: Array.isArray(aurabot.settings) ? aurabot.settings.filter((field) =>

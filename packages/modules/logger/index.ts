@@ -16,7 +16,7 @@ export function apply(ctx: PluginContext) {
     files: archive.files, tail: archive.tail, dir: archive.dir }
   ctx.provide('logger', service)
   const unsubscribe = stream.onEntry(archive.write, { replayStartup: true })
-  ctx.effect(() => { unsubscribe(); archive.flush() })
+  ctx.on('dispose', () => { unsubscribe(); archive.flush() })
   ctx.server.get('/logs/files', () => ({ ok: true, dir: archive.dir(), files: archive.files() }))
   ctx.server.get('/logs/tail', req => {
     const query = new URL(req.url || '/', 'http://localhost').searchParams

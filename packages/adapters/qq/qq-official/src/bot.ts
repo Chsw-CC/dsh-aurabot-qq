@@ -83,6 +83,8 @@ export class QQOfficialBot extends Bot {
     this.profile = { name: user?.username?.trim(), avatar: user?.avatar }
   }
 
+  get user() { return { id: this.selfId, ...this.profile } }
+
   override async getSelf() {
     const id = this.self
     if (id && !this.profile.name && this.state === 'online') {
@@ -91,7 +93,7 @@ export class QQOfficialBot extends Bot {
         if (this.self === id && me.id === id) this.profile = { name: me.username?.trim(), avatar: me.avatar || this.profile.avatar }
       } catch { /* 部分机器人没有资料读取权限，控制台将显示 AppID。 */ }
     }
-    return { id: this.self, ...this.profile }
+    return this.user
   }
 
   markOnline(): void {

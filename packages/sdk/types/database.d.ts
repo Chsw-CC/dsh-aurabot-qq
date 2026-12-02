@@ -12,6 +12,6 @@ export interface IdentityRecord {
 declare module 'minato' {
   interface Tables {
     user: IdentityRecord
-    channel: IdentityRecord
+    channel: IdentityRecord & { assignee: string; flag: number }
   }
 }

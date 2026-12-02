@@ -67,13 +67,13 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
   const dir = join(root, 'v2')
   const pluginDir = join(dir, 'modules', 'reset-probe')
   mkdirSync(pluginDir, { recursive: true })
-  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: 'reset-probe', main: 'index.mjs', aurabot: { api: 2 } }))
+  writeFileSync(join(pluginDir, 'package.json'), JSON.stringify({ name: 'reset-probe', main: 'index.mjs', aurabot: { api: 3 } }))
   writeFileSync(join(pluginDir, 'index.mjs'), `
     import { openSync, closeSync, writeSync } from 'node:fs'
     export function apply(ctx) {
       const fd = openSync(ctx.dataDir('handle.txt'), 'w')
       writeSync(fd, 'old instance')
-      ctx.effect(() => closeSync(fd))
+      ctx.on('dispose', () => closeSync(fd))
       return { fd }
     }
   `)

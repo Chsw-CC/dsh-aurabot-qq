@@ -56,9 +56,9 @@ export declare abstract class Bot {
   getFileUrl(channelId: string, file: FileRef, type?: Message['channelType']): Promise<string>
 }
 
-/** 三种取法：ctx.bots[0] / ctx.bots('号') / ctx.bots.list()。 */
+/** 三种取法：ctx.bots[0] / ctx.bots.get('号') / ctx.bots.list()。 */
 export type BotsAccessor = ConnectedBot[] & {
-  (id: string, platform?: string): ConnectedBot | undefined
+  [sid: `${string}:${string}`]: ConnectedBot | undefined
   get(id: string, platform?: string): ConnectedBot | undefined
   list(): ConnectedBot[]
 }

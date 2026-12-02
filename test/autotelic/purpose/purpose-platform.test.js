@@ -46,8 +46,8 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     ...hostCtx({ personas: { current: () => card.body }, hub: {} }), bots: { list: () => bots, get: (id, p) => bots.find(b => b.id === id && b.platform === p) },
     services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
     get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
-    effect: fn => disposers.push(fn), logger: { info() {}, warn() {}, debug() {} },
-    on() {}, prompt: fn => { privatePrompt = fn }, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
+    logger: { info() {}, warn() {}, debug() {} },
+    on(event, fn) { if (event === 'dispose') disposers.push(fn) }, prompt: fn => { privatePrompt = fn }, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
     llm: { generate: async prompt => { prompts.push(prompt); await during?.(); return answer } },
   }
   services.set('persona', { current: () => card })

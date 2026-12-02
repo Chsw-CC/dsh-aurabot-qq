@@ -2,16 +2,43 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { isBaseBotMethod, UnsupportedApiError } from '../index.ts'
 import { sentIds } from '../send-events.ts'
 import type { AdapterBot, ConnectedBot, Login, NativeApi, NativeMethod, Page } from '../../../types/adapter/protocol.ts'
-import type { BotStatus } from '../../../types/adapter/bot.ts'
+import type { BotStatus, User } from '../../../types/adapter/bot.ts'
 
 const statusCode: Record<BotStatus, Login['status']> = { registered: 0, offline: 0, error: 0, connecting: 2, online: 1 }
-export function loginSnapshot(bot: Pick<AdapterBot, 'selfId' | 'platform' | 'status'>, profile?: { nickname?: string; avatar?: string }): Login {
-  return {
-    platform: bot.platform, status: statusCode[bot.status], user: {
-      id: bot.selfId,
-      ...(profile?.nickname && { name: profile.nickname }), ...(profile?.avatar && { avatar: profile.avatar })
-    }
+// Plain-object adapters can provide their profile through getSelf() or login events.
+const profiles = new WeakMap<AdapterBot, Readonly<User>>()
+
+export function botUser(wrapped: ConnectedBot, adapter: AdapterBot): Readonly<User> {
+  const cached = profiles.get(wrapped)
+  const live = adapter.user
+  const user: User = {
+    ...(cached?.id === adapter.selfId && cached),
+    ...(live?.id === adapter.selfId && live),
+    id: adapter.selfId,
   }
+  for (const key of ['name', 'nick', 'avatar'] as const) {
+    if (user[key] === undefined && typeof adapter[key] === 'string') user[key] = adapter[key]
+  }
+  return user
+}
+
+export function rememberBotUser(bot: AdapterBot, user: User) {
+  if (user.id !== bot.selfId) return
+  const { id, name, nick, avatar, isBot } = user
+  const previous = profiles.get(bot)
+  profiles.set(bot, Object.freeze({
+    ...(previous?.id === id && previous), id,
+    ...(name !== undefined && { name }), ...(nick !== undefined && { nick }),
+    ...(avatar !== undefined && { avatar }), ...(isBot !== undefined && { isBot }),
+  }))
+}
+
+export function loginSnapshot(bot: Pick<AdapterBot, 'selfId' | 'platform' | 'status' | 'user'>): Login {
+  const { name, nick, avatar, isBot } = bot.user ?? {}
+  return { platform: bot.platform, status: statusCode[bot.status], user: {
+    id: bot.selfId, ...(name !== undefined && { name }), ...(nick !== undefined && { nick }),
+    ...(avatar !== undefined && { avatar }), ...(isBot !== undefined && { isBot }),
+  } }
 }
 
 const writes = new Set(['editMessage', 'deleteMessage', 'handleFriendRequest', 'handleGuildMemberRequest', 'handleGuildRequest',
@@ -135,15 +162,28 @@ export function protocolMethods(bot: AdapterBot, current: () => ConnectedBot, al
   }
   api.set('broadcast', (channels: readonly string[], content: unknown, interval?: number) => broadcastMessages(current(), channels, content, interval))
   api.set('supportsApi', supports)
+  let profileRequest = 0
+  async function readProfile<T>(read: () => Promise<T>, userOf: (result: T) => User): Promise<T> {
+    const wrapped = current()
+    const previous = profiles.get(wrapped)
+    const request = ++profileRequest
+    const id = bot.selfId
+    const status = bot.status
+    const result = await read()
+    if (request === profileRequest && profiles.get(wrapped) === previous && bot.status === status && (!id || bot.selfId === id)) {
+      rememberBotUser(wrapped, userOf(result))
+    }
+    return result
+  }
   api.set('getLogin', async () => {
-    if (raw('getLogin')) return bot.getLogin!()
-    const login = loginSnapshot(bot)
+    if (raw('getLogin')) return readProfile(() => bot.getLogin!(), login => login.user)
+    const login = loginSnapshot(current())
     if (bot.status === 'online') login.user = await current().getSelf()
     return login
   })
   if (!bot.sendTyping) api.set('sendTyping', async () => { })
   if (!bot.getFileUrl) api.set('getFileUrl', async (_id, file) => file.url ?? '')
-  api.set('getSelf', () => bot.getSelf?.() ?? Promise.resolve({ id: bot.selfId }))
+  api.set('getSelf', () => readProfile(() => raw('getSelf') ? bot.getSelf!() : Promise.resolve(current().user), user => user))
   api.set('getSelfId', () => bot.selfId)
   api.set('internal', nativeApi(bot, missing))
   return api

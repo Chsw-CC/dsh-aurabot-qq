@@ -46,7 +46,7 @@ before(async () => {
   writeFileSync(join(broken, 'index.mjs'), "export const name = '坏模块'; export function apply() { throw new Error('boom-测试炸') }\n")
   const meter = join(dataDir, 'modules', 'metered-service')
   mkdirSync(meter, { recursive: true })
-  writeFileSync(join(meter, 'package.json'), JSON.stringify({name:'metered-service', type:'module', main:'index.mjs', aurabot:{api:2, kind:'service'}}))
+  writeFileSync(join(meter, 'package.json'), JSON.stringify({name:'metered-service', type:'module', main:'index.mjs', aurabot:{api:3, kind:'service'}}))
   writeFileSync(join(meter, 'index.mjs'), `export const kind = 'service'
     export function apply(ctx) {
       const calls = globalThis.__aurabotProbeMeter

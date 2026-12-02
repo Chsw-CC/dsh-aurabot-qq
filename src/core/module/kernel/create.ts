@@ -1,3 +1,6 @@
+import { dependencyEntries } from '../dependency-declaration.ts'
+import { applicationServices, bindApplication, linkServices } from '../context/koishi.ts'
+import { Context as KoishiContext } from '../context/runtime.ts'
 import { RegistrationConflict } from '../conflict.ts'
 import { instanceSettings } from '../../config/plugin-settings.ts'
 import { storageRoot } from '../../store/layout.ts'
@@ -77,6 +80,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   })
   services.provide('tools', toolService, '@core')
   for (const [name, service] of Object.entries(initialServices)) services.provide(name, service, '@core')
+  const koishi = new KoishiContext()
+  const unbind = core.pipeline && bindApplication(core.pipeline, koishi)
+  void koishi.start().catch(error => log.warn(String(error)))
+  const unlinkServices = linkServices(koishi, services)
   const events = createModuleEvents(note)
   const {emit, emitAsync, claim, filter, filterSync} = events
   const revisions = new Map() // id → 停止次数，取消在途 import
@@ -93,7 +100,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let watcher = null
   let pendingSync = null
   let disposed = false
-  const dependencies = trackDependencies(services, live, errors, stop, sync, error => log.warn(String(error)))
+  const availableServices = applicationServices(koishi)
+  const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
 
   const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
   const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(builtinDefs.get(id)?.kind === 'adapter' && { removed: false }), ...(coreModules.has(id) && { enabled: true, removed: false }) })
@@ -293,9 +301,12 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     try {
       const api = makeApi(id, source, rec)
       const config = api.settings()
-      for (const name of def.inject ?? []) services.require(name)
+      for (const [name, meta] of dependencyEntries(def.inject)) {
+        if (meta.required && !availableServices.has(name)) throw new ServiceError(name, true, '缺少服务「' + name + '」')
+      }
       // 插件只写 apply(ctx, config)：ctx 是 v2 能力面，config 是本插件的配置。
       const ctx = createPluginContext(api, {
+        koishi, dispatch: events.dispatch,
         bots: core.bots,
         bot: core.bot,
         Schema,
@@ -710,6 +721,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     try { watcher?.close?.() } catch (error) {}
     watcher = null
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
+    unbind?.()
+    unlinkServices()
+    void koishi.stop().catch(error => logger.warn(String(error)))
     importer.dispose()
     routes.clear()
 

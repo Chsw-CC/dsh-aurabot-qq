@@ -50,7 +50,7 @@ function fixture(t, ext = {}, builtins = [], core = {}) {
       cfg.modules[id] = { enabled: true }
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
-      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 2 } }))
+      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }))
       writeFileSync(join(path, 'index.mjs'), code)
     },
   }
@@ -458,7 +458,7 @@ test('必需服务按实例启停，冲突插件等待原提供者退出', async
     apply(ctx) {
       const { id } = ctx.require('translator')
       events.push('start:' + id)
-      ctx.effect(() => events.push('stop:' + id))
+      ctx.on('dispose', () => events.push('stop:' + id))
       return { id }
     },
   }
@@ -590,8 +590,8 @@ test('实例重载隔离作用域、清掉延时回调并拒绝旧异步结果',
   let ticks = 0, cleanups = 0
   const f = fixture(t, {}, [{ id: 'scope-probe', name: 'scope-probe', apply(ctx) {
     instances.push(ctx)
-    ctx.setTimeout(80, () => ticks++)
-    ctx.effect(() => { cleanups++ })
+    ctx.setTimeout(() => ticks++, 80)
+    ctx.on('dispose', () => { cleanups++ })
   } }])
   await f.modules.boot()
   const [old] = instances

@@ -26,7 +26,7 @@ export function createPurposeScheduler(ctx: PluginContext, deps: Dependencies) {
   const engines = new Map<string, { engine: ReturnType<typeof bindEngine>; persona: string; self: string; engineBot: BotLike; friend: boolean }>()
   let policySource: unknown
   let working = false, cursor = 0
-  ctx.effect(() => { engines.clear() })
+  ctx.on('dispose', () => { engines.clear() })
 
   function entries() {
     if (!ctx.scope.isActive) return []

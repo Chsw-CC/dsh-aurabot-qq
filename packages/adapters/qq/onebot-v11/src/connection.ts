@@ -85,7 +85,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
     login = { uin, nickname: info.nickname || '', at: Date.now() }
     wrongAccount = ''
     verified = true
-    bot.setSelfId(uin)
+    bot.setSelfId(uin, info.nickname)
     bot.markOnline()
     void bot.discoverNativeActions().catch(error => options.log.debug(String(error)))
     options.onOnline(bot)

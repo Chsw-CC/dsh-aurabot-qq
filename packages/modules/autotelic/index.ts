@@ -409,7 +409,7 @@ export function apply(ctx, config) {
   }
 
   // ---------- 60s 心跳（接线层）：接管兜底 → 反馈维护 → 感知 → 排程 ----------
-  ctx.setInterval(60_000, async () => {
+  ctx.setInterval(async () => {
     const s = settings()
     if (!s.enabled) return // 总开关关着：什么都不做（场景 1）
     // 接管兜底：主人手动把它改回 true → 压回去并留痕
@@ -436,7 +436,7 @@ export function apply(ctx, config) {
       }
       await schedule.tick()
     } catch (error) { log.debug?.('自驱：心跳出错：', error?.message) }
-  }, '自主计划心跳')
+  }, 60_000, '自主计划心跳')
 
   // ---------- 她的手（只在 system:autotelic* 的会话里出现） ----------
   const oldSkills = createSkills(ctx.dataDir())

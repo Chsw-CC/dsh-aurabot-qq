@@ -45,7 +45,7 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   })
   const plugin = join(dir, 'modules', 'gate-probe')
   mkdirSync(plugin, { recursive: true })
-  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: 'gate-probe', main: 'index.mjs', aurabot: { api: 2 } }))
+  writeFileSync(join(plugin, 'package.json'), JSON.stringify({ name: 'gate-probe', main: 'index.mjs', aurabot: { api: 3 } }))
   writeFileSync(join(plugin, 'index.mjs'), `
     export function apply(ctx) {
       const seen = []

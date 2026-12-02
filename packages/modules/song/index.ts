@@ -50,7 +50,7 @@ export function apply(ctx) {
       ctx.emit('song/sung', { target, title, chatId })
     },
   })
-  ctx.effect(() => { studio.dispose() })
+  ctx.on('dispose', () => { studio.dispose() })
   const request = (options, target, permitted, actor = target?.type === 'private' ? target.id : '') => {
     if (!target) return { ok: false, message: '缺少接收会话' }
     const delivery = destination(ctx, target, () => ctx.scope.isActive && settings().enabled && permitted())
@@ -86,7 +86,7 @@ export function apply(ctx) {
     })
   })
 
-  ctx.command('sing <song:text>').alias('唱', '点歌', '翻唱').action(async ({ session, args }) => {
+  ctx.command('sing <song:text>').alias('唱', '点歌', '翻唱').action(async ({ session, rawArgs: args }) => {
     const input = parseSingRequest(args)
     if (input.error || !input.song) return session.send(input.error || '请输入歌名')
     const permitted = () => !settings().ownerOnly || (session.authority >= 4 && ctx.services.get('identity-directory')?.level({kind:'user',id:session.userId,platform:session.bot.platform,botId:session.bot.id}) >= 4) || canDelegate(ctx.root.config, session, 'sing')

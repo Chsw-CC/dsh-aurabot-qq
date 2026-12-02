@@ -19,7 +19,8 @@ export class TelegramBot extends Bot {
     this.selfId = String(self.id)
   }
   supports(capability: Capability) { return ['text', 'at', 'quote', 'reaction'].includes(capability) }
-  async getSelf() { return { id: this.selfId, isBot: true, name: displayName(this.self), nick: this.self.username } }
+  get user() { return { id: this.selfId, isBot: true, name: displayName(this.self), nick: this.self.username } }
+  async getSelf() { return this.user }
   async getUser(id: string) {
     const chat = await this.api<Chat>('getChat', { chat_id: id })
     if (chat.type !== 'private') throw new Error('此 ID 对应群聊或频道')

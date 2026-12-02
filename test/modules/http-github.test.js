@@ -10,7 +10,7 @@ function fixture(t, fetcher, mirrors = ['hk', 'edgeone']) {
   let service
   const lifetime = new AbortController()
   t.after(() => lifetime.abort())
-  apply({ scope: createPluginScope(lifetime.signal), config, root: { config: { github } }, on() {}, effect(fn) { t.after(fn) },
+  apply({ scope: createPluginScope(lifetime.signal), config, root: { config: { github } }, on(event, fn) { if (event === 'dispose') t.after(fn) },
     provide(_, value) { service = value } })
   t.mock.method(globalThis, 'fetch', fetcher)
   return { client: service.client('test', 'test'), service, config, github }

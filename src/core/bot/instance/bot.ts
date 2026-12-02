@@ -4,7 +4,7 @@ import { isElement, normalize } from '../../message/element/element.ts'
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../message/element/voice-element.ts'
 
 import type { AdapterBot, ConnectedBot } from '../../../types/adapter/protocol.ts'
-import { protocolMethods } from './protocol.ts'
+import { botUser, protocolMethods } from './protocol.ts'
 
 export interface WrapAdapterBotOptions {
   instanceId?: string
@@ -13,6 +13,7 @@ export interface WrapAdapterBotOptions {
   log: (message: string) => void
   error?: (message:string)=>void
   events?: ReturnType<typeof createSendEvents>
+  transform?: (nodes: import('../../../types/core/element.ts').Element[], bot: BotLike) => Promise<import('../../../types/core/element.ts').Element[]>
   speak?: VoiceResolver
 }
 
@@ -22,7 +23,8 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
   const prepare = async (content: unknown): Promise<unknown> => {
     if (typeof content === 'string' && !/[<&]/.test(content)) return content
     if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
-    const elements = normalize(content)
+    let elements = normalize(content)
+    if (options.transform) elements = await options.transform(elements, wrapped)
     const resolved = options.speak && needsVoiceResolve(elements) ? await resolveVoice(elements, options.speak) : elements
     return resolved
   }
@@ -50,6 +52,13 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
   }
 
   const overrides = {
+    get sid() { return `${bot.platform}:${bot.selfId}` as const },
+    get userId() { return bot.selfId },
+    get user() { return botUser(wrapped, bot) },
+    get name() { return this.user.name },
+    get nick() { return this.user.nick },
+    get avatar() { return this.user.avatar },
+    get isActive() { return bot.status === 'connecting' || bot.status === 'online' },
     ...(options.instanceId && { id: options.instanceId }),
     supports,
     supportsEvent: (event: string) => {

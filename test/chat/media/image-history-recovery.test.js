@@ -29,9 +29,10 @@ function fixture(events = [user(0, [text, image(true), image()]), rejection()], 
     }
     appended.push(data)
   } }
-  const api = { logger: Object.fromEntries(['info', 'warn'].map(k => [k, msg => logs.push(msg)])),
+  const scope = { isActive: true }
+  const api = { scope, logger: Object.fromEntries(['info', 'warn'].map(k => [k, msg => logs.push(msg)])),
     chat: { chatOfSession: () => owned ? 'channel:news#example/bot' : '', sessions: () => owned ? { 'channel:news#example/bot': { sessionId: session.id } } : {} },
-    effect: fn => disposers.push(fn),
+    on: (event, fn) => { if (event === 'dispose') disposers.push(fn) },
     harness: { sessions: { get: id => id === session.id ? session : undefined, flush: async () => { flushed++ } },
       get: () => ({ observeSession: async () => {
         if (delay) await delay
@@ -43,7 +44,7 @@ function fixture(events = [user(0, [text, image(true), image()]), rejection()], 
   return { api, session, appended, messages, logs, events,
     counts: () => ({ released, flushed }),
     emit: event => { publishing = true; listeners.get('session/event')?.(session, event); publishing = false },
-    stop: () => disposers.forEach(fn => fn()),
+    stop: () => { scope.isActive = false; disposers.forEach(fn => fn()) },
   }
 }
 

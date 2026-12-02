@@ -1,3 +1,5 @@
+import { renderComponents } from '../../../src/core/module/context/koishi.ts'
+import { currentSendSession } from '../../../src/core/bot/send-events.ts'
 import { accountOwners } from '../../../src/core/config/owners.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
@@ -186,6 +188,7 @@ export function createTransport({
     },
     wrapBot: (bot, spec, instanceId) => {
       const wrapped = wrapAdapterBot(bot, {
+        transform: (nodes, current) => renderComponents(pipeline, nodes, currentSendSession() ?? { type: 'send', bot: current, platform: current.platform, selfId: current.selfId }),
         inboundEvents: spec.events,
         instanceId: instanceId && oneBotAccountId(instanceId, getConfig().modules[oneBotModule]?.legacyOneBotInstances),
         events: sendEvents,

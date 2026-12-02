@@ -268,7 +268,7 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
     await fiber
     const service: Database = context.database
     for (const name of ['user', 'channel'])
-      service.extend(name as never, { ...identityFields } as never, { primary: [...primary] } as never)
+      service.extend(name as never, { ...identityFields, ...(name === 'channel' && { assignee: 'string', flag: 'unsigned' }) } as never, { primary: [...primary] } as never)
     for (const t of catalog.values()) service.extend(t.name as never, unpack(t.fields), t.config as never)
     await service.prepared()
     const detach = await directory.attach?.(service)

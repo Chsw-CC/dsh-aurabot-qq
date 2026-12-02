@@ -55,8 +55,18 @@ export interface ProtocolMethods {
   broadcast(channels: readonly string[], content: unknown, delay?: number): Promise<string[]>
 }
 
-export type ConnectedBot = BotLike & ProtocolMethods & { internal: NativeApi }
+export type ConnectedBot = BotLike & ProtocolMethods & {
+  internal: NativeApi
+  readonly sid: `${string}:${string}`
+  readonly userId: string
+  readonly user: Readonly<User>
+  readonly name?: string
+  readonly nick?: string
+  readonly avatar?: string
+  readonly isActive: boolean
+}
 type RequiredAdapterFields = 'id' | 'platform' | 'selfId' | 'status' | 'supports' | 'sendMessage' | 'sendPrivateMessage'
 export type AdapterBot = Pick<BotLike, RequiredAdapterFields>
   & Partial<Omit<BotLike, RequiredAdapterFields | 'internal'> & ProtocolMethods>
+  & Partial<Pick<ConnectedBot, 'user' | 'name' | 'nick' | 'avatar'>>
   & { internal?: BotLike['internal'] | Record<string, NativeMethod> }

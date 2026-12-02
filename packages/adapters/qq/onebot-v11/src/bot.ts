@@ -46,6 +46,7 @@ export class OneBotBot extends Bot {
   readonly call: OneBotCall
   readonly expandForwards: ReturnType<typeof createForwardExpansion>
   private readonly connected: () => boolean
+  private nickname?: string
   private self: string
   private readonly key: string
   private readonly speak?: VoiceResolver
@@ -91,7 +92,13 @@ export class OneBotBot extends Bot {
   }
 
   /** 登录核对通过后调用，把真实 QQ 号补进来。 */
-  setSelfId(selfId: string): void {
+  get user(): User {
+    const id = this.selfId
+    return { id, name: this.nickname, avatar: id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=100' : undefined }
+  }
+
+  setSelfId(selfId: string, nickname?: string): void {
+    this.nickname = nickname
     this.self = String(selfId)
   }
 
@@ -159,10 +166,12 @@ export class OneBotBot extends Bot {
   }
 
   async getSelf(): Promise<User> {
+    const generation = this.loginGeneration
     const info = await this.callApi('get_login_info')
+    if (generation !== this.loginGeneration) throw new BotStateError(this, 'getSelf')
     const id = String(info?.user_id ?? this.selfId)
-    if (id) this.setSelfId(id)
-    return { id, name: String(info?.nickname ?? ''), avatar: id ? 'https://q1.qlogo.cn/g?b=qq&nk=' + encodeURIComponent(id) + '&s=100' : undefined, raw: info }
+    if (id) this.setSelfId(id, info?.nickname ?? (id === this.selfId ? this.nickname : undefined))
+    return { ...this.user, raw: info }
   }
 
   async getUser(userId: string): Promise<User> {

@@ -110,6 +110,39 @@ test('login creation, disconnect, profile update, removal and rebind are scoped 
     ['a','login-removed',0], ['a','login-added',1], ['a','login-removed',0], ['b','login-removed',0]])
 })
 
+test('login profiles are synchronous and a pending request cannot overwrite an updated login', async () => {
+  const registry = new AdapterRegistry({ bots: new BotRegistry(), log: assert.fail })
+  const raw = new TextBot()
+  let runtime, resolveProfile, reads = 0
+  raw.getSelf = () => {
+    reads++
+    return new Promise(resolve => { resolveProfile = resolve })
+  }
+  const { bot, dispose } = await registry.start({
+    platform: 'text',
+    async connect(_, rt) { runtime = rt; return raw },
+  })
+  const login = user => runtime.emitEvent('login-updated', { login: { user, platform: 'text', status: 1 } })
+  assert.equal(bot.user.id, raw.selfId)
+  assert.equal(bot.name, undefined)
+  login({ id: '123', name: 'New', nick: 'nickname', avatar: 'pic', isBot: true })
+  assert.equal(bot.user.name, 'New')
+  assert.equal(bot.nick, 'nickname')
+  resolveProfile({ id: '123', name: 'Old' })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(bot.name, 'New')
+  assert.equal(reads, 1)
+  raw.selfId = '456'
+  assert.deepEqual(bot.user, { id: '456' })
+  login({ id: '123', name: 'Wrong account' })
+  assert.equal(bot.name, undefined)
+  const refresh = bot.getSelf()
+  resolveProfile({ id: '456', name: 'Second account' })
+  await refresh
+  assert.equal(bot.name, 'Second account')
+  await dispose()
+})
+
 test('session exposes structured input and cancels queued messages only in the same conversation', async () => {
   const raw = new TextBot()
   const { bot } = connect(raw)

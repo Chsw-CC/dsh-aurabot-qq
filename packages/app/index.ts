@@ -303,7 +303,7 @@ export function apply(ctx) {
   // ---------- 模块 ----------
   const core = {
     hub, local, mutes, logger, bridge: null as unknown,
-    // S0：v2 发送面。ctx.bots[0] / ctx.bots('号') / ctx.bots.list()
+    // S0：v2 发送面。ctx.bots[0] / ctx.bots.get('号') / ctx.bots.list()
     bots: createBotsAccessor(botRegistry),
     canReadMedia: (bot, message) => checkAllowed(getConfig(), {
       kind: message.type, groupId: message.channelId, userId: message.userId, platform: bot.platform, botId: bot.id,

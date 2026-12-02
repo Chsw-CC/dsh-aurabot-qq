@@ -75,12 +75,12 @@ export function apply(ctx: PluginContext) {
     } catch { /* 页面可能正在导航或已被插件关闭。 */ }
     finally { closing.delete(page) }
   }
-  ctx.setInterval(15_000, () => {
+  ctx.setInterval(() => {
     const idleMs = (config().idleMinutes || 10) * 60_000
     const now = Date.now()
     return Promise.all([...pages].filter(([, at]) => now - at >= idleMs).map(([page]) => reap(page, now, idleMs)))
-  }, '回收闲置浏览器页面')
-  ctx.effect(async () => {
+  }, 15_000, '回收闲置浏览器页面')
+  ctx.on('dispose', async () => {
     await Promise.allSettled([...browsers].map(browser => browser.close()))
     pages.clear(); activity.clear()
   })

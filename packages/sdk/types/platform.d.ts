@@ -1,5 +1,7 @@
-export type { PluginHttp, RequestOptions, HttpResult } from '../../../src/types/plugin/http.ts'
+export type { SilkService, SilkAudioResult } from '../../../src/types/plugin/silk.ts'
 export type { TableData, RecordBackend, NativeBackend } from '../../../src/types/plugin/database.ts'
+export type { RequestOptions, HttpResult } from '../../../src/types/plugin/http.ts'
+export type { PluginFiber, RuntimeServices, RuntimeLogger, RuntimeMatchOptions, RuntimeCommandConfig, RuntimeOption, RuntimeShortcut, PluginHttp } from '../../../src/types/plugin/runtime-api.ts'
 export type { Element, ElementSource, Selector, ElementFactory } from '../../../src/types/core/element.ts'
 export type { BotStatus, Capability, SendOptions, User, Guild, ChannelType, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from '../../../src/types/adapter/bot.ts'
 export type { Target } from '../../../src/types/core/target.ts'

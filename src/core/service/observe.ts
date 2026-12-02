@@ -2,6 +2,7 @@
 const operations: Record<string, readonly string[]> = {
   generateImage: ['generate'], generateVideo: ['generate'], tts: ['speak'], voice: ['speak'],
   asr: ['recognize', 'cloud'], sing: ['convertSpeech'], convertSpeech: ['convertSpeech'], transcribe: ['transcribe'],
+  silk: ['encode', 'decode', 'transfer'],
   http: ['fetch'], ffmpeg: ['run'], puppeteer: ['render', 'launch', 'page'], browser: [], paintings: [],
   database: ['get', 'set', 'create', 'remove', 'upsert', 'eval', 'getStats'], 'database-backend': [],
 }

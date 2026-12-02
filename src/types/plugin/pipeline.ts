@@ -21,6 +21,7 @@ export interface PipelineConfig {
 }
 
 export interface MiddlewareOptions {
+  prepend?: boolean
   /** 中间件名，供 `before` / `after` 定位；不写就自动编号。 */
   name?: string
   before?: string
@@ -71,6 +72,8 @@ export interface CommandInfo {
   name: string
   aliases: string[]
   description: string
+  examples?: string[]
+  usage?: string
   authority: number
   module: string
 }
@@ -97,6 +100,8 @@ export interface CommandOptions {
   primary?: string
   aliases?: string[]
   description?: string
+  examples?: string[]
+  usage?: string
   /** 只对满足条件的会话生效；不匹配时当作这条不是指令，继续走中间件与模型。 */
   filter?: SessionFilter
 }

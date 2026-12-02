@@ -42,7 +42,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   const transport = join(root, 'modules', 'transport-probe')
   mkdirSync(transport, { recursive: true })
   writeFileSync(join(transport, 'package.json'), JSON.stringify({ name: 'transport-probe', type: 'module', main: 'index.mjs',
-    aurabot: { api: 2, kind: 'adapter', platforms: ['external'], settings: [{ key: 'endpoint', type: 'text' }] } }))
+    aurabot: { api: 3, kind: 'adapter', platforms: ['external'], settings: [{ key: 'endpoint', type: 'text' }] } }))
   writeFileSync(join(transport, 'index.mjs'), `
     export const name = 'transport-probe'
     export const kind = 'adapter'

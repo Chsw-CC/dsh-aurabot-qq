@@ -51,6 +51,6 @@ export function stickerLibraries(ctx: PluginContext) {
     const entry = entries.get(key)
     if (entry && !live(entry.bot, entry.self)) drop(key)
   })
-  ctx.effect(() => { for (const key of [...entries.keys()]) drop(key) })
+  ctx.on('dispose', () => { for (const key of [...entries.keys()]) drop(key) })
   return { of, pick, source, live, stores: () => [...entries.values()].map(entry => entry.store) }
 }

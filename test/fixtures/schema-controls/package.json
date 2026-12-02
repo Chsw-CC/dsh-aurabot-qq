@@ -5,7 +5,7 @@
   "type": "module",
   "main": "index.mjs",
   "aurabot": {
-    "api": 2,
+    "api": 3,
     "displayName": "配置控件验收"
   }
 }

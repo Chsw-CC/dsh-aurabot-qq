@@ -47,7 +47,7 @@ export function apply(ctx: PluginContext, config: Config) {
   const warmup = createWarmup(() => config.wsUrl, ctx.logger)
   registerOneBotPanel(ctx, () => config, () => connection, warmup)
   if (!config.wsUrl) return
-  ctx.setInterval(2000, () => warmup.probe().catch(() => {}))
+  ctx.setInterval(() => warmup.probe().catch(() => {}), 2000)
   const spec: AdapterSpec = {
     platform: 'qq',
     events: ['message-created', 'message-deleted', 'poke', 'guild-added', 'guild-removed', 'guild-member-added', 'guild-member-removed', 'guild-member-updated', 'guild-request', 'guild-member-request', 'friend-request', 'friend-added'],

@@ -31,7 +31,7 @@ test('v2：从 package.json.aurabot 读清单', () => {
         configSections: [{ title: '预报', fields: ['city'] }, { title: '无效字段', fields: [null] }],
         category: 'tool',
         capabilities: ['network'],
-        api: 2,
+        api: 3,
         platforms: ['qq'],
       },
     },
@@ -44,7 +44,7 @@ test('v2：从 package.json.aurabot 读清单', () => {
   assert.equal(manifest.name, '天气')
   assert.deepEqual(manifest.configSections, [{ title: '预报', fields: ['city'] }])
   assert.equal(manifest.version, '1.2.3')
-  assert.equal(manifest.api, 2)
+  assert.equal(manifest.api, 3)
   assert.deepEqual(manifest.capabilities, ['network'])
   assert.equal(manifest.entry, join(dir, 'lib/index.js'))
   assert.deepEqual(manifest.platforms, ['qq'])
@@ -75,7 +75,7 @@ test('仅有 V1 module.json 时明确报告缺少 V2 清单', () => {
 
 test('入口：main 优先于 index.mjs', () => {
   const dir = tempModule({
-    'package.json': { name: 'demo', version: '1.0.0', main: 'dist/entry.js', aurabot: { api: 2 } },
+    'package.json': { name: 'demo', version: '1.0.0', main: 'dist/entry.js', aurabot: { api: 3 } },
     'dist/entry.js': 'export default function apply() {}\n',
     'index.mjs': '// 老入口\n',
   })
@@ -101,7 +101,7 @@ test('CommonJS 入口被拒绝，ESM 放行', () => {
 test('没清单 / 没入口都给明确错误', () => {
   const empty = tempModule({})
   assert.match(readManifest(empty).error, /没有 package\.json\.aurabot/)
-  const noEntry = tempModule({ 'package.json': { name: 'demo', version: '1.0.0', aurabot: { api: 2 } } })
+  const noEntry = tempModule({ 'package.json': { name: 'demo', version: '1.0.0', aurabot: { api: 3 } } })
   assert.match(readManifest(noEntry).error, /找不到入口文件/)
   cleanupDir(empty)
   cleanupDir(noEntry)

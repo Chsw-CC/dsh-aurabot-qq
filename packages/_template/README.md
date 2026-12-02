@@ -6,9 +6,9 @@
 packages/<id>/
   index.ts       只写 name / usage / inject / Config / apply，实现放同目录其它文件
   config.ts      Schema 声明（自动渲染面板，不必写前端组件）
-  package.json   name / version / aurobot.api = 2
+  package.json   name / version / aurabot.api = 3
 ```
 
 `apply(ctx, config)` 里能拿到 `ctx.command`、`ctx.tool`、`ctx.middleware`、`ctx.on`、
-`ctx.page`、`ctx.setInterval`、`ctx.bot` / `ctx.bots`、`ctx.logger`、`ctx.llm` 等能力，
+`ctx.page`、`ctx.setInterval`、`ctx.bots`、`ctx.logger`、`ctx.llm` 等能力，
 完整清单见 `packages/sdk/API.md`。

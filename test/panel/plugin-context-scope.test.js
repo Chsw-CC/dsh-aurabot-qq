@@ -1,4 +1,4 @@
-// S1 补全：ctx.bot(id)、ctx.broadcast、平台/群/私聊过滤器、ctx.root、ctx.emit。
+// S1 补全：ctx.bots、ctx.broadcast、平台/群/私聊过滤器、ctx.root、ctx.emit。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
@@ -32,7 +32,7 @@ function contextWith(bots, extras = {}) {
   return { ctx: createPluginContext(api, { bots, pipeline, ...extras }), pipeline }
 }
 
-test('ctx.bot() 取默认，ctx.bot(id) 精确取，ctx.bot.list() 全给', () => {
+test('ctx.bots 支持下标、按实例查询和列举，根和子上下文只公开复数入口', () => {
   const registry = new BotRegistry()
   const first = fakeBot('1001')
   const second = fakeBot('1002')
@@ -40,10 +40,69 @@ test('ctx.bot() 取默认，ctx.bot(id) 精确取，ctx.bot.list() 全给', () =
   registry.add(second)
   const { ctx } = contextWith(createBotsAccessor(registry))
 
-  assert.equal(ctx.bot().id, '1001')
-  assert.equal(ctx.bot('1002').id, '1002')
-  assert.equal(ctx.bot('404'), undefined)
-  assert.deepEqual(ctx.bot.list().map((bot) => bot.id), ['1001', '1002'])
+  assert.equal('bot' in ctx, false)
+  assert.equal('bot' in ctx.platform('qq'), false)
+  assert.equal(ctx.bots[0].id, '1001')
+  assert.equal(ctx.bots.get('1002').id, '1002')
+  assert.equal(ctx.bots.get('404'), undefined)
+  assert.deepEqual(ctx.bots.list().map((bot) => bot.id), ['1001', '1002'])
+})
+
+test('ctx.bots 数组查询按当前平台与登录号查找，跟随账号替换', () => {
+  const registry = new BotRegistry()
+  const first = fakeBot('instance-a', 'nextchat')
+  first.selfId = 'login'
+  registry.add(first)
+  registry.add({ ...first, platform: 'qq' })
+  const { ctx } = contextWith(createBotsAccessor(registry))
+  const scoped = ctx.platform('nextchat').bots
+  const matches = b => b.platform === 'nextchat' && b.selfId === 'login'
+  assert.equal(ctx.bots.find(matches), ctx.bots.get(first.id, first.platform))
+  assert.equal(scoped.find(matches), scoped[0])
+  assert.deepEqual(scoped.map(b => b.platform), ['nextchat', 'qq'])
+  assert.equal(scoped.find(b => b.platform === 'qq').platform, 'qq')
+  const find = scoped.find.bind(scoped)
+  registry.remove(first)
+  assert.equal(find(matches), undefined)
+  registry.add({ ...first, id: 'instance-b' })
+  assert.equal(find(matches).id, 'instance-b')
+})
+
+test('ctx.bots resolves scoped indices and Koishi login keys', () => {
+  const registry = new BotRegistry()
+  const { ctx } = contextWith(createBotsAccessor(registry))
+  const scoped = ctx.platform('nextchat')
+  assert.equal(scoped.bots[0], undefined)
+  const make = (platform, id, selfId, status) => wrapAdapterBot({
+    ...fakeBot(id, platform), selfId, status, user: { id: selfId, name: id, nick: 'nick', avatar: 'pic' },
+  }, { allowed: () => true, log: assert.fail })
+  registry.add(make('other', 'hidden', '42', 'online'))
+  const first = make('nextchat', 'first', '42', 'offline')
+  registry.add(first)
+  registry.add(make('nextchat', 'second', '43', 'online'))
+
+  assert.equal(scoped.bots, ctx.bots)
+  const bot = scoped.bots[1]
+  assert.equal(bot, scoped.bots.find(b => b.platform === 'nextchat' && b.selfId === '42'))
+  assert.equal(bot, scoped.bots[bot.sid])
+  assert.equal(bot, scoped.bots['nextchat:42'])
+  assert.equal(bot, scoped.bots.get('first', 'nextchat'))
+  assert.equal(scoped.bots.find(b => b.status === 'online').id, 'hidden')
+  assert.equal(scoped.bots['other:42'].id, 'hidden')
+  assert.deepEqual([bot.selfId, bot.userId, bot.sid, bot.name, bot.user.name, bot.nick, bot.avatar, bot.isActive],
+    ['42', '42', 'nextchat:42', 'first', 'first', 'nick', 'pic', false])
+  registry.remove(first)
+  assert.equal(scoped.bots[1].name, 'second')
+  assert.equal(scoped.bots[bot.sid], undefined)
+})
+
+test('a context with a single fallback bot also supports scoped index access', async () => {
+  const fallback = fakeBot('42', 'nextchat')
+  const { ctx } = contextWith(undefined, { bot: fallback })
+  assert.equal(ctx.bots[0].selfId, '42')
+  assert.equal(ctx.platform('qq').bots[0], ctx.bots[0])
+  await ctx.bots[0].sendPrivateMessage('room', 'ok')
+  assert.deepEqual(fallback.sends, [['private', 'room', 'ok']])
 })
 
 test('ctx.broadcast 按 Target 逐个发，单条失败不影响其它条', async () => {
@@ -52,7 +111,7 @@ test('ctx.broadcast 按 Target 逐个发，单条失败不影响其它条', asyn
   registry.add(qq)
   const { ctx } = contextWith(createBotsAccessor(registry))
 
-  const results = await ctx.broadcast(
+  const results = await ctx.broadcastTo(
     [
       { platform: 'qq', botId: '1001', type: 'group', id: '555' },
       { platform: 'qq', botId: '1001', type: 'private', id: '777' },
@@ -92,11 +151,11 @@ test('同 ID 的 Bot 按平台定位，指定实例缺失时广播不会改投�
   registry.add(discord)
   const { ctx } = contextWith(createBotsAccessor(registry))
   const target = { platform: 'discord', botId: '42', type: 'channel', id: 'channel' }
-  assert.equal(ctx.bot('42'), undefined)
-  assert.equal(ctx.bot('42', 'discord'), ctx.bots.get('42', 'discord'))
-  assert.equal(ctx.platform('telegram').bots('42').platform, 'telegram')
-  assert.deepEqual((await ctx.broadcast([target, { ...target, botId: 'missing' }], 'hello')).map(result => result.ok), [true, false])
-  assert.equal((await ctx.platform('telegram').broadcast([target], 'hello'))[0].ok, false)
+  assert.equal(ctx.bots.get('42'), undefined)
+  assert.equal(ctx.bots['discord:42'], ctx.bots.get('42', 'discord'))
+  assert.equal(ctx.platform('telegram').bots.get('42'), undefined)
+  assert.deepEqual((await ctx.broadcastTo([target, { ...target, botId: 'missing' }], 'hello')).map(result => result.ok), [true, false])
+  assert.equal((await ctx.platform('telegram').broadcastTo([target], 'hello'))[0].ok, false)
   assert.equal(telegram.sends.length, 0)
   assert.equal(discord.sends.length, 1)
 })
@@ -128,8 +187,8 @@ test('多账号投递保留元素，拒绝无类型目标、离线账号与作�
   await ctx.bots.get('alice', 'matrix').sendMessage(target.id, tree)
   assert.deepEqual(active.sends, [['channel', '!1:example', tree]])
   await assert.rejects(ctx.bots.get('bob', 'matrix').sendMessage(target.id, 'x'), /没有可用/)
-  await assert.rejects(ctx.private().bots.get('alice', 'matrix').sendMessage(target.id, 'x'), /作用域/)
-  assert.equal(active.sends.length, 1)
+  await ctx.private().bots.get('alice', 'matrix').sendMessage(target.id, 'x')
+  assert.equal(active.sends.length, 2)
   assert.equal(offline.sends.length, 0)
 })
 
@@ -146,14 +205,14 @@ test('ctx.guild / ctx.private 收窄会话类型，中间件不放行时直接 n
   assert.deepEqual(hits, ['private', 'guild-900'])
 })
 
-test('ctx.platform 的 bots 只列本平台', () => {
+test('ctx.platform 过滤会话并共享机器人集合', () => {
   const registry = new BotRegistry()
   registry.add(fakeBot('1001', 'qq'))
   registry.add(fakeBot('2002', 'discord'))
   const { ctx } = contextWith(createBotsAccessor(registry))
 
-  assert.deepEqual(ctx.platform('discord').bots.list().map((bot) => bot.id), ['2002'])
-  assert.equal(ctx.platform('discord').bot('1001'), undefined)
+  assert.deepEqual(ctx.platform('discord').bots.list().map((bot) => bot.id), ['1001', '2002'])
+  assert.equal(ctx.platform('discord').bots.get('1001').platform, 'qq')
 })
 
 test('ctx.root.config 每次读都是最新值，不是加载时快照', () => {
@@ -172,7 +231,7 @@ test('ctx.emit 转给模块总线', () => {
   assert.deepEqual(events, [['my-event', 1, 2]])
 })
 
-test('scoped bot preserves named native methods and checks channel scope for broadcast', async () => {
+test('scoped contexts retain global bot native methods and broadcast', async () => {
   const raw = fakeBot('a', 'demo')
   raw.internal = { 发朋友圈: async ({ text }) => text }
   const registry = new BotRegistry()
@@ -180,6 +239,6 @@ test('scoped bot preserves named native methods and checks channel scope for bro
   const { ctx } = contextWith(createBotsAccessor(registry))
   const bot = ctx.platform('demo').bots.get('a')
   assert.equal(await bot.internal.发朋友圈({ text: 'hi' }), 'hi')
-  await assert.rejects(ctx.private().bots.get('a').broadcast(['group'], 'no'), /作用域/)
-  assert.deepEqual(raw.sends, [])
+  await ctx.private().bots.get('a').broadcast(['group'], 'ok')
+  assert.deepEqual(raw.sends, [['channel', 'group', 'ok']])
 })

@@ -12,20 +12,6 @@ import type { CommandInfo, CommandOptions, Middleware, MiddlewareOptions, Pipeli
 import type { SessionLike } from '../core/session.ts'
 import type { Target } from '../core/target.ts'
 
-/**
- * `ctx.bot`：按 id 取机器人，不传 id 就取默认那个。
- *
- * ```ts
- * ctx.bot()                  // 默认机器人（第一个上线的）
- * ctx.bot('1787850032')      // 指定实例
- * ctx.bot.list()             // 全部
- * ```
- */
-export interface BotAccessor {
-  (id?: string, platform?: string): import('../adapter/protocol.ts').ConnectedBot | undefined
-  list(): import('../adapter/protocol.ts').ConnectedBot[]
-}
-
 /** 一条广播的结果：谁发成了、谁没发成、为什么。 */
 export interface ModuleSendOptions extends SendOptions {
   proactive?: boolean
@@ -66,24 +52,34 @@ export interface CommandArg {
 export interface CommandActionContext {
   session: any
   /** 命中的指令名（第一个词）。 */
-  command: string
+  command: CommandBuilder
   /** 指令后面那一整段原文。 */
-  args: string
+  rawArgs: string
+  args: any[]
+  next(): unknown
   options: Record<string, any>
 }
 
 /**
  * `ctx.command('名字 <参数>')` 返回的构造器。
  *
- * 先描述，最后 `.action()` 真正注册；
- * `.action()` 的返回值是卸载函数（模块卸载时宿主也会自动撤）。
+ * action 支持链式注册，调用 dispose 撤销指令。
  */
 export interface CommandBuilder {
+  readonly name: string
+  readonly displayName: string
+  subcommand(def: string, config?: import('./runtime-api.ts').RuntimeCommandConfig): CommandBuilder
+  subcommand(def: string, description: string, config?: import('./runtime-api.ts').RuntimeCommandConfig): CommandBuilder
+  shortcut(pattern: string | RegExp, config?: import('./runtime-api.ts').RuntimeShortcut): this
+  before(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
   authority(level: number): this
   description(text: string): this
   usage(text: string): this
   alias(...names: string[]): this
-  action(fn: (context: CommandActionContext, ...values: any[]) => unknown): () => void
+  option(name: string, syntax: string, config?: import('./runtime-api.ts').RuntimeOption): this
+  check(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
+  example(text: string): this
+  action(fn: (context: CommandActionContext, ...values: any[]) => unknown, prepend?: boolean): this
   /** 手动撤销（一般不用，模块卸载会自动撤）。 */
   dispose(): void
 }
@@ -236,15 +232,9 @@ export interface ChatFacade {
 }
 
 /** HTTP 插件提供的出站请求，以及兼容旧面板的入站请求辅助方法。 */
-export interface HttpHelpers {
+export type HttpHelpers = import('./runtime-api.ts').PluginHttp & {
   request: import('./http.ts').PluginHttp
   fetch(url: string | URL, init?: RequestInit): Promise<Response>
-  get(url: string | URL, init?: RequestInit): Promise<Response>
-  post(url: string | URL, init?: RequestInit): Promise<Response>
-  put(url: string | URL, init?: RequestInit): Promise<Response>
-  patch(url: string | URL, init?: RequestInit): Promise<Response>
-  delete(url: string | URL, init?: RequestInit): Promise<Response>
-  head(url: string | URL, init?: RequestInit): Promise<Response>
   body(req: any): Promise<Record<string, any>>
   raw(req: any, maxBytes: number): Promise<Buffer>
   query(req: any): Record<string, string>
@@ -263,6 +253,7 @@ export interface TextHelpers {
 
 /** 管线本体（`ctx.middleware` 要挂到它上面）。 */
 export interface PipelineLike {
+  execute?(session: PipelineSession, text: string): Promise<import('./pipeline.ts').PipelineResult>
   use(fn: Middleware, options?: MiddlewareOptions): () => void
   command(name: string, handler: (...args: any[]) => unknown, options?: CommandOptions): () => void
   list?(session?: PipelineSession): CommandInfo[]
@@ -275,15 +266,23 @@ export interface PipelineLike {
  * 返回的是**同一份 ctx 的视图**，注册的东西仍然挂在当前模块上，模块卸载时一起撤。
  */
 export interface ScopeFactory {
-  /** 只处理这个平台的消息。 */
-  platform(name: string): this
-  /** 只处理频道 / 群消息；给了 id 就再收窄到这一个。 */
-  guild(id?: string): this
-  /** 只处理私聊。 */
-  private(): this
+  filter(session: SessionLike): boolean
+  any(): this
+  never(): this
+  user(...values: string[]): this
+  self(...values: string[]): this
+  channel(...values: string[]): this
+  platform(...values: string[]): this
+  guild(...values: string[]): this
+  private(...values: string[]): this
+  union(filter: ((session: SessionLike) => boolean) | this): this
+  intersect(filter: ((session: SessionLike) => boolean) | this): this
+  exclude(filter: ((session: SessionLike) => boolean) | this): this
 }
 
 export interface PluginContextExtras {
+  koishi?: import('../../core/module/context/runtime.ts').Context
+  dispatch?: (mode: 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall' | 'chain', caller: unknown, event: string, args: unknown[]) => unknown
   bots?: BotsAccessor
   bot?: BotLike
   /** 读当前全局配置（每次读都拿最新的，不是加载时的快照）。 */
@@ -299,7 +298,7 @@ export interface PluginContextExtras {
   /** 记忆模块的本地预览入口（内核注入，只有 memory 用）。 */
   nativePreview?: (read: any) => () => void
   /** 内核服务表（voice / sing / database / ffmpeg…）。 */
-  services?: { provide(name: string, impl: any, provider: string): () => void; get<T = any>(name: string): T | null; has(name: string): boolean; require<T = any>(name: string): T; names(): string[] }
+  services?: { onChange?(fn: (name: string, present: boolean) => void): () => void; provide(name: string, impl: any, provider: string): () => void; get<T = any>(name: string): T | null; has(name: string): boolean; require<T = any>(name: string): T; names(): string[] }
 }
 
 export interface PluginPage {
@@ -330,7 +329,7 @@ export interface FfmpegService {
 
 export interface PluginContext extends ScopeFactory {
   readonly background: { think(prompt: string, options?: ThinkOptions): Promise<string>; cooldown(key?: string): { retryAt: number; message?: string } | null }
-  readonly scope: {
+  readonly scope: Omit<import('./runtime-api.ts').RuntimeServices['scope'], 'run' | 'isActive'> & {
     readonly isActive: boolean
     run<T>(work: (signal: AbortSignal) => T | PromiseLike<T>, cancellation?: AbortSignal): Promise<T>
   }
@@ -342,10 +341,10 @@ export interface PluginContext extends ScopeFactory {
     launch(options?: import('puppeteer-core').LaunchOptions): Promise<import('puppeteer-core').Browser>
     touch(page: import('puppeteer-core').Page): void
   } | null
-  readonly database: import('minato').Database | null
-  readonly model: import('minato').Database | null
+  readonly database: import('minato').Database | undefined
+  readonly model: import('minato').Database
   readonly ffmpeg: FfmpegService | null
-  readonly silk: ((absolutePath: string) => Promise<string>) | null
+  readonly silk: import('./silk.ts').SilkService | null
   readonly instanceId: string
   readonly id: string
   readonly version: string
@@ -358,18 +357,27 @@ export interface PluginContext extends ScopeFactory {
   /** 本插件的配置对象（活值）。 */
   readonly config: Record<string, any>
   /** 全局配置。 */
-  readonly root: { readonly config: Record<string, any>; update(patch: any): unknown }
+  readonly app: this['root']
+  readonly options: Record<string, any>
+  readonly root: PluginContext & { update(patch: any): unknown }
   /** 保存本插件的配置。 */
   updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>), scope?: 'plugin' | 'root'): Record<string, any>
   /** 定时器随模块卸载自动回收（Cordis 的 effect 语义），不要用裸 setInterval。 */
-  setInterval: (ms: number, fn: () => unknown, label?: string) => () => void
-  setTimeout: (ms: number, fn: () => unknown) => () => void
-  effect: (fn: unknown) => () => void
+  setInterval: (fn: () => unknown, ms: number, label?: string) => () => void
+  setTimeout: (fn: () => unknown, ms: number) => () => void
+  readonly i18n: import('./runtime-api.ts').RuntimeServices['i18n']
+  readonly schema: import('./runtime-api.ts').RuntimeServices['schema']
+  readonly permissions: import('./runtime-api.ts').RuntimeServices['permissions']
+  sleep(delay: number): Promise<void>
+  throttle<A extends unknown[]>(callback: (...args: A) => unknown, delay: number, noTrailing?: boolean): ((...args: A) => void) & { dispose(): void }
+  debounce<A extends unknown[]>(callback: (...args: A) => unknown, delay: number): ((...args: A) => void) & { dispose(): void }
+  effect<T extends { dispose(): unknown } | (() => unknown)>(setup: (ctx: this, config?: any) => T, config?: any): T
   /** 入站中间件，默认挂在 `middleware` 段。 */
-  middleware: (fn: Middleware, options?: MiddlewareOptions) => () => void
+  middleware: (fn: Middleware, options?: boolean | MiddlewareOptions) => () => void
   /** 注册本地指令：不经过 AI，用户发「/名字 参数」直接命中。 */
   command: {
-    (signature: string): CommandBuilder
+    (signature: string, config: import('./runtime-api.ts').RuntimeCommandConfig): CommandBuilder
+    (signature: string, description?: string, config?: import('./runtime-api.ts').RuntimeCommandConfig): CommandBuilder
     (signature: string, handler: (...args: any[]) => unknown): () => void
   }
   /** 已注册的指令；给了会话就只列它有权用的。 */
@@ -384,7 +392,7 @@ export interface PluginContext extends ScopeFactory {
   /** 在面板侧栏注册一个页面。 */
   page: (page: PluginPage) => () => void
   /** 日志：info / warn / debug / error；debug 只在调试模式输出。 */
-  logger: { info: (...args: any[]) => void; warn: (...args: any[]) => void; error: (...args: any[]) => void; debug: (...args: any[]) => void }
+  logger: ((name: string) => import('./runtime-api.ts').RuntimeLogger) & { info: (...args: any[]) => void; warn: (...args: any[]) => void; error: (...args: any[]) => void; debug: (...args: any[]) => void }
   /** DeepSeek Harness 的 ctx。 */
   harness: Record<string, any>
   /** 取另一个模块的导出对象；没在跑返回 null。 */
@@ -417,24 +425,52 @@ export interface PluginContext extends ScopeFactory {
   thinkCooldown(key?: string): { retryAt: number; message?: string } | null
   chatLog: ChatLogFacade
   chat: ChatFacade
-  http: HttpHelpers | null
+  http: HttpHelpers | undefined
   media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   /** 工具执行时：这一轮说话的人是不是全是主人。 */
   turnFromOwner: (sessionId: string) => boolean
   text: TextHelpers
   /** 适配器实例：连接 → 上线 → 可用；模块卸载时自动断开。 */
   adapter: (spec: AdapterSpec, config?: unknown) => Promise<AdapterHandle>
-  /** 已上线的机器人：`ctx.bots[0]` / `ctx.bots('号')` / `ctx.bots.list()`。 */
-  bots?: BotsAccessor
-  /** 按 id 取机器人：`ctx.bot()` 默认、`ctx.bot('号')` 指定。 */
-  bot?: BotAccessor
-  broadcast(bot: BotLike, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
+  /** 当前插件作用域内已注册的机器人。 */
+  bots: BotsAccessor
+  broadcast(channels: readonly string[], content: ElementSource, forced?: boolean): Promise<string[]>
+  broadcast(content: ElementSource, forced?: boolean): Promise<string[]>
+  broadcastTo(bot: BotLike, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
   /** @deprecated 仅供已发布的插件兼容。 */
-  broadcast(targets: Target[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
+  broadcastTo(targets: Target[], content: ElementSource, options?: { timeoutMs?: number }): Promise<BroadcastResult[]>
   /** 往模块总线发一个自定义事件（别的模块 `ctx.on(名字)` 能收到）。 */
-  emit: (event: string, ...args: any[]) => void
+  emit(event: string, ...args: any[]): void
+  emit(session: object, event: string, ...args: any[]): void
   /** 事件：`dispose` 走卸载队列，其它自定义事件照常。 */
-  on: (event: string, fn: (...args: any[]) => unknown) => () => void
+  component(name: string, render: (attrs: Record<string, any>, children: import('../core/element.ts').Element[], session: SessionLike) => unknown, options?: { session?: boolean }): () => void
+  match(pattern: string | RegExp, response: ElementSource | ((session: SessionLike, captures: [string, ...string[]]) => unknown), options?: import('./runtime-api.ts').RuntimeMatchOptions): () => void
+  readonly registry: import('./runtime-api.ts').RuntimeServices['registry']
+  readonly lifecycle: import('./runtime-api.ts').RuntimeServices['lifecycle']
+  readonly timer: import('./runtime-api.ts').RuntimeServices['timer']
+  readonly reflect: import('./runtime-api.ts').RuntimeServices['reflect']
+  collect(label: string, dispose: () => void): () => void
+  extend(meta?: object): this
+  isolate(name: string, label?: symbol): this
+  intercept(name: string, config: any): this
+  set(name: string, service?: unknown): () => void
+  inject(deps: Dependencies, apply: (ctx: this) => unknown): import('./runtime-api.ts').PluginFiber
+  plugin<C = Record<string, any>>(plugin: (((ctx: this, config: C) => unknown) | (new (ctx: PluginContext, config: C) => object) | {
+    name?: string; reusable?: boolean; inject?: Dependencies; apply: (ctx: PluginContext, config: C) => unknown
+  }), config?: C): import('./runtime-api.ts').PluginFiber
+  before(event: string, listener: (...args: any[]) => unknown, append?: boolean): () => void
+  parallel(event: string, ...args: any[]): Promise<void>
+  parallel(session: object, event: string, ...args: any[]): Promise<void>
+  serial(event: string, ...args: any[]): Promise<unknown>
+  serial(session: object, event: string, ...args: any[]): Promise<unknown>
+  bail(event: string, ...args: any[]): unknown
+  bail(session: object, event: string, ...args: any[]): unknown
+  chain(event: string, value: any, ...args: any[]): any
+  chain(session: object, event: string, value: any, ...args: any[]): any
+  waterfall(event: string, value: any, ...args: any[]): Promise<any>
+  waterfall(session: object, event: string, value: any, ...args: any[]): Promise<any>
+  once: this['on']
+  on: (event: string, fn: (...args: any[]) => unknown, options?: boolean | { prepend?: boolean }) => () => void
   /** 这个模块专属的数据目录（自动建好）：`data/plugins/@scope/name/`，多实例时按实例分开。 */
   dataDir: (...parts: string[]) => string
   /** 本插件实例的系统临时目录，可再生成的缓存放在这里。 */
@@ -445,3 +481,5 @@ export interface PluginContext extends ScopeFactory {
   tts?: TtsFacade
   [key: string]: any
 }
+
+type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>

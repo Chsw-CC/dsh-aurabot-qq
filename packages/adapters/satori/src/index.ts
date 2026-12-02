@@ -209,8 +209,12 @@ class SatoriBot extends Bot {
     if (this.state !== 'online') throw new Error(`机器人 ${this.platform}/${this.id} 不在线，不能 ${action}（${this.reason || '未连接'}）`)
   }
 
+  get user(): User | undefined {
+    return this.loginInfo?.user && mapUser(this.loginInfo.user, this.selfId)
+  }
+
   async getSelf(): Promise<User> {
-    return this.loginInfo?.user ? mapUser(this.loginInfo.user, this.selfId) : this.getUser(this.selfId)
+    return this.user ?? this.getUser(this.selfId)
   }
 
   async getLogin() {

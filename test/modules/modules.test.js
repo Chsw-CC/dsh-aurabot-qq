@@ -100,7 +100,7 @@ before(async () => {
   mkdirSync(modDir('reloady'), { recursive: true })
   writeFileSync(join(modDir('reloady'), 'package.json'), JSON.stringify({
     name: 'reloady', version: '1.0.0', type: 'module', main: 'index.mjs',
-    aurabot: { displayName: '重载测试', api: 2, reloadOnConfig: true },
+    aurabot: { displayName: '重载测试', api: 3, reloadOnConfig: true },
   }))
   writeFileSync(join(modDir('reloady'), 'index.mjs'), `
 export const name = 'reloady'

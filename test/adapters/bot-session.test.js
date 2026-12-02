@@ -35,7 +35,7 @@ test('注册表三种取法都通', () => {
 
   assert.equal(bots.length, 1)
   assert.equal(bots[0], bot)
-  assert.equal(bots('10001'), bot)
+  assert.equal(Array.isArray(bots), true)
   assert.equal(bots.get('10001'), bot)
   assert.deepEqual(bots.list(), [bot])
   assert.deepEqual([...bots], [bot])

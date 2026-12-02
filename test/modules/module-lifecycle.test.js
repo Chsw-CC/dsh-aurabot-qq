@@ -51,7 +51,7 @@ function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {
       const path = join(dir, 'modules', id)
       mkdirSync(path, { recursive: true })
       writeFileSync(join(path, 'index.mjs'), code)
-      if (minPluginVersion) writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { minPluginVersion } }))
+      writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3, minPluginVersion } }))
     },
   }
 }
@@ -86,7 +86,7 @@ test('未启用的社区模块不会执行入口，启停再启后路由恢复',
   const panel = 'return () => null'
   writeFileSync(join(root, 'panel.js'), panel)
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs',
-    aurabot: { api: 2, panel: 'panel.js', settings: [{ key: 'greeting', type: 'text', default: '你好' }] } }))
+    aurabot: { api: 3, panel: 'panel.js', settings: [{ key: 'greeting', type: 'text', default: '你好' }] } }))
   await f.modules.boot()
   assert.equal(f.modules.status().find(mod => mod.id === id).settings[0].key, 'greeting')
   assert.equal(f.modules.panelSource(id), panel)
@@ -111,7 +111,7 @@ test('boot 已完成后，在途用户模块 import 不会在卸载后启动', a
     export const name = 'slow-import'
       export function apply(api) {
       gate.setups++
-      api.setTimeout(0, () => gate.delayed++)
+      api.setTimeout(() => gate.delayed++, 0)
       api.server.get('/late', () => ({ ok: true }))
       return {}
     }
@@ -141,9 +141,9 @@ test('异步 setup 跨过停止或卸载后，迟到资源和 exports 都会被�
       export async function apply(api) {
         gate.enter()
         await gate.ready
-        api.effect(() => gate.cleanups++)
-        api.setTimeout(0, () => gate.delayed++)
-        api.setInterval(1000, () => gate.ticks++)
+        api.on('dispose', () => gate.cleanups++)
+        api.setTimeout(() => gate.delayed++, 0)
+        api.setInterval(() => gate.ticks++, 1000)
         api.server.get('/late', () => ({ ok: true }))
         api.on('late-event', () => gate.events++)
         return { dispose() { gate.disposed++ } }
@@ -191,7 +191,7 @@ test('异步 setup 停止后，迟到的写操作不能发送消息或修改配�
         await gate.ready
         const target = { platform: 'test', botId: 'a', type: 'private', id: '1' }
         const actions = [
-          () => api.broadcast([target], 'a'), () => api.sendTo(target, 'b'),
+          () => api.broadcastTo([target], 'a'), () => api.sendTo(target, 'b'),
           () => api.platform('test').sendTo(target, api.h.image('fixture')),
           () => api.chatLog.read(target, '2026-11-27'), () => api.chatLog.append(target, 'bot', 'late'),
           () => api.root.update({ owners: [{ platform: 'qq', userId: 'changed' }] }),
@@ -233,7 +233,7 @@ test('运行和同步收尾的 ctx.root.update 合并配置，迟到的回调不
     export const name = 'config-writer'
       export function apply(api) {
       api.root.update({ voice: { enabled: false } })
-      api.effect(() => api.root.update({ voice: { enabled: true } }))
+      api.on('dispose', () => api.root.update({ voice: { enabled: true } }))
       return { write: () => api.root.update({ voice: { speed: 0.5 } }) }
     }
   `)
@@ -348,7 +348,7 @@ test('旧实例清理时启动同名新实例，路由和监听器仍属于新�
     const instance = ++starts
     api.server.get('/probe', () => ({ instance }))
     api.on('probe', () => events.push(instance))
-    if (instance === 1) api.effect(() => { f.modules.sync() })
+    if (instance === 1) api.on('dispose', () => { f.modules.sync() })
     return {}
   } }
   f = fixture(t, { builtins: [builtin] })
@@ -411,8 +411,8 @@ test('异步清理拒绝被处理，正常和迟到清理均不影响其他资�
       export const name = 'async-cleanup'
       export async function apply(api) {
         ${late ? 'gate.enter(); await gate.ready' : ''}
-        api.effect(() => gate.events++)
-        api.effect(async () => {
+        api.on('dispose', () => gate.events++)
+        api.on('dispose', async () => {
           gate.cleanups++
           await Promise.resolve()
           throw new Error('expected async callback rejection')
@@ -577,4 +577,32 @@ test('配置错误只阻止对应实例，其他实例仍可启动，补齐后�
   assert.equal(instance('filled').startedAt, started)
   assert.equal(instance('empty').running, 'user')
   assert.ok(status().configError)
+})
+
+test('应用插件可声明 Koishi 内置依赖，并随 ctx.set 提供的必需服务启停', async t => {
+  const f = fixture(t)
+  const g = gate(t)
+  f.write('consumer', `
+    export const inject = { required: ['i18n', 'dynamic'], optional: ['absent'] }
+    export function apply(ctx) {
+      ${g.source}.setups++
+      ctx.on('dispose', () => ${g.source}.disposed++)
+    }
+  `)
+  f.write('provider', `
+    export function apply(ctx) {
+      ${g.source}.provide = () => ctx.set('dynamic', { active: true })
+    }
+  `)
+  await f.modules.boot()
+  assert.equal(g.state.setups, 0)
+  const remove = g.state.provide()
+  await f.modules.sync()
+  assert.equal(g.state.setups, 1)
+  remove()
+  await f.modules.sync()
+  assert.equal(g.state.disposed, 1)
+  g.state.provide()
+  await f.modules.sync()
+  assert.equal(g.state.setups, 2)
 })

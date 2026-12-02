@@ -28,6 +28,6 @@ export async function qqVoiceData(ctx: PluginContext, source: string): Promise<s
       await mkdir(dirname(temp), { recursive: true })
       await writeFile(temp, bytes, { flag: 'wx' })
     }
-    return (await readFile(await silk(file))).toString('base64')
+    return (await readFile(await silk.transfer(file))).toString('base64')
   } finally { if (temp) await rm(temp, { force: true }) }
 }

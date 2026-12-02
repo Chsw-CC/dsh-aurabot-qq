@@ -1,5 +1,5 @@
-// Bot 注册表：宿主持有，插件只读。
-// bots 同时支持三种取法：ctx.bots[0]、ctx.bots('id')、ctx.bots.list()。
+// Bot 注册表：宿主与各插件视图共享同一列表。
+// bots 同时支持三种取法：ctx.bots[0]、ctx.bots.get('id')、ctx.bots.list()。
 
 import type { BotsAccessor, BotEvents, BotLike } from '../../../types/adapter/bot.ts'
 
@@ -14,7 +14,7 @@ export const botKey = (platform: string, id: string) => JSON.stringify([platform
 export function findBot<T extends BotLike>(bots: Iterable<T>, id: string, platform?: string): T | undefined {
   let match: T | undefined
   for (const bot of bots) {
-    if (bot.id !== id || (platform !== undefined && bot.platform !== platform)) continue
+    if (!bot || bot.id !== id || (platform !== undefined && bot.platform !== platform)) continue
     if (match) return undefined
     match = bot
   }
@@ -22,7 +22,7 @@ export function findBot<T extends BotLike>(bots: Iterable<T>, id: string, platfo
 }
 
 export class BotRegistry {
-  private readonly bots = new Map<string, ConnectedBot>()
+  readonly bots: ConnectedBot[] = []
   private readonly listeners: { [K in keyof BotEvents]: Set<Listener<K>> } = {
     online: new Set(),
     offline: new Set(),
@@ -30,23 +30,24 @@ export class BotRegistry {
   }
 
   add(bot: ConnectedBot): void {
-    this.bots.set(botKey(bot.platform, bot.id), bot)
+    const index = this.bots.findIndex(item => item?.platform === bot.platform && item.id === bot.id)
+    if (index < 0) this.bots.push(bot)
+    else this.bots[index] = bot
   }
 
   remove(target: BotLike | string): boolean {
     const bot = typeof target === 'string' ? this.get(target) : target
-    if (!bot) return false
-    const key = botKey(bot.platform, bot.id)
-    return this.bots.get(key) === bot && this.bots.delete(key)
+    const index = this.bots.indexOf(bot as ConnectedBot)
+    if (index < 0) return false
+    this.bots.splice(index, 1)
+    return true
   }
 
   get(id: string, platform?: string): ConnectedBot | undefined {
-    return platform === undefined ? findBot(this.bots.values(), id) : this.bots.get(botKey(platform, id))
+    return findBot(this.bots, id, platform)
   }
 
-  list(): ConnectedBot[] {
-    return [...this.bots.values()]
-  }
+  list(): ConnectedBot[] { return this.bots.slice() }
 
   on<K extends keyof BotEvents>(event: K, listener: Listener<K>): () => void {
     this.listeners[event].add(listener)
@@ -64,28 +65,39 @@ export class BotRegistry {
   }
 }
 
-const arrayTrap = Symbol('bots-array')
-
 export function createBotsAccessor(registry: BotRegistry): BotsAccessor {
-  return botCollection(() => registry.list(), (id, platform) => registry.get(id, platform))
+  return botCollection(registry.bots)
 }
 
-export function botCollection(
-  list: () => BotLike[],
-  lookup: (id: string, platform?: string) => BotLike | undefined,
-): BotsAccessor {
-  const accessor = lookup as BotsAccessor
-  Object.defineProperties(accessor, {
-    get: { value: lookup },
-    list: { value: list },
-  })
-  return new Proxy(accessor, {
-    get(target, prop, receiver) {
-      if (prop === arrayTrap) return list()
-      if (prop === 'length') return list().length
-      if (typeof prop === 'string' && /^\d+$/.test(prop)) return list()[Number(prop)]
-      if (prop === Symbol.iterator) return () => list()[Symbol.iterator]()
-      return Reflect.get(target, prop, receiver)
+/** The array is live. Named login keys resolve against the same array as numeric indices. */
+export function botCollection(source: BotLike[], wrap: (bot: BotLike) => BotLike = bot => bot): BotsAccessor {
+  const originals = new WeakMap<BotLike, BotLike>()
+  const project = (bot?: BotLike) => {
+    if (!bot) return undefined
+    const value = wrap(bot)
+    originals.set(value, bot)
+    return value
+  }
+  const view = new Proxy(source, {
+    get(items, prop, receiver) {
+      if (prop === 'get') return (id: string, platform?: string) => project(findBot(items, id, platform))
+      if (prop === 'list') return () => Array.from(view)
+      if (typeof prop === 'string' && /^\d+$/.test(prop)) return project(items[Number(prop)])
+      if (typeof prop === 'string' && prop.includes(':')) return project(items.find(bot => bot && `${bot.platform}:${bot.selfId}` === prop))
+      return Reflect.get(items, prop, receiver)
+    },
+    set(items, prop, value) {
+      return Reflect.set(items, prop, originals.get(value) ?? value)
+    },
+    deleteProperty(items, prop) {
+      if (typeof prop === 'string' && prop.includes(':')) {
+        const index = items.findIndex(bot => bot && `${bot.platform}:${bot.selfId}` === prop)
+        if (index < 0) return false
+        items.splice(index, 1)
+        return true
+      }
+      return Reflect.deleteProperty(items, prop)
     },
   }) as BotsAccessor
+  return view
 }

@@ -76,7 +76,7 @@ export function apply(ctx, config) {
 
   const songVoice = createSongVoice({ getConfig: () => ctx.root.config, getSong: () => ctx.get('convertSpeech') || ctx.get('sing'), dataDir: ctx.dataDir, log: ctx.logger })
   voiceConverters.push(songVoice)
-  ctx.effect(() => {
+  ctx.on('dispose', () => {
     const i = voiceConverters.indexOf(songVoice)
     if (i >= 0) voiceConverters.splice(i, 1)
   })
@@ -210,7 +210,7 @@ ctx.server.post('/voice/breeze-claim', async () => {
   const bal = await breezeBalance(b)
   return { ok: true, message: r.message, reward: r.reward, tier: r.tier, balance: bal.balance }
 })
-ctx.setInterval(3600_000, () => autoClaimOnce(ctx.root.config, { log: ctx.logger }), '领 Breeze 额度')
+ctx.setInterval(() => autoClaimOnce(ctx.root.config, { log: ctx.logger }), 3600_000, '领 Breeze 额度')
 
 ctx.provide('voice', { speak, edgeInstalled })
 ctx.provide('tts', { speak: async (text: string) => String((await speak(text))?.file ?? '') })

@@ -37,7 +37,7 @@ test('ctx 暴露 v2 字段', () => {
   const { api } = fakeApi()
   const ctx = createPluginContext(api)
   assert.equal(ctx.id, 'demo')
-  assert.equal(typeof ctx.logger, 'object')
+  assert.equal(typeof ctx.logger, 'function')
   assert.equal(typeof ctx.command, 'function')
   assert.equal(typeof ctx.middleware, 'function')
   assert.equal(typeof ctx.setInterval, 'function')
@@ -46,8 +46,9 @@ test('ctx 暴露 v2 字段', () => {
 test('setInterval / setTimeout 走 v1 的 every / later', () => {
   const { api, calls } = fakeApi()
   const ctx = createPluginContext(api)
-  const off = ctx.setInterval(5000, () => {}, '巡检')
-  ctx.setTimeout(300, () => {})
+  calls.length = 0
+  const off = ctx.setInterval(() => {}, 5000, '巡检')
+  ctx.setTimeout(() => {}, 300)
   assert.deepEqual(calls[0], { kind: 'every', ms: 5000, label: '巡检' })
   assert.deepEqual(calls[1], { kind: 'later', ms: 300 })
   off()
@@ -57,9 +58,13 @@ test('setInterval / setTimeout 走 v1 的 every / later', () => {
 test('effect 接函数和带 dispose 的对象都进卸载队列', () => {
   const { api, calls } = fakeApi()
   const ctx = createPluginContext(api)
-  ctx.effect(() => {})
+  calls.length = 0
+  let setups = 0
+  ctx.effect(() => { setups++; return () => {} })
   let disposed = false
-  ctx.effect({ dispose: () => { disposed = true } })
+  ctx.effect(() => ({ dispose: () => { disposed = true } }))
+  assert.equal(setups, 1)
+  assert.equal(disposed, false)
   assert.equal(calls.filter((c) => c.kind === 'dispose').length, 2)
   calls[1].fn()
   assert.equal(disposed, true)
@@ -68,6 +73,7 @@ test('effect 接函数和带 dispose 的对象都进卸载队列', () => {
 test("on('dispose') 归到卸载队列，其它事件照旧", () => {
   const { api, calls } = fakeApi()
   const ctx = createPluginContext(api)
+  calls.length = 0
   ctx.on('dispose', () => {})
   ctx.on('module/start', () => {})
   assert.equal(calls[0].kind, 'dispose')

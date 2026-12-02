@@ -92,7 +92,7 @@ export function apply(ctx, config) {
   // Cold resumes have no new error event yet. Inspect once at attachment;
   // only the last finished image-rejected turn qualifies for recovery.
   const offCreated = ctx.harness.on('session/created', session => schedule(session))
-  ctx.effect(() => { off(); offCreated() })
+  ctx.on('dispose', () => { off(); offCreated() })
   for (const [chatId, entry] of Object.entries(ctx.chat.sessions()) as Array<[string, any]>) {
     if (!roomOf(chatId)) continue
     const session = ctx.harness.sessions.get(entry.sessionId)

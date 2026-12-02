@@ -6,24 +6,36 @@ export interface CommandInfo {
   name: string
   aliases: string[]
   description: string
+  examples?: string[]
+  usage?: string
   authority: number
   module: string
 }
 
 export interface CommandActionContext {
   session: Session
-  command: string
-  args: string
+  command: CommandBuilder
+  rawArgs: string
+  args: any[]
+  next(): unknown
   options: Record<string, any>
 }
 
 export interface CommandBuilder {
+  readonly name: string
+  readonly displayName: string
+  subcommand(def: string, config?: import('./platform.js').RuntimeCommandConfig): CommandBuilder
+  subcommand(def: string, description: string, config?: import('./platform.js').RuntimeCommandConfig): CommandBuilder
+  shortcut(pattern: string | RegExp, config?: import('./platform.js').RuntimeShortcut): this
+  before(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
   authority(level: number): this
   description(text: string): this
   usage(text: string): this
   alias(...names: string[]): this
-  /** 注册并返回卸载函数。返回值是 action 的返回值。 */
-  action(fn: (context: CommandActionContext, ...values: any[]) => unknown): () => void
+  option(name: string, syntax: string, config?: import('./platform.js').RuntimeOption): this
+  check(fn: (context: CommandActionContext, ...values: any[]) => unknown, append?: boolean): this
+  example(text: string): this
+  action(fn: (context: CommandActionContext, ...values: any[]) => unknown, prepend?: boolean): this
   dispose(): void
 }
 

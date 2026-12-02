@@ -36,8 +36,23 @@ export function apply(ctx: PluginContext) {
       void agent.close()
     }
   }
+  const provider = new AbortController()
+  const prepareRequest = (caller: string, instance: string, displayName: string, init: RequestInit, signal: AbortSignal) => {
+    const rules: ProxyRule[] = ctx.config.rules || []
+    const observed = discoverRule(rules, caller, instance, displayName)
+    if (observed !== rules) ctx.updateConfig?.({ rules: observed })
+    const rule = effectiveRule(observed, caller, instance)
+    if (!rule || rule.enabled === false) return { ...init, signal }
+    let dispatcher = agents.get(rule.proxy)
+    if (!dispatcher) {
+      dispatcher = proxyDispatcher(rule.proxy)
+      agents.set(rule.proxy, dispatcher)
+    }
+    return { ...init, signal, dispatcher }
+  }
   ctx.on('config', closeUnused)
-  ctx.effect(() => {
+  ctx.on('dispose', () => {
+    provider.abort()
     for (const agent of agents.values()) void agent.destroy()
     agents.clear()
   })
@@ -47,17 +62,7 @@ export function apply(ctx: PluginContext) {
         mirrors: ctx.config.githubProxy === false ? { proxyEnabled: false } : ctx.root?.config.github || {},
         fetcher(url, init) {
           return ctx.scope.run(signal => {
-            const rules: ProxyRule[] = ctx.config.rules || []
-            const observed = discoverRule(rules, caller, instance, displayName)
-            if (observed !== rules) ctx.updateConfig?.({ rules: observed })
-            const rule = effectiveRule(observed, caller, instance)
-            if (!rule || rule.enabled === false) return fetch(url, { ...init, signal })
-            let dispatcher = agents.get(rule.proxy)
-            if (!dispatcher) {
-              dispatcher = proxyDispatcher(rule.proxy)
-              agents.set(rule.proxy, dispatcher)
-            }
-            return fetch(url, { ...init, dispatcher, signal } as RequestInit)
+            return fetch(url, prepareRequest(caller, instance, displayName, init, signal))
           }, init.signal ?? undefined)
         },
       }
@@ -73,7 +78,11 @@ export function apply(ctx: PluginContext) {
         return service.fetch(caller, instance, url, { ...init, signal }, displayName)
       }
       // 旧版插件使用 http.body 等读取面板请求。
-      return { ...routeHelpers, fetch: request, request: createHttpClient({ fetch: request }),
+      return { ...routeHelpers, fetch: request, request: createHttpClient({ fetch: request, providerSignal: provider.signal }), providerSignal: provider.signal,
+        prepare(init: RequestInit) {
+          const signals = [provider.signal, callerLifetime, init.signal].filter((signal): signal is AbortSignal => !!signal)
+          return prepareRequest(caller, instance, displayName, init, AbortSignal.any(signals))
+        },
         ...Object.fromEntries(['get', 'post', 'put', 'patch', 'delete', 'head'].map(method =>
           [method, (url, init) => request(url, { ...init, method: method.toUpperCase() })])) }
     },
@@ -86,7 +95,7 @@ export function apply(ctx: PluginContext) {
       server.listen(0, '127.0.0.1')
       await ready
       const address = server.address() as AddressInfo
-      const response = await ctx.http.get('http://127.0.0.1:' + address.port, { signal: AbortSignal.timeout(5000) })
+      const response = await ctx.http.fetch('http://127.0.0.1:' + address.port, { signal: AbortSignal.timeout(5000) })
       if (!response.ok || await response.text() !== 'aurabot-http') throw Error('HTTP 测试请求失败')
       return { ok: true, message: '本地 HTTP 请求成功' }
     } finally {

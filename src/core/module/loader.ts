@@ -1,5 +1,6 @@
 // 插件发现、清单及入口契约。
 
+import { validDependencies, type Dependencies } from './dependency-declaration.ts'
 import type { ServiceError } from '../service/registry.ts'
 import { isSchema, type SettingsField } from '../config/shape/schema.ts'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -10,8 +11,8 @@ import { dataDir } from '../store/index.ts'
 import { createHash } from 'node:crypto'
 
 /** 扩展接口版本。v2 起不再兼容 v1 的 api 对象。 */
-export const API_VERSION = 2
-export const MIN_API_VERSION = 2
+export const API_VERSION = 3
+export const MIN_API_VERSION = 3
 
 /** 模块清单：内置模块的 def，或 package.json.aurabot 读出来的东西。 */
 export interface ModuleDef {
@@ -28,7 +29,7 @@ export interface ModuleDef {
   /** 允许多份配置；适配器默认 true。 */
   reusable?: boolean
   panel?: string | ((...args: any[]) => unknown)
-  inject?: string[]
+  inject?: Dependencies
   capabilities?: string[]
   defaults?: Record<string, unknown>
   settings?: Array<Omit<Partial<SettingsField>, 'type'> & { type?: string }>
@@ -196,7 +197,7 @@ export function checkDef(def, id) {
   if (!ID_RE.test(String(def.id || id || ''))) return `模块 id「${def.id ?? id ?? ''}」不对：小写字母开头，只能有小写字母、数字和 -，2~40 个字`
   // 带 scope 的安装目录是 modules/<owner>/<name>，入口里写 <name> 就行
   if (id && def.id && def.id !== id && def.id !== String(id).split('/').pop()) return `模块 id「${def.id}」要和文件夹名「${id}」一样`
-  if (def.inject !== undefined && (!Array.isArray(def.inject) || def.inject.some(name => typeof name !== 'string' || !name.trim()))) return 'inject 应为服务名称数组'
+  if (def.inject !== undefined && !validDependencies(def.inject)) return 'inject 应为服务名称数组或包含依赖要求的对象'
   if (def.config !== undefined && (!isSchema(def.config) || !['object','intersect'].includes(def.config.kind))) return 'config 应使用 Schema.object() 声明'
   const want = Number(def.api ?? API_VERSION)
   if (want > API_VERSION) return `这个模块要扩展接口 v${want}，现在的插件只有 v${API_VERSION}，先更新插件`

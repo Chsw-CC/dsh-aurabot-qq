@@ -1,5 +1,5 @@
 import type { AdapterHandle, AdapterInfo, AdapterRuntime, AdapterSpec, InboundMessage } from '../../../types/adapter/adapter.ts'
-import { loginSnapshot } from '../instance/protocol.ts'
+import { loginSnapshot, rememberBotUser } from '../instance/protocol.ts'
 import type { Login } from '../../../types/adapter/protocol.ts'
 import type { AdapterBot } from '../../../types/adapter/protocol.ts'
 import type { ConnectedBot as BotLike } from '../../../types/adapter/protocol.ts'
@@ -38,7 +38,6 @@ type LoginEvent = 'login-added' | 'login-updated' | 'login-removed'
 
 interface Entry {
   announce: (removed?: boolean) => void
-  profile?: { nickname?: string; avatar?: string }
   reason?: string
   instance?: string
   platform: string
@@ -84,19 +83,20 @@ export class AdapterRegistry {
     let metadata: Pick<Login, 'sn' | 'features' | 'adapter'> = {}
     let upstreamRemoved = false
     let initialLogin: Login | undefined
+    let profileRevision = 0
     const applyLogin = (resource?: Login) => {
       if (!resource || !entry || resource.user?.id && resource.user.id !== entry.bot.selfId) return
       if (resource.sn != null) metadata.sn = resource.sn
       if (resource.features) metadata.features = [...resource.features]
       if (resource.adapter) metadata.adapter = resource.adapter
-      if (resource.user) entry.profile = {
-        nickname: resource.user.nick ?? resource.user.name ?? entry.profile?.nickname,
-        avatar: resource.user.avatar ?? entry.profile?.avatar,
+      if (resource.user) {
+        profileRevision++
+        rememberBotUser(entry.bot, resource.user)
       }
     }
     const announce = (removed = false) => {
       if (!entry) return
-      const login = { ...metadata, ...loginSnapshot(entry.bot, entry.profile) }
+      const login = { ...metadata, ...loginSnapshot(entry.bot) }
       if (removed) {
         if (!lastLogin) return
         const previous = lastLogin
@@ -134,14 +134,13 @@ export class AdapterRegistry {
       this.failures.delete(instance)
       this.connecting.set(attempt, { instance, platform, signal })
     }
-    let profileRevision = 0
     const refreshProfile = () => {
       const current = entry
       const revision = ++profileRevision
       if (!current || current.bot.status !== 'online') return
       void Promise.resolve().then(() => current.bot.getSelf()).then(user => {
         if (closed || revision !== profileRevision || signal.aborted || !user || upstreamRemoved || this.entries.get(botKey(platform,current.bot.id)) !== current) return
-        current.profile = { nickname: user.nick || user.name, avatar: user.avatar }
+        if (user.id !== current.bot.selfId) return
         announce()
         this.changed()
       }).catch(() => {})
@@ -222,9 +221,13 @@ export class AdapterRegistry {
   }
 
   connections(): ConnectionInfo[] {
-    const online = [...this.entries.values()].map(({ instance, platform, bot, reason, profile }) => ({
-      ...profile, nativeActions: bot.nativeActions, instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
-    }))
+    const online = [...this.entries.values()].map(({ instance, platform, bot, reason }) => {
+      const user = bot.user
+      return {
+        nickname: user?.nick || user?.name, avatar: user?.avatar, nativeActions: bot.nativeActions,
+        instance: instance || '', platform, id: bot.id, selfId: bot.selfId, status: bot.status, ...(reason && { reason }),
+      }
+    })
     const pending = [...this.connecting.values()].filter(row => !row.signal.aborted).map(({ instance, platform }) => ({
       instance, platform, id: '', selfId: '', status: 'connecting',
     }))

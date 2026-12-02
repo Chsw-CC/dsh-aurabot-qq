@@ -18,7 +18,7 @@ export const kind = 'service'
 export async function apply(ctx:PluginContext) {
   const directory = ctx.require<IdentityDirectory>('identity-directory')
   const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
-  ctx.effect(async () => { await drainUsage(); await close() })
+  ctx.on('dispose', async () => { await drainUsage(); await close() })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
   for (const {id} of personaDataRoots(ctx.root.config)) {
     const directory = personaDataDir(ctx.root.config,id,'chatlog')

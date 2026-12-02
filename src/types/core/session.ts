@@ -74,6 +74,7 @@ export interface SessionLike {
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote
+  text(path: string, params?: object): string
   readonly bot: BotLike
   readonly type: TargetType
   readonly channelId: string

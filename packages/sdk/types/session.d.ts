@@ -12,6 +12,7 @@ export interface Session {
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote
+  text(path: string, params?: object): string
   readonly bot: Bot
   readonly type: Target['type']
   readonly channelId: string
@@ -98,6 +99,7 @@ export type Next = () => Promise<PipelineResult>
 export type Middleware = (session: Session, next: Next) => unknown | Promise<unknown>
 
 export interface MiddlewareOptions {
+  prepend?: boolean
   /** 名字：插件内唯一，before / after 用它定位。 */
   name?: string
   /** 插到某个中间件之前；或段名 command / middleware / llm。 */

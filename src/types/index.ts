@@ -46,7 +46,6 @@ export type {
   InboundMessage,
 } from './adapter/adapter.ts'
 export type {
-  BotAccessor,
   BroadcastResult,
   CommandActionContext,
   CommandArg,

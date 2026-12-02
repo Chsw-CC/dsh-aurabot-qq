@@ -4,6 +4,16 @@
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
+## API 3 迁移
+
+插件清单声明 `aurabot.api: 3`。旧的卸载回调改为 `ctx.on('dispose', cleanup)`。`ctx.effect(setup)` 立即执行 setup，接管它返回的清理函数或可释放对象。定时器参数顺序为 `(callback, ms)`。
+
+`ctx.bots` 是全局实时数组。按登录身份查找用 `ctx.bots.find(b => b.platform === platform && b.selfId === selfId)`。筛选会话用 `ctx.platform(platform).self(selfId)`。单次监听与防抖分别使用 `ctx.once(event, callback)` 与 `ctx.debounce(callback, ms)`。
+
+命令参数解析后位于 `argv.args`，原始参数文本位于 `argv.rawArgs`。使用 `ctx.command('search <query>').option('limit', '-n <count:number>')` 声明选项，然后在 action 中读取 `argv.options.limit`。`ctx.inject(['service'], child => ...)` 中的注册项随依赖可用性加载和释放。
+
+HTTP 服务的 `ctx.http.get(url)` 返回解码后的正文，`ctx.http.head(url)` 返回响应头。需要 Fetch Response 或宿主 GitHub 下载镜像时使用 `ctx.http.fetch(url, init)`。指定实例的广播迁移为 `ctx.broadcastTo(bot, ids, content)`。
+
 ## 最小例子
 
 ```ts
@@ -85,7 +95,7 @@ export function apply(ctx: Context) {
       const url = new URL('https://weather.example/v1')
       url.search = new URLSearchParams({ city, days: String(days) }).toString()
       if (!ctx.http) throw Error('请启用 HTTP 服务')
-      const response = await ctx.http.get(url)
+      const response = await ctx.http.fetch(url)
       return response.text()
     },
   }))
@@ -113,7 +123,7 @@ export function apply(ctx: Context) {
 | `ctx.config` / `ctx.updateConfig(patch)` | 本插件配置（活值） |
 | `ctx.root.config` | 全局配置，如指令前缀 |
 | `ctx.logger` | `info / warn / error / debug`；`debug` 只在调试模式输出 |
-| `ctx.setInterval / setTimeout / effect` | 定时器与清理函数，随卸载回收 |
+| `ctx.setInterval / setTimeout / effect` | 定时器接受 (fn, ms)。effect(setup) 立即执行 setup，卸载时执行返回的清理函数 |
 | `ctx.middleware(fn, options?)` | 入站中间件 |
 | `ctx.command(signature)` / `ctx.commands(session?)` | 注册 / 列出指令 |
 | `ctx.tools.define(defineTool({ name, description, args, outputSchema?, run }))` | 声明固定工具，管理页展示其说明、输入和输出 JSON Schema，停用插件时自动撤销 |
@@ -124,7 +134,8 @@ export function apply(ctx: Context) {
 | `ctx.llm.generate / polish / rewrite / summarize` | 由 `llm` 服务提供的文本能力；失败抛错 |
 | `ctx.llm.config.model` | `list()` 模型目录；`get(target, selfId)` / `set(target, selfId, choice \| null)` 读写会话的模型。模型目录的 reasoning.efforts 列出支持的档位，用 setEffort(target, selfId, choice, effort) 保存选择 |
 | `ctx.bots.get(botId, platform).sendMessage(channelId, content, options?)` | 发到指定目标；`proactive: true` 表示主动消息，会过出站治理 |
-| `ctx.broadcast(bot, channelIds, content)` | 批量发送，返回每个目标的结果 |
+| `ctx.broadcast(channels, content, forced?)` | 发送到数据库中已分配的频道，返回消息 ID。需要 database 服务。 |
+| `ctx.broadcastTo(bot, channelIds, content)` | 批量发送，返回每个目标的结果 |
 | `ctx.proactive.submit(input)` / `statusOf(id)` | 主动消息排队，交给档位与预算决定何时发 |
 | `await ctx.chatLog.read(target, day)` / `await ctx.chatLog.append(target, who, text, userId?)` | 按会话读取当天的聊天流水。追加返回 Promise<boolean>，提交成功后才返回 true。 |
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
@@ -132,7 +143,12 @@ export function apply(ctx: Context) {
 | `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |
 | `ctx.on / ctx.emit` | 事件 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
-| `ctx.bots` / `ctx.bot(id?, platform?)` | 已上线的 Bot；多个平台用同一 ID 时要传平台 |
+| `ctx.bots.find(b => b.platform === 'nextchat' && b.selfId === selfId)` | 在全局按平台和登录号找机器人；未命中返回 undefined。也支持 map、filter 等数组方法，持有数组引用时也能看到机器人上线和移除。 |
+| `ctx.bots[0]` | 全局注册顺序中的第一个机器人。列表为空时返回 undefined。 |
+| `ctx.bots.find(b => b.status === 'online')` | 查找全局内首个在线实例，未找到时返回 undefined。 |
+| `bot.selfId` / `bot.userId` / `bot.sid` | 前两者是平台登录号。`sid` 形如 `nextchat:42`，可用 `ctx.bots[bot.sid]` 读取全局的首个匹配实例。 |
+| `bot.user` | 登录账号资料。`bot.name`、`bot.nick`、`bot.avatar` 分别读取 `user.name`、`user.nick`、`user.avatar`。同步读取不会发起请求，平台未提供的字段为 undefined。 |
+| `bot.status` / `bot.isActive` | 连接中和在线时 `isActive` 为 true。判断是否已上线可用 `bot.status === 'online'`。 |
 | `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，返回 Fetch Response。首次请求会登记插件名称及实例 ID。控制台可为各实例开启、关闭或删除 HTTP(S)、SOCKS4/4a、SOCKS5/5h 代理。公开 GitHub 文件默认与全局选中的镜像竞速；鉴权请求和分段下载使用原地址。 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
@@ -339,7 +355,9 @@ export async function apply(ctx, config) {
 
 ### QQ 语音编码
 
-启用内置的「Silk 注册」服务后，`await ctx.silk(absolutePath)` 返回腾讯 SILK 音频的本地绝对路径。符合要求的单声道 PCM16 WAV 可以直接编码，其他支持的音频格式由 FFmpeg 解码。插件可以用返回的路径构造语音消息。服务停用时 `ctx.silk` 为 `null`。
+启用内置的「Silk 注册」服务后，可用 `await ctx.silk.encode(bytes, sampleRate)` 编码 WAV 或单声道 PCM16，用 `await ctx.silk.decode(bytes, sampleRate)` 解码 SILK。两者均返回 `{ data: Uint8Array, duration: number }`，时长单位为毫秒。WAV 的采样率参数可填 0。服务还提供同步方法 `isSilk`、`isWav`、`getDuration` 和 `getWavFileInfo`。[Koishi Silk 接口](https://github.com/idranme/koishi-plugin-silk/blob/main/src/index.ts)
+
+处理本地文件时，`await ctx.silk.transfer(absolutePath)` 返回腾讯 SILK 文件的绝对路径。符合要求的单声道 PCM16 WAV 可以直接编码，其他支持的音频格式由 FFmpeg 解码。插件可以用返回的路径构造语音消息。服务停用时 `ctx.silk` 为 `null`。
 
 ### 浏览器服务
 

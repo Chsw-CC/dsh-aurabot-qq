@@ -2,26 +2,28 @@ import { Worker } from 'node:worker_threads'
 import { randomUUID, createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, stat, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { isWav, getWavFileInfo } from 'silk-wasm'
+import { getDuration, getWavFileInfo, isSilk, isWav } from 'silk-wasm'
 import { buildWav } from '../../../src/core/message/media/wav.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
+import type { SilkAudioResult, SilkService } from '../../../src/types/plugin/silk.ts'
 
 export const name = 'Silk 注册'
 export const kind = 'service'
 export const description = '将本地音频转为 QQ 可发送的腾讯 SILK 语音。'
 
-function encode(audio: Uint8Array, rate: number, signal: AbortSignal) {
+function runCodec(operation: 'encode' | 'decode', audio: ArrayBufferView | ArrayBuffer, rate: number, signal: AbortSignal) {
   signal.throwIfAborted()
-  return new Promise<Uint8Array>((resolve, reject) => {
-    const worker = new Worker(new URL('./encode.mjs', import.meta.url), { workerData: { audio, rate }, execArgv: [] })
+  return new Promise<SilkAudioResult>((resolve, reject) => {
+    const bytes = ArrayBuffer.isView(audio) ? new Uint8Array(audio.buffer, audio.byteOffset, audio.byteLength) : new Uint8Array(audio)
+    const worker = new Worker(new URL('./codec.mjs', import.meta.url), { workerData: { operation, audio: bytes, rate }, execArgv: [] })
     const abort = () => { reject(signal.reason); void worker.terminate() }
     signal.addEventListener('abort', abort, { once: true })
     worker.once('message', resolve)
     worker.once('error', reject)
     worker.once('exit', () => {
       signal.removeEventListener('abort', abort)
-      reject(Error('SILK 编码已中断'))
+      reject(Error('SILK 编解码已中断'))
     })
   })
 }
@@ -62,7 +64,8 @@ export function apply(ctx: PluginContext) {
         '-ac', '1', '-ar', '24000', '-f', 's16le', 'pipe:1'])).stdout
       rate = 24000
     }
-    const encoded = await ctx.scope.run(signal => encode(pcm, rate, signal))
+    const { data: encoded, duration } = await ctx.scope.run(signal => runCodec('encode', pcm, rate, signal))
+    if (!duration || encoded.length <= 10) throw Error('音频没有可编码的语音帧')
     const tmp = output + '.' + randomUUID()
     try {
       await ctx.scope.run(signal => writeFile(tmp, encoded, { flag: 'wx', signal }))
@@ -71,11 +74,18 @@ export function apply(ctx: PluginContext) {
     return output
   }
   let queue = Promise.resolve()
-  ctx.provide('silk', (file: string) => {
-    const next = queue.then(() => convert(file))
+  function enqueue<T>(work: () => Promise<T>) {
+    const next = queue.then(work)
     queue = next.then(() => {}, () => {})
     return next
-  })
+  }
+  const silk: SilkService = {
+    encode: (input, rate) => enqueue(() => ctx.scope.run(signal => runCodec('encode', input, rate, signal))),
+    decode: (input, rate) => enqueue(() => ctx.scope.run(signal => runCodec('decode', input, rate, signal))),
+    getDuration, getWavFileInfo, isSilk, isWav,
+    transfer: file => enqueue(() => convert(file)),
+  }
+  ctx.provide('silk', silk)
   return {
     async testService() {
       const cache = ctx.tempDir('encoded')

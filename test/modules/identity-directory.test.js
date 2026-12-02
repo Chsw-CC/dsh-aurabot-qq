@@ -13,7 +13,7 @@ test('平台权限限制指令、子会话与频道，跨实例封禁在插件�
   process.env.AURABOT_DATA_DIR = dir
   const plugin = join(dir, 'modules', 'authority-probe')
   mkdirSync(plugin, { recursive: true })
-  writeFileSync(join(plugin,'package.json'), JSON.stringify({name:'authority-probe',version:'1.0.0',type:'module',main:'index.mjs',aurabot:{api:2}}))
+  writeFileSync(join(plugin,'package.json'), JSON.stringify({name:'authority-probe',version:'1.0.0',type:'module',main:'index.mjs',aurabot:{api:3}}))
   writeFileSync(join(plugin, 'index.mjs'), `
     export const name = '权限检查'
     export function apply(ctx) {

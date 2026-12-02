@@ -7,7 +7,7 @@ import { customGenerate, minimaxGenerate, videoFile, videoReady } from './provid
 export function videoService(ctx: PluginContext) {
   const local = ctx.get<any>('local-scripts')
   const lifetime = new AbortController()
-  ctx.effect(() => lifetime.abort())
+  ctx.on('dispose', () => lifetime.abort())
   let busy = false
   const ready = () => !lifetime.signal.aborted && videoReady(ctx.root.config, local)
   async function generate(prompt: string, options: GenerateVideoOptions = {}) {

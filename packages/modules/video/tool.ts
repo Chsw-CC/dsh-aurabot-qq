@@ -29,7 +29,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
   const pending = new Map<string, { request: Request; stop(): void }>()
   const descriptions = new Map<string, { at: number; text: string }>()
   const preparing = new Set<string>()
-  ctx.effect(() => { pending.clear(); descriptions.clear() })
+  ctx.on('dispose', () => { pending.clear(); descriptions.clear() })
   const send = (r: Request, el: Element) => {
     const { target } = r
     const bot = ctx.bots.get(target.botId, target.platform)
@@ -109,7 +109,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
             void render(key, request)
             return { ok: true, message: '已提交生成，结果会发回这里。' }
           }
-          const stop = ctx.setTimeout(900000, () => pending.delete(key))
+          const stop = ctx.setTimeout(() => pending.delete(key), 900000)
           const entry = { request, stop }
           pending.set(key, entry)
           try {

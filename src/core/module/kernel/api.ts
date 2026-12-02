@@ -49,7 +49,7 @@ export interface ApiDeps {
   version: string
   live: Map<string, ModuleRecord>
   routes: ModuleRoutes
-  subscribe: (owner: string, event: string, listener: (...args: unknown[]) => unknown) => () => void
+  subscribe: (owner: string, event: string, listener: (...args: unknown[]) => unknown, options?: boolean | { prepend?: boolean }) => () => void
   builtinDefs: Map<string, ModuleDef>
   personaMemoryRuntime?: { forModule(active: () => boolean, track: (off: () => void) => unknown): unknown } | null
   isDisposed: () => boolean
@@ -96,10 +96,10 @@ export function createApi(deps: ApiDeps) {
       }
       return fn(...args)
     }
-    const guard = (label, fn) => (...args) => {
+    const guard = (label, fn) => function (this: unknown, ...args) {
       if (!active()) return
       try {
-        const r = fn(...args)
+        const r = fn.apply(this, args)
         if (r && typeof r.then === 'function') return r.catch((error) => { note(rec.key, label, error); throw error })
         return r
       } catch (error) {
@@ -225,20 +225,17 @@ export function createApi(deps: ApiDeps) {
       defineTool,
       context: (fn) => { rec.contexts.push(fn); return () => remove(rec.contexts, fn) },
       rule: (fn) => { rec.rules.push(fn); return () => remove(rec.rules, fn) },
-      on: (event, fn) => {
+      on: (event, fn, options?) => {
         const handler = event === 'config' ? (next, previous) => fn(isObj(next) ? snapshot(next) : next, isObj(previous) ? snapshot(previous) : previous) : fn
-        const off = subscribe(rec.key, event, guard(`事件 ${event}`, handler))
-        track(off)
-        return off
+        return track(subscribe(rec.key, event, guard(`事件 ${event}`, handler), options))
       },
       emit: writable('emit', (event, ...args) => emit(event, ...args)),
       // 每次触发都按当时的当前人格固定（不沿用加载时的上下文）：这一趟写的记忆、流水、会话都归这个人格
       every: (ms, fn, label = '定时任务') => {
         const t = setInterval(() => {
-          // 调试模式不跑定时任务：刷 B 站、逛空间、主动搭话、整理记忆这些都别在调试里自己动
-          if (!active() || getConfig().debug) return
+          if (!active()) return
           personaScope.run(personaNow(getConfig()), () => Promise.resolve().then(() => { if (active()) return fn() }).catch((error) => note(rec.key, label, error)))
-        }, Math.max(1000, Number(ms) || 60_000))
+        }, Math.max(0, Number(ms) || 0))
         t.unref?.()
         return track(() => clearInterval(t))
       },

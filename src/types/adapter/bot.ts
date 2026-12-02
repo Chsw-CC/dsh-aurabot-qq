@@ -165,13 +165,13 @@ export interface BotEvents {
  *
  * ```ts
  * ctx.bots[0]
- * ctx.bots('1787850032')
+ * ctx.bots.get('1787850032')
  * ctx.bots.list()
  * ```
  */
 type PluginBot = import('./protocol.ts').ConnectedBot
 export type BotsAccessor = PluginBot[] & {
-  (id: string, platform?: string): PluginBot | undefined
+  [sid: `${string}:${string}`]: PluginBot | undefined
   get(id: string, platform?: string): PluginBot | undefined
   list(): PluginBot[]
 }

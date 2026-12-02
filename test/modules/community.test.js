@@ -60,10 +60,10 @@ after(() => cleanupDir(root))
 
 function fixture(name) {
   const id = 'author/' + name
-  const pkg = { name, type: 'module', main: 'lib/index.js', version: '2.0.0-beta.1', aurabot: { api: 2 } }
+  const pkg = { name, type: 'module', main: 'lib/index.js', version: '2.0.0-beta.1', aurabot: { api: 3 } }
   const url = 'https://fixture.invalid/' + name + '.zip'
   const bytes = zip({ 'package.json': JSON.stringify(pkg), 'lib/index.js': 'export function apply() {}' })
-  const entry = { id, name, owner: 'author', source: '', version: pkg.version, api: 2, minPluginVersion: '2.0.0-beta.1',
+  const entry = { id, name, owner: 'author', source: '', version: pkg.version, api: 3, minPluginVersion: '2.0.0-beta.1',
     artifact: { url, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } }
   const index = { schema: 2, entries: [entry], revoked: [] }
   const target = join(root,'modules',id)

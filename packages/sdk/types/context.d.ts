@@ -22,9 +22,11 @@ export declare function defineTool<T>(spec: {
  * 插件上下文。注册的东西随模块卸载自动回收：
  * 定时器、中间件、指令、工具、路由、页面、服务、机器人，一个都不用自己清。
  */
-export interface Ctx {
+export interface Ctx extends AuraContext {}
+
+interface AuraContext {
   tools: { define(tool: ToolSpec): () => void }
-  readonly scope: {
+  readonly scope: Omit<import('./platform.js').RuntimeServices['scope'], 'run' | 'isActive'> & {
     readonly isActive: boolean
     run<T>(work: (signal: AbortSignal) => T | PromiseLike<T>, cancellation?: AbortSignal): Promise<T>
   }
@@ -41,19 +43,28 @@ export interface Ctx {
   /** 本插件配置（活值；面板保存后立刻读到新值）。 */
   readonly config: Record<string, any>
   /** 全局配置：每次读取 ctx.root.config 都获取当前配置。 */
-  readonly root: { readonly config: Record<string, any>; update(patch: any): unknown }
+  readonly app: this['root']
+  readonly options: Record<string, any>
+  readonly root: Ctx & { update(patch: any): unknown }
   updateConfig(patch: Record<string, any> | ((current: Record<string, any>) => Record<string, any>), scope?: 'plugin' | 'root'): Record<string, any>
 
-  readonly logger: Logger
+  readonly logger: Logger & ((name: string) => import('./platform.js').RuntimeLogger)
   /** 定时器随插件卸载自动清。 */
-  setInterval(ms: number, fn: () => unknown, label?: string): () => void
-  setTimeout(ms: number, fn: () => unknown): () => void
-  effect(fn: () => unknown): () => void
+  setInterval(fn: () => unknown, ms: number, label?: string): () => void
+  setTimeout(fn: () => unknown, ms: number): () => void
+  readonly i18n: import('./platform.js').RuntimeServices['i18n']
+  readonly schema: import('./platform.js').RuntimeServices['schema']
+  readonly permissions: import('./platform.js').RuntimeServices['permissions']
+  sleep(delay: number): Promise<void>
+  throttle<A extends unknown[]>(callback: (...args: A) => unknown, delay: number, noTrailing?: boolean): ((...args: A) => void) & { dispose(): void }
+  debounce<A extends unknown[]>(callback: (...args: A) => unknown, delay: number): ((...args: A) => void) & { dispose(): void }
+  effect<T extends { dispose(): unknown } | (() => unknown)>(setup: (ctx: this, config?: any) => T, config?: any): T
 
   /** 入站中间件，默认挂在 middleware 段。 */
-  middleware(fn: Middleware, options?: MiddlewareOptions): () => void
+  middleware(fn: Middleware, options?: boolean | MiddlewareOptions): () => void
   /** 注册不经过 AI 的指令。 */
-  command(signature: string): CommandBuilder
+  command(signature: string, config: import('./platform.js').RuntimeCommandConfig): CommandBuilder
+  command(signature: string, description?: string, config?: import('./platform.js').RuntimeCommandConfig): CommandBuilder
   command(signature: string, handler: (session: Session, args: string) => unknown): () => void
   /** 已注册的指令；给了会话就只列它有权用的。 */
   commands(session?: Session): CommandInfo[]
@@ -70,20 +81,54 @@ export interface Ctx {
 
   /** 自定义事件；别的插件 ctx.on(名字) 能收到。 */
   emit(event: string, ...args: any[]): void
+  emit(session: object, event: string, ...args: any[]): void
+  component(name: string, render: (attrs: Record<string, any>, children: import('./platform.js').Element[], session: Session) => unknown, options?: { session?: boolean }): () => void
+  match(pattern: string | RegExp, response: ElementSource | ((session: Session, captures: [string, ...string[]]) => unknown), options?: import('./platform.js').RuntimeMatchOptions): () => void
+  readonly registry: import('./platform.js').RuntimeServices['registry']
+  readonly lifecycle: import('./platform.js').RuntimeServices['lifecycle']
+  readonly timer: import('./platform.js').RuntimeServices['timer']
+  readonly reflect: import('./platform.js').RuntimeServices['reflect']
+  collect(label: string, dispose: () => void): () => void
+  extend(meta?: object): this
+  isolate(name: string, label?: symbol): this
+  intercept(name: string, config: any): this
+  set(name: string, service?: unknown): () => void
+  inject(deps: Dependencies, apply: (ctx: this) => unknown): import('./platform.js').PluginFiber
+  plugin<C = Record<string, any>>(plugin: (((ctx: this, config: C) => unknown) | (new (ctx: Ctx, config: C) => object) | {
+    name?: string; reusable?: boolean; inject?: Dependencies; apply: (ctx: Ctx, config: C) => unknown
+  }), config?: C): import('./platform.js').PluginFiber
+  before(event: string, listener: (...args: any[]) => unknown, append?: boolean): () => void
+  parallel(event: string, ...args: any[]): Promise<void>
+  parallel(session: object, event: string, ...args: any[]): Promise<void>
+  serial(event: string, ...args: any[]): Promise<unknown>
+  serial(session: object, event: string, ...args: any[]): Promise<unknown>
+  bail(event: string, ...args: any[]): unknown
+  bail(session: object, event: string, ...args: any[]): unknown
+  chain(event: string, value: any, ...args: any[]): any
+  chain(session: object, event: string, value: any, ...args: any[]): any
+  waterfall(event: string, value: any, ...args: any[]): Promise<any>
+  waterfall(session: object, event: string, value: any, ...args: any[]): Promise<any>
+  once: this['on']
   on(event: 'login-added' | 'login-updated' | 'login-removed', fn: (notice: { bot: Bot; botId: string; platform: string; selfId: string; login: Login; timestamp: number; event: { type: string; timestamp: number; login: Login } }) => unknown): () => void
   on(event: 'message' | 'message-created', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void
   /** before-send 监听器返回 false 时取消本次发送。 */
   on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown): () => void
   on(event: NoticeName, fn: (notice: PlatformNotice) => unknown): () => void
-  on(event: string, fn: (...args: any[]) => unknown): () => void
+  on(event: string, fn: (...args: any[]) => unknown, options?: boolean | { prepend?: boolean }): () => void
 
-  /** 只处理这个平台的消息：ctx.platform('telegram').middleware(...)。返回同一 ctx 的收窄视图。 */
-  platform(name: string): Ctx
-  /** 只处理群 / 频道消息；给了 id 就再收窄到这一个。 */
-  guild(id?: string): Ctx
-  /** 只处理私聊。 */
-  private(): Ctx
+  filter(session: Session): boolean
+  any(): Ctx
+  never(): Ctx
+  user(...values: string[]): Ctx
+  self(...values: string[]): Ctx
+  channel(...values: string[]): Ctx
+  platform(...values: string[]): Ctx
+  guild(...values: string[]): Ctx
+  private(...values: string[]): Ctx
+  union(filter: ((session: Session) => boolean) | Ctx): Ctx
+  intersect(filter: ((session: Session) => boolean) | Ctx): Ctx
+  exclude(filter: ((session: Session) => boolean) | Ctx): Ctx
 
   get<T = unknown>(id: string): T | null
   /** 另一个模块导出对象的懒代理（对方晚加载也能用）。 */
@@ -94,15 +139,15 @@ export interface Ctx {
   readonly services: Services
   readonly voice: any
   readonly sing: any
-  readonly model: import('minato').Database | null
-  readonly database: import('minato').Database | null
+  readonly model: import('minato').Database
+  readonly database: import('minato').Database | undefined
   /** 返回原生 Puppeteer Browser，可在调用处指定 puppeteer-core 的 Browser 类型。 */
   readonly puppeteer: {
     executablePath(): string
     launch<B = ManagedBrowser>(options?: object): Promise<B>
     touch(page: object): void
   } | null
-  readonly silk: ((absolutePath: string) => Promise<string>) | null
+  readonly silk: import('./platform.js').SilkService | null
   readonly ffmpeg: {
     path(): string
     run(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; cwd?: string }): Promise<{ stdout: Uint8Array; stderr: Uint8Array }>
@@ -119,12 +164,10 @@ export interface Ctx {
   readonly proactive: ProactiveFacade
   /** DeepSeek Harness 原生 ctx。 */
   readonly harness: Record<string, any>
-  readonly bot: {
-    (id?: string, platform?: string): Bot | undefined
-    list(): Bot[]
-  }
   readonly bots: BotsAccessor
-  broadcast(bot: Bot, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<Array<{ target: Target; ok: boolean; error?: string }>>
+  broadcast(channels: readonly string[], content: ElementSource, forced?: boolean): Promise<string[]>
+  broadcast(content: ElementSource, forced?: boolean): Promise<string[]>
+  broadcastTo(bot: Bot, channels: readonly string[], content: ElementSource, options?: { timeoutMs?: number }): Promise<Array<{ target: Target; ok: boolean; error?: string }>>
   adapter(spec: AdapterSpec, config?: unknown): Promise<{ bot: Bot; dispose(): Promise<void> }>
 
   ask(options: any): Promise<any>
@@ -147,20 +190,14 @@ export interface Ctx {
     isSilence(value: unknown): boolean
     sent(receipt: unknown): boolean
   }
-  readonly http: {
+  readonly http: (import('./platform.js').PluginHttp & {
     request: import('./platform.js').PluginHttp
     fetch(url: string | URL, init?: RequestInit): Promise<Response>
-    get(url: string | URL, init?: RequestInit): Promise<Response>
-    post(url: string | URL, init?: RequestInit): Promise<Response>
-    put(url: string | URL, init?: RequestInit): Promise<Response>
-    patch(url: string | URL, init?: RequestInit): Promise<Response>
-    delete(url: string | URL, init?: RequestInit): Promise<Response>
-    head(url: string | URL, init?: RequestInit): Promise<Response>
     body(req: any): Promise<Record<string, any>>
     raw(req: any, maxBytes: number): Promise<Buffer>
     query(req: any): Record<string, string>
     send(res: any, status: number, body: unknown, type?: string): void
-  } | null
+  }) | undefined
   readonly media: { download(url: string, maxBytes: number): Promise<Buffer>; inspect(bytes: Buffer): { width: number; height: number; mime: string } }
   accessOf(session: Session): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
   /** 本插件的数据目录（已建好）。 */
@@ -178,9 +215,11 @@ export interface PluginModule<C = any> {
   kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置（适配器默认 true）。 */
   reusable?: boolean
-  inject?: readonly string[]
+  inject?: Dependencies
   reloadOnConfig?: boolean
   config?: unknown
   Config?: unknown
   apply(ctx: Ctx, config: C): unknown
 }
+
+type Dependencies = readonly string[] | Record<string, { required: boolean } | readonly string[]>

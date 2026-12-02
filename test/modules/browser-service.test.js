@@ -20,7 +20,7 @@ test('本机浏览器服务使用原生页面，回收闲置页并保留活动�
   apply({
     scope: createPluginScope(lifetime.signal),
     root: { config }, provide: (name, value) => services.set(name, value),
-    effect: fn => { dispose = () => { lifetime.abort(); return fn() } }, setInterval: (_ms, fn) => { sweep = fn },
+    on: (event, fn) => { dispose = () => { lifetime.abort(); return fn() } }, setInterval: (fn, _ms) => { sweep = fn },
   })
   t.after(() => dispose())
   const service = services.get('puppeteer')

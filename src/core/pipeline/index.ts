@@ -111,6 +111,8 @@ export class Pipeline {
       name: primary,
       aliases: main.aliases ?? [],
       description: main.description ?? '',
+      ...(main.examples?.length && { examples: [...main.examples] }),
+      ...(main.usage && { usage: main.usage }),
       authority: main.authority ?? 1,
       module: main.module ?? '',
     }
@@ -126,7 +128,7 @@ export class Pipeline {
     const name = options.name || `mw-${++this.seq}`
     if (this.entries.some((e) => e.name === name)) throw new Error(`中间件名「${name}」重复了`)
     const entry: Entry = { name, kind: 'middleware', fn, options }
-    const at = this.positionOf(options.before, options.after)
+    const at = options.prepend ? 0 : this.positionOf(options.before, options.after)
     if (at < 0) throw new Error(`before / after 指向的「${options.before || options.after}」不存在`)
     this.entries.splice(at, 0, entry)
     return () => {

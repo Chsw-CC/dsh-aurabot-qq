@@ -15,8 +15,9 @@ export function createPlugin(id: string, displayName: string) {
   const stage = mkdtempSync(join(parent, '.new-'))
   try {
     const manifest = { name: pluginPackage(id), version: '0.1.0', type: 'module', main: './index.ts',
-      devDependencies: { '@aurabot/plugin-api': 'https://raw.githubusercontent.com/shangxueink/dsh-aurabot-qq-market-dev-plugins/947c259db176a26df057337f76f69e40d83a0d17/vendor/aurabot-plugin-api-2.0.0-beta.26.tgz' },
-      aurabot: { api: 2, displayName: title, platforms: ['*'], capabilities: [], reloadOnConfig: true } }
+      scripts: { postinstall: 'aurabot-build-sdk' },
+      devDependencies: { '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq-v2#plugin-api-v2.0.0-beta.33' },
+      aurabot: { api: 3, displayName: title, platforms: ['*'], capabilities: [], reloadOnConfig: true } }
     writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
     const template = readFileSync(new URL('./templates/plugin.ts.tpl', import.meta.url), 'utf8')
     const values = { DISPLAY_NAME: title, COMMAND: name }
