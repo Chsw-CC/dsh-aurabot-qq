@@ -2,16 +2,16 @@
   position: fixed; inset: 0; z-index: 90; pointer-events: none; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; overflow: hidden; background: transparent; color: var(--ab-ink); font: inherit;
 }
+.ab-tour-mask {
+  position: absolute; inset: 0; pointer-events: auto;
+  background: rgb(32 34 38 / 65%); touch-action: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .ab-tour-highlight { animation: ab-tour-focus 360ms cubic-bezier(.16,1,.3,1); }
-  @keyframes ab-tour-focus {
-    from { transform: scale(1.25); opacity: .55; }
-    to { transform: scale(1); opacity: 1; }
-  }
+  .ab-tour-mask { transition: clip-path 260ms ease-in-out; }
+  .ab-tour-highlight { transition: left 260ms ease-in-out, top 260ms ease-in-out, width 260ms ease-in-out, height 260ms ease-in-out; }
 }
 .ab-tour-highlight {
-  position: absolute; border-radius: 8px; outline: 2px solid white;
-  box-shadow: 0 0 0 200vmax rgb(32 34 38 / 65%); pointer-events: none;
+  position: absolute; border-radius: 4px; outline: 2px solid white; pointer-events: none;
 }
 .ab-tour-card {
   pointer-events: auto;
@@ -23,5 +23,5 @@
 .ab-tour-card header { justify-content: space-between; color: var(--ab-sub); font-size: 13px; }
 .ab-tour-card h2 { font-size: 20px; margin: 10px 0 6px; }
 .ab-tour-card p { font-size: 15px; line-height: 1.55; margin: 0; }
-.ab-tour-card footer { justify-content: flex-end; margin-top: 16px; }
+.ab-tour-card footer { justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
 .v2-drawer[data-tour-preview] { z-index: 12; }

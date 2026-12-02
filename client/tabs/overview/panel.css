@@ -2,6 +2,13 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
   grid-auto-rows: 1fr;
 }
+.ab-root .ab-accounts .ab-account-card .ab-account {
+  flex: 1 1 17rem;
+  min-width: 0;
+}
+.ab-accounts .ab-account-identity { flex: 1; }
+.ab-root .ab-accounts .ab-account-name small { white-space: nowrap; }
+.ab-accounts .ab-account-card > .ab-btn { margin-inline-start: auto; }
 .ab-account-add {
   display: flex;
   align-items: center;

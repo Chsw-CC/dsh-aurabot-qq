@@ -355,7 +355,7 @@ export async function apply(ctx, config) {
 
 ### QQ 语音编码
 
-启用内置的「Silk 注册」服务后，可用 `await ctx.silk.encode(bytes, sampleRate)` 编码 WAV 或单声道 PCM16，用 `await ctx.silk.decode(bytes, sampleRate)` 解码 SILK。两者均返回 `{ data: Uint8Array, duration: number }`，时长单位为毫秒。WAV 的采样率参数可填 0。服务还提供同步方法 `isSilk`、`isWav`、`getDuration` 和 `getWavFileInfo`。[Koishi Silk 接口](https://github.com/idranme/koishi-plugin-silk/blob/main/src/index.ts)
+启用内置的「Silk 注册」服务后，可用 `await ctx.silk.encode(bytes, sampleRate)` 编码 WAV 或单声道 PCM16，用 `await ctx.silk.decode(bytes, sampleRate)` 解码 SILK。两者均返回 `{ data: Uint8Array, duration: number }`，时长单位为毫秒。WAV 的采样率参数可填 0。服务还提供同步方法 `isSilk`、`isWav`、`getDuration` 和 `getWavFileInfo`。
 
 处理本地文件时，`await ctx.silk.transfer(absolutePath)` 返回腾讯 SILK 文件的绝对路径。符合要求的单声道 PCM16 WAV 可以直接编码，其他支持的音频格式由 FFmpeg 解码。插件可以用返回的路径构造语音消息。服务停用时 `ctx.silk` 为 `null`。
 

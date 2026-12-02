@@ -12,12 +12,23 @@ const steps = [
 
 export const tourSection = (step: number) => steps[step].id
 
-export function LayoutTour({ step, page, setStep, close, connect }) {
+function spotlightClip({ left, top, width, height }) {
+  const right = left + width, bottom = top + height
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+    ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
+}
+
+export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
   const dialog = useRef(null)
   const card = useRef(null)
   const [mobile, setMobile] = useState(() => matchMedia('(max-width:640px)').matches)
   const [position, setPosition] = useState(null)
   const current = steps[step]
+  const [showActions, setShowActions] = useState(false)
+  const saving = current.id === 'content' && dirty && showActions
+  React.useEffect(() => {
+    if (!dirty || current.id !== 'content') setShowActions(false)
+  }, [current, dirty])
   React.useLayoutEffect(() => {
     card.current.focus({ preventScroll: true })
     const media = matchMedia('(max-width:640px)')
@@ -37,9 +48,29 @@ export function LayoutTour({ step, page, setStep, close, connect }) {
       entries: '.v2-nav [data-region="workbench"]',
       global: '.v2-nav [data-tab="global"]',
       footer: '.v2-foot-actions',
-      content: '.ab-tour-setting',
+      content: saving ? '.ab-savebar' : '.ab-tour-setting',
     }
     let target: HTMLElement
+    const allowed = (node: Element) => card.current.contains(node) || target?.contains(node)
+    function restrict(event) {
+      if (document.querySelector('dialog:modal') || allowed(event.target)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (event.type === 'focusin') card.current.focus({ preventScroll: true })
+    }
+    const guarded = ['pointerdown', 'pointerup', 'click', 'auxclick', 'contextmenu', 'focusin']
+    for (const type of guarded) document.addEventListener(type, restrict, true)
+    function cycleFocus(event: KeyboardEvent) {
+      if (event.key !== 'Tab' || document.querySelector('dialog:modal')) return
+      const controls = Array.from(root.querySelectorAll('button:enabled, input:enabled, select:enabled, textarea:enabled, a[href], [tabindex="0"]'))
+        .filter((node: HTMLElement) => allowed(node) && node.getClientRects().length) as HTMLElement[]
+      if (!controls.length) return
+      const index = controls.indexOf(document.activeElement as HTMLElement)
+      const next = event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length
+      event.preventDefault()
+      controls[next].focus()
+    }
+    document.addEventListener('keydown', cycleFocus, true)
     function locate() {
       const drawerClosed = mobile && !root.querySelector('.v2-drawer[open]')
       const selector = drawerClosed && current.id !== 'content' ? '.v2-launch' : selectors[current.id]
@@ -56,6 +87,7 @@ export function LayoutTour({ step, page, setStep, close, connect }) {
     function measure() {
       const w = dialog.current.clientWidth, h = dialog.current.clientHeight
       const bounds = target?.getBoundingClientRect()
+      if (!bounds?.width || !bounds.height) return
       const left = Math.max(4, Math.min(w - 8, (bounds?.left ?? 8) - 3))
       const top = Math.max(4, Math.min(h - 8, (bounds?.top ?? 8) - 3))
       const right = Math.max(left + 1, Math.min(w - 4, (bounds?.right ?? 48) + 3))
@@ -74,22 +106,28 @@ export function LayoutTour({ step, page, setStep, close, connect }) {
     window.addEventListener('resize', measure)
     window.addEventListener('scroll', measure, true)
     return () => {
+      for (const type of guarded) document.removeEventListener(type, restrict, true)
+      document.removeEventListener('keydown', cycleFocus, true)
       changes.disconnect()
       document.removeEventListener('keydown', escape)
       observer.disconnect()
       window.removeEventListener('resize', measure)
       window.removeEventListener('scroll', measure, true)
     }
-  }, [current, mobile, page])
+  }, [current, mobile, page, saving])
 
   const last = step === steps.length - 1
   return <dialog ref={dialog} open className="ab-layout-tour" aria-labelledby="ab-tour-title">
     <style>{styles}</style>
-    <div key={current.id} className="ab-tour-highlight" aria-hidden="true" style={position?.box} />
+    <div className="ab-tour-mask" aria-hidden="true" style={position && {
+      clipPath: spotlightClip(position.box),
+    }} />
+    <div className="ab-tour-highlight" aria-hidden="true" style={position?.box} />
     <section ref={card} tabIndex={-1} className="ab-tour-card" style={position?.card}>
       <header><span>控制台导览 · {step + 1} / {steps.length}</span><Btn kind="ghost" small onClick={close}>跳过导览</Btn></header>
       <div aria-live="polite" aria-atomic="true"><h2 id="ab-tour-title">{current.title}</h2><p>{mobile ? current.mobile : current.desktop}</p></div>
       <footer>{step > 0 && <Btn onClick={() => setStep(step - 1)}>上一步</Btn>}
+        {last && dirty && <Btn onClick={() => setShowActions(!saving)}>{saving ? '返回编辑' : '查看保存操作'}</Btn>}
         <Btn kind="primary" onClick={last ? connect : () => setStep(step + 1)}>{last ? '前往平台机器人' : '下一步'}</Btn>
       </footer>
     </section>

@@ -121,4 +121,4 @@ pnpm test             # 分域跑，别全量并发，会卡机器
 
 ## License
 
-[MIT](LICENSE)。第三方代码与素材见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+[MIT](LICENSE)。项目的架构参考、代码与素材署名见[第三方声明与致谢](https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party)。仓库随附[许可声明](THIRD-PARTY-NOTICES.md)。
