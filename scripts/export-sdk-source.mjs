@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleSdk } from './bundle-sdk.mjs'
 
-// Run with an empty destination directory, then tag that source tree in the framework repository.
+// Export to a new directory. The publish:sdk command also publishes the version tag and rolling branch.
 const root = fileURLToPath(new URL('../', import.meta.url))
 if (!process.argv[2]) throw new Error('Pass a new directory for the SDK source package')
 const target = resolve(process.argv[2])

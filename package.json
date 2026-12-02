@@ -1,6 +1,6 @@
 {
   "name": "dsh-aurabot-qq",
-  "version": "2.0.0-beta.28",
+  "version": "2.0.0-beta.29",
   "description": "基于 DeepSeek Harness 的跨平台 AI 伙伴框架，提供 TypeScript 插件、平台适配器与人格和记忆服务",
   "license": "MIT",
   "private": true,
@@ -19,6 +19,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "publish:sdk": "node scripts/publish-sdk-source.mjs",
     "export:sdk-source": "node scripts/export-sdk-source.mjs",
     "pack:sdk": "pnpm run build && pnpm --dir dist/sdk pack --pack-destination ..",
     "dev": "node scripts/dsh.mjs dev",

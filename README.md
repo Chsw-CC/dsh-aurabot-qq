@@ -125,3 +125,7 @@ pnpm test             # 分域跑，别全量并发，会卡机器
 ## License
 
 [MIT](LICENSE)。项目的架构参考、代码与素材署名见[第三方声明与致谢](https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party)。仓库随附[许可声明](THIRD-PARTY-NOTICES.md)。
+
+### 发布插件 SDK
+
+递增 `packages/sdk/package.json` 的版本，安装框架开发依赖后运行 `pnpm run publish:sdk`。该命令把同一份 SDK 源码同时发布到固定版本标签和 `plugin-api-latest` 分支。插件在 `devDependencies` 中使用 `github:aureth-labs/dsh-aurabot-qq-v2#plugin-api-latest`。

@@ -16,7 +16,7 @@ export function createPlugin(id: string, displayName: string) {
   try {
     const manifest = { name: pluginPackage(id), version: '0.1.0', type: 'module', main: './index.ts',
       scripts: { postinstall: 'aurabot-build-sdk' },
-      devDependencies: { '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq-v2#plugin-api-v2.0.0-beta.34' },
+      devDependencies: { '@aurabot/plugin-api': 'github:aureth-labs/dsh-aurabot-qq-v2#plugin-api-latest' },
       aurabot: { api: 3, displayName: title, platforms: ['*'], capabilities: [], reloadOnConfig: true } }
     writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
     const template = readFileSync(new URL('./templates/plugin.ts.tpl', import.meta.url), 'utf8')

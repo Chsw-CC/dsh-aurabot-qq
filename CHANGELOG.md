@@ -1,5 +1,9 @@
 # 更新记录
 
+## 2.0.0-beta.29
+
+- 新建插件通过 GitHub 分支 `plugin-api-latest` 跟随已发布 SDK。
+
 ## 2.0.0-beta.28
 
 - 宿主和 SDK 随包提供插件 API 3 手册。新建插件使用 GitHub 源码标签 `plugin-api-v2.0.0-beta.34`。
