@@ -6,6 +6,7 @@
   border: 0;
   border-radius: 50%;
   background: #fefefe;
+  color: #00b7c2;
   vertical-align: middle;
 }
 button.ab-orbit-avatar { cursor: pointer; }
@@ -18,11 +19,10 @@ button.ab-orbit-avatar { cursor: pointer; }
   width: 100%;
   height: 100%;
 }
-/* Keep the ring and the four points legible in the small navigation badge. */
-.v2-nav .ab-avatar-ring, .v2-nav .ab-avatar-star {
-  stroke: #141e69;
-  stroke-width: 2;
-  stroke-linejoin: round;
+.ab-nav-eyes {
+  display: block;
+  flex: none;
+  color: var(--eye, #00b7c2);
 }
 .ab-avatar-body {
   transform-origin: 96px 98px;
@@ -42,6 +42,7 @@ button.ab-orbit-avatar { cursor: pointer; }
   animation: ab-avatar-star 3.2s ease-in-out infinite;
 }
 .ab-avatar-gaze {
+  fill: currentColor;
   transform: translate(var(--x, 0px), var(--y, 0px));
   transition: transform 120ms ease-out;
 }
