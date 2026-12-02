@@ -219,8 +219,21 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
   const [context, setContext] = useState(''),
     [notice, setNotice] = useState('')
   const wide = Boolean(cur.page) || cur.id === 'logs' || cur.id === 'database',
-    collapsed = !tour && collapsedFor(wide, narrow, manual)
+    collapsed = collapsedFor(wide, narrow, manual)
   const [openDrawer, setDrawer] = useState(false)
+  React.useLayoutEffect(() => {
+    if (!tour) return
+    const showMenu = ['entries', 'global', 'footer'].includes(tour)
+    if (!narrow) {
+      if (showMenu) setManual(false)
+      return
+    }
+    if (showMenu) {
+      drawer.current?.show()
+      setDrawer(true)
+    } else drawer.current?.close()
+    return () => drawer.current?.close()
+  }, [tour, narrow])
   useEffect(() => {
     const media = window.matchMedia('(max-width:640px)')
     const update = () => {
@@ -543,7 +556,8 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             className="v2-launch"
             aria-label="打开导航"
             onClick={() => {
-              drawer.current.showModal()
+              if (tour) drawer.current.show()
+              else drawer.current.showModal()
               setDrawer(true)
             }}
           >
@@ -552,11 +566,10 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           <dialog
             ref={drawer}
             className="v2-drawer"
-            open={tour && ['entries', 'global', 'footer'].includes(tour) || undefined}
             data-tour-preview={tour || undefined}
             aria-label="功能菜单"
             onKeyDown={(e) => {
-              if (e.key !== 'Tab') return
+              if (tour || e.key !== 'Tab') return
               const focusable = Array.from(
                 e.currentTarget.querySelectorAll('button:not(:disabled),input,a[href],[tabindex="0"]'),
               ).filter(

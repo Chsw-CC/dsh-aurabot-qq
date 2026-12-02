@@ -1,13 +1,20 @@
 .ab-layout-tour[open] {
-  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  position: fixed; inset: 0; z-index: 90; pointer-events: none; width: 100%; height: 100%; max-width: none; max-height: none;
   margin: 0; padding: 0; border: 0; overflow: hidden; background: transparent; color: var(--ab-ink); font: inherit;
 }
-.ab-layout-tour::backdrop { background: transparent; }
+@media (prefers-reduced-motion: no-preference) {
+  .ab-tour-highlight { animation: ab-tour-focus 360ms cubic-bezier(.16,1,.3,1); }
+  @keyframes ab-tour-focus {
+    from { transform: scale(1.25); opacity: .55; }
+    to { transform: scale(1); opacity: 1; }
+  }
+}
 .ab-tour-highlight {
   position: absolute; border-radius: 8px; outline: 2px solid white;
   box-shadow: 0 0 0 200vmax rgb(32 34 38 / 65%); pointer-events: none;
 }
 .ab-tour-card {
+  pointer-events: auto;
   position: absolute; box-sizing: border-box; width: min(340px, calc(100% - 20px)); max-height: calc(100% - 20px);
   overflow: auto; padding: 18px; border-radius: 14px; background: var(--ab-card, white); color: var(--ab-ink);
   border: 1px solid var(--ab-hair); box-shadow: 0 8px 32px #0003;

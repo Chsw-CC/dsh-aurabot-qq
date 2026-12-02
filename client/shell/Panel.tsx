@@ -1270,7 +1270,12 @@ function AurabotPage() {
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
       {pickTheme && <WelcomeAppearance appearance={appearance} changeAppearance={changeAppearance} systemDark={systemDark}
         extraThemes={boot?.themes || {}} next={() => setGuide('tour')} close={() => closeGuide(false)} />}
-      {showTour && <LayoutTour step={tourStep} setStep={setTourStep} close={() => closeGuide(false)} connect={() => setGuide('open')} />}
+      {showTour && <LayoutTour step={tourStep} page={tab} setStep={async next => {
+        if (tourSection(next) === 'content' && !await go('global')) return
+        setTourStep(next)
+      }} close={() => closeGuide(false)} connect={async () => {
+        if (await go('bots')) await closeGuide(false)
+      }} />}
       {guide === 'open' && (
         <WelcomeGuide st={st} go={go} toast={toast} reloadAccounts={reloadAccounts} close={closeGuide} />
       )}

@@ -208,7 +208,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         <Row label="群聊唤醒词" hint="每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。">
           {f.list('wakeWords', { placeholder: '主人' })}
         </Row>
-        <Row label="ta怎么称呼你">{f.text('ownerName', { placeholder: '主人' })}</Row>
+        <Row label="ta怎么称呼你" className="ab-tour-setting">{f.text('ownerName', { placeholder: '主人' })}</Row>
       </Card>
       <Card title="主人授权">
         <Row label="主人私聊的权限" hint="仅作用于主人私聊。群聊权限在「聊天」中配置。">
