@@ -163,6 +163,7 @@ export class SchemaNode<T = unknown> {
   }
 
   default(value: NoInfer<T>): this {
+    if (this.isRequired) throw new TypeError('.required() 与 .default() 不能同时使用')
     this.fallback = value as T
     this.hasDefault = true
     return this
@@ -199,6 +200,7 @@ export class SchemaNode<T = unknown> {
   }
 
   required(value = true): this {
+    if (value && this.hasDefault) throw new TypeError('.required() 与 .default() 不能同时使用')
     this.isRequired = value
     return this
   }
@@ -250,6 +252,7 @@ export class SchemaNode<T = unknown> {
   }
 
   get defaultValue(): unknown {
+    if (this.isRequired) return undefined
     if (this.hasDefault) return structuredClone(this.fallback)
     if (this.kind === 'constant') return this.members[0]
     if (this.kind === 'tuple') return this.branches.map((node) => node.defaultValue)
@@ -285,16 +288,20 @@ export class SchemaNode<T = unknown> {
     }
     if (this.kind !== 'object' || !this.shape) return {}
     const out: Record<string, unknown> = {}
-    for (const [key, node] of Object.entries(this.shape)) out[key] = node.defaultValue
+    for (const [key, node] of Object.entries(this.shape)) {
+      const value = node.defaultValue
+      if (value !== undefined) out[key] = value
+    }
     return out
   }
 
   validate(input: unknown, checkPath?: (path: string, options: PathOptions) => void): ValidateResult<T> {
     const missing = input === undefined || input === null
     if (missing) {
-      if (this.isRequired && !this.hasDefault) return { ok: false, error: '必填项为空' }
+      if (this.isRequired) return { ok: false, error: '必填项为空' }
       return { ok: true, value: this.defaultValue as T }
     }
+    if (this.isRequired && typeof input === 'string' && !input.trim()) return { ok: false, error: '必填项为空' }
     switch (this.kind) {
       case 'constant':
         return input === this.members[0] ? { ok: true, value: input as T } : { ok: false, error: '值不匹配' }
@@ -376,8 +383,6 @@ export class SchemaNode<T = unknown> {
         if (input === 'false' || input === 0) return { ok: true, value: false as T }
         return { ok: false, error: '要 true / false' }
       case 'string':
-        if (this.isRequired && typeof input === 'string' && !input.trim())
-          return { ok: false, error: '必填项为空' }
         if (typeof input === 'string' && this.regex && !new RegExp(this.regex).test(input))
           return { ok: false, error: '格式不匹配' }
         if (typeof input === 'string') return { ok: true, value: input as T }

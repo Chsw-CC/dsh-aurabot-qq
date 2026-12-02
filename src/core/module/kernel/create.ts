@@ -37,7 +37,7 @@ import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader
 
 export * from './util.ts'
 import { createApi } from './api.ts'
-import { normalizePluginEdit } from './settings.ts'
+import { normalizePluginEdit, PluginConfigError } from './settings.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import { createDocs } from './docs.ts'
 import { createModuleEvents } from './events.ts'
@@ -291,8 +291,9 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     if (source !== 'builtin' || errors.get(key)?.source !== 'user') errors.delete(key)
     generation++ // 新实例：会话里的工具要在下一轮重挂
     try {
-      for (const name of def.inject ?? []) services.require(name)
       const api = makeApi(id, source, rec)
+      const config = api.settings()
+      for (const name of def.inject ?? []) services.require(name)
       // 插件只写 apply(ctx, config)：ctx 是 v2 能力面，config 是本插件的配置。
       const ctx = createPluginContext(api, {
         bots: core.bots,
@@ -310,7 +311,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
           : undefined,
       })
       if (typeof def.apply !== 'function') throw new Error('模块没有 apply(ctx, config)')
-      const r = def.apply(ctx, api.settings())
+      const r = def.apply(ctx, config)
       const exports = (r && typeof r.then === 'function' ? await r : r) ?? {}
       if (disposed || rec.stopped || live.get(key) !== rec) {
         cleanup(() => exports?.dispose?.())
@@ -326,7 +327,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       if (disposed || rec.stopped || live.get(key) !== rec) return null
       if (error instanceof RegistrationConflict) { rejectConflict(rec, error); return null }
       stop(key, { quiet: true })
-      errors.set(key, { message: String(error && error.message ? error.message : error).slice(0, 800), at: Date.now(), source, adapter: def.kind === 'adapter', service: error instanceof ServiceError ? error : undefined })
+      errors.set(key, { message: String(error && error.message ? error.message : error).slice(0, 800), at: Date.now(), source, invalidConfig: error instanceof PluginConfigError, adapter: def.kind === 'adapter', service: error instanceof ServiceError ? error : undefined })
       bumpNavigation() // 启动失败也进导航（availability=error）
       log.warn(`模块「${def.name || id}」${instance ? `实例 ${instance} ` : ''}启动失败：`, error.message)
     }
@@ -539,8 +540,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       }
       if (want === 'builtin') {
         if (rec && rec.source === 'builtin') { await syncInstances(id, users); continue }
+        if (errors.get(id)?.source === 'builtin' && !rec && !dependencies.ready(id)) {
+          if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
+          continue
+        }
         if (hasModule(id)) stopModule(id)
-        if (errors.get(id)?.source === 'builtin' && !rec && !dependencies.ready(id)) continue // 内置的启动失败过，别每 3 秒重试
         await start(builtinDefs.get(id), 'builtin')
         await syncInstances(id, users)
         continue
@@ -549,7 +553,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const seen = userSeen.get(id)
       const changed = !seen || seen.file !== u.file || seen.stamp !== stampOfTarget(u)
       if (rec && rec.source === 'user' && !changed) { await syncInstances(id, users); continue }
-      if (!changed && !dependencies.ready(id) && (!rec || rec.fallback)) continue // 上次加载失败、文件也没改：等改了再试
+      if (!changed && !dependencies.ready(id) && (!rec || rec.fallback)) {
+        if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
+        continue
+      }
       // 代码变了：主实例和所有额外实例一起换代，别让实例继续跑旧代码
       if (hasModule(id)) stopModule(id, { quiet: true })
       clearInstanceSeen(id)
@@ -558,9 +565,13 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const ok = await startUser(u)
       if (disposed) return
       // import 期间被停止或改了配置时，由下一次检查决定是否启动。
-      if ((revisions.get(id) || 0) !== revision || resyncRequested) continue
+      if (resyncRequested) continue
+      if ((revisions.get(id) || 0) !== revision) {
+        if (errors.get(id)?.invalidConfig) await syncInstances(id, users)
+        continue
+      }
       // 替换版加载失败：先用回内置的，免得这项功能直接没了
-      if (!ok && builtinDefs.has(id) && !errors.get(id)?.service) {
+      if (!ok && builtinDefs.has(id) && !errors.get(id)?.service && !errors.get(id)?.invalidConfig) {
         await start(builtinDefs.get(id), 'builtin')
         const back = live.get(id)
         if (back) { back.fallback = true; log.warn(`模块「${id}」：你的版本没加载成功，先用内置的`) }
@@ -613,7 +624,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const started = source === 'builtin'
         ? await start(def, 'builtin', { instance: item.id })
         : await startUser(u, item.id)
-      if (started || errors.get(key)?.service) {
+      if (started || errors.get(key)?.service || errors.get(key)?.invalidConfig) {
         instanceSeen.set(key, snapshot)
       } else if (!errors.has(key)) {
         // startUser 在「配置里已经没有这个实例」时会直接返回 null，这里不当作失败
@@ -682,7 +693,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const previous = beforeExt[id]
       const next = nextExt[id]
       const registrationChanged = (isObj(previous) ? previous.registerCommands : undefined) !== (isObj(next) ? next.registerCommands : undefined)
-      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && (live.get(id)?.def ?? definitions.get(id) ?? builtinDefs.get(id))?.reloadOnConfig !== true) continue
+      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.invalidConfig && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && (live.get(id)?.def ?? definitions.get(id) ?? builtinDefs.get(id))?.reloadOnConfig !== true) continue
       await reload(id).catch(() => {})
     }
     probes.refresh()

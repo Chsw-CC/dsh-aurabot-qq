@@ -498,3 +498,82 @@ test('旧式工厂在真实会话才生成同名工具时，后开启者退出�
   assert.deepEqual(status.find(m => m.id === 'second-tool').tools, [])
   assert.equal(status.find(m => m.id === 'second-tool').conflictWith, 'first-tool')
 })
+
+test('已启用的社区插件先校验必填项，补齐后自动启动并重新发布能力', async t => {
+  const f = fixture(t)
+  const id = 'required-config'
+  const route = '/aurabot/api/ext/required-config/probe'
+  const g = gate(t)
+  f.write(id, `
+    import { Schema } from '@aurabot/plugin-api'
+    export const name = 'required-config'
+    export const config = Schema.object({
+      account: Schema.string().required().title('账号'),
+      token: Schema.string().required().title('令牌'),
+    })
+    export function apply(ctx) {
+      ${g.source}.setups++
+      ctx.server.get('/probe', () => ({ ok: true }))
+    }
+  `)
+  await f.modules.boot()
+  const status = () => f.modules.status().find(row => row.id === id)
+  function blocked(label) {
+    assert.equal(status().enabled, true)
+    assert.equal(status().running, null)
+    assert.ok(status().configError.includes(label), status().error)
+    assert.equal(f.modules.summarizeModules().modules.find(row => row.id === id).availability, 'error')
+    assert.equal(f.modules.hasRoute(route), false)
+    assert.equal(g.state.setups, 0)
+  }
+  blocked('账号')
+  f.setConfig({ ...f.config(), modules: { [id]: { enabled: false } } })
+  await f.modules.sync()
+  assert.equal(status().error, '')
+  f.setConfig({ ...f.config(), modules: { [id]: { enabled: true } } })
+  await f.modules.sync()
+  blocked('账号')
+  async function configure(settings) {
+    const before = f.config()
+    const ext = { ...before.ext, [id]: settings }
+    f.setConfig({ ...before, ext })
+    await f.modules.reloadOnConfigChange(before.ext, ext)
+  }
+  await configure({ account: 'test', token: '  ' })
+  blocked('令牌')
+  await configure({ account: 'test', token: 'fixture-only' })
+  assert.equal(status().running, 'user')
+  assert.equal(status().error, '')
+  assert.equal(f.modules.hasRoute(route), true)
+  assert.equal(g.state.setups, 1)
+})
+
+test('配置错误只阻止对应实例，其他实例仍可启动，补齐后能恢复', async t => {
+  const f = fixture(t)
+  const id = 'required-instances'
+  f.write(id, `
+    import { Schema } from '@aurabot/plugin-api'
+    export const name = 'required-instances'
+    export const reusable = true
+    export const config = Schema.object({ value: Schema.number().required() })
+    export function apply(ctx) { return { value: ctx.config.value } }
+  `)
+  const instances = [{ id: 'filled', config: { value: 0 } }, { id: 'empty', config: {} }]
+  f.setConfig({ ...f.config(), ext: { [id]: { instances } } })
+  await f.modules.boot()
+  const status = () => f.modules.status().find(row => row.id === id)
+  const instance = (name) => status().instances.find(row => row.id === name)
+  assert.ok(status().configError)
+  assert.ok(instance('empty').configError)
+  assert.equal(instance('filled').running, 'user')
+  const started = instance('filled').startedAt
+  await f.modules.sync()
+  assert.equal(instance('filled').startedAt, started)
+  const before = f.config().ext
+  const next = { [id]: { instances: [instances[0], { id: 'empty', config: { value: 2 } }] } }
+  f.setConfig({ ...f.config(), ext: next })
+  await f.modules.reloadOnConfigChange(before, next)
+  assert.equal(instance('filled').startedAt, started)
+  assert.equal(instance('empty').running, 'user')
+  assert.ok(status().configError)
+})

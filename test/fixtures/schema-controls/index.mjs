@@ -3,7 +3,7 @@ import { Schema } from '@aurabot/plugin-api'
 export const name = '配置控件验收'
 export const config = Schema.intersect([
   Schema.object({
-    title: Schema.string().title('标题').required().pattern(/\S/).default('示例'),
+    title: Schema.string().title('标题').pattern(/\S/).default('示例'),
     notes: Schema.string().role('textarea', { rows: [2, 5] }).title('说明'),
     token: Schema.string().role('secret').title('密钥'),
     home: Schema.string().role('link').title('链接'),
@@ -31,12 +31,12 @@ export const config = Schema.intersect([
     tags: Schema.array(Schema.union(['甲', '乙'])).role('checkbox').title('标签'),
     lines: Schema.array(String).title('列表'),
     rows: Schema.array(Schema.object({ text: String, amount: Number })).role('table').title('表格'),
-    pair: Schema.tuple([String, Number]).title('元组'),
+    pair: Schema.tuple([Schema.string(), Schema.number()]).title('元组'),
     aliases: Schema.dict(String).role('table').title('字典'),
     nested: Schema.object({ note: Schema.string().title('备注') }).collapse().title('折叠对象'),
     variant: Schema.union([Number, String]).title('联合类型'),
     compatible: Schema.union([Schema.array(String), Schema.transform(String, v => [v])]).title('兼容旧字符串'),
-    computed: Schema.computed(Number).title('条件值'),
+    computed: Schema.computed(Number).default(0).title('条件值'),
   }).description('组合控件'),
 ])
 

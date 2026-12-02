@@ -2,7 +2,7 @@
 // 产物里不留注释，源码里保留。
 import { spawnSync } from 'node:child_process'
 import { build } from 'esbuild'
-import { copyFileSync, existsSync, mkdirSync, rmSync, readdirSync, statSync, writeFileSync, readFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleClient } from './bundle-client.mjs'
@@ -52,8 +52,11 @@ function copyAssets(from, to) {
 // 先编到临时目录，成功后再**原地覆盖**旧产物：
 // - 编译失败不会把正在跑的 lib 打空
 // - 不整目录删除重建：dsh-hmr 只认 chokidar 的 change 事件，删除+新增（unlink/add）它不重载
-const STAGE = { lib: join(ROOT, '.build', 'lib'), dist: join(ROOT, '.build', 'dist') }
-rmSync(join(ROOT, '.build'), { recursive: true, force: true })
+const buildRoot = join(ROOT, '.build')
+mkdirSync(buildRoot, { recursive: true })
+const staging = mkdtempSync(join(buildRoot, 'run-'))
+process.on('exit', () => rmSync(staging, { recursive: true, force: true, maxRetries: 3 }))
+const STAGE = { lib: join(staging, 'lib'), dist: join(staging, 'dist') }
 mkdirSync(STAGE.lib, { recursive: true })
 mkdirSync(STAGE.dist, { recursive: true })
 
@@ -108,9 +111,9 @@ function syncDir(stage, target) {
   prune(target)
 }
 
+if (!existsSync(join(STAGE.lib, 'packages', 'app', 'index.js'))) throw Error('AuraBot 宿主入口未生成')
 syncDir(STAGE.lib, join(ROOT, 'lib'))
 syncDir(STAGE.dist, join(ROOT, 'dist'))
-rmSync(join(ROOT, '.build'), { recursive: true, force: true })
 
 // 让 dsh-hmr 一定会看到一次 change：整目录新增的文件它不重载，入口自己写一遍就行。
 // （dev 下 tsc -w 的写盘本来就会触发；这条是给「手动 pnpm run build」兜底的）

@@ -97,3 +97,15 @@ test('表格字段描述元素类型，复合密码组不暴露默认凭据', ()
   assert(!JSON.stringify(access).includes('fixture-credential'))
   assert.equal(table.validate([{platform:'sandbox',age:6}]).ok,false)
 })
+
+test('必填字段与显式默认值互斥，未填写不会推导出有效配置', () => {
+  const conflict = /required.*default/
+  assert.throws(() => Schema.string().required().default(''), conflict)
+  assert.throws(() => Schema.boolean().default(false).required(), conflict)
+  const schema = Schema.object({ flag: Boolean, count: Number, text: Schema.string().required() })
+  assert.deepEqual(schema.defaults(), {})
+  assert.equal(schema.validate(schema.defaults()).ok, false)
+  assert.equal(schema.validate({ flag: false, count: 0, text: '已填写' }).ok, true)
+  assert.equal(schema.validate({ flag: false, count: ' ', text: '已填写' }).ok, false)
+  assert.equal(schema.validate({ flag: false, count: 0, text: '  ' }).ok, false)
+})

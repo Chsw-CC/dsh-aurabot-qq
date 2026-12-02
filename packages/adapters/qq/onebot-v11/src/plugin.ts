@@ -32,7 +32,7 @@ export const reloadOnConfig = true
 export const name = 'adapter-onebot'
 export const config = Schema.object({
   selfId: Schema.string().title('机器人 QQ 号').description('填写后会核对网关当前登录的账号。'),
-  wsUrl: Schema.string().default('ws://127.0.0.1:3001').required().description('OneBot WebSocket 地址（正向）'),
+  wsUrl: Schema.string().default('ws://127.0.0.1:3001').description('OneBot WebSocket 地址（正向）'),
   wsToken: Schema.string().role('secret').description('WebSocket 访问令牌'),
   httpEnabled: Schema.boolean().default(false).description('使用 HTTP 接口'),
   httpUrl: Schema.string().default('http://127.0.0.1:3000').visibleWhen('httpEnabled').description('HTTP 接口地址（可选）'),

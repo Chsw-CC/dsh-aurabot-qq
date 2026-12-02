@@ -7,6 +7,8 @@ import { isSchema, Schema } from '../../config/shape/schema.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import type { ModuleDef } from '../loader.ts'
 
+export class PluginConfigError extends TypeError {}
+
 const commandFlag = Schema.boolean().default(false)
 
 function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyFiles = false): RawConfig {
@@ -62,14 +64,19 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
 }
 
 export function pluginSettings(def: ModuleDef, instance: string | undefined, read: () => RawConfig, warn: (message: string) => void) {
-  let lastValid = def.defaults ?? {}
+  let lastValid: RawConfig | undefined
   let lastError = ''
   function settings() {
     try {
-      lastValid = normalized(def, instanceSettings(read(), def.settings ?? [], instance))
+      lastValid = normalized(def, instanceSettings(read(), def.settings ?? [], instance), instance, lastValid === undefined)
       lastError = ''
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      if (!lastValid) {
+        const field = def.settings?.find(field => message.startsWith(field.key + '：'))
+        const detail = field?.label ? field.label + message.slice(field.key.length) : message
+        throw new PluginConfigError('配置无效：' + detail)
+      }
       if (message !== lastError) warn(message)
       lastError = message
     }

@@ -40,7 +40,7 @@ export function createModuleCatalog({
   function health(id: string, kind?: string) {
     const state = serviceState?.(id) ?? (kind === 'service' ? 'untested' : undefined)
     const startupError = !live.has(id) && errors.get(id)?.message
-    return { serviceState: state && startupError ? 'failed' : state, serviceError: startupError || serviceError?.(id) || undefined }
+    return { configError: errors.get(id)?.invalidConfig ? startupError : undefined, serviceState: state && startupError ? 'failed' : state, serviceError: startupError || serviceError?.(id) || undefined }
   }
 
   function instancesByModule() {

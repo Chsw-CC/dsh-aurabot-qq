@@ -1,6 +1,7 @@
 import type { ElementFactory } from './platform.js'
 
 export interface SchemaField<T> {
+  /** 设置未填写时使用的值，与 required() 互斥。 */
   default(value: T): this
   title(value: string): this
   description(value: string): this
@@ -12,6 +13,7 @@ export interface SchemaField<T> {
   step(value: number): this
   integer(): this
   pattern(value: RegExp): this
+  /** 要求调用方提供值，与 default() 互斥。插件配置缺少必填值时，内核中止该实例的启动。 */
   required(value?: boolean): this
   visibleWhen(key: string): this
   hidden(value?: boolean): this

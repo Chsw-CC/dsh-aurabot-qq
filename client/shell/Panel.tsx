@@ -1415,7 +1415,10 @@ function AurabotPage() {
               正在启用适配器，等待连接…
             </p>
           )}
-          {pageConnection && startingAdapter !== pageMod?.id && !disabledPage && (
+          {!curTab.page && !disabledPage && contributions?.configError && (
+            <p className="ab-note err" role="alert">插件启动失败。{contributions.configError}</p>
+          )}
+          {!contributions?.configError && pageConnection && startingAdapter !== pageMod?.id && !disabledPage && (
             <p
               role="status"
               className={
@@ -1434,7 +1437,7 @@ function AurabotPage() {
                     : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'}
             </p>
           )}
-          {!curTab.page && curTab.id !== 'database' && !disabledPage && contributions?.serviceState && (
+          {!curTab.page && curTab.id !== 'database' && !disabledPage && !contributions?.configError && contributions?.serviceState && (
             <p
               className={cx(
                 'ab-note',
