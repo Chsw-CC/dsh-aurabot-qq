@@ -1,3 +1,4 @@
+import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../../packages/modules/http/index.ts'
@@ -7,10 +8,12 @@ function fixture(t, fetcher, mirrors = ['hk', 'edgeone']) {
   const config = { rules: [] }
   const github = { proxies: mirrors }
   let service
-  apply({ config, root: { config: { github } }, on() {}, effect(fn) { t.after(fn) },
+  const lifetime = new AbortController()
+  t.after(() => lifetime.abort())
+  apply({ scope: createPluginScope(lifetime.signal), config, root: { config: { github } }, on() {}, effect(fn) { t.after(fn) },
     provide(_, value) { service = value } })
   t.mock.method(globalThis, 'fetch', fetcher)
-  return { client: service.client('test', 'test'), config, github }
+  return { client: service.client('test', 'test'), service, config, github }
 }
 const pending = signal => new Promise((_, reject) =>
   signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
@@ -87,3 +90,16 @@ test('GitHub blob 的 raw 下载丢弃返回 JSON 错误页的镜像', async t =
   assert.deepEqual(Buffer.from(await (await client.get(address)).arrayBuffer()), bytes)
 })
 
+
+test('停用 HTTP 调用插件时，仅取消该实例正在等待的请求', async t => {
+  const observed = []
+  const {service} = fixture(t, async (_, {signal}) => { observed.push(signal); return pending(signal) })
+  const first = new AbortController(), second = new AbortController()
+  const clients = [first, second].map((lifetime,i) => service.client('lookup', 'lookup-'+i, undefined, {}, 'lookup', lifetime.signal))
+  const requests = clients.map(client => client.get('https://example.com/resource'))
+  first.abort()
+  await assert.rejects(requests[0], {name:'AbortError'})
+  assert.equal(observed[1].aborted, false)
+  second.abort()
+  await assert.rejects(requests[1], {name:'AbortError'})
+})

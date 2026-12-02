@@ -1,3 +1,4 @@
+import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -15,7 +16,7 @@ test('真实音频编码、缓存、私聊和群语音上传以及 OneBot 的录
   const dir = await mkdtemp(join(tmpdir(), 'aurabot-silk-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const services = new ServiceRegistry()
-  const ctx = { root: { config: {} }, signal: new AbortController().signal, tempDir: name => join(dir, name),
+  const ctx = { root: { config: {} }, scope: createPluginScope(new AbortController().signal), tempDir: name => join(dir, name),
     provide: (name, service) => services.provide(name, service, 'silk'), get silk() { return services.get('silk') } }
   const plugin = apply(ctx)
   await plugin.testService()

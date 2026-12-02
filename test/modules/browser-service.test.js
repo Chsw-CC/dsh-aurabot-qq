@@ -1,3 +1,4 @@
+import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply } from '../../packages/modules/browser/index.ts'
@@ -15,9 +16,11 @@ test('本机浏览器服务使用原生页面，回收闲置页并保留活动�
   const services = new Map()
   let sweep, dispose
   const config = { browser: { idleMinutes: 10, executablePath: '' } }
+  const lifetime = new AbortController()
   apply({
+    scope: createPluginScope(lifetime.signal),
     root: { config }, provide: (name, value) => services.set(name, value),
-    effect: fn => { dispose = fn }, setInterval: (_ms, fn) => { sweep = fn },
+    effect: fn => { dispose = () => { lifetime.abort(); return fn() } }, setInterval: (_ms, fn) => { sweep = fn },
   })
   t.after(() => dispose())
   const service = services.get('puppeteer')

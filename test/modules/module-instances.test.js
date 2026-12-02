@@ -574,7 +574,7 @@ test('停用调用方会取消它的 FFmpeg 任务，保留其他实例的任务
   const provider = { id: 'media-probe', name: 'media-probe', apply(ctx) { ctx.provide('ffmpeg', service) } }
   const f = fixture(t, {}, [provider])
   for (const id of ['first-job', 'second-job'])
-    f.write(id, "export const inject = ['ffmpeg']; export function apply(ctx) { void ctx.ffmpeg.run(['-version']) }")
+    f.write(id, "export const inject = ['ffmpeg']; export function apply(ctx) { void ctx.ffmpeg.run(['-version']).catch(e => { if (e.name !== 'AbortError') throw e }) }")
   await f.modules.boot()
   assert.equal(jobs.length, 2)
   await f.modules.reload('first-job')
@@ -582,4 +582,55 @@ test('停用调用方会取消它的 FFmpeg 任务，保留其他实例的任务
   assert.equal(jobs.filter(signal => signal.aborted).length, 1)
   f.modules.dispose()
   assert.ok(jobs.every(signal => signal.aborted))
+})
+
+test('实例重载隔离作用域、清掉延时回调并拒绝旧异步结果', async t => {
+  const instances = []
+  let ticks = 0, cleanups = 0
+  const f = fixture(t, {}, [{ id: 'scope-probe', name: 'scope-probe', apply(ctx) {
+    instances.push(ctx)
+    ctx.setTimeout(80, () => ticks++)
+    ctx.effect(() => { cleanups++ })
+  } }])
+  await f.modules.boot()
+  const [old] = instances
+  assert.equal(old.private().scope, old.scope)
+  let finish
+  const pending = old.scope.run(() => new Promise(resolve => { finish = resolve }))
+  await f.modules.reload('scope-probe')
+  assert.equal(old.scope.isActive, false)
+  assert.equal(instances[1].scope.isActive, true)
+  assert.equal(cleanups, 1)
+  finish('late')
+  await assert.rejects(pending, {name:'AbortError'})
+  await assert.rejects(old.scope.run(() => { throw Error('不应执行') }), {name:'AbortError'})
+  await new Promise(resolve => setTimeout(resolve, 130))
+  assert.equal(ticks, 1)
+  f.modules.dispose()
+  assert.equal(cleanups, 2)
+  assert.equal(instances[1].scope.isActive, false)
+})
+
+test('浏览器启动同时绑定调用插件和单次操作的取消信号', async t => {
+  const signals = []
+  const instances = []
+  const browser = { launch: async ({signal}) => { signals.push(signal); return {} } }
+  const f = fixture(t, {}, [
+    {id:'browser-probe', name:'浏览器', apply(ctx) { ctx.provide('puppeteer', browser) }},
+    {id:'page-probe', name:'浏览器调用方', inject:['puppeteer'], apply(ctx) { instances.push(ctx) }},
+  ])
+  await f.modules.boot()
+  const client = instances[0].puppeteer
+  const operation = new AbortController()
+  await client.launch({signal:operation.signal})
+  await client.launch()
+  operation.abort()
+  assert.equal(signals[0].aborted, true)
+  assert.equal(signals[1].aborted, false)
+  await f.modules.reload('page-probe')
+  assert.equal(signals[1].aborted, true)
+  await assert.rejects(client.launch(), {name:'AbortError'})
+  await instances[1].puppeteer.launch()
+  assert.equal(signals.length, 3)
+  assert.equal(signals[2].aborted, false)
 })
