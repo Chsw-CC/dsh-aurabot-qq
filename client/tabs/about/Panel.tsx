@@ -105,7 +105,7 @@ function About({ st, openLayoutTour }) {
     <div className="ab-grid">
       <style>{styles}</style>
       <section className="v2-about">
-        <BrandMark size={160} orbit />
+        <BrandMark size={160} interactive />
         <h2>AuraBot</h2>
         <button
           type="button"

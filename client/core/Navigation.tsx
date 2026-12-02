@@ -453,7 +453,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           aria-label={collapsed ? '展开导航' : '收起导航'}
           onClick={() => (narrow ? drawer.current.close() : setManual(!collapsed))}
         >
-          <BrandMark size={30} />
+          <BrandMark />
         </button>
         <b>AuraBot</b>
         <button type="button" title="查找功能" onClick={openPalette}>
