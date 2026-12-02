@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { installOwnerCommands } from '../helpers/community-commands.js'
 // 按聊天选模型：解析顺序（私聊 QQ 号 > 群号 > 所有私聊 / 所有群默认 > 全局）、坏数据退回下一级、面板保存、真实消息走一遍。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { resolveChatModel, normalizeChatModels, normalizeSelection } from '../../src/core/config/chat-model.ts'
@@ -115,7 +116,7 @@ async function expectModel(chatId, send, want, effort) {
 }
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-chatmodel-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-chatmodel-'))
   process.env.AURABOT_DATA_DIR = dataDir
   installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')

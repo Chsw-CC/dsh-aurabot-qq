@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -12,7 +13,7 @@ let mock
 let fake
 
 before(async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-onebot-panel-'))
+  const dataDir = tempV2Dir(join(tmpdir(), 'aurabot-onebot-panel-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })

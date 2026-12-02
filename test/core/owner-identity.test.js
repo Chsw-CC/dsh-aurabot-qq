@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
+import { writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadConfig, saveConfig, mergeFromPanel, normalize, ownerAuthorizationRevision, publicConfig } from '../../src/core/config/index.ts'
@@ -8,7 +9,7 @@ import { isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.t
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('主人按平台与实例区分，面板换主人保留其他平台与限实例条目', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-owners-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-owners-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {

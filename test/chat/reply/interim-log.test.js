@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 import {testDatabase} from '../../helpers/database.js'
 // 分条发出的中间段（chat.everyStep）记账：只记一次、失败不记、多段按顺序发（#214 review）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHub } from '../../helpers/hub.js'
@@ -14,7 +15,7 @@ const SID = 'session-test-1'
 const CHAT = 'private:1#qq/adapter-onebot'
 
 async function setup(t, { fails = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-interim-log-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-interim-log-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   // 会话 → 聊天 的持久化映射：重启后内存映射为空时靠它兜底（#159）

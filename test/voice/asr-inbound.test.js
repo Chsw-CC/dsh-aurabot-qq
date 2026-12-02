@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -13,7 +14,7 @@ import { h, toText } from '../../src/core/message/element/element.ts'
 import { hostCtx } from '../helpers/chat-facade.js'
 
 test('语音归档并转写，拒绝越界文件和过期识别结果', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-asr-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-asr-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   t.after(() => {

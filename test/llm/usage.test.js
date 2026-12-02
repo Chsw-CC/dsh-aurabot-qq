@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { testDatabase } from '../helpers/database.js'
 import { test, beforeEach, afterEach } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as u from '../../src/core/llm/usage/usage.ts'
@@ -11,7 +12,7 @@ let dir
 const now = Date.now()
 const sample = { inputTokens: 100, outputTokens: 10, cacheReadTokens: 800, cacheWriteTokens: 100 }
 const report = () => u.usageReport({ range: 'all', now: now + 10000 })
-beforeEach(async t => { storage = await testDatabase(t); dir=mkdtempSync(join(tmpdir(),'aurabot-usage-')); process.env.AURABOT_DATA_DIR=dir; u.initUsage(() => storage) })
+beforeEach(async t => { storage = await testDatabase(t); dir=tempV2Dir(join(tmpdir(),'aurabot-usage-')); process.env.AURABOT_DATA_DIR=dir; u.initUsage(() => storage) })
 afterEach(async () => { await u.closeUsage(); delete process.env.AURABOT_DATA_DIR; cleanupDir(dir) })
 test('四类 Token 不重叠相加；命中率按输入总量加权，不平均每轮百分比', async () => {
  u.recordUsage({chat:'group:1#qq/adapter-onebot', usage:sample,at:now})
