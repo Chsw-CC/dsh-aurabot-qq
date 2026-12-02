@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
+import { rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -20,7 +21,7 @@ const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${St
 const fact = (patch = {}) => ({ text: '主人公司正在裁员，还在等通知', about: '主人', about_qq: OWNER, speaker: OWNER, status: 'fact', tier: 3, follow_up: { question: '公司裁员的事后来怎么样了？' }, ...patch })
 
 function setup(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-follow-up-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-follow-up-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   let now = Date.now()

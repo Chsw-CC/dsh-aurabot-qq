@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 印象结晶：被反复想起的月印象到期前留成永久记忆，没人想的照常清掉。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ const log = { info() {}, warn() {}, debug() {} }
 const privateChat = (qq) => ({ kind: 'private', userId: qq, chatId: `private:${qq}#qq/adapter-onebot` })
 
 function setup(t, answer = () => '[]') {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-crystallize-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-crystallize-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const calls = []

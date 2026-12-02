@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { readMemoryState } from '../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,7 +17,7 @@ const log = { info() {}, warn() {}, debug() {} }
 const chat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapter-onebot`, userId: qq })
 
 async function setup(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'short-term-'))
+  const dir = tempV2Dir(join(tmpdir(), 'short-term-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(QQ) }], model: { provider: 'p', model: 'm' }, memory: { dailyConsolidate: false, keepChatlogDays: -1, gistEnabled: false } })

@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // #31：空闲提炼按来源公平排队——私聊/小群先轮到，大群积压再多也不能把每轮 12 批全吃掉。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -16,7 +17,7 @@ const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t, patch = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-memory-fair-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-memory-fair-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const logs = new Map()

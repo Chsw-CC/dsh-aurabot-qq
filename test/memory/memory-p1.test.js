@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import {testDatabase} from '../helpers/database.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,7 +22,7 @@ const privateChat = (qq) => ({ kind: 'private', chatId: `private:${qq}#qq/adapte
 const groupChat = (id) => ({ kind: 'group', chatId: `group:${id}#qq/adapter-onebot`, groupId: id })
 
 function setup(t, answer = () => '[]', patch = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-memory-p1-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-memory-p1-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const logs = new Map()

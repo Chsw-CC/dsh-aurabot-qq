@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 聊天流水按批提炼，跨整理、失败和重启都从已完成的位置接着做。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { readMemoryState } from '../helpers/memory-state.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).p
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t, lines, day = dateKey(new Date())) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-memory-batches-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-memory-batches-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const logs = new Map([[day, lines]])
