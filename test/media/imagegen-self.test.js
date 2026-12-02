@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 自画像参考图与文字回退：全部使用假模型、假发送和临时文件。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -17,7 +18,7 @@ const cfgOf = (imageGen = {}) => normalize({ imageGen: { enabled: true, baseUrl:
 const response = () => new Response(JSON.stringify({ data: [{ b64_json: PNG.toString('base64') }] }))
 function sandbox(t) {
   const old = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-self-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-self-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
     if (old === undefined) delete process.env.AURABOT_DATA_DIR

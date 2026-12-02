@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
@@ -32,7 +33,7 @@ function event(uid, text, { at = false, reply = false } = {}) {
 event.id = 100
 
 function setup(t, { beforeDraw } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-image-owner-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-image-owner-'))
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     ownerLevel: 'social', workspaceDir: join(dir, 'workspace'), allow: { groups: [GROUP] }, voice: { enabled: false },

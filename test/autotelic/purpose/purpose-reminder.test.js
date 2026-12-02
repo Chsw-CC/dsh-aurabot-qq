@@ -1,9 +1,10 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 // 她的小闹钟（P2b 迁 purpose）：设定、上限、到点触发、失败重试、手动关闭。
 // 方案 docs/SPEAKUP-INTO-PURPOSE-PLAN.md §2.2-A / §7.1 P2b；场景照旧 speakup-reminder.test.js 改写为 purpose 入口。
 // 落盘测试 AURABOT_DATA_DIR 隔离；不引入新依赖。
 import { test, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -17,7 +18,7 @@ before(async () => {
 })
 
 beforeEach(() => {
-  process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-p2b-'))
+  process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-p2b-'))
 })
 
 function textOf(at) {

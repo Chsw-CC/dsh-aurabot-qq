@@ -1,12 +1,13 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 「她的画作」图库：存图、扫描目录、排序/限量、删单张、开文件夹、路径安全
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { readClientSource } from '../helpers/client-source.js'
 
-const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-paint-'))
+const dataDir = tempV2Dir(join(tmpdir(), 'aurabot-paint-'))
 process.env.AURABOT_DATA_DIR = dataDir
 const paintDir = join(dataDir, 'imagegen')
 mkdirSync(paintDir, { recursive: true })
@@ -85,7 +86,7 @@ test('打开文件夹：Windows 用 explorer，路径是存图目录', () => {
 })
 
 test('目录不存在时返回空列表而不是报错，也不顺手建目录', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-paint-empty-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-paint-empty-'))
   process.env.AURABOT_DATA_DIR = dir
   const r = listPaintings({ limit: 10 })
   assert.deepEqual(r.items, [])
@@ -97,7 +98,7 @@ test('目录不存在时返回空列表而不是报错，也不顺手建目录',
 test('画作引用：记住后能按编号 / 别名 / 文件名解析；不认识的编号不行', async () => {
   const { rememberPainting, resolvePainting, recentPaintings } = await import('../../packages/modules/imagegen/paintings.ts')
   const { basename } = await import('node:path')
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-paint-ref-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-paint-ref-'))
   process.env.AURABOT_DATA_DIR = root
   mkdirSync(join(root, 'imagegen'), { recursive: true })
   try {

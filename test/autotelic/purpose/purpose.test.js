@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../../helpers/v2-data.js'
 // 目的机制（主动搭话引擎移植版）：
 //   · 排程重算（nextFireAt 落盘、tick 重算、重启不补发）
 //   · 闸门（总开关 / 主人刚说话 / 安静时段）
@@ -9,7 +10,7 @@
 // 落盘测试必须 AURABOT_DATA_DIR 隔离。
 import { test, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -22,7 +23,7 @@ const MIN = 60_000
 let dataRoot = ''
 
 before(async () => {
-  dataRoot = mkdtempSync(join(tmpdir(), 'aurabot-purpose-'))
+  dataRoot = tempV2Dir(join(tmpdir(), 'aurabot-purpose-'))
   process.env.AURABOT_DATA_DIR = dataRoot
   ;({ createPurpose, purposeConfig, cleanReply } = await import('../../../packages/modules/purpose/impl/module/index.ts'))
   engine = await import('../../../packages/modules/purpose/impl/engine/index.ts')
@@ -32,7 +33,7 @@ before(async () => {
 
 beforeEach(() => {
   // 每个用例独立数据目录，互不串状态
-  process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-purpose-'))
+  process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-purpose-'))
 })
 
 function stateFile() { return join(process.env.AURABOT_DATA_DIR, 'purpose', 'purpose-state.json') }

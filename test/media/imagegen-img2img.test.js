@@ -1,7 +1,8 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 参考图沿用 draw_image：请求形状、短期媒体来源、安全边界及原有发送 / 经历流程。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { createImageGen, customRequest, resolveDrawImage } from '../../packages/modules/imagegen/engine.ts'
@@ -26,7 +27,7 @@ const config = (extra = {}) => normalize({ imageGen: { enabled: true, baseUrl: '
 const result = () => new Response(JSON.stringify({ data: [{ b64_json: b64 }] }))
 function sandbox(t) {
   const previous = process.env.AURABOT_DATA_DIR
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-img2img-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-img2img-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
@@ -136,8 +137,8 @@ test('本地旧脚本未声明支持时，在执行前报错；已适配脚本�
   const gen = createImageGen({ getConfig: () => cfg, log, local })
   await assert.rejects(gen.generate('猫', { image: PNG }), unsupported)
   // 新的目录避免依赖文件系统的 mtime 精度，不运行计时等待。
-  process.env.AURABOT_DATA_DIR = join(dir, 'adapted')
-  mkdirSync(join(dir, 'adapted', 'local'), { recursive: true })
+  process.env.AURABOT_DATA_DIR = join(dir, 'adapted', 'v2')
+  mkdirSync(join(dir, 'adapted', 'v2', 'local'), { recursive: true })
   writeFileSync(local.pathOf('image'), 'export const supportsImage = true; export default async ({ image }) => ({ base64: image })')
   assert.deepEqual(await gen.generate('猫', { image: PNG }), PNG)
 })
