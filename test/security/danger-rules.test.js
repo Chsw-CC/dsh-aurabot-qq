@@ -180,6 +180,7 @@ test('Aurabot 模块目录：变量路径删除、移动、重命名都要确认
     base + 'Move-Item $m "$m.old"; New-Item -ItemType Directory -Path $m -Force',
     base + 'Rename-Item $m "$m.old"; New-Item -ItemType Directory -Path $m',
     "Remove-Item -Recurse -Force 'C:\\Users\\Administrator\\AppData\\Roaming\\dsh-desktop\\harness\\plugins-data\\aurabot\\modules-data'",
+    "Remove-Item -Recurse -Force 'C:\\Users\\Administrator\\AppData\\Roaming\\dsh-desktop\\harness\\plugins-data\\aurabot\\v2\\data\\plugins'",
   ]
   for (const cmd of dangerous) {
     assert.equal(isDangerousCommand(cmd)?.label, '删除/移动 Aurabot 模块目录', '应拦：' + cmd.slice(-80))
