@@ -590,7 +590,7 @@ function AurabotPage() {
         url,
       )
     }
-    if (document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (guide !== 'tour' && document.startViewTransition && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const content = document.getElementById('aurabot-content')
       content?.setAttribute('data-route-transition', '')
       const transition = document.startViewTransition(async () => {
@@ -1270,7 +1270,7 @@ function AurabotPage() {
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
       {pickTheme && <WelcomeAppearance appearance={appearance} changeAppearance={changeAppearance} systemDark={systemDark}
         extraThemes={boot?.themes || {}} next={() => setGuide('tour')} close={() => closeGuide(false)} />}
-      {showTour && <LayoutTour step={tourStep} page={tab} setStep={async next => {
+      {showTour && <LayoutTour step={tourStep} page={tab} dirty={dirty} setStep={async next => {
         if (tourSection(next) === 'content' && !await go('global')) return
         setTourStep(next)
       }} close={() => closeGuide(false)} connect={async () => {
