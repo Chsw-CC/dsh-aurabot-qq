@@ -146,7 +146,7 @@ test('会话触发来源独立，关掉群戳一戳后仍收到 @，其他群可
     inboundAccess: { limitGroups:true, limitPrivate:true, groups:[G,H].map(id => ({platform:'qq',id})), privateUsers:[{platform:'qq',id:OWNER}], blockedUsers:[] },
   } })
   const poke = group_id => s.hub.onPoke({ group_id, user_id:OWNER, target_id:BOT })
-  const finish = async () => { t.mock.timers.tick(2500); await settle() }
+  const finish = async () => { t.mock.timers.tick(5000); await settle() }
   await s.hub.onMessage(event('请回复', ''))
   await poke(G); await finish()
   assert.equal(s.fake.turns.length, 0)

@@ -295,7 +295,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
       </Card>
       <Card
         title="一条消息怎么变成回复"
-        desc="本地小模型判断对方是否说完。群里只判断准备接话的发言者。"
+        desc="私聊停顿 2.5 秒、群聊停顿 5 秒后接话。模型判断话没说完，或只收到合并转发时，会多等一会儿。群里只判断准备接话的发言者。"
       >
         <div className="ab-grp-row">
           <Row

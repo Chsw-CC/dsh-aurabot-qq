@@ -404,7 +404,7 @@ export function createIncomingMessages({
       msg.userId,
       wantsVoice(msg.text),
       mode,
-      { messageId: msg.messageId, userText: text, groupEntry },
+      { messageId: msg.messageId, userText: text, forwardCaption: msg.forwardCaption, groupEntry },
     )
   }
 

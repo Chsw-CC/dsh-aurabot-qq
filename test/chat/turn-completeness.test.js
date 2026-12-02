@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createTurnQueue } from '../../packages/modules/chat/turn/queue.ts'
+import { h } from '../../src/core/message/element/element.ts'
+import { parseInbound } from '../../packages/modules/chat/events/parse.ts'
 import { normalize } from '../../src/core/config/index.ts'
 
 function setup(t, classify, overrides = {}) {
@@ -116,7 +118,68 @@ test('同群两人交错讲话，完整度只用各自的文本，最后合并�
   await tick(500)
   assert.equal(sent.length, 0)
   say('a', '活动改到下午三点了。')
-  await tick(500)
+  await tick(4999)
+  assert.equal(sent.length, 0)
+  await tick(1)
   assert.deepEqual(inputs, ['我发现','你打游戏吗？','我发现\n活动改到下午三点了。'])
   assert.deepEqual(sent, [['group:1','群聊']])
+})
+
+
+function enqueueForward(queue, elements) {
+  const msg = parseInbound({ type: 'private', userId: 'admin', channelId: 'admin',
+    bot: { platform: 'qq', id: 'adapter-onebot', selfId: 'bot' }, elements })
+  queue.enqueue({ kind: 'private', chatId: 'sandbox:a' }, [{ type: 'text', text: msg.text }], msg.userId,
+    false, 'must', { userText: msg.text, forwardCaption: msg.forwardCaption })
+}
+
+test('单发合并转发后补问题，只判断提问并把转发和问题一起交给聊天模型', async t => {
+  const inputs = []
+  const { say, tick, sent, queue } = setup(t, async text => { inputs.push(text); return 1 })
+  const question = '你看得到合并转发的内容吗？'
+  enqueueForward(queue, [h('forward', { id: 'record' }, [h('message', {}, [h.text('转发里的点歌菜单')])])])
+  await tick(6000)
+  assert.deepEqual(sent, [])
+  assert.deepEqual(inputs, [])
+  say(question)
+  await tick(2499)
+  assert.deepEqual(sent, [])
+  await tick(1)
+  await tick(30000)
+  assert.deepEqual(inputs, [question])
+  assert.deepEqual(sent, [['sandbox:a', '转发里的点歌菜单\n' + question]])
+})
+
+test('转发自带说明时按普通私聊停顿，正文不参与完整度判断', async t => {
+  const inputs = []
+  const { tick, sent, queue } = setup(t, async text => { inputs.push(text); return 1 })
+  enqueueForward(queue, [h('forward', {}, [h.text('别人说的')]), h.text('你怎么看？')])
+  await tick(2499)
+  assert.deepEqual(sent, [])
+  await tick(1)
+  assert.deepEqual(inputs, ['你怎么看？'])
+  assert.deepEqual(sent, [['sandbox:a', '别人说的你怎么看？']])
+})
+
+test('只有未展开的转发也能在停顿后提交一次', async t => {
+  const inputs = []
+  const { tick, sent, queue } = setup(t, async text => { inputs.push(text); return 1 })
+  enqueueForward(queue, [h('forward', { id: 'record' })])
+  await tick(9999)
+  assert.deepEqual(sent, [])
+  await tick(1)
+  await tick(30000)
+  assert.deepEqual(inputs, [])
+  assert.deepEqual(sent, [['sandbox:a', '[合并转发]']])
+})
+
+test('连续转发仍受整轮最长等待限制', async t => {
+  const { tick, sent, queue } = setup(t, async () => 1)
+  for (let i = 0; i < 4; i++) {
+    enqueueForward(queue, [h('forward', { id: String(i) })])
+    await tick(i === 3 ? 2999 : 9000)
+    assert.equal(sent.length, 0)
+  }
+  await tick(1)
+  assert.deepEqual(sent, [['sandbox:a', Array(4).fill('[合并转发]').join('\n')]])
 })

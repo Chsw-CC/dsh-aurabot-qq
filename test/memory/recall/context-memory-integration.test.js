@@ -134,7 +134,7 @@ test('真实群聊批次保存每条新消息的实际发送者', async t => {
       sender: { user_id: Number(who), nickname: '虚构群友' },
       message: [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text } }] })
   }
-  t.mock.timers.tick(2500)
+  t.mock.timers.tick(5000)
   await settle()
   const rows = (await s.hub.recentMessagesOf('group:30000003#qq/adapter-onebot'))
   assert.ok(rows.some(m => m.role === 'user' && m.speakerId === OWNER && m.text.includes('Coffee方案')))

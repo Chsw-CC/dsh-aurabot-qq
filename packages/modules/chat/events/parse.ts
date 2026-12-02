@@ -28,6 +28,8 @@ export interface ParsedMessage {
   nickname: string
   messageId: string
   text: string
+  /** Present on a forward, empty when the sender added no words of their own. */
+  forwardCaption?: string
   body: Element[]
   wakeText: string
   mentioned: boolean
@@ -84,12 +86,19 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
     body: [], text: '', wakeText: '', mentioned: false, atOthers: false, atTargets: [], quote: input.quote, replyId: input.quote?.id || '',
     media: [], images: [], stickers: [], records: [], files: [],
   }
-  const walk = (elements: Element[]) => {
+  const caption: string[] = []
+  let hasForward = false
+  const walk = (elements: Element[], inForward = false) => {
     for (const el of elements) {
       const attrs = el.attrs || {}
       switch (el.type) {
-        case 'text': texts.push(String(attrs.content ?? '')); break
-        case 'br': texts.push('\n'); break
+        case 'text':
+        case 'br': {
+          const part = el.type === 'br' ? '\n' : String(attrs.content ?? '')
+          texts.push(part)
+          if (!inForward) caption.push(part)
+          break
+        }
         case 'at': {
           const id = String(attrs.id ?? '')
           mentions.set(texts.length, h('at', { id: id || undefined, name: attrs.name || undefined, type: attrs.type || undefined }))
@@ -134,17 +143,19 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
         case 'xml': texts.push('[卡片消息]'); break
         case 'poke': texts.push('[戳一戳]'); break
         case 'forward':
-          if (el.children?.length) walk(el.children.flatMap((child) => child.type === 'message' ? child.children ?? [] : [child]))
+          hasForward = true
+          if (el.children?.length) walk(el.children.flatMap((child) => child.type === 'message' ? child.children ?? [] : [child]), true)
           else texts.push('[合并转发]')
           break
         default:
-          if (el.children?.length) walk(el.children)
+          if (el.children?.length) walk(el.children, inForward)
       }
     }
   }
   walk(input.elements || [])
   const tidy = (list: string[]) => list.join('').replace(/\s+\n/g, '\n').trim()
   out.body = texts.flatMap((s, i) => mentions.has(i) ? [mentions.get(i)!] : textElements(s))
+  if (hasForward) out.forwardCaption = tidy(caption)
   out.text = tidy(texts)
   out.wakeText = allAt.size ? tidy(texts.filter((_, index) => !allAt.has(index))) : out.text
   return out

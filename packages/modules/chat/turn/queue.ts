@@ -30,7 +30,7 @@ export function createTurnQueue({
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
 
-  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; groupEntry?: any } = {}) {
+  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; forwardCaption?: string; groupEntry?: any } = {}) {
     if (!groupChatAllowed(chat.chatId)) return
     const p = pending.get(chat.chatId) || {
       chat,
@@ -65,7 +65,7 @@ export function createTurnQueue({
     pending.set(chat.chatId, p)
     p.waiting = false
     const received = Date.now()
-    const latest = extra.userText?.trim() || ''
+    const latest = (extra.forwardCaption ?? extra.userText)?.trim() || ''
     const previous = p.utterances.get(senderId)
     const text = [previous?.text, latest].filter(Boolean).join('\n').slice(-240)
     const shortFragment = /^\p{Script=Han}{1,4}$/u.test(latest)
@@ -73,8 +73,10 @@ export function createTurnQueue({
     const explicitEnding = /[。！？!?～~了啦吗呢吧呀嘛哦喔哟哈啊的]$/u.test(latest) || /^(好的?|收到|谢谢|明白|可以|没错|嗯嗯?)$/u.test(latest)
     const incomplete = received + 10_000
     const fragmentRun = shortRun >= 3 && !explicitEnding
-    // The model cannot observe a silent sender or finish its first download on demand.
-    const state = { text, shortRun, readyAt: latest ? received + 2500 : received }
+    const quietUntil = received + (chat.kind === 'group' ? 5000 : 2500)
+    // An uncaptioned forward supplies context. Give its sender time to type the request.
+    const awaitingCaption = extra.forwardCaption !== undefined && !latest
+    const state = { text, shortRun, readyAt: latest ? quietUntil : received }
     p.utterances.set(senderId, state)
     const current = () => !isDisposed() && pending.get(chat.chatId) === p && p.utterances.get(senderId) === state
     const schedule = () => {
@@ -86,7 +88,7 @@ export function createTurnQueue({
       }, Math.max(0, at - Date.now()))
       p.timer.unref?.()
     }
-    if (fragmentRun || isConversationLeadIn(latest)) {
+    if (awaitingCaption || fragmentRun || isConversationLeadIn(latest)) {
       state.readyAt = incomplete
       schedule()
       return
@@ -99,7 +101,7 @@ export function createTurnQueue({
         if (!current() || score === undefined) return
         const tail = previous && shortFragment && !explicitEnding && score >= 0.8 ? await classify(latest, current, getConfig().github) : score
         if (!current() || tail === undefined) return
-        state.readyAt = Math.min(score, tail) < 0.8 ? incomplete : received + 450
+        state.readyAt = Math.min(score, tail) < 0.8 ? incomplete : quietUntil
         log.debug?.(`连发判断 ${chat.chatId}：完整度 ${Math.min(score, tail).toFixed(3)}`)
         if (state.readyAt <= Date.now() && [...p.utterances.values()].every(part => part.readyAt <= Date.now())) {
           await flush(chat.chatId)
