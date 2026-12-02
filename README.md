@@ -65,7 +65,7 @@ index.mjs            插件入口，只加载 lib/packages/app/index.js
 
 ### 本机数据目录
 
-AuraBot 默认把持久数据保存在 `~/.dsh/plugins-data/aurabot/`。升级时会迁移旧布局。
+AuraBot v2 的数据根目录是 `~/.dsh/plugins-data/aurabot/v2/`。自定义 `AURABOT_DATA_DIR` 时也会在指定目录下使用 `v2/`；路径已以 `v2` 结尾时直接使用。首次升级会复制带旧 v2 布局标记的配置、数据、日志和映射表，原目录保留供回退。
 
 | 目录 | 内容 |
 | --- | --- |

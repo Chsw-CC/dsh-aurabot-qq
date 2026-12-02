@@ -1,5 +1,5 @@
 import { dataDir } from '../../store/index.ts'
-import { storageRoot } from '../../store/layout.ts'
+import { storageBase } from '../../store/version-root.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -52,7 +52,7 @@ function directory(path: string) {
   if (!lstatSync(path).isDirectory()) throw new Error('插件目录不能是链接')
 }
 
-export const localMarketDir = () => storageRoot() + '.market-local'
+export const localMarketDir = () => storageBase() + '.market-local'
 export const localMarketAvailable = () => existsSync(join(localMarketDir(), 'market.json'))
 
 async function readLocalMarketFile(relative: string, limit: number) {

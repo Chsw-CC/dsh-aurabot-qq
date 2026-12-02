@@ -3,6 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { pluginPackage } from './plugin-package.ts'
+import { importPreviousV2 } from './import-version.ts'
 import { layoutPath, organized, storageRoot } from './layout.ts'
 import { join, dirname } from 'node:path'
 
@@ -10,9 +11,15 @@ export function dshHome() {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
 }
 
-/** 插件所有数据都放这儿：~/.dsh/plugins-data/aurabot/ */
+/** 插件所有数据都放这儿：~/.dsh/plugins-data/aurabot/v2/ */
+const checkedParents = new Set<string>()
 export function dataDir(...parts) {
   const root = storageRoot()
+  if (!checkedParents.has(root)) {
+    // Some storage clients request a path before the host calls prepareStorage.
+    if (existsSync(join(dirname(root), 'config/.layout-v2'))) importPreviousV2(root)
+    checkedParents.add(root)
+  }
   if (organized(root) && parts[0] === 'modules-data' && parts[1]) {
     return join(root,'data/plugins',pluginPackage(parts[1]),...parts.slice(2))
   }

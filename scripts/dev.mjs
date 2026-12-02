@@ -13,12 +13,14 @@
 import { existsSync, closeSync, openSync, readFileSync, writeFileSync, mkdirSync, rmSync, watch } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { join, dirname } from 'node:path'
-import { homedir } from 'node:os'
+import { storageRoot } from '../src/core/store/version-root.ts'
+import { importPreviousV2 } from '../src/core/store/import-version.ts'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 // 和 host.ts 用同一个位置：插件数据目录，不往仓库根写运行时文件
-const dataRoot = process.env.AURABOT_DATA_DIR || join(process.env.DSH_HOME || join(homedir(), '.dsh'), 'plugins-data', 'aurabot')
+const dataRoot = storageRoot()
+importPreviousV2(dataRoot)
 const DATA_DIR = existsSync(join(dataRoot, 'config/.layout-v2')) ? join(dataRoot, 'data/framework') : dataRoot
 const PID_FILE = join(DATA_DIR, 'dev-build.pid')
 const LOCK_FILE = join(DATA_DIR, 'dev-build.lock')

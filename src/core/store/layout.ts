@@ -14,9 +14,11 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { acquireConfigLock } from './sqlite-lock.ts'
 
+import { storageRoot } from './version-root.ts'
+import { importPreviousV2 } from './import-version.ts'
+
 const hostRoot = () => resolve(process.env.DSH_HOME || join(homedir(), '.dsh'))
-export const storageRoot = () =>
-  resolve(process.env.AURABOT_DATA_DIR || join(hostRoot(), 'plugins-data', 'aurabot'))
+export { storageRoot }
 const active = new Set<string>()
 
 export function organized(root = storageRoot()) {
@@ -130,6 +132,7 @@ export function prepareStorage() {
       throw Error('不能将宿主、系统或项目目录作为 AuraBot 数据目录')
     }
   }
+  importPreviousV2(root)
   directory(root)
   const marker = join(root, 'config/.layout-v2')
   active.delete(root)
@@ -147,7 +150,6 @@ export function prepareStorage() {
       const entries = readdirSync(root).filter((name) => !folders.includes(name))
       if (
         entries.length &&
-        root !== join(hostRoot(), 'plugins-data', 'aurabot') &&
         existsSync(join(root, 'config.json'))
       ) {
         const source = join(root, 'config.json')
