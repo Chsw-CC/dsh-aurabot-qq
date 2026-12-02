@@ -71,7 +71,7 @@ function useAdapters() {
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
 const platformLabel = (id: string) =>
-  ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori' })[id] || id
+  ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori', yunhu: '云湖', iirose: '蔷薇花园', bilibili: '哔哩哔哩' })[id] || id
 
 export function ConnectGuide({
   adapters,
@@ -117,8 +117,9 @@ export function ConnectGuide({
   const fields = adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
   const [method, setMethod] = useState('appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr')
   const officialQQ = adapter?.id === 'adapter-qq-official' && platform === 'qq'
-  const scanning = officialQQ && method === 'qr'
-  const scan = useQQScan(scanning && step >= 2, requestId)
+  const bilibili = adapter?.id === 'adapter-bilibili'
+  const scanning = bilibili || (officialQQ && method === 'qr')
+  const scan = useQQScan(scanning && step >= 2, requestId, bilibili ? '/panel/bilibili/scan' : '/panel/qq-official/scan')
   const valid = [
     platformIds.includes(platform),
     Boolean(adapter),
@@ -226,12 +227,13 @@ export function ConnectGuide({
               {option('qr', '手机 QQ 扫码', method, setMethod)}
               {option('manual', '手动填写凭据', method, setMethod)}
             </div>}
-            {scanning && <QQScan state={scan.state} retry={scan.retry} />}
+            {scanning && <QQScan provider={bilibili ? '哔哩哔哩' : 'QQ'} state={scan.state} retry={scan.retry} />}
             {scanning && scan.state.instance && <ConnectionProgress instance={scan.state.instance} enabled={st.config.enabled} />}
             {!scanning && fields.map((f) => (
               <Row key={f.key} label={f.label || f.key} hint={f.hint !== f.label ? f.hint : undefined}>
                 <SchemaField
                   field={f}
+                  siblings={settings}
                   value={settings[f.key]}
                   saved={false}
                   onChange={(v) =>

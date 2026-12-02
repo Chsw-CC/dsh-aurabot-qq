@@ -3,6 +3,10 @@ import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
+import { existsSync, rmSync } from 'node:fs'
+import { accountSessionFile } from './bilibili-session.ts'
+import { writeSession } from '../../../adapters/bilibili/src/session.ts'
+import { startBiliQr } from '../../../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
@@ -16,6 +20,7 @@ import { instanceSettings, publicPluginSettings } from '../../../../src/core/con
 import { INSTANCE_RE, instanceKey } from '../../../../src/core/module/loader.ts'
 type Data = Record<string, unknown>
 interface Options {
+  biliScans?: ReturnType<typeof qqScanSessions>
   qqScans?: ReturnType<typeof qqScanSessions>
   pairing?: OwnerPairing
   http: ReturnType<typeof createHttp>
@@ -29,7 +34,7 @@ function record(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
 }
 const fail = (message: string) => ({ ok: false, message })
-export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions() }: Options) {
+export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions(), biliScans = qqScanSessions(startBiliQr) }: Options) {
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
@@ -73,15 +78,19 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     })
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
-  http.route('/panel/qq-official/scan', async req => {
+  const scanRoutes = [
+    { path: '/panel/qq-official/scan', adapterId: 'adapter-qq-official', platform: 'qq', scans: qqScans },
+    { path: '/panel/bilibili/scan', adapterId: 'adapter-bilibili', platform: 'bilibili', scans: biliScans },
+  ]
+  for (const { path, adapterId, platform, scans } of scanRoutes) http.route(path, async req => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const { action, ticket, requestId } = await http.readBody(req)
-    if (action === 'start') return { ok: true, ticket: qqScans.start(String(requestId || ''), scanTicket =>
-      connectAccount({ adapterId: 'adapter-qq-official', platform: 'qq', phase: 'connect', newAccount: true, revise: true, requestId, scanTicket })) }
+    if (action === 'start') return { ok: true, ticket: scans.start(String(requestId || ''), scanTicket =>
+      connectAccount({ adapterId, platform, phase: 'connect', newAccount: true, revise: true, requestId, scanTicket })) }
     if (typeof ticket !== 'string') return fail('缺少扫码会话')
-    if (action === 'cancel') { qqScans.cancel(ticket); return { ok: true } }
+    if (action === 'cancel') { scans.cancel(ticket); return { ok: true } }
     if (action === 'status') {
-      const scan = qqScans.status(ticket)
+      const scan = scans.status(ticket)
       const connection = scan.instance && connections().find(row => row.instance === scan.instance)
       return { ok: true, ...scan, connection: connection?.status, reason: connection?.reason, enabled: getConfig().enabled }
     }
@@ -164,6 +173,10 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         privateUsers: cfg.inboundAccess.privateUsers.filter(row => !removedScope(row)), groups: cfg.inboundAccess.groups.filter(row => !removedScope(row)),
         blockedUsers: cfg.inboundAccess.blockedUsers.filter(row => !removedScope(row)), blockedGroups: cfg.inboundAccess.blockedGroups?.filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
+    if (id === 'adapter-bilibili') {
+      const uid = suffix ? record(rows.find(r => String(r.id ?? r.name) === suffix)?.config).selfId ?? old.selfId : old.selfId
+      if (uid) rmSync(accountSessionFile(suffix || '', String(uid)), { force: true })
+    }
     await mods.sync()
     return { ok: true }
   })
@@ -220,6 +233,8 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     )
       return fail('适配器配置应为对象')
     const input = { ...record(body.settings) }
+    let sessionCookie: string | undefined
+    if (id === 'adapter-bilibili' && (Object.hasOwn(input, 'cookie') || Object.hasOwn(input, 'selfId'))) return fail('请通过扫码设置哔哩哔哩登录账号')
     if (body.phase !== 'persona' && body.newAccount === true && id === 'adapter-onebot' && !/^\d+$/.test(String(input.selfId || '').trim())) return fail('请填写用于核对网关的机器人 QQ 号')
     const keys = new Set(adapter.fields.map((f) => f.key))
     if (Object.keys(input).some((key) => !keys.has(key))) return fail('含有适配器未声明的配置项')
@@ -253,11 +268,21 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       }
     }
     if (body.scanTicket !== undefined) {
-      if (id !== 'adapter-qq-official' || platform !== 'qq' || body.newAccount !== true ||
+      const route = scanRoutes.find(route => route.adapterId === id && route.platform === platform)
+      if (!route || body.newAccount !== true ||
         typeof requestId !== 'string' || typeof body.scanTicket !== 'string') return fail('扫码会话与适配器不匹配')
-      const credential = qqScans.credentials(body.scanTicket, requestId)
+      const credential = route.scans.credentials(body.scanTicket, requestId)
       if (!credential) return fail('扫码授权尚未完成或已过期，请返回重新扫码')
-      Object.assign(input, credential)
+      if (id === 'adapter-bilibili') {
+        input.selfId = credential.appId
+        sessionCookie = credential.clientSecret
+      } else Object.assign(input, credential)
+    }
+    if (id === 'adapter-bilibili' && body.newAccount === true) {
+      if (!body.scanTicket) return fail('请使用哔哩哔哩手机端扫码接入账号')
+      const uid = String(input.selfId)
+      if ((!revising || instance) && !cfg.modules[id]?.baseDisabled && String(old.selfId) === uid ||
+          rows.some(row => row.id !== instance && String(record(row.config).selfId) === uid)) return fail('这个 UID 已有机器人实例')
     }
     if (id === 'adapter-qq-official' && body.newAccount === true) {
       const appId = String(input.appId || '').trim()
@@ -308,10 +333,22 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         next.persona = { ...next.persona, bindings: [...bindings, { platform, botId, persona: String(body.persona) }] }
       }
     }
-    if (!isDeepStrictEqual(cfg, next)) setConfig(next)
-    else if (connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(key).catch(onReloadError)
+    const file = sessionCookie && accountSessionFile(instance || '', String(input.selfId))
+    const newFile = file && !existsSync(file)
+    if (file) writeSession(file, sessionCookie)
+    try {
+      if (!isDeepStrictEqual(cfg, next)) setConfig(next)
+      else if (file || connections().some((row) => row.instance === key && row.status === 'error')) void mods.reload(key).catch(onReloadError)
+    } catch (error) {
+      if (newFile) rmSync(file, { force: true })
+      throw error
+    }
+    if (file && revising) {
+      const previousUid = instance ? record(row?.config).selfId : old.selfId
+      if (previousUid && previousUid !== input.selfId) rmSync(accountSessionFile(instance || '', String(previousUid)), { force: true })
+    }
 
-    if (typeof body.scanTicket === 'string' && body.phase !== 'connect') qqScans.cancel(body.scanTicket)
+    if (typeof body.scanTicket === 'string' && body.phase !== 'connect') scanRoutes.find(route => route.adapterId === id)?.scans.cancel(body.scanTicket)
     const bot = connections().find((b) => b.instance === key && (!b.platform || b.platform === platform))
     return { ok: true, state: bot?.status || 'waiting', instance: key, platform }
   }

@@ -57,6 +57,7 @@ import { rootConfigPage } from '../tabs/system/RootConfigForm.tsx'
 import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
 import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
+import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import { PluginPageFrame } from '../tabs/system/page.ts'
 import { moodPages } from '../../packages/modules/mood/web/client.ts'
@@ -1188,7 +1189,6 @@ function AurabotPage() {
       'modelConfirmed',
       'commandPrefixes',
       'middlewareAfterCommand',
-      'consoleNetwork',
       'github',
       'owners',
       'wakeWords',
@@ -1425,6 +1425,7 @@ function AurabotPage() {
               )}
             </div>
           )}
+          {!curTab.page && (pageMod || newAdapter)?.usage && <PluginUsage usage={(pageMod || newAdapter).usage} />}
           {startingAdapter && startingAdapter === pageMod?.id && (
             <p className="ab-note" role="status">
               正在启用适配器，等待连接…

@@ -304,7 +304,8 @@ test('解析：合并转发记下 id，回复里的 <poke> 变成戳一戳', asy
   assert.match(m.text, /合并转发/)
   const reply = '<message>干嘛<onebot:poke/></message>'
   assert.deepEqual(parseReply(reply, { modelReply: true }).items, [{ kind: 'text', value: '干嘛' }])
-  const [item] = parseReply(reply, { modelReply: true, replyElements: ['onebot:poke'] }).items
+  const { OneBotBot } = await import('../../packages/adapters/qq/onebot-v11/src/bot.ts')
+  const [item] = parseReply(reply, { modelReply: true, replyElements: new OneBotBot({}).replyElements }).items
   assert.deepEqual(item.value.map(el => el.type), ['text', 'onebot:poke'])
 })
 

@@ -40,6 +40,7 @@ export function imageTargets(session, events, cutoff) {
 }
 
  export const name = '图片上下文恢复'
+export const usage = '旧图片被模型服务拒绝时，机器人会保留文字历史，让当前会话可以继续。'
 
  export const version = '1.0.1'
 

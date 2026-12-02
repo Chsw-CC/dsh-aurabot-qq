@@ -333,6 +333,11 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-fold:hover{color:var(--ab-text)}
 .ab-fold-arrow{width:12px;display:inline-block;flex:0 0 12px}
 /* token 用量面板：指标卡 + 小标签 + 数字右对齐，别糊成一坨 */
+.ab-plugin-markdown{min-width:0;overflow-x:auto;overflow-wrap:anywhere}
+.ab-plugin-markdown>:first-child{margin-top:0}
+.ab-plugin-markdown>:last-child{margin-bottom:0}
+.ab-plugin-markdown pre{overflow-x:auto}
+
 /* Usage is read-only: one entry card, detailed tables scroll inside the card on phones. */
 .ab-usage{min-width:0}
 .ab-usage>.ab-card{min-width:0;max-width:100%;box-sizing:border-box}
@@ -352,6 +357,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-table.num tbody tr:last-child td{border-bottom:0}
 .ab-sel{position:relative;display:inline-block;min-width:200px;max-width:100%}
 .ab-sel-btn{width:100%;display:flex;align-items:center;gap:8px;border:1px solid var(--ab-line-2);border-radius:9px;padding:6px 10px;background:var(--ab-card);color:var(--ab-text);font:inherit;cursor:pointer;text-align:left}
+.ab-sel-search{position:absolute;inset:1px 1.7rem 1px 1px;box-sizing:border-box;width:calc(100% - 1.7rem - 1px);min-width:0;padding:0 9px;border:0;border-radius:8px;background:var(--ab-card);color:var(--ab-text);font:inherit;outline:0}
 .ab-sel-btn:hover{border-color:var(--ab-sky)}
 .ab-sel-btn:focus-visible,.ab-sel.open .ab-sel-btn{outline:none;border-color:var(--ab-sea);box-shadow:0 0 0 3px var(--ab-foam-2)}
 .ab-sel-btn .v{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -381,8 +387,25 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-deep:#9cc4f5;--ab-sea:#6
 .ab-tab .dirty{width:6px;height:6px;border-radius:50%;background:var(--ab-warn)}
 .ab-toast.ok{background:var(--ab-ok);color:#fff}.ab-toast.err{background:var(--ab-err);color:#fff}
 .ab-kbd{font-family:var(--dsh-font-family-code,monospace);font-size:11px;padding:0 5px;border:1px solid var(--ab-line-2);border-radius:5px;color:var(--ab-dim)}
-.ab-spin{display:inline-block;width:12px;height:12px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:abSpin .7s linear infinite;vertical-align:-2px}
-@keyframes abSpin{to{transform:rotate(360deg)}}
+.ab-spin {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  vertical-align: -2px;
+  background:
+    radial-gradient(circle at 50% 12.5%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 76.5% 23.5%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 87.5% 50%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 76.5% 76.5%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 50% 87.5%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 23.5% 76.5%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 12.5% 50%, currentColor 1.3px, transparent 1.8px),
+    radial-gradient(circle at 23.5% 23.5%, currentColor 1.3px, transparent 1.8px);
+  mask-image: conic-gradient(from 22.5deg, rgb(0 0 0 / .15), black);
+  animation: ab-spin-dots 1s steps(8) infinite;
+}
+@keyframes ab-spin-dots { to { transform: rotate(1turn); } }
 .ab-drop{border:2px dashed var(--ab-line-2);border-radius:12px;padding:22px 16px;text-align:center;color:var(--ab-sub);cursor:pointer;transition:border-color .15s,background .15s}
 .ab-drop:hover,.ab-drop:focus-visible{border-color:var(--ab-sky);outline:none}
 .ab-drop.over{border-color:var(--ab-sea);background:var(--ab-foam);color:var(--ab-deep)}
@@ -528,3 +551,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
 .ab-schema-dict-table { display:grid; gap:0; }
 .ab-schema-dict-table > .ab-flex { display:grid; grid-template-columns:minmax(5rem,1fr) minmax(6rem,2fr) auto; border-bottom:1px solid var(--ab-line); padding:.4rem 0; }
 .ab-sel-opt[aria-disabled=true] { opacity:.55; cursor:default; }
+
+.ab-secret-control { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.ab-secret-control > .ab-input { min-width: 0; flex: 1 1 auto; }
+.ab-secret-control > .ab-secret-toggle { display: inline-grid; place-items: center; flex: none; padding: 5px; }

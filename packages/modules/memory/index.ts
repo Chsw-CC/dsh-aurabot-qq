@@ -39,6 +39,7 @@ function parsePeriod(text) {
 }
 
 export const name = '记忆'
+export const usage = '在这里查看和管理长期记忆，包括人物档案、相处经验和每日整理的内容。'
 
 export const version = '1.0.0'
 

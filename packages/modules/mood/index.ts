@@ -17,6 +17,7 @@ function speakerLabel(a, cfg) {
 }
 
 export const name = '心情'
+export const usage = '在这里查看机器人的当前心情，并调整心情对表情、语音和回复节奏的影响。'
 
 export const version = '1.0.0'
 
@@ -43,7 +44,7 @@ export function apply(ctx, config) {
     // 模型判心情（开了才判）：系统提醒开头的是她自己主动找人
     if (a.kind === 'out' && a.reply && !String(a.chatId).startsWith('system:')) {
       const speakUp = String(a.userText).startsWith('【系统提醒')
-      mood.judge({ userText: a.userText, reply: a.reply, who: String(a.chatId).startsWith('group:') ? '群里的人' : isOwnerRoom(cfg, a.chatId) ? cfg.ownerName || '主人' : '对方', origin: speakUp ? 'speak-up' : 'user', chatId: a.chatId }).catch(() => {})
+      mood.judge({ userText: a.userText, reply: a.reply, who: /^(?:group|channel):/.test(String(a.chatId)) ? '群里的人' : isOwnerRoom(cfg, a.chatId) ? cfg.ownerName || '主人' : '对方', origin: speakUp ? 'speak-up' : 'user', chatId: a.chatId }).catch(() => {})
     }
   })
   // 心情历史单独取：/state 只带摘要，避免面板轮询把最多 200 条历史一起传

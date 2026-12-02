@@ -167,7 +167,7 @@ export const DEFAULTS = {
     asr: true, // 听语音
     // 云端语音识别（可选）：OpenAI 兼容 /audio/transcriptions；provider 为空 = 不用。
     // prefer=platform 时顺序是 本地 → 平台自带 → 云端 → DSH；prefer=cloud 时云端提前到平台前面。
-    asrApi: { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' },
+    asrApi: { provider: 'modelscope', baseUrl: '', model: '', apiKey: '', modelscopeToken: '', language: '', prefer: 'platform' },
     emojiSeparate: true, // 语音条里的表情/emoji 不念出来，单独补一条文字发出去
     // 语音条变声：用翻唱里导入的 RVC 音色模型（先 TTS 念，再变声）。留空 = 不变声
     songVoice: '',
@@ -322,11 +322,15 @@ export const DEFAULTS = {
     },
   },
   tabs: {} as TabPrefs, // 面板记住的小偏好
-  // 模块：内置的和数据目录 modules/ 里自己写的。{ 模块id: { enabled, useBuiltin } }，没写的算开着
+  // 插件总开关和加载来源，用户保存的选择覆盖这里的默认值。
   // useBuiltin：自己写了同名模块，但想先用回内置的
   // 框架出厂不预设任何指令：四个查询指令由主人命令模块提供，默认关着，要用自己在面板打开。
   // 聊天沙盒会开一个本地端口，同样默认关着。
-  modules: { autotelic: { enabled: true } } as ModuleSwitchTable,
+  modules: {
+    autotelic: { enabled: true },
+    song: { enabled: false },
+    video: { enabled: false },
+  } as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
   ext: {} as ModuleSettings, // 自己写的模块的设置：{ 模块id: {...} }
   // 联动：让别的程序、DSH 里别的会话和插件也能用她

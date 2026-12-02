@@ -1,6 +1,6 @@
 {
   "name": "@aurabot/plugin-api",
-  "version": "2.0.0-beta.34",
+  "version": "2.0.0-beta.35",
   "scripts": {
     "prepack": "node --input-type=module -e \"await import('./index.mjs')\""
   },
@@ -24,7 +24,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
-    "minato": "4.0.1",
-    "cordis": "4.0.0-rc.3"
+    "minato": "^4.0.1",
+    "cordis": "^4.0.0-rc.3"
   }
 }

@@ -1,3 +1,4 @@
+import { PasswordInput } from './PasswordInput.tsx'
 import type { ReactNode } from 'react'
 import React, { useState, useEffect, useRef } from './react.ts'
 import { CSS } from './base-styles.ts'
@@ -193,6 +194,8 @@ function Select<T>({
   ariaLabel,
   compact = false,
   showIdentity = false,
+  onOpen,
+  customOption,
 }: {
   value: T
   options: Choice<T>[]
@@ -202,6 +205,8 @@ function Select<T>({
   ariaLabel?: string
   compact?: boolean
   showIdentity?: boolean
+  onOpen?: () => void
+  customOption?: (text: string) => Choice<T>
 }) {
   const [open, setOpen] = useState(false)
   const [act, setAct] = useState(-1)
@@ -209,6 +214,16 @@ function Select<T>({
   const pop = useRef(null)
   const listId = useRef(null)
   if (!listId.current) listId.current = 'ab-sel-list-' + ++nextSelectId
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase()
+  const matches = (option: Choice<T>, term: string) =>
+    [option.label, option.optionLabel, option.value, option.desc, option.group].some(text =>
+      text != null && String(text).toLocaleLowerCase().includes(term))
+  const choices = needle ? options.filter(o => matches(o, needle)) : options
+  const filtered = customOption && needle && !options.some(o => String(o.value) === query.trim())
+    ? [...choices, customOption(query.trim())] : choices
+  const trigger = useRef(null)
+  const search = useRef(null)
   const cur = options.find((o) => o.value === value)
   useEffect(() => {
     if (!open) return
@@ -222,6 +237,7 @@ function Select<T>({
     if (!open || !pop.current) return
     const menu = pop.current
     menu.showPopover()
+    search.current?.focus({ preventScroll: true })
     const position = () => {
       const anchor = ref.current.getBoundingClientRect()
       const gutter = 8
@@ -236,6 +252,8 @@ function Select<T>({
       menu.style.maxHeight = Math.max(32, Math.min(320, (up ? above : below) - 4)) + 'px'
       menu.style.top = (up ? anchor.top - menu.offsetHeight - 4 : anchor.bottom + 4) + 'px'
     }
+    const observer = new ResizeObserver(position)
+    observer.observe(menu)
     position()
     const reposition = (e) => {
       if (!menu.contains(e.target)) position()
@@ -243,44 +261,54 @@ function Select<T>({
     window.addEventListener('scroll', reposition, true)
     window.addEventListener('resize', position)
     return () => {
+      observer.disconnect()
       window.removeEventListener('scroll', reposition, true)
       window.removeEventListener('resize', position)
       menu.hidePopover()
     }
-  }, [open, options.length])
+  }, [open])
   useEffect(() => {
     if (open) pop.current?.querySelector('.act')?.scrollIntoView({ block: 'nearest' })
   }, [act, open])
+  const closeMenu = () => {
+    trigger.current?.focus({ preventScroll: true })
+    setOpen(false)
+  }
   const pick = (o) => {
     if (o.disabled) return
     onChange(o.value)
-    setOpen(false)
+    closeMenu()
   }
   const openAt = () => {
+    setQuery('')
+    setAct(cur && !cur.disabled ? options.indexOf(cur) : options.findIndex(o => !o.disabled))
     setOpen(true)
-    setAct(Math.max(0, options.indexOf(cur)))
+    onOpen?.()
   }
   const onKey = (e) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape' && open) {
       e.preventDefault()
       e.stopPropagation()
-      setOpen(false)
-      return
-    }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      closeMenu()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) return openAt()
-      setAct((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
-    }
-    if (e.key === 'Enter' || e.key === ' ') {
+      const direction = e.key === 'ArrowDown' ? 1 : -1
+      let index = act < 0 && direction < 0 ? 0 : act
+      for (let i = 0; i < filtered.length; i++) {
+        index = (index + direction + filtered.length) % filtered.length
+        if (!filtered[index].disabled) { setAct(index); break }
+      }
+    } else if (e.key === 'Enter' || (!open && e.key === ' ')) {
       e.preventDefault()
-      if (open && options[act]) pick(options[act])
-      else openAt()
+      if (!open) openAt()
+      else if (filtered[act]) pick(filtered[act])
     }
   }
   let lastGroup = null
   const items = []
-  options.forEach((o, i) => {
+  if (open) filtered.forEach((o, i) => {
     if (o.group && o.group !== lastGroup)
       items.push(
         <div key={'g' + i} className="ab-sel-group">
@@ -319,7 +347,9 @@ function Select<T>({
     >
       <button
         type="button"
-        role="combobox"
+        ref={trigger}
+        role={open ? undefined : "combobox"}
+        tabIndex={open ? -1 : 0}
         className="ab-sel-btn"
         data-empty={value == null || value === '' ? true : undefined}
         onClick={() => (open ? setOpen(false) : openAt())}
@@ -352,6 +382,29 @@ function Select<T>({
           <path d="M3 4.5 6 7.5 9 4.5" />
         </svg>
       </button>
+      {open && (
+        <input
+          ref={search}
+          role="combobox"
+          aria-label={ariaLabel || '筛选候选项'}
+          aria-autocomplete="list"
+          aria-controls={listId.current}
+          aria-expanded={true}
+          aria-activedescendant={filtered[act] ? listId.current + '-' + act : undefined}
+          className="ab-sel-search"
+          placeholder="输入关键词筛选"
+          value={query}
+          onKeyDown={onKey}
+          onChange={e => {
+            const next = e.target.value
+            setQuery(next)
+            const term = next.trim().toLocaleLowerCase()
+            const matchesQuery = options.filter(option => !term || matches(option, term))
+            const first = matchesQuery.findIndex(option => !option.disabled)
+            setAct(first >= 0 || !customOption || !term ? first : matchesQuery.length)
+          }}
+        />
+      )}
       {open ? (
         <div
           id={listId.current}
@@ -361,7 +414,7 @@ function Select<T>({
           role="listbox"
           aria-label={ariaLabel}
         >
-          {items}
+          {items.length ? items : <div className="ab-sel-group">没有匹配的选项</div>}
         </div>
       ) : null}
     </div>
@@ -712,7 +765,12 @@ function useField(draft, setDraft): any {
         {...(extra || {})}
       />
     ),
-    text: (path, props) => (
+    text: (path, props) => props?.type === 'password' ? (
+      <PasswordInput id={props.id} className={cx('ab-input', props.size)} source={{ path }}
+        saved={getPath(draft, path + 'Set')} value={getPath(draft, path)}
+        aria-label={props['aria-label'] || path} placeholder={props.placeholder}
+        onValue={v => setDraft(current => setPath(current, path, v))} />
+    ) : (
       <input
         id={props?.id}
         className={cx('ab-input', props && props.size)}

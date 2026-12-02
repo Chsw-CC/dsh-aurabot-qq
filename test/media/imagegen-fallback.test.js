@@ -5,6 +5,15 @@ import { normalize, publicConfig, mergeFromPanel } from '../../src/core/config/i
 const log = { info() {}, debug() {}, warn() {} }
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aS0AAAAASUVORK5CYII=', 'base64')
 const config = () => normalize({ imageGen: { enabled: true, baseUrl: 'https://one.invalid/v1', model: 'one', fallbackEnabled: true, fallbacks: [{id:'a',baseUrl:'https://two.invalid/v1',model:'two',apiKey:'sample-secret'}, {id:'b',baseUrl:'https://three.invalid/v1',model:'three'}] } })
+test('OpenAI b64_json accepts an image data URL and still checks the decoded bytes', async () => {
+  const response = bytes => async () => Response.json({
+    data: [{ b64_json: 'data:image/png;base64,' + bytes.toString('base64') }],
+  })
+  const generate = bytes => createImageGen({ getConfig: config, log, fetchImpl: response(bytes) }).generate('test')
+  assert.deepEqual(await generate(png), png)
+  await assert.rejects(generate(Buffer.from('not an image')), /生图接口返回的不是图片/)
+})
+
 test('failed image requests retry configured models in priority order', async () => {
   const c = config(), calls = [], reasons = []
   const fetchImpl = async (url) => { calls.push(url); if (calls.length === 1) return {ok:false,status:400,json:async()=>({message:'bad request'})}; if (calls.length === 2) throw new TypeError('fetch failed'); return {ok:true,json:async()=>({data:[{b64_json:png.toString('base64')}]})} }

@@ -5,6 +5,7 @@ import type { SessionLike } from '../../../src/types/core/session.ts'
 import { BUILTIN, runBuiltin, type ChatRef } from './actions.ts'
 
 export const name = '主人命令'
+export const usage = '启用后，管理员可以在聊天中调整接话频率、思考档位、会话和记忆。需要查看当前设置时，可开启查询指令。'
 export const description = '管理员可在聊天中调整接话频率、思考档位、会话和记忆。可另外开启查询指令。'
 export const reloadOnConfig = true
 export const Config = Schema.object(Object.fromEntries(BUILTIN.map(item =>

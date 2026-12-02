@@ -15,6 +15,7 @@ export function rootConfigPage(config: SchemaNode, title: string) {
       <Card title={title} className="ab-schema-form">
         <SchemaRows fields={fields.filter(field => fieldVisible(field, values))} render={field => (
           <SchemaField
+            siblings={values}
             field={{ ...field, default: getPath(defaults, field.key) }}
             value={values[field.key]}
             saved={getPath(draft, field.key + 'Set') === true}

@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import voiceModule from '../../packages/modules/voice/index.ts'
-import { voiceConverters } from '../../src/voice/tts/index.ts'
-import { buildWav } from '../../src/voice/audio/wav.ts'
+import { apply } from '../../packages/modules/voice/index.ts'
+import { voiceConverters } from '../../packages/modules/voice/tts/index.ts'
+import { buildWav } from '../../src/core/message/media/wav.ts'
 import { normalize } from '../../src/core/config/index.ts'
 import { seedPersonas } from '../../src/persona/personas.ts'
 
@@ -16,14 +16,13 @@ function fixture(t, config = {}) {
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize(config), routes = new Map(), disposers = [], warnings = []
   let song = null
+  const route = (path, fn) => routes.set(path, fn)
   const api = {
-    config: () => cfg, use: () => song, dataDir: (sub) => join(dir, sub),
-    core: { hub: {}, onebot: {}, local: { active: () => false }, http: {} },
-    route: (path, fn) => routes.set(path, fn), onDispose: (fn) => disposers.push(fn),
-    // 模块现在还会注册一个「每小时领 Breeze 额度」的定时任务：这里给个不真起 Timer 的空实现，
-    // 免得打乱下面「每个 setup 只有一个 disposer」的断言
-    every: () => () => {},
-    log: { info() {}, debug() {}, warn: (...args) => warnings.push(args.join(' ')) },
+    root: { config: cfg }, dataDir: sub => join(dir, sub),
+    get: name => name === 'local-scripts' ? { active: () => false } : song,
+    server: { get: route, post: route }, on: (_, fn) => disposers.push(fn),
+    provide() {}, setInterval() {},
+    logger: { info() {}, debug() {}, warn: (...args) => warnings.push(args.join(' ')) },
   }
   t.after(() => {
     for (const dispose of disposers) dispose()
@@ -35,12 +34,12 @@ function fixture(t, config = {}) {
 
 test('语音模块反复加载卸载只保留当前转换器，重复旧清理不撤销新实例', (t) => {
   const s = fixture(t), before = [...voiceConverters]
-  voiceModule.setup(s.api)
+  apply(s.api)
   assert.equal(voiceConverters.length, before.length + 1)
   const oldDispose = s.disposers[0]
   oldDispose()
   assert.deepEqual(voiceConverters, before)
-  voiceModule.setup(s.api)
+  apply(s.api)
   const current = voiceConverters.at(-1)
   oldDispose()
   assert.equal(voiceConverters.length, before.length + 1)
@@ -51,7 +50,7 @@ test('语音模块反复加载卸载只保留当前转换器，重复旧清理�
 
 test('翻唱音色列表是只读操作，无模块可解释，列出音色不会调用变声', async (t) => {
   const s = fixture(t), before = JSON.stringify(s.cfg)
-  voiceModule.setup(s.api)
+  apply(s.api)
   const list = s.routes.get('/voice/song-voices')
   const absent = await list()
   assert.equal(absent.available, false)
@@ -72,7 +71,7 @@ test('RVC 返回空结果或转换失败时，真实 TTS 后处理链仍返回�
   const previousFetch = globalThis.fetch
   globalThis.fetch = async () => new Response(bytes, { headers: { 'content-type': 'audio/wav' } })
   t.after(() => { globalThis.fetch = previousFetch })
-  const voice = voiceModule.setup(s.api)
+  const voice = apply(s.api)
   for (const failure of ['empty', 'throw']) {
     s.setSong({ convertSpeech: async () => { if (failure === 'throw') throw new Error('模拟缺少 RVC 环境'); return '' } })
     const result = await voice.speak('本地测试')

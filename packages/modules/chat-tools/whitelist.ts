@@ -1,4 +1,4 @@
-import { acceptsInbound, listMembership, type InboundAccess } from '../../../src/chat/inbound/filter/global-access.ts'
+import { acceptsInbound, isChannelPrefixRule, listMembership, type InboundAccess } from '../../../src/chat/inbound/filter/global-access.ts'
 import { isChannelId } from '../../../src/core/bot/id.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
@@ -42,7 +42,7 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
       properties: {
         action: { ...str('添加或移除'), enum: ['add', 'remove'] },
         kind: { ...str('用户或群'), enum: ['private', 'group'] },
-        id: str('用户 ID、群或频道 ID；在群中指当前群可填 here'),
+        id: str('用户 ID、群或频道 ID；在群中指当前群可填 here' + (blacklist ? '' : '。群与频道白名单支持前缀（如 fix:*），单独填 * 表示该机器人的所有群和频道')),
         member_name: str('仅在当前群，只有名字时填写准确群名片或昵称，与 id 二选一'),
       },
       required: ['action', 'kind'],
@@ -62,7 +62,8 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
           id = [...found][0]
         }
         if (kind === 'group' && id === 'here' && inGroup) id = target.id
-        if (!isChannelId(id) || id === '*') return { ok: false, message: '请提供有效的目标 ID。' }
+        const allowPrefix = !blacklist && kind === 'group'
+        if (!(isChannelId(id) || (allowPrefix && isChannelPrefixRule(id)))) return { ok: false, message: '请提供有效的目标 ID。' }
         if (authorizedSource(ctx.root.config)?.userId !== source.userId) return denied
         const add = action === 'add'
         const directory = ctx.require('identity-directory')

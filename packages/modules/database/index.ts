@@ -11,6 +11,7 @@ import { roomOf } from '../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 
 export const name = '数据库'
+export const usage = '选择数据表并使用筛选条件查找记录。编辑前可先确认平台、账号及记录所属的插件。'
 export const description = '查看、筛选和编辑平台身份与插件数据。'
 export const inject = ['identity-directory', 'database-backend']
 export const kind = 'service'

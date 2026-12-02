@@ -5,6 +5,10 @@ import { PURPOSE_STATE_VERSION, FOLLOW_UP_WEIGHT, DEFAULT_PURPOSE_CONFIG, MINUTE
 import type { NormalizePurposeConfigOptions, EnsurePurposeScheduleOptions, BestReplyHourShiftOptions, BestReplyWeekdayShiftOptions, PlanNextFireOptions, EvaluatePurposeTickOptions, MarkPurposeDeliveredOptions, MarkPurposeSkipOptions, ApplyPurposeOutcomeOptions, PrunePurposeStateOptions, CollectMaterialsOptions, DeriveDrivesOptions, AppraiseMaterialOptions, SatisfyDrivesOptions, NormalizeMoodsOptions, DeriveMoodsOptions, AnalyzeEventOptions, MakeGoalOptions, HypothesesForEventOptions, MergeGoalOptions, PersonaGoalSpecOptions, FormGoalHypothesesOptions, ActionForNeedOptions, IntentForNeedOptions, MinePurposeSeedsOptions, AddOptions, SelectPurposeOptions, BuildPurposePromptOptions, ParseFeelingsOptions, AddPendingPurposeOptions, SummarizePurposeStateOptions } from '../state/types.ts'
 import { enrichMaterial } from '../state/drives.ts'
 
+function sharedConversation(c) {
+  return c.type ? c.type === 'group' || c.type === 'channel' : /^(?:group|channel):/.test(String(c.key ?? ''))
+}
+
 function convoList(conversations) {
   if (conversations instanceof Map) return [...conversations.entries()].map(([key, value]) => ({ key, ...value }));
   if (Array.isArray(conversations)) return conversations.filter(isPlainObject);
@@ -89,7 +93,7 @@ export function collectMaterials({
 
   // ② 群聊：只取最近活跃的 3 个群，重点挑「跟她有关 / 在问事 / 有约定」的几句。
   const groups = list
-    .filter((c) => c.type === 'group' || (!c.type && String(c.key ?? '').startsWith('group:')))
+    .filter(sharedConversation)
     .map((c) => {
       const recent = (Array.isArray(c.recentMessages) ? c.recentMessages : []).filter((m) => m && messageAt(m) >= windowStart);
       const lastAt = recent.length ? messageAt(recent[recent.length - 1]) : 0;
@@ -125,7 +129,7 @@ export function collectMaterials({
         at: messageAt(m) || now,
         who: m.isOwner ? '主人' : clip(m.sender || '群友', 20),
         text,
-        meta: { key: c.key, type: 'group' },
+        meta: { key: c.key, type: c.type || 'group' },
       });
       stats.chat += 1;
     }
@@ -138,7 +142,7 @@ export function collectMaterials({
       at: messageAt(m) || now,
       who: '你',
       text,
-      meta: { key: c.key, type: 'group' },
+      meta: { key: c.key, type: c.type || 'group' },
     });
     stats.chat += 1;
   }
@@ -218,7 +222,7 @@ export function collectMaterials({
   // ⑤ 她自己的「活跃话题 / 没说出口的话」：最像人心里惦记着的东西。
   const thoughts = [];
   for (const conv of list) {
-    if (conv.key !== ownerKey && !String(conv.key ?? '').startsWith('group:')) continue;
+    if (conv.key !== ownerKey && !sharedConversation(conv)) continue;
     for (const t of Array.isArray(conv.activeTopics) ? conv.activeTopics : []) {
       if (!t || !t.text) continue;
       thoughts.push({

@@ -9,6 +9,7 @@ import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { SilkAudioResult, SilkService } from '../../../src/types/plugin/silk.ts'
 
 export const name = 'Silk 注册'
+export const usage = '启用后，QQ 语音发送可以使用本服务把本地音频转换为 **SILK** 格式。'
 export const kind = 'service'
 export const description = '将本地音频转为 QQ 可发送的腾讯 SILK 语音。'
 

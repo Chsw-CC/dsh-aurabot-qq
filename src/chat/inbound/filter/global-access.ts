@@ -31,6 +31,10 @@ function identifier(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim()) && value === value.trim() && value.length <= 256 && !/[\p{Cc}]/u.test(value)
 }
 
+export function isChannelPrefixRule(value: unknown): value is string {
+  return identifier(value) && value.indexOf('*') === value.length - 1
+}
+
 export function validInboundAccess(value: unknown): value is InboundAccess {
   if (!value || typeof value !== 'object') return false
   const gate = value as InboundAccess
@@ -54,14 +58,19 @@ export function acceptsInbound(gate: InboundAccess | undefined, bot: Actor, mess
 export function listMembership(gate: InboundAccess | undefined, bot: Actor, message: Incoming, includeWholeBot = true): 'blacklisted' | 'whitelisted' | 'ordinary' {
   if (!gate) return 'ordinary'
   const local = gate.platformLimits?.find(r => r.platform === bot.platform)
-  const listed = (list: InboundRule[], id: string, blocked = false) => list.some(rule => rule.id === id &&
-    (!blocked || rule.enforced || gate.blacklistEnabled || local?.blacklistEnabled) &&
+  const inScope = (rule: InboundRule) =>
     (rule.platform === '*' || rule.platform === bot.platform) && (!rule.botId || rule.botId === bot.id) &&
-    (rule.channels === undefined || (message.type !== 'private' && (rule.channels === '*' || rule.channels.includes(message.channelId)))))
-  if (listed(gate.blockedUsers, message.userId, true) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId, true))) return 'blacklisted'
+    (rule.channels === undefined || (message.type !== 'private' && (rule.channels === '*' || rule.channels.includes(message.channelId))))
+  const blocked = (list: InboundRule[], id: string) => list.some(rule => rule.id === id && inScope(rule) &&
+    (rule.enforced || gate.blacklistEnabled || local?.blacklistEnabled))
+  if (blocked(gate.blockedUsers, message.userId) || (message.type !== 'private' && blocked(gate.blockedGroups ?? [], message.channelId))) return 'blacklisted'
   if (includeWholeBot && isSandboxAccount(bot.platform, bot.id)) return 'whitelisted'
   if (includeWholeBot && gate.allBots?.some(row => row.platform === bot.platform && row.botId === bot.id)) return 'whitelisted'
-  const listedHere = message.type === 'private' ? listed(gate.privateUsers, message.userId) : listed(gate.groups, message.channelId)
+  const listedHere = message.type === 'private'
+    ? gate.privateUsers.some(rule => inScope(rule) && rule.id === message.userId)
+    : gate.groups.some(rule => inScope(rule) && (rule.id === message.channelId ||
+      ((message.type === 'group' || message.type === 'channel') && !!message.channelId &&
+        isChannelPrefixRule(rule.id) && message.channelId.startsWith(rule.id.slice(0, -1)))))
   return listedHere ? 'whitelisted' : 'ordinary'
 }
 

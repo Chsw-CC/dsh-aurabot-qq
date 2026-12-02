@@ -4,7 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bundleSdk } from './bundle-sdk.mjs'
 
-// Export to a new directory. The publish:sdk command also publishes the version tag and rolling branch.
+// Stage the installable source tree for the SDK sync workflow.
 const root = fileURLToPath(new URL('../', import.meta.url))
 if (!process.argv[2]) throw new Error('Pass a new directory for the SDK source package')
 const target = resolve(process.argv[2])
@@ -23,9 +23,12 @@ try {
   }
   const read = async path => JSON.parse(await readFile(join(root, path), 'utf8'))
   const sdk = await read('packages/sdk/package.json')
+  const framework = await read('package.json')
   const dependencies = { ...sdk.dependencies }
   for (const name of ['@types/node', 'esbuild', 'rollup', 'rollup-plugin-dts', 'typescript', 'undici']) {
-    dependencies[name] = (await read('node_modules/' + name + '/package.json')).version
+    const range = framework.devDependencies[name] ?? framework.dependencies[name]
+    if (!range) throw new Error('Missing framework dependency: ' + name)
+    dependencies[name] = range
   }
   const manifest = {
     name: sdk.name, version: sdk.version, description: sdk.description, license: sdk.license, type: 'module',

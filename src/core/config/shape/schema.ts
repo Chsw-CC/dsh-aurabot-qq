@@ -24,7 +24,14 @@ export type FieldType =
   | 'variant'
   | 'constant'
 
+export interface DynamicOptions {
+  refresh?: string
+  dependencies?: string[]
+  allowCustom?: boolean
+}
+
 export interface SettingsField {
+  dynamic?: DynamicOptions & { source: string }
   key: string
   label?: string
   type: FieldType
@@ -84,6 +91,7 @@ type Kind =
   | 'tuple'
   | 'dict'
   | 'bitset'
+  | 'dynamic'
   | 'constant'
   | 'intersect'
   | 'transform'
@@ -115,6 +123,12 @@ export class SchemaNode<T = unknown> {
   private members: unknown[] = []
   private item: SchemaNode | undefined
   private shape: Record<string, SchemaNode> | undefined
+
+  private dynamicOptions?: SettingsField['dynamic']
+  source(name: string, options: DynamicOptions): this {
+    this.dynamicOptions = { ...options, source: name }
+    return this
+  }
 
   private folded = false
   collapse(value = true): this {
@@ -306,6 +320,10 @@ export class SchemaNode<T = unknown> {
     }
     if (missing) return { ok: true, value: this.defaultValue as T }
     switch (this.kind) {
+      case 'dynamic':
+        return ['string', 'number', 'boolean'].includes(typeof input)
+          ? { ok: true, value: input as T }
+          : { ok: false, error: '请选择单个候选值' }
       case 'constant':
         return input === this.members[0] ? { ok: true, value: input as T } : { ok: false, error: '值不匹配' }
       case 'date': {
@@ -472,6 +490,7 @@ export class SchemaNode<T = unknown> {
     else if (this.kind === 'path') schema.type = 'string'
     else if (this.kind === 'date') Object.assign(schema, { type: 'string', format: 'date-time' })
     else if (this.kind === 'transform') Object.assign(schema, this.item!.toJSONSchema())
+    else if (this.kind === 'dynamic') schema.type = ['string', 'number', 'boolean']
     else if (this.kind === 'union') schema.enum = this.memberValues()
     else schema.type = this.intOnly ? 'integer' : this.kind
     if (this.kind === 'object') {
@@ -519,6 +538,7 @@ export class SchemaNode<T = unknown> {
       type: this.fieldType(),
     }
     if (this.hasDefault && !this.containsSecret()) field.default = this.fallback
+    if (this.dynamicOptions) field.dynamic = this.dynamicOptions
     if (this.folded) field.collapsed = true
     if (this.locked) field.disabled = true
     if (this.kind === 'constant') field.literal = this.members[0]
@@ -588,7 +608,7 @@ export class SchemaNode<T = unknown> {
     if (this.kind === 'object' || this.kind === 'array') return this.kind
     if (this.kind === 'boolean') return 'boolean'
     if (this.kind === 'number') return 'number'
-    if (this.kind === 'union') return 'select'
+    if (this.kind === 'union' || this.kind === 'dynamic') return 'select'
     if (this.multiline) return 'textarea'
     return 'text'
   }
@@ -599,6 +619,8 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 export const Schema = {
+  dynamic: <T extends string | number | boolean = string>(name: string, options: DynamicOptions = {}) =>
+    new SchemaNode<T>('dynamic').source(name, options),
   boolean: () => new SchemaNode<boolean>('boolean'),
   string: () => new SchemaNode<string>('string'),
   number: () => new SchemaNode<number>('number'),

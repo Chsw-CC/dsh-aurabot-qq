@@ -7,54 +7,10 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, existsSync, rmSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { probeOne, probePython, runPython, cleanEnv, envUsable } from '../../packages/modules/autotelic/impl/exec/python.ts'
+import { runPython } from '../../packages/modules/autotelic/impl/exec/python.ts'
 import { createSkills, writeUserModule } from '../../packages/modules/autotelic/impl/feedback/skills.ts'
 import { apply } from '../../packages/modules/autotelic/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
-
-const runOf = (map) => async (bin) => {
-  const hit = map[bin]
-  if (!hit) return { code: -1, out: `not found: ${bin}` }
-  return hit
-}
-
-test('探测（场景 16）：真 Python 被认出来，版本号取对', async () => {
-  const hit = await probeOne('python', { run: runOf({ python: { code: 0, out: 'Python 3.11.9' } }) })
-  assert.deepEqual(hit, { bin: 'python', version: '3.11.9' })
-})
-
-test('探测滤假货（场景 17）：商店占位别名 / 不是 Python / 版本过低，全部跳过', async () => {
-  // ① 商店占位：跑起来 code!=0（唤起商店失败）
-  const placeholder = await probeOne('python3', { run: runOf({ python3: { code: 9009, out: '' } }) })
-  assert.equal(placeholder, null)
-  // ② 能启动但不是 Python
-  const fake = await probeOne('python3', { run: runOf({ python3: { code: 0, out: 'FakeShell 1.0' } }) })
-  assert.equal(fake, null)
-  // ③ 版本过低
-  const old = await probeOne('python', { run: runOf({ python: { code: 0, out: 'Python 2.7.18' } }) })
-  assert.equal(old, null)
-})
-
-test('探测顺序（场景 20）：配置了就用配置；配置坏就继续往下试别的', async () => {
-  const map = {
-    'py': { code: 0, out: 'Python 3.13.7' },
-    'python': { code: -1, out: 'not found' },
-    'broken': { code: 1, out: 'boom' },
-  }
-  const byConfig = await probePython({ configured: 'py', run: runOf(map) })
-  assert.equal(byConfig.bin, 'py')
-  const fallback = await probePython({ configured: 'broken', run: runOf(map) })
-  assert.equal(fallback.bin, 'py', '配置失效继续按序探测')
-  const none = await probePython({ run: runOf({}) })
-  assert.equal(none, null, '全失败 = 本机没有 Python（场景 18）')
-})
-
-test('env 缓存：24h 内直接用；unavailable 不算可用', () => {
-  const now = Date.now()
-  assert.equal(envUsable({ pythonBin: 'python', version: '3.11.9', probedAt: now }), true)
-  assert.equal(envUsable({ pythonBin: 'python', probedAt: now - 25 * 3600_000 }), false, '过期重探')
-  assert.equal(envUsable({ unavailable: true, probedAt: now }), false)
-})
 
 test('跑脚本：敏感 env 不继承（白名单制）；stdout 截断落盘；空的解释器直接拒', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-py-'))
@@ -134,7 +90,7 @@ test('用户模块（场景 15）：id 合法性 / 必须 export default / 不�
 
 // ---------- 她的工具面 ----------
 
-function mkApi(t, { settings = {}, chatId = 'system:autotelic', submit = null, hooks = {} } = {}) {
+function mkApi(t, { settings = {}, chatId = 'system:autotelic', submit = null, python = null } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-tools-'))
   t.after(() => cleanupDir(root))
   const routes = {}
@@ -154,7 +110,7 @@ function mkApi(t, { settings = {}, chatId = 'system:autotelic', submit = null, h
       http: { body: async () => ({}) },
     },
     proactive: { submit: submit || (async () => ({ deliveryId: 'd1', state: 'pending' })) },
-    __autotelicTestHooks: hooks, // 钩子必须在 setup 前就位（CI 不依赖真机器环境）
+    python,
   }
   apply({
     ...api, config: { ...api.settings(), awakeFrom:0, awakeTo:24, ...settings },
@@ -190,7 +146,7 @@ test('autotelic_run_python：能力关了就拒；探测不到 Python 也优雅�
   const off = mkApi(t, { settings: { allowPython: false } })
   const r0 = await off.call('autotelic_run_python', { code: 'print(1)' })
   assert.match(r0.message, /允许跑 Python/)
-  const none = mkApi(t, { hooks: { probePython: async () => null } })
+  const none = mkApi(t, { python: { detect: () => null } })
   const r1 = await none.call('autotelic_run_python', { code: 'print(1)' })
   assert.equal(r1.ok, false)
   assert.match(r1.message, /没有可用 Python|这项能力关闭/)

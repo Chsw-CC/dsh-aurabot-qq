@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import { confirmAction } from '../../../../client/core/ui/dialog.ts'
 import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { API, get, getCached, post } from '../../../../client/core/api/api.ts'
@@ -192,14 +193,9 @@ function CodexSub({ draft, setDraft, toast }) {
               打开 ChatGPT 授权页
             </a>
           ) : null}
-          <input
-            className="ab-input"
-            value={input}
-            type="password"
-            autoComplete="off"
+          <PasswordInput className="ab-input" value={input} aria-label="授权回调地址"
             placeholder={waiting ? '粘贴完整回调地址' : '完成浏览器登录后再粘贴'}
-            onChange={(e) => setInput(e.target.value)}
-          />
+            onValue={v => setInput(v || '')} />
           <Btn
             small
             onClick={act('/image/codex/complete', { input })}

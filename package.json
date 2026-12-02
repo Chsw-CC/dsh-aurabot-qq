@@ -1,6 +1,6 @@
 {
   "name": "dsh-aurabot-qq",
-  "version": "2.0.0-beta.29",
+  "version": "2.0.0-beta.30",
   "description": "基于 DeepSeek Harness 的跨平台 AI 伙伴框架，提供 TypeScript 插件、平台适配器与人格和记忆服务",
   "license": "MIT",
   "private": true,
@@ -19,12 +19,8 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "publish:sdk": "node scripts/publish-sdk-source.mjs",
-    "export:sdk-source": "node scripts/export-sdk-source.mjs",
-    "pack:sdk": "pnpm run build && pnpm --dir dist/sdk pack --pack-destination ..",
     "dev": "node scripts/dsh.mjs dev",
     "start": "node scripts/dsh.mjs start",
-    "dev:client": "node scripts/dev.mjs",
     "check": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.client.json --noEmit && node scripts/check-lifecycle.mjs",
     "test": "node --import ./scripts/ts-resolution.mjs --test \"test/**/*.test.js\""
   },
@@ -87,13 +83,13 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@minatojs/driver-memory": "4.0.0",
-    "@minatojs/driver-sqlite": "5.0.3",
-    "@tencent-connect/qqbot-connector": "1.2.0",
-    "cordis": "4.0.0-rc.3",
+    "@minatojs/driver-memory": "^4.0.0",
+    "@minatojs/driver-sqlite": "^5.0.3",
+    "@tencent-connect/qqbot-connector": "^1.2.0",
+    "cordis": "^4.0.0-rc.3",
     "markdown-it": "^14.3.3",
-    "minato": "4.0.1",
-    "onnxruntime-web": "1.22.0",
+    "minato": "^4.0.1",
+    "onnxruntime-web": "^1.22.0",
     "puppeteer-core": "^24.43.1",
     "puppeteer-finder": "^1.1.1",
     "qrcode": "^1.5.4",

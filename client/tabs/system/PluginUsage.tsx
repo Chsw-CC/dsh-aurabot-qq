@@ -1,5 +1,6 @@
 import React from '../../core/ui/react.ts'
 import { useMemo } from '../../core/ui/react.ts'
+import MarkdownIt from 'markdown-it'
 import { Card } from '../../core/ui/ui.ts'
 
 const tags = new Set([
@@ -20,35 +21,11 @@ const tags = new Set([
   'a',
   'blockquote',
 ])
-const inline = (line) =>
-  line
-    .split(/(`[^`]+`)/)
-    .map((part, i) =>
-      part.startsWith('`') && part.endsWith('`') ? <code key={i}>{part.slice(1, -1)}</code> : part,
-    )
-
+const markdown = new MarkdownIt({ html: false })
 function content(source: string) {
-  if (!/^\s*</.test(source)) {
-    const nodes = []
-    let items = []
-    const flush = () => {
-      if (items.length) nodes.push(<ul key={nodes.length}>{items}</ul>)
-      items = []
-    }
-    for (const line of source.split('\n')) {
-      if (/^\s*[-*] /.test(line))
-        items.push(<li key={items.length}>{inline(line.replace(/^\s*[-*] /, ''))}</li>)
-      else {
-        flush()
-        if (line.trim()) {
-          const Block = /^#{1,6} /.test(line) ? 'h4' : 'p'
-          nodes.push(<Block key={nodes.length}>{inline(line.replace(/^#{1,6} /, ''))}</Block>)
-        }
-      }
-    }
-    flush()
-    return nodes
-  }
+  if (!/^\s*<(?:p|div|ul|ol|li|b|strong|em|i|code|pre|br|h3|h4|a|blockquote)\b/i.test(source))
+    return <div className="ab-plugin-markdown" dangerouslySetInnerHTML={{ __html: markdown.render(source) }} />
+
   const template = document.createElement('template')
   template.innerHTML = source
   const render = (node, i) => {

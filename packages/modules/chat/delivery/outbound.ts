@@ -41,10 +41,10 @@ export function createOutbound(deps: OutboundDeps) {
   const text = (content) => ({ type: 'text', attrs: { content: String(content ?? '') } })
   const partText = (part) => String(part?.attrs?.content ?? '')
 
-  function transmit(tgt, message, timeoutMs, sourceUserId?: string) {
+  function transmit(tgt, message, timeoutMs, sourceUserId?: string, replyTo?: string) {
     const bot = botOf()
     if (!bot) throw Object.assign(new Error('机器人不在线'), { code: 'AURABOT_DELIVERY', outcome: 'rejected' })
-    const options = timeoutMs || sourceUserId ? { timeoutMs, sourceUserId } : undefined
+    const options = timeoutMs || sourceUserId || replyTo ? { timeoutMs, sourceUserId, ...(replyTo && { replyTo }) } : undefined
     return tgt.kind === 'private' ? bot.sendPrivateMessage(tgt.id, message, options) : bot.sendMessage(tgt.id, message, options)
   }
 
@@ -140,7 +140,7 @@ export function createOutbound(deps: OutboundDeps) {
       ? hooks?.deliveryScope?.(chatId, pnow(), botOf()?.selfId)
       : null
     try {
-      const r: any = await transmit(tgt, message, timeoutMs, opts.sourceUserId)
+      const r: any = await transmit(tgt, message, timeoutMs, opts.sourceUserId, scope?.chatId === chatId ? scope.replyToken?.replyTo : undefined)
       if (r?.cancelled || r?.ok === false) return settleOutboundFailed(verdict)
       const sentId = r?.message_id ?? r?.id ?? (Array.isArray(r) ? r.find((x) => x?.message_id ?? x?.id)?.message_id : undefined)
       if (sentId !== undefined) {
@@ -159,7 +159,7 @@ export function createOutbound(deps: OutboundDeps) {
       return r
     } catch (error) {
       if (!replyCurrent()) return settleOutboundFailed(verdict)
-      if (opts.queue !== false && !sensitive && outbox && isDefiniteFailure(error)) {
+      if (!scope?.replyToken?.replyTo && opts.queue !== false && !sensitive && outbox && isDefiniteFailure(error)) {
         const q = outbox.add({
           message, chatId, note, kind: queueKind, ttlMs: queueTtlMs, deliveryScope,
           proactive: opts.proactive ? String(opts.proactiveCause || 'proactive') : '',
@@ -188,7 +188,8 @@ export function createOutbound(deps: OutboundDeps) {
     return null
   }
 
-  const quote = (replyId) => (replyId && botOf()?.supports('quote') !== false ? [{ type: 'quote', attrs: { id: String(replyId) } }] : [])
+  const quote = (replyId) => (replyId && (outputScope.getStore()?.replyToken?.replyTo || botOf()?.supports('quote') !== false)
+    ? [{ type: 'quote', attrs: { id: String(replyId) } }] : [])
 
   const mention = (userId, parts = []) => (userId && !parts.some((part) => part.type === 'at' && String(part.attrs?.id) === String(userId)) ? [{ type: 'at', attrs: { id: String(userId) } }, text(' ')] : [])
 

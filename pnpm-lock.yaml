@@ -9,25 +9,25 @@ importers:
   .:
     dependencies:
       '@minatojs/driver-memory':
-        specifier: 4.0.0
+        specifier: ^4.0.0
         version: 4.0.0(cordis@4.0.0-rc.3)(minato@4.0.1(cordis@4.0.0-rc.3))
       '@minatojs/driver-sqlite':
-        specifier: 5.0.3
+        specifier: ^5.0.3
         version: 5.0.3(cordis@4.0.0-rc.3)(minato@4.0.1(cordis@4.0.0-rc.3))
       '@tencent-connect/qqbot-connector':
-        specifier: 1.2.0
+        specifier: ^1.2.0
         version: 1.2.0
       cordis:
-        specifier: 4.0.0-rc.3
+        specifier: ^4.0.0-rc.3
         version: 4.0.0-rc.3
       markdown-it:
         specifier: ^14.3.3
         version: 14.3.3
       minato:
-        specifier: 4.0.1
+        specifier: ^4.0.1
         version: 4.0.1(cordis@4.0.0-rc.3)
       onnxruntime-web:
-        specifier: 1.22.0
+        specifier: ^1.22.0
         version: 1.22.0
       puppeteer-core:
         specifier: ^24.43.1

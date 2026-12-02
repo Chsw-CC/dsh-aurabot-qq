@@ -85,17 +85,29 @@ export function describe(name: string, model: any): TableData {
   }
 }
 export function verifyTables(expected: TableData[], actual: TableData[]) {
-  const sorted = (tables: TableData[]) =>
-    tables
-      .map((t) => ({
-        ...t,
-        rows: [...t.rows].sort((a, b) =>
-          keyOf(a, t.config.primary).localeCompare(keyOf(b, t.config.primary), 'en', {
-            sensitivity: 'variant',
-          }),
-        ),
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name))
-  if (!isDeepStrictEqual(sorted(expected), sorted(actual)))
-    throw Error('目标库的结构或数据与原库不一致，已取消切换。')
+  const fail = (table: string, detail: string): never => {
+    throw Error(`目标库的结构或数据与原库不一致（${table}：${detail}），已取消切换。`)
+  }
+  const target = new Map(actual.map(t => [t.name, t]))
+  if (target.size !== expected.length) fail('表数量', `${expected.length} → ${target.size}`)
+  for (const t of expected) {
+    const other = target.get(t.name)
+    if (!other) throw Error('目标库缺少表：' + t.name)
+    for (const key of ['fields', 'config', 'sequence'] as const) {
+      if (!isDeepStrictEqual(t[key], other[key])) fail(t.name, key)
+    }
+    if (t.rows.length !== other.rows.length) fail(t.name, '行数')
+    const rows = new Map(other.rows.map(row => [keyOf(row, t.config.primary), row]))
+    for (const row of t.rows) {
+      const key = keyOf(row, t.config.primary)
+      const match = rows.get(key)
+      if (!match) return fail(t.name, '主键')
+      if (!isDeepStrictEqual(row, match)) {
+        const fields = Object.keys({ ...row, ...match }).filter(k =>
+          !Object.hasOwn(row, k) || !Object.hasOwn(match, k) || !isDeepStrictEqual(row[k], match[k]))
+        fail(t.name, '字段 ' + fields.join('、'))
+      }
+      rows.delete(key)
+    }
+  }
 }

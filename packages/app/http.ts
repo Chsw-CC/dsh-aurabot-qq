@@ -72,8 +72,8 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
   // DSH validates the host-bound login cookie and the browser's Origin.
   const lanOwner = req => {
     const address = getConfig()?.consoleNetwork?.host
-    if (!address || isLoopbackAddr(address) || address !== normAddr(req?.socket?.localAddress)) return false
-    if (stripHostPort(req.headers?.host) !== address) return false
+    const local = normAddr(req?.socket?.localAddress)
+    if (!local || address !== '0.0.0.0' || stripHostPort(req.headers?.host) !== local) return false
     return ctx.get?.('connection')?.admit(req)?.peer?.principal?.kind === 'owner'
   }
   const ADMIN_EXEMPT_PREFIXES = [prefix + '/ext/', prefix + '/asset/', prefix + '/open/']
@@ -84,7 +84,7 @@ export function createHttp ({ ctx, getConfig, log, prefix, getMods } : HttpOptio
     if (!force && ADMIN_EXEMPT_PREFIXES.some((p) => path.startsWith(p))) return false
     if (requestIsLocal(req) || lanOwner(req)) return false
     log.warn(`管理接口拒绝远端访问：${path}`)
-    send(res, 403, { ok: false, message: isLoopbackAddr(getConfig()?.consoleNetwork?.host || '127.0.0.1') ? '管理接口只允许本机访问' : '内网管理需要使用已登录的 DSH 控制台' })
+    send(res, 403, { ok: false, message: isLoopbackAddr(getConfig()?.consoleNetwork?.host || '127.0.0.1') ? '管理接口只允许本机访问' : '局域网管理需要使用已登录的 DSH 控制台' })
     return true
   }
   const normalizeHost = (raw) => String(raw || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')

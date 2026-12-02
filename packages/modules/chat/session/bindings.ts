@@ -38,6 +38,7 @@ export function createSessionBindings({
   contextProviders,
   sourcesFor,
   outputSources,
+  outputScope,
 }) {
   const { running, groupChatAllowed } = turnGuard
   const { sendText, sendSticker } = outbound
@@ -230,7 +231,11 @@ export function createSessionBindings({
                     state.toolText = ''
                     state.text = ''
                   } // 已经提前发了，turn/end 不再重复
-                  sendSlowNotice(chat.chatId, said, isCurrent).catch((error) =>
+                  const notify = () => sendSlowNotice(chat.chatId, said, isCurrent)
+                  const delivery = replyToken?.replyTo
+                    ? outputScope.run({ chatId: chat.chatId, incomingReply: true, replyToken, sent: 0 }, notify)
+                    : notify()
+                  delivery.catch((error) =>
                     log.debug('慢工具提示没发出去：', error.message),
                   )
                 }, 1500)

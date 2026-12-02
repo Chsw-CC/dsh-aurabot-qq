@@ -4,6 +4,7 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Schema, validPickerPath } from '../../src/core/config/shape/schema.ts'
+import { DynamicSchemas } from '../../src/core/module/context/dynamic-schema.ts'
 import { registerSchemaFiles } from '../../packages/app/panel/system/schema-files.ts'
 import { dataDir } from '../../src/core/store/index.ts'
 
@@ -151,4 +152,22 @@ test('删除字典键、重命名与切换分支后不会继承旧键', async ()
   }
   restorePluginSettings(merged, { demo: old }, incoming, new Map([['demo', fields]]))
   assert.deepEqual(merged.demo, edit)
+})
+
+test('动态单选保留配置值，支持替换来源、异步草稿和卸载', async () => {
+  const field = Schema.dynamic('fonts').default('old')
+  assert.equal(field.validate(undefined).value, 'old')
+  assert.equal(field.validate('custom').value, 'custom')
+  assert.equal(field.validate([]).ok, false)
+  assert.deepEqual(field.toField('font').dynamic, { source: 'fonts' })
+  const registry = new DynamicSchemas()
+  const cleanups = []
+  const plugin = registry.forPlugin({}, fn => cleanups.push(fn))
+  plugin.set('fonts', Schema.union([Schema.const('a').description('字体 A')]))
+  assert.equal((await registry.options('fonts', {}))[0].label, '字体 A')
+  plugin.set('fonts', async ({ family }) => Schema.union([family]))
+  assert.deepEqual(await registry.options('fonts', { family: 'b' }), [{ value: 'b', label: 'b' }])
+  assert.equal(cleanups.length, 1)
+  cleanups[0]()
+  await assert.rejects(registry.options('fonts', {}), /未启用/)
 })

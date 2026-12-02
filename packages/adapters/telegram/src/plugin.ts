@@ -7,6 +7,7 @@ import { TelegramBot } from './bot.ts'
 import { displayName, inbound, type Person, type Update } from './message.ts'
 
 export const name = 'adapter-telegram'
+export const usage = '填写从 **BotFather** 获取的 Bot Token。使用自建 Bot API 服务时，再修改接口地址。'
 export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true

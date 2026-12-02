@@ -139,6 +139,21 @@ async function importSql(
   identityPath: string,
   directory: IdentityDirectory,
 ) {
+  // Record drivers can omit unset properties. Materialize their declared SQL
+  // defaults before inserting AND verifying, without synthesizing identity view columns.
+  tables = tables.map(t => ({
+    ...t,
+    rows: t.rows.map(row => {
+      const stored = { ...row }
+      for (const [key, field] of Object.entries(t.fields)) {
+        if (Object.hasOwn(stored, key) || [t.config.primary].flat().includes(key)) continue
+        if (isIdentity(t.name) && Object.hasOwn(identityFields, key)) continue
+        if (Object.hasOwn(field, 'initial')) stored[key] = field.initial
+        else if (field.nullable) stored[key] = null
+      }
+      return stored
+    }),
+  }))
   // Build and verify in a separate connection before replacing the offline target atomically.
   const stage = await startDatabase({ path: ':memory:' }, identityPath, directory, false)
   try {

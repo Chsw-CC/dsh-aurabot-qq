@@ -21,21 +21,28 @@ function harnessAt(input) {
   }
 }
 
-export async function desktopHarness(configure) {
-  const cache = join(process.env.LOCALAPPDATA || join(homedir(), 'AppData/Local'), 'AuraBot', 'dev-harness.json')
+export async function resolveHarness(configure) {
+  const configDir = process.platform === 'win32'
+    ? process.env.LOCALAPPDATA || join(homedir(), 'AppData/Local')
+    : process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
+  const cache = join(configDir, 'AuraBot', 'dev-harness.json')
   let saved
-  try { saved = harnessAt(JSON.parse(readFileSync(cache, 'utf8')).bin) } catch { /* First launch. */ }
-  const override = harnessAt(process.env.DSH_BIN)
-  if (saved && !configure && (!process.env.DSH_BIN || override?.bin === saved.bin)) {
-    console.log(`[AuraBot] Harness ${saved.version} · ${saved.bin}（重新选择：start-dev.bat --configure）`)
-    return saved.bin
+  try { saved = harnessAt(JSON.parse(readFileSync(cache, 'utf8')).bin) } catch {}
+  const explicit = process.env.DSH_BIN
+  if (explicit && !configure) {
+    if (!statSync(explicit, { throwIfNoEntry: false })?.isFile()) throw Error('DSH_BIN 应指向 Harness 的 Node 入口文件')
+    return resolve(explicit)
   }
-  let found = override || saved
-  const paths = [process.env.DSH_HOME, join(homedir(), 'AppData/Local/Programs'), 'D:/software_apps/DeepSeekharness/dsh', ...(process.env.PATH || '').split(delimiter)]
-  for (const path of paths) {
-    if (found) break
-    if (path) found = harnessAt(basename(path) === '.bin' ? dirname(dirname(path)) : path)
+  const candidates = [process.cwd(), process.env.DSH_HOME]
+  for (const entry of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
+    // Unix 全局 npm 可执行文件通常是符号链接，Windows npm 使用同目录的 shim。
+    try { candidates.push(realpathSync(join(entry, 'dsh'))) } catch {}
+    candidates.push(entry, join(entry, '../lib'), basename(entry) === '.bin' ? dirname(dirname(entry)) : undefined)
   }
+  if (process.platform === 'win32') candidates.push(join(homedir(), 'AppData/Local/Programs'), 'D:/software_apps/DeepSeekharness/dsh')
+  let found = harnessAt(explicit) || saved || candidates.map(harnessAt).find(Boolean)
+  if (found && !configure) return found.bin
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('找不到可用的 Harness 安装。请设置 DSH_BIN 指向 @deepseek-ai/dsh/lib/bin.js，或在终端运行 pnpm dev --configure。')
   const terminal = createInterface({ input: process.stdin, output: process.stdout })
   const lines = terminal[Symbol.asyncIterator]()
   try {

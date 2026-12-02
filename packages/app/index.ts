@@ -13,6 +13,8 @@ import { registerDiagnostics } from './panel/platform/diagnostics.ts'
 import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
+import { migrateBilibiliSessions } from './panel/platform/bilibili-session.ts'
+import { startBiliQr } from '../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
@@ -113,6 +115,8 @@ export function apply(ctx) {
     if (restored) log.info(`已恢复备份：${restored} 个文件，原来的文件在 backups/ 里留了底`)
   } catch (error) { log.error('恢复备份失败：', error.message) }
   let cfg = loadConfig()
+  const migratedSessions = migrateBilibiliSessions(cfg)
+  if (migratedSessions !== cfg) cfg = commitConfig(migratedSessions, cfg)
   debugSwitch.on = Boolean(cfg.debug)
   if (cfg.owners.length && !ownerAuthorizationRevision(cfg)) {
     try { cfg = commitConfig(cfg, cfg) }
@@ -145,7 +149,7 @@ export function apply(ctx) {
     const before = cfg
     // 统一提交函数（方案 §2.2）：落盘 + 发布 + configRevision 递增都收敛在 commitConfig 里；
     // 值与已发布配置完全一致时不落盘不递增（面板「只提交没变化字段」回执取接纳时版本）。
-    cfg = commitConfig(next, before)
+    cfg = commitConfig(migrateBilibiliSessions(next), before)
     debugSwitch.on = Boolean(cfg.debug)
     secrets()
     if (bridge && (before.bridge.dshTools !== cfg.bridge.dshTools || before.persona.current !== cfg.persona.current)) bridge.refresh()
@@ -366,7 +370,8 @@ export function apply(ctx) {
   core.bridge = bridge
   core.modules = mods
   const qqScans = qqScanSessions()
-  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  const biliScans = qqScanSessions(startBiliQr)
+  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, biliScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
@@ -483,6 +488,7 @@ export function apply(ctx) {
   ctx.effect(() => () => {
     unloaded = true
     qqScans.dispose()
+    biliScans.dispose()
     backup?.dispose()
     noticeRelay.dispose()
     dangerGuard?.dispose()

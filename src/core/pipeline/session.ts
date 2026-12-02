@@ -138,7 +138,10 @@ export class Session implements SessionLike {
   async send(content: unknown, options?: SendOptions): Promise<string[]> {
     assertCommandActive()
     this.sentCount += 1
-    const replyOptions = { ...options, sourceUserId: this.userId }
+    const replyOptions = {
+      ...(this.type === 'channel' && this.bot.supports('channel:reply-required') && { replyTo: this.messageId }),
+      ...options, sourceUserId: this.userId,
+    }
     const result = await withSendSession(this, () => this.type === 'private'
       ? this.bot.sendPrivateMessage(this.userId, content, replyOptions)
       : this.bot.sendMessage(this.channelId, content, replyOptions))

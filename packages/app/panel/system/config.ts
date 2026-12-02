@@ -3,7 +3,6 @@ import { pluginPackage } from '../../../../src/core/store/plugin-package.ts'
 import { lanFileDirectory } from '../../../../src/core/net/lan-file.ts'
 import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
-import { consoleAddresses, resolveConsoleHost } from '../../../../src/core/config/console-addresses.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
 import { allowNewOwnerChats, validInboundAccess } from '../../../../src/chat/inbound/filter/global-access.ts'
@@ -81,7 +80,10 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     ...body,
   })
 
-  route('/panel/console-addresses', () => ({ options: consoleAddresses(), ...listener?.status() }))
+  route('/panel/console-addresses', () => ({ ...listener?.status() }))
+  route('/panel/lan-console', async req => ({ entry: await listener?.detect(req) ?? null }))
+  route('/panel/pocket-installation', async () => ({ pocket: await listener?.pocketInstallation() ?? null }))
+  route('/panel/pocket-enable', req => listener.enablePocket(req))
   route('/save', async (req) => {
     const body = await readBody(req)
     if (Object.hasOwn(body, '_assistantRevision')) {
@@ -110,8 +112,8 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
         row.role = bound.role
       }
     }
-    if (body?.consoleNetwork?.host && body.consoleNetwork.host !== getConfig().consoleNetwork.host && !consoleAddresses().some(ip => ip.value === body.consoleNetwork.host)) return saveEnvelope({ ok: false, message: '请选择当前网卡上的具体 IPv4 地址' })
-    if (body?.consoleNetwork?.host === '0.0.0.0') body.consoleNetwork.host = resolveConsoleHost('0.0.0.0',listener?.status().host)
+    if (body.consoleNetwork?.host && body.consoleNetwork.host !== '127.0.0.1')
+      return saveEnvelope({ ok: false, message: 'AuraBot 插件服务固定监听 127.0.0.1，请刷新设置页面。' })
     // 面板草稿可能早于 QQ 的 /quiet /chatty；拒绝覆盖期间改过的群设置。
     // 只检查新版面板显式附带的基线，旧版和模块的局部保存维持原约定。
     if (body?.memory && Object.hasOwn(body.memory, 'passiveGroups')) {
@@ -213,10 +215,6 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     await waitPlugins()
     await mods.sync().catch(() => {})
     mods.testEnabledServices?.(before, committed)
-    if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork)) {
-      const listeners = new Set<string>(mods.pages().filter(page => page.followConsoleNetwork).map(page => page.id))
-      for (const id of listeners) await mods.reload(id)
-    }
     // 模块启停 / 生图开关变化后工具清单可能变了：已挂载的会话重新挂一遍
     try {
       hub.remountAll?.('设置已保存')

@@ -322,8 +322,11 @@ export function createIncomingMessages({
 
     // Invalidate only a conversational reply to this sender, after trigger and access checks.
     const previous = turnGuard.busyTurns.get(msg.chatId)
-    if (previous?.replySenders?.has(msg.userId)) previous.superseded = true
-    conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
+    const threaded = session.type === 'channel' && session.bot.supports('channel:reply-required')
+    if (!threaded) {
+      if (previous?.replySenders?.has(msg.userId)) previous.superseded = true
+      conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
+    }
 
     if (msg.kind === 'private') void maybeReact(msg)
     let text = msg.text
@@ -397,6 +400,7 @@ export function createIncomingMessages({
         userId: msg.userId,
         groupId: msg.groupId,
         nickname: msg.nickname,
+        ...(threaded && { replyTo: msg.messageId }),
       },
       content,
       msg.userId,

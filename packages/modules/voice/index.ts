@@ -5,7 +5,7 @@ import { transcribeLastVoice } from './history.ts'
 
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { textToSpeech, edgeInstalled, installEdge, voiceConverters, volcanoResourceFor, volcanoSynth, systemVoiceEngine } from './tts/index.ts'
+import { textToSpeech, edgeInstalled as checkEdge, installEdge, voiceConverters, volcanoResourceFor, volcanoSynth, systemVoiceEngine } from './tts/index.ts'
 import { fishBalances, fishPrimary } from './tts/fish.ts'
 import { runCloud } from './tts/index.ts'
 import { VOLCANO_VOICES } from './tts/volcano-voices.ts'
@@ -43,6 +43,7 @@ type AsPcmWavOptions = Partial<Record<'platform' | 'findFfmpegFn' | 'runFn', any
 type SpeakOptions = Partial<Record<'useLocal', any>>
 
 export const name = '语音'
+export const usage = '选择语音合成服务和音色，测试试听效果。关闭语音后，原本要朗读的回复会以文字发送。'
 
 export const version = '1.0.0'
 
@@ -51,6 +52,7 @@ export const description = '发语音条：把她的话念出来（关掉后想�
 export const tab = 'voice'
 
 export function apply(ctx, config) {
+  const edgeInstalled = () => checkEdge(ctx.python)
   const { server: http } = ctx
   const local = ctx.get('local-scripts')
 
@@ -62,9 +64,9 @@ export function apply(ctx, config) {
     }
     if (voice.engine === 'fish-free' && !voice.fishApiKey) {
       const fishApiKey = await fishPrimary(voice, () => ctx.harness?.get?.('credentials'))
-      return textToSpeech(text, { ...voice, fishApiKey }, ctx.logger)
+      return textToSpeech(text, { ...voice, fishApiKey }, ctx.logger, ctx.python)
     }
-    return textToSpeech(text, voice, ctx.logger)
+    return textToSpeech(text, voice, ctx.logger, ctx.python)
   }
 
   /** 试听用：把面板上「还没保存」的语音草稿合并进当前配置；空着的 Key 沿用已保存的。 */
@@ -101,7 +103,7 @@ export function apply(ctx, config) {
     const buf = readFileSync(file)
     return { ok: true, engine, mime: file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg', data: buf.toString('base64') }
   })
-  ctx.server.post('/voice/install', async () => installEdge(ctx.logger))
+  ctx.server.post('/voice/install', async () => installEdge(ctx.logger, ctx.python))
   ctx.server.post('/voice/asr-provider-test', async (req) => {
     const b = await http.body(req)
     const voice = voiceFromBody(b)
@@ -111,7 +113,7 @@ export function apply(ctx, config) {
     const text = String(b.text || '今天想吃白米饭')
     let file
     try {
-      const r = await textToSpeech(text, { engine: process.platform === 'win32' ? 'windows' : 'edge' }, ctx.logger)
+      const r = await textToSpeech(text, { engine: process.platform === 'win32' ? 'windows' : 'edge' }, ctx.logger, ctx.python)
       file = r.file
     } catch (error) {
       return { ok: false, message: '生成测试语音失败：' + error.message }
@@ -172,7 +174,7 @@ export function apply(ctx, config) {
     if (!s0 || typeof s0.resolve !== 'function') return { ok: false, message: 'DSH 里没有开启语音识别（设置 → 插件 → 语音输入）' }
     const text = String(b.text || '今天想吃白米饭')
     const system = systemVoiceEngine()
-    const { file } = await textToSpeech(text, system ? { engine: system } : {})
+    const { file } = await textToSpeech(text, system ? { engine: system } : {}, ctx.logger, ctx.python)
     const t = Date.now()
     const spec = s0.resolve({ audio: new Uint8Array(toMono16k(asPcmWav(file, readFileSync(file), ctx.root.config.local?.ffmpegPath || ''))) })
     const r = await s0.transcribe(spec, AbortSignal.timeout(120000))

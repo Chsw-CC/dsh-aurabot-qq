@@ -53,7 +53,10 @@ interface AuraContext {
   setInterval(fn: () => unknown, ms: number, label?: string): () => void
   setTimeout(fn: () => unknown, ms: number): () => void
   readonly i18n: import('./platform.js').RuntimeServices['i18n']
-  readonly schema: import('./platform.js').RuntimeServices['schema']
+  readonly schema: import('./schema.js').SchemaFactory & {
+    set(name: string, provider: import('./schema.js').SchemaField<any> | ((draft: Record<string, unknown>) =>
+      import('./schema.js').SchemaField<any> | Promise<import('./schema.js').SchemaField<any>>)): void
+  }
   readonly permissions: import('./platform.js').RuntimeServices['permissions']
   sleep(delay: number): Promise<void>
   throttle<A extends unknown[]>(callback: (...args: A) => unknown, delay: number, noTrailing?: boolean): ((...args: A) => void) & { dispose(): void }
@@ -149,6 +152,11 @@ interface AuraContext {
     touch(page: object): void
   } | null
   readonly silk: import('./platform.js').SilkService | null
+  readonly python: {
+    ensureUv(options?: { executable?: string; signal?: AbortSignal }): Promise<string>
+    detect(options?: { executable?: string; modules?: string[]; force?: boolean }): { path: string; version: string; modules: Record<string, boolean> } | null
+    prepare(directory: string, options?: { version?: string; uv?: string; env?: Record<string, string>; signal?: AbortSignal }): Promise<string>
+  } | null
   readonly ffmpeg: {
     path(): string
     run(args: string[], options?: { timeoutMs?: number; signal?: AbortSignal; cwd?: string }): Promise<{ stdout: Uint8Array; stderr: Uint8Array }>
@@ -212,6 +220,8 @@ export interface PluginModule<C = any> {
   name?: string
   version?: string
   description?: string
+  /** 在配置页顶部展示的 Markdown 使用说明。 */
+  usage?: string
   /** adapter = 适配器插件。 */
   kind?: 'plugin' | 'adapter' | 'service'
   /** 允许多份配置（适配器默认 true）。 */

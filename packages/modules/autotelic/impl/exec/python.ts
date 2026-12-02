@@ -1,94 +1,8 @@
-// 自驱引擎 · Python。
-//
-// 铁律：不许写死解释器名。运行时探测，滤掉三类假货：
-//   ① Microsoft Store 0 字节占位别名（跑不出 Python 3.x 版本串）
-//   ② 能启动但不是 Python 的
-//   ③ 版本 < 3 的
-// 探测结果缓存 env.json（不带模块名前缀，api.dataDir 已自带）；每次启动重新校验。
-// 没装 Python = 这一项能力不可用，其余照常（优雅降级）。
-// 跑脚本：子进程 + 超时击杀 + 不继承插件的敏感环境变量（白名单 env）。
-
 import { spawn } from 'node:child_process'
-import { writeFileSync, mkdirSync, readFileSync, statSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { readJson, writeJson } from '../../../../../src/core/store/index.ts'
 
-type ProbeOneOptions = Partial<Record<'run' | 'timeoutMs', any>>
-type ProbePythonOptions = Partial<Record<'configured' | 'run' | 'timeoutMs', any>>
 type RunPythonOptions = Partial<Record<'dir' | 'pythonBin' | 'code' | 'timeoutMs' | 'argv' | 'spawnFn', any>>
-
-const PROBE_ORDER = ['python', 'py', 'python3', 'python3.13', 'python3.12', 'python3.11', 'python3.10', 'python3.9']
-
-/** 子进程跑一下 `<bin> --version`（测试可注入 fake run）。 */
-function probeRun(bin, timeoutMs) {
-  return new Promise((resolve) => {
-    let child
-    try { child = spawn(bin, ['--version'], { windowsHide: true }) } catch (error) { return resolve({ code: -1, out: String(error?.message || error) }) }
-    let out = ''
-    const timer = setTimeout(() => { try { child.kill() } catch {} }, timeoutMs)
-    child.stdout?.on('data', (d) => { out += d })
-    child.stderr?.on('data', (d) => { out += d })
-    child.on('error', (error) => { clearTimeout(timer); resolve({ code: -1, out: String(error?.message || error) }) })
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, out }) })
-  })
-}
-
-/** 假货过滤：WindowsApps 下的 0 字节占位别名（本机实测 python3 就是这种）。 */
-function isStorePlaceholder(bin) {
-  try {
-    if (!/windowsapps/i.test(bin)) return false
-    const st = statSync(bin)
-    return st.isFile() && st.size === 0
-  } catch { return false }
-}
-
-const VERSION_RE = /Python\s+(\d+)\.(\d+)\.(\d+)/
-
-/**
- * 探测一个候选。返回 {bin, version} 或 null。
- * @param {object} o
- * @param {(bin:string, timeoutMs?:number)=>Promise<{code:number,out:string}>} [o.run] 注入点（测试用 fake）
- * @param {number} [o.timeoutMs]
- */
-export async function probeOne(bin, { run = probeRun, timeoutMs = 8000 } : ProbeOneOptions = {}) {
-  if (isStorePlaceholder(bin)) return null // ① 0 字节占位
-  const r = await run(bin, timeoutMs)
-  if (r.code !== 0) return null // ② 起不来的（含商店别名唤起 Store 的失败）
-  const m = VERSION_RE.exec(r.out || '')
-  if (!m) return null // ② 不是 Python
-  const major = Number(m[1])
-  if (major < 3) return null // ③ 版本过低
-  return { bin, version: `${m[1]}.${m[2]}.${m[3]}` }
-}
-
-/**
- * 全量探测（§1.2 顺序：配置优先 → 常见名字逐个试）。
- * @returns {{pythonBin:string, version:string, probedAt:number}|null} null = 本机没有可用 Python
- */
-export async function probePython({ configured = '', run = probeRun, timeoutMs = 8000 } : ProbePythonOptions = {}) {
-  const first = String(configured || '').trim()
-  const order = first ? [first, ...PROBE_ORDER.filter((b) => b !== first)] : PROBE_ORDER
-  for (const bin of order) {
-    const hit = await probeOne(bin, { run, timeoutMs })
-    // 字段名统一叫 pythonBin（envUsable / 面板 / 跑脚本工具都读它）；bin 保留给旧测试。
-    if (hit) return { pythonBin: hit.bin, ...hit, probedAt: Date.now() }
-  }
-  return null
-}
-
-/** env.json 缓存（api.dataDir('env.json')）：启动时读，失效重新探测。
- *  兼容旧缓存：早期版本写的是 {bin,version}，统一迁到 pythonBin。 */
-export function loadEnvCache(file) {
-  const env = readJson(file, null)
-  if (env && env.bin && !env.pythonBin) env.pythonBin = env.bin
-  return env
-}
-export function saveEnvCache(file, env) { if (env) writeJson(file, env); else { try { writeJson(file, { pythonBin: '', version: '', probedAt: Date.now(), unavailable: true }) } catch {} } }
-
-/** env 缓存还有效吗：探测过且在 24h 内 → 有效（路径被卸载这种极端情况由跑脚本时的失败兜底）。 */
-export function envUsable(env, now = Date.now()) {
-  return Boolean(env && env.pythonBin && !env.unavailable && now - (env.probedAt || 0) < 24 * 3600_000)
-}
 
 /** 子进程白名单 env：不带插件的任何敏感变量（API key / cookie / token 一律不继承）。 */
 export function cleanEnv(base = process.env) {
@@ -112,7 +26,7 @@ const clip = (s, n) => { const t = String(s || ''); return t.length > n ? t.slic
  * @returns {{ok:boolean, stdout:string, stderr:string, file:string, ms:number, timedOut?:boolean, error?:string}}
  */
 export function runPython({ dir, pythonBin, code, timeoutMs = 120000, argv = [], spawnFn = spawn } : RunPythonOptions = {}) {
-  if (!pythonBin) return { ok: false, error: '没有可用的 Python（面板「自驱引擎」页可手动填路径）' }
+  if (!pythonBin) return { ok: false, error: '没有可用的 Python（请在服务 → Python 检查解释器）' }
   if (typeof code !== 'string' || !code.trim()) return { ok: false, error: '脚本是空的' }
   if (code.length > 256 * 1024) return { ok: false, error: '脚本太大（>256KB）' }
   const started = Date.now()

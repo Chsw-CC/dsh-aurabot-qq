@@ -25,6 +25,15 @@ export function registerModuleRoutes({
   const { route, query, readBody, send } = http
 
   registerSchemaFiles(http, mods, getConfig)
+  route('/modules/schema-options', async req => {
+    if (req.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(req.headers?.['content-type'] || ''))
+      return { ok: false, message: '请使用 POST JSON 请求' }
+    const { source, draft = {} } = await readBody(req)
+    if (typeof source !== 'string' || !draft || typeof draft !== 'object' || Array.isArray(draft))
+      return { ok: false, message: '无效的候选项请求' }
+    try { return { ok: true, options: await mods.schemaOptions(source, draft) } }
+    catch (error) { return { ok: false, message: error.message } }
+  })
 
   // 模块（面板「扩展」页）
   route('/modules/tool-catalog', () => ({ ok: true, tools: mods.toolCatalog() }))

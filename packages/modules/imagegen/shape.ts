@@ -1,3 +1,13 @@
+import { Schema } from '../../../src/core/config/shape/schema.ts'
+
+export const modelSettings = Schema.object({
+  model: Schema.dynamic('imagegen.models', {
+    refresh: '获取模型',
+    dependencies: ['provider', 'baseUrl', 'apiKey', 'apiKeySet'],
+    allowCustom: true,
+  }).title('模型').description('可获取模型后搜索选择，也可以直接输入模型 ID。'),
+}).toSettings()
+
 // 不指定构图时保留原 size；只映射明确选择的构图，不替接口静默改尺寸。
 export const SHAPE_SIZE = {
   square: '1024x1024',

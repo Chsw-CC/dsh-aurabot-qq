@@ -12,10 +12,11 @@ function loginForm(nonce: string) {
 
 // DSH owns token exchange and signs its own host-bound cookie. The frontend
 // still authenticates the index independently on the subsequent request.
-export function registerBrowserLogin(ctx) {
+export function registerBrowserLogin(ctx, instanceId: string) {
   const connection = ctx.get?.('connection')
   if (typeof connection?.authorizeIndex !== 'function') return
   ctx.effect(() => ctx.webServer.register({kind:'exact', path:'/aurabot/login', handler(req,res) {
+    res.setHeader('X-AuraBot-Instance', instanceId)
     if (!['GET','HEAD'].includes(req.method)) {
       res.writeHead(405,{Allow:'GET, HEAD'}); res.end(); return
     }

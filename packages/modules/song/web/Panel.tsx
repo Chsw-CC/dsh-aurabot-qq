@@ -200,10 +200,11 @@ function InstallProgress({ inst }) {
 }
 
 const SONG_PARTS = [
-  ['python', 'Python 环境', '运行翻唱工具'],
+  ['python', '宿主 Python', '由 Python 服务检测'],
+  ['venv', '翻唱虚拟环境', 'Python 3.12 · 运行翻唱工具'],
   ['applio', 'Applio', 'RVC 音色转换引擎'],
   ['separator', '人声分离', '拆分人声和伴奏'],
-  ['ffmpeg', 'FFmpeg', '混音与编码'],
+  ['ffmpeg', 'FFmpeg', '由 FFmpeg 服务提供混音与编码'],
   ['weights', '预训练文件', '提取音高和音色特征'],
   ['separatorModel', '人声分离模型', '识别人声轨道'],
 ]
@@ -316,6 +317,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
               name={name}
               description={description}
               ready={s.parts[key]}
+              pending={key === 'python' || key === 'ffmpeg' ? '未就绪' : '待安装'}
             />
           ))}
           <PartRow
@@ -527,14 +529,12 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
       >
         <Row
           label="Cookie（MUSIC_U）"
-          hint="电脑浏览器登录 music.163.com → F12 → 应用 / 存储 → Cookie → 复制 MUSIC_U 的值。只存在本机，不显示"
+          hint="电脑浏览器登录 music.163.com → F12 → 应用 / 存储 → Cookie → 复制 MUSIC_U 的值。"
         >
           {f.text('song.neteaseCookie', {
             type: 'password',
             size: 'wide',
-            placeholder: draft.song.neteaseCookieSet
-              ? '已保存（不改就留空）'
-              : '没有就留空',
+            placeholder: '没有就留空',
           })}
         </Row>
         <div className="ab-flex song-hint">

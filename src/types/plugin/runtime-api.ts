@@ -1,5 +1,3 @@
-import type { Schema } from '../../core/config/shape/schema.ts'
-
 export interface RuntimeCommandConfig { authority?: number; permissions?: string[] }
 export interface RuntimeMatchOptions { appel?: boolean; fuzzy?: boolean; i18n?: boolean }
 export interface RuntimeShortcut extends RuntimeMatchOptions { args?: unknown[]; options?: Record<string, unknown> }
@@ -18,6 +16,6 @@ export interface RuntimeServices {
   reflect: { get(name: string, strict?: boolean): unknown; provide(name: string, value?: unknown): () => void }
   permissions: { test(names: string[], session: unknown): Promise<boolean> }
   i18n: { define(locale: string, tree: object): void; text(locales: string[], paths: string[], params?: object): string }
-  schema: typeof Schema
+  schema: ReturnType<import('../../core/module/context/dynamic-schema.ts').DynamicSchemas['forPlugin']>
 }
 export type { PluginHttp } from './http.ts'

@@ -5,6 +5,7 @@ import type { Browser, LaunchOptions, Page } from 'puppeteer-core'
 
 export const kind = 'service'
 export const name = '浏览器'
+export const usage = '在这里配置宿主使用的浏览器。网页搜索等插件会使用该服务打开页面，完成后回收闲置页面。'
 export const description = '提供本机浏览器、独立的 Puppeteer 窗口和闲置页面回收。'
 
 const observeInteraction = readFileSync(new URL('./observe-interaction.mjs', import.meta.url), 'utf8')

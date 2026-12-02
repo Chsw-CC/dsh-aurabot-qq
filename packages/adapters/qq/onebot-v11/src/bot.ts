@@ -147,19 +147,9 @@ export class OneBotBot extends Bot {
     const opts = { timeoutMs: 4000, retries: 0 }
     const result = await this.call('get_supported_actions', {}, opts).catch(() => undefined)
     const names = Array.isArray(result) ? result : result?.actions
-    let actions: string[] = []
-    if (Array.isArray(names)) {
-      actions = names.filter((name): name is string => typeof name === 'string')
-    } else if (generation === this.loginGeneration && this.status === 'online') {
-      // SnowLuma ships QQ Space in its 1.14.17+ v1 API but has no action-list endpoint.
-      const version = await this.readVersion()
-      const match = /^1\.(\d+)\.(\d+)(?:-node)?$/.exec(String(version?.app_version))
-      if (String(version?.app_name ?? '').toLowerCase() === 'snowluma' && match &&
-          (+match[1] > 14 || (+match[1] === 14 && +match[2] >= 17))) {
-        actions = ['send_qzone_msg']
-      }
+    if (generation === this.loginGeneration && this.status === 'online') {
+      this.actions = Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : []
     }
-    if (generation === this.loginGeneration && this.status === 'online') this.actions = actions
   }
 
   supports(capability: Capability): boolean {

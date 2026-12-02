@@ -307,6 +307,7 @@ export function createHub({
     contextProviders: (contextProviders || []).map((provider) => (where) => provider(turnContext(where))),
     sourcesFor,
     outputSources,
+    outputScope,
   })
   const {
     mount,

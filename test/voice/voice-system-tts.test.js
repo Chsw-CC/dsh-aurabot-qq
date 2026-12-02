@@ -2,9 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { systemVoiceEngine, edgeAllowed } from '../../src/voice/tts/index.ts'
+import { systemVoiceEngine, edgeAllowed } from '../../packages/modules/voice/tts/index.ts'
 import { asPcmWav } from '../../packages/modules/voice/index.ts'
-import { buildWav } from '../../src/voice/audio/wav.ts'
+import { buildWav } from '../../src/core/message/media/wav.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('系统语音兜底：Windows 用系统语音、macOS 用 say、其它平台没有', () => {
@@ -24,7 +24,7 @@ test('自检：有系统语音就先用系统语音，不再写死 windows', () 
   const src = readFileSync(new URL('../../packages/modules/voice/index.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(src, /textToSpeech\(text, \{ engine: 'windows' \}\)/)
   assert.match(src, /const system = systemVoiceEngine\(\)/)
-  assert.match(src, /textToSpeech\(text, system \? \{ engine: system \} : \{\}\)/)
+  assert.match(src, /textToSpeech\(text, system \? \{ engine: system \} : \{\}, ctx\.logger, ctx\.python\)/)
   assert.match(src, /toMono16k\(asPcmWav\(file, readFileSync\(file\)/)
 })
 
@@ -71,6 +71,6 @@ test('转换失败时报清楚原因，不留下临时文件', async () => {
 })
 
 test('macOS say 调用把文本放在 -- 之后，避免正文被当成选项', () => {
-  const src = readFileSync(new URL('../../src/voice/tts/index.ts', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../../packages/modules/voice/tts/index.ts', import.meta.url), 'utf8')
   assert.match(src, /'--data-format=LEI16@16000'[\s\S]{0,80}'--', text\]/)
 })

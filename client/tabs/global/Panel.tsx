@@ -6,8 +6,9 @@ import { GlobalModel } from '../../../packages/modules/llm/web/client.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
-import { Btn, Card, Choices, Row, Select, Switch, cx, useField } from '../../core/ui/ui.ts'
+import { Btn, Card, Choices, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
+import { PocketLanPin } from './PocketLanPin.tsx'
 const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') }))
   .default([{ prefix: '' }, { prefix: '/' }])
   .role('table')
@@ -143,25 +144,47 @@ function ResetData({ toast }) {
 
 function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) {
   const [network, setNetwork] = useState(null)
+  const [lan, setLan] = useState(null)
+  const [check, setCheck] = useState(0)
+  const [pocketCheck, setPocketCheck] = useState(0)
+  function recheck() {
+    setCheck(n => n + 1)
+    setPocketCheck(n => n + 1)
+  }
   useEffect(() => {
     get('/panel/console-addresses').then(setNetwork)
   }, [])
+  useEffect(() => {
+    let current = true
+    setLan(null)
+    get('/panel/lan-console').then(result => { if (current) setLan(result) })
+    return () => { current = false }
+  }, [check])
   const f = useField(draft, setDraft)
+  const lanUrls: string[] = lan?.entry?.urls ?? []
+  const currentLanUrl = lanUrls.find(url => new URL(url).origin === location.origin)
   return (
     <div className="ab-grid">
       <style>{styles}</style>
       <GlobalModel st={st} draft={draft} setDraft={setDraft} toast={toast} save={save} go={go} />
-      <Card title="网络访问" desc="DSH 管理控制台监听。下方选择用于 AuraBot 内网管理和跟随该设置的插件服务。">
+      <Card title="局域网访问" desc="AuraBot 插件服务固定监听本机 127.0.0.1。要从同一局域网打开 DSH 控制台，可在这里安装并启用 DSH Pocket。">
         <Row label="DSH 监听地址">
-          {network?.host ? network.host + ':' + network.port : window.location.host}
+          {network?.host ? network.host + ':' + network.port : '尚未读取到监听地址'}
         </Row>
-        <Row label="AuraBot 服务地址">
-          <Select
-            value={draft.consoleNetwork?.host || '127.0.0.1'}
-            options={network?.options || [{ value: '127.0.0.1', label: '仅本机 · 127.0.0.1' }]}
-            onChange={(host) => setDraft(setPath(draft, 'consoleNetwork.host', host))}
-          />
+        <Row label="局域网控制台">
+          <div className="ab-flex">
+            {lan?.entry
+              ? <><span>局域网入口已连通（{lan.entry.provider}）{{
+                'pocket-pin': '，首次访问需要 Pocket 局域网密码',
+                'pocket-no-pin': '，Pocket 未启用局域网密码',
+              }[lan.entry.access]}</span>
+                {(currentLanUrl ? [currentLanUrl] : lanUrls).map(url =>
+                  <a key={url} href={url} target="_blank" rel="noreferrer">{new URL(url).host}</a>)}</>
+              : <span>{!lan ? '正在检测局域网入口…' : '尚未验证到可用的局域网入口'}</span>}
+            <Btn small kind="ghost" disabled={!lan} onClick={recheck}>重新检测</Btn>
+          </div>
         </Row>
+        <PocketLanPin key={pocketCheck} onUpdated={recheck} onClosed={() => setCheck(n => n + 1)} />
       </Card>
       <Card title="GitHub 下载镜像">
         <Row label="并行使用镜像" hint="插件市场和模型下载共用。直连与所选镜像并行，使用第一个通过校验的文件。">

@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import React, { useState, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath } from '../../../../client/core/ui/format.ts'
@@ -132,22 +133,10 @@ function VoiceKeyPool({ id, draft, setDraft }) {
             maxLength={80}
             onChange={(e) => edit(row, { name: e.target.value })}
           />
-          <input
-            className="ab-input"
-            type="password"
-            autoComplete="new-password"
-            aria-label={'附加密钥 ' + (i + 1)}
-            placeholder={
-              row.apiKeySet ? '密钥已保存，留空不改' : '粘贴 API Key'
-            }
-            value={row.apiKey || ''}
-            onChange={(e) =>
-              edit(row, {
-                apiKey: e.target.value,
-                ...(id === 'http' && { origin }),
-              })
-            }
-          />
+          <PasswordInput className="ab-input" aria-label={'附加密钥 ' + (i + 1)}
+            source={{ kind: 'voice', provider: id, row: row.id }} saved={row.apiKeySet}
+            value={row.apiKey} placeholder="粘贴 API Key"
+            onValue={apiKey => edit(row, { apiKey, ...(id === 'http' && { origin }) })} />
           <Btn
             small
             onClick={() =>
@@ -428,23 +417,10 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
           label="API 密钥"
           hint={draft.voice.fishApiKeySet ? '' : '已在 DSH 配过密钥可留空。'}
         >
-          <input
-            className="ab-input wide"
-            type="password"
-            autoComplete="new-password"
-            aria-label="Fish API Key"
-            value={draft.voice.fishApiKey || ''}
-            placeholder={
-              draft.voice.fishApiKey === null
-                ? '保存后移除'
-                : draft.voice.fishApiKeySet
-                  ? '已保存，留空不改'
-                  : '粘贴 Fish API Key'
-            }
-            onChange={(e) =>
-              setDraft(setPath(draft, 'voice.fishApiKey', e.target.value))
-            }
-          />
+          <PasswordInput className="ab-input wide" aria-label="Fish API Key"
+            source={{ path: 'voice.fishApiKey' }} saved={draft.voice.fishApiKeySet} value={draft.voice.fishApiKey}
+            placeholder={draft.voice.fishApiKey === null ? '保存后移除' : '粘贴 Fish API Key'}
+            onValue={v => setDraft(current => setPath(current, 'voice.fishApiKey', v))} />
           <a
             href="https://fish.audio/app/developers/get-started/"
             target="_blank"
@@ -561,11 +537,11 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
         <Row
           key="k"
           label="API Key"
-          hint="Breeze 控制台 → API Keys 生成，brz_ 开头；已保存就不回显"
+          hint="Breeze 控制台 → API Keys 生成，brz_ 开头"
         >
           {f.text('voice.breeze.key', {
             type: 'password',
-            placeholder: draft.voice.breeze?.keySet ? '已保存' : 'brz_…',
+            placeholder: 'brz_…',
             size: 'wide',
           })}
         </Row>
@@ -638,13 +614,11 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
           <Row
             key="pw"
             label="账号密码"
-            hint="存在本机 config.json（和别的密钥一样，面板里不回显）；留空 = 用已保存的"
+            hint="用于自动领取 Breeze 每日额度"
           >
             {f.text('voice.breeze.password', {
               type: 'password',
-              placeholder: draft.voice.breeze?.passwordSet
-                ? '已保存'
-                : '不填就不自动领额度',
+              placeholder: '不填就不自动领额度',
             })}
           </Row>
           <Row
@@ -689,9 +663,7 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
         {f.text('voice.minimax.apiKey', {
           size: 'wide',
           type: 'password',
-          placeholder: draft.voice.minimax?.apiKeySet
-            ? '已保存（不改就留空）'
-            : 'sk-api-…',
+          placeholder: 'sk-api-…',
         })}
       </Row>,
       <Row

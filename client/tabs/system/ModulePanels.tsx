@@ -1058,7 +1058,7 @@ function ExtPage({
           fields={(m.settings || []).filter((s) => fieldVisible(s, values))}
           render={(s) => (
             <SchemaField
-              moduleId={m.id} instanceId={instance}
+              moduleId={m.id} instanceId={instance} siblings={values}
               field={installedField(m.id, s)}
               accounts={st.connections}
               saved={item.config?.[s.key + 'Set']}
@@ -1079,8 +1079,8 @@ function ExtPage({
   }
   const field = (s) => (
     <SchemaField
-      moduleId={m.id} instanceId={instance}
-              field={installedField(m.id, s)}
+      moduleId={m.id} instanceId={instance} siblings={draftSettings}
+      field={installedField(m.id, s)}
       accounts={st.connections}
       value={draftSettings[s.key]}
       saved={settings[s.key + 'Set']}
@@ -1090,6 +1090,7 @@ function ExtPage({
   const visible = (m.settings || []).filter((s) => fieldVisible(s, draftSettings))
   return (
     <div className="ab-grid">
+      {embedded && m.usage && <PluginUsage usage={m.usage} />}
       {m.running &&
         (boot?.pages || [])
           .filter((page) => page.moduleId === m.id)
@@ -1100,14 +1101,13 @@ function ExtPage({
               </Btn>
             </div>
           ))}
-      {visible.length > 0 || (m.errors || []).length || !m.panel ? (
+      {visible.length > 0 || (m.errors || []).length || (!m.panel && !m.usage) ? (
         <Card
           title={embedded ? m.name : visible.length ? '插件配置' : '插件说明'}
           className="ab-schema-form"
-          desc={m.description}
           right={embedded && <code>{m.id}</code>}
         >
-          {!visible.length && !m.panel && !m.description && !m.errors?.length ? (
+          {!visible.length && !m.panel && !m.usage && !m.errors?.length ? (
             <p className="ab-desc">此插件没有可调整的参数。</p>
           ) : null}
           <SchemaRows requiredLabel="启动时必填" sections={m.configSections} fields={visible} render={field} />
@@ -1134,7 +1134,6 @@ function ExtPage({
       ) : null}
       {m.id === 'http' && <HttpRulesPanel rules={draftSettings.rules || []} modules={st.modules || []}
         onChange={rules => setSettings({ rules })} />}
-      {m.usage && <PluginUsage usage={m.usage} />}
       {m.panel ? (
         <ExtPanel
           accounts={st.connections}

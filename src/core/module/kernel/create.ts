@@ -931,6 +931,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const publicHandle = { use: exportsOf, has: hasModule, list: () => status().map(({ id, name, running }) => ({ id, name, running })), emit }
 
   return {
+    schemaOptions: (name: string, draft: Record<string, unknown>) => hostContext.dynamicSchemas.options(name, draft),
     hasListeners: events.has,
     isBuiltinAdapter: (id: string) => builtinDefs.get(id)?.kind === 'adapter',
     failedAdapters: () => [...errors].filter(([key, error]) => error.adapter && isEnabled(key.split('@')[0])).map(([instance, error]) => ({ instance, reason: error.message })),

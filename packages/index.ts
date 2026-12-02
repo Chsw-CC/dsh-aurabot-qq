@@ -3,11 +3,15 @@
 import { fileURLToPath } from 'node:url'
 import { readManifest } from '../src/core/module/manifest.ts'
 import { namedModuleDef, type ModuleDef } from '../src/core/module/loader.ts'
+import * as yunhu from './adapters/yunhu/src/plugin.ts'
+import * as iirose from './adapters/iirose/src/plugin.ts'
+import * as bilibili from './adapters/bilibili/src/plugin.ts'
 import * as telegramPlugin from './adapters/telegram/src/plugin.ts'
 import * as satoriPlugin from './adapters/satori/src/plugin.ts'
 import * as outboundFilter from './modules/outbound-filter/index.ts'
 import * as llm from './modules/llm/index.ts'
 import * as httpService from './modules/http/index.ts'
+import * as python from './modules/python/index.ts'
 import * as ffmpeg from './modules/ffmpeg/index.ts'
 import * as silk from './modules/silk/index.ts'
 import * as browser from './modules/browser/index.ts'
@@ -40,6 +44,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['http', httpService],
   ['browser', browser],
   ['ffmpeg', ffmpeg],
+  ['python', python],
   ['silk', silk],
   ['outbound-filter', outboundFilter],
   ['llm', llm],
@@ -74,6 +79,9 @@ export const BUILTINS: ModuleDef[] = [
   builtinAdapter('qq/onebot-v11', oneBot, oneBot.name),
   builtinAdapter('qq/qq-official', official,'adapter-qq-official'),
   builtinAdapter('satori', satoriPlugin,'adapter-satori'),
+  builtinAdapter('yunhu', yunhu, yunhu.name),
+  builtinAdapter('iirose', iirose, iirose.name),
+  builtinAdapter('bilibili', bilibili, bilibili.name),
   builtinAdapter('telegram', telegramPlugin, 'shangxueink/adapter-telegram'),
   ...entries.map(([id, mod]) => {
   const def = namedModuleDef(mod)

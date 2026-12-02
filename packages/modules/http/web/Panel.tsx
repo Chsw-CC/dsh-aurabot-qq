@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import * as React from 'react'
 import { Btn, Card } from '../../../../client/core/ui/ui.ts'
 import { proxyAddress } from '../proxy-address.ts'
@@ -30,9 +31,9 @@ function RuleRow({ row, active, name, change, remove }: RowProps) {
   return <div className="ab-http-rule">
     <div><strong>{name}</strong><code>{row.plugin}</code></div>
     <div>
-      <input className="ab-input" aria-label={row.plugin + ' 代理地址'} type={address.includes('@') ? 'password' : 'text'}
+      <PasswordInput className="ab-input" aria-label={row.plugin + ' 代理地址'} conceal={address.includes('@')}
         placeholder="socks5://127.0.0.1:7891" value={address} spellCheck={false}
-        onChange={e => { setAddress(e.target.value); setError('') }} onKeyDown={e => {
+        onValue={v => { setAddress(v || ''); setError('') }} onKeyDown={e => {
           if (e.key === 'Enter') { e.preventDefault(); applyAddress() }
         }} />
       {address !== saved && <Btn small onClick={() => applyAddress()}>应用地址</Btn>}

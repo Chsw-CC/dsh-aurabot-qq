@@ -27,6 +27,7 @@ async function resolveGroup(bot, allow, wanted, showNames) {
 }
 
 export const name = '聊天工具'
+export const usage = '聊天时可以请机器人查找历史消息或读取收到的文件。主人需要跨会话发送消息或文件时，请先配置接收人或群的白名单。'
 
 export const version = '1.0.0'
 
@@ -167,7 +168,7 @@ export function apply(ctx, config) {
     }))
     if (session?.authority >= 4 && ctx.root.config.files?.enabled) tools.push(defineTool({
       name: 'import_workspace_file',
-      description: '按管理者要求，将浏览器下载目录或面板允许目录中的一个本地文件复制进当前聊天工作区。可用返回的绝对路径编辑副本或调用 send_file。',
+      description: '按管理者要求，将任意目录中可读取的本地普通文件复制进工作区。需要发送时，用返回的 path 调用 send_file，可用 name 指定原文件名。',
       properties: { file: str('要导入的源文件绝对路径') }, required: ['file'],
       execute: async ({ file }) => {
         if (!ctx.turnFromOwner(sessionId) || session.authority < 4) return { ok:false, message:'当前请求需要管理员权限' }

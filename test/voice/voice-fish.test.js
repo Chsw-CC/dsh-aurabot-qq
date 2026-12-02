@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize, publicConfig, mergeFromPanel } from '../../src/core/config/index.ts'
-import voiceModule from '../../packages/modules/voice/index.ts'
-import { fishSpeech } from '../../src/voice/tts/fish.ts'
+import { apply } from '../../packages/modules/voice/index.ts'
+import { fishSpeech } from '../../packages/modules/voice/tts/fish.ts'
 
 test('Fish：面板不回传 Key，保存空框不覆盖；试听、发语音和旧凭据都用同一免费型号', async t => {
   const dir=mkdtempSync(join(tmpdir(),'fish-voice-')); process.env.AURABOT_DATA_DIR=dir
@@ -13,8 +13,14 @@ test('Fish：面板不回传 Key，保存空框不覆盖；试听、发语音和
   const shown=publicConfig(cfg); assert.equal(shown.voice.fishApiKeySet,true); assert.equal(JSON.stringify(shown).includes('panel-fixture'),false)
   cfg=mergeFromPanel(cfg,shown); assert.equal(cfg.voice.fishApiKey,'panel-fixture')
   const routes={}, disposals=[], keys=[]; let resolves=0
-  const api={config:()=>cfg,core:{local:{active:()=>false},http:{body:async r=>r}}, dsh:{get:()=>({resolve:async ()=>{resolves++;return {value:'legacy-fixture'}}})},route:(k,fn)=>routes[k]=fn,onDispose:fn=>disposals.push(fn),every(){},log:{},use:()=>null,dataDir:()=>dir}
-  const {speak}=voiceModule.setup(api)
+  const route = (path, fn) => { routes[path] = fn }
+  const { speak } = apply({
+    root: { get config() { return cfg } },
+    get: name => name === 'local-scripts' ? { active: () => false } : null,
+    server: { get: route, post: route, body: async req => req },
+    harness: { get: () => ({ resolve: async () => { resolves++; return { value: 'legacy-fixture' } } }) },
+    on: (_, fn) => disposals.push(fn), setInterval() {}, provide() {}, logger: {}, dataDir: () => dir,
+  })
   t.after(()=>{for(const fn of disposals.reverse())fn(); delete process.env.AURABOT_DATA_DIR; rmSync(dir,{force:true,recursive:true})})
   t.mock.method(globalThis,'fetch',async (url,r)=>{assert.equal(url,'https://api.fish.audio/v1/tts'); assert.equal(r.redirect,'error'); assert.equal(r.headers.model,'s2.1-pro-free'); assert.equal(JSON.parse(r.body).reference_id,'a'.repeat(32)); keys.push(r.headers.Authorization); return new Response(Buffer.from('ID3fixture'))})
   assert.equal((await speak('test')).engine,'fish-free'); assert.equal((await routes['/voice/test']({voice:{fishApiKey:'draft-fixture'}})).engine,'fish-free')
@@ -30,7 +36,7 @@ test('Fish：无 Key 或音色无效时不出网，失败不重投收费型号�
 })
 
 test('余额只读已保存的账号：保留零值、分开处理套餐和 API、错误不回显凭据', async t => {
-  const { fishBalances } = await import('../../src/voice/tts/fish.ts')
+  const { fishBalances } = await import('../../packages/modules/voice/tts/fish.ts')
   const voice = { keyPools: { 'fish-free': { accounts: [{ apiKey: 'first' }, { name: '备用', apiKey: 'second' }] } } }
   const calls = []
   const result = await fishBalances(voice, () => ({ resolve: async () => ({ value: 'first' }) }), async (url, options) => {

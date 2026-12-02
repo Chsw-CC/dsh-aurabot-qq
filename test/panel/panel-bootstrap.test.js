@@ -103,6 +103,16 @@ async function callRaw(path, { method, headers = {}, body } = {}) {
   return { status, headers: resHeaders, json, raw: () => out }
 }
 
+test('面板可按字段读取保存的密钥，普通配置读取仍脱敏', async () => {
+  const body = { path: 'imageGen.apiKey' }
+  const headers = { 'x-aurabot-reveal': '1' }
+  assert.equal((await fake.call('/panel/secret', body, headers)).json().value, 'img-key-98765')
+  assert.equal((await fake.call('/panel/secret', body)).status, 403)
+  assert.equal((await fake.call('/panel/secret', body, headers, '203.0.113.7')).status, 403)
+  assert.equal((await fake.call('/panel/secret', { path: 'ownerAuthorization' }, headers)).json().ok, false)
+  assert.equal((await fake.call('/panel/config')).json().config.imageGen.apiKey, '')
+})
+
 const get = (path) => fake.call(path)
 const jsonOf = async (path) => (await fake.call(path)).json()
 
@@ -395,23 +405,29 @@ test('summarizeModules：字段齐全、内置模块 ready、坏模块 error、�
 test('导航版本：模块停/起时 navigationRevision 递增，摘要同步变化', async () => {
   const mods = api.modules
   const revBefore = mods.navigationRevision()
-  // 停 song（低风险模块，不影响聊天链路）
-  const off = (await fake.call('/save', { modules: { song: { enabled: false } } })).json()
-  assert.equal(off.ok, true)
-  assert.ok(mods.navigationRevision() > revBefore, '停用模块要递增导航版本')
-  let song = mods.summarizeModules().modules.find((m) => m.id === 'song')
-  assert.equal(song.availability, 'disabled', '停用后 availability=disabled')
-  assert.equal(song.running, null)
-  assert.equal(song.enabled, false)
-
-  const revOff = mods.navigationRevision()
+  const initial = mods.summarizeModules().modules
+  for (const id of ['song', 'video']) {
+    const mod = initial.find(m => m.id === id)
+    assert.equal(mod.enabled, false)
+    assert.equal(mod.running, null)
+    assert.equal(mod.availability, 'disabled')
+  }
   const on = (await fake.call('/save', { modules: { song: { enabled: true } } })).json()
   assert.equal(on.ok, true)
-  assert.ok(mods.navigationRevision() > revOff, '重新启用也要递增导航版本')
-  song = mods.summarizeModules().modules.find((m) => m.id === 'song')
+  assert.ok(mods.navigationRevision() > revBefore, '启用模块要递增导航版本')
+  let song = mods.summarizeModules().modules.find((m) => m.id === 'song')
   assert.equal(song.availability, 'ready')
   assert.equal(song.running, 'builtin')
   assert.equal(song.enabled, true)
+
+  const revOn = mods.navigationRevision()
+  const off = (await fake.call('/save', { modules: { song: { enabled: false } } })).json()
+  assert.equal(off.ok, true)
+  assert.ok(mods.navigationRevision() > revOn, '停用模块要递增导航版本')
+  song = mods.summarizeModules().modules.find((m) => m.id === 'song')
+  assert.equal(song.availability, 'disabled', '停用后 availability=disabled')
+  assert.equal(song.running, null)
+  assert.equal(song.enabled, false)
 })
 
 test('首屏摘要只读取内存，不触发插件发现或工具构造', async () => {

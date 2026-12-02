@@ -93,6 +93,36 @@ test('迁移编码文件名，同名插件和同插件的两个实例独立落�
   assert.deepEqual(JSON.parse(readFileSync(index)).map(e=>e.uuid).sort(),entries.map(e=>e.uuid).sort())
 })
 
+test('沙盒更名保留配置 UUID，只清理旧的默认账号放行规则', t => {
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-sandbox-mapping-'))
+  const previous = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  t.after(() => {
+    if (previous === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = previous
+  })
+  prepareStorage()
+  const id = 'adapter-sandbox'
+  const legacy = { platform: 'sandbox', botId: 'sandbox-bot' }
+  const custom = { platform: 'sandbox', botId: 'external' }
+  writeSettings({ modules: { sandbox: { removed: true } }, ext: { sandbox: { selfId: 'local' } },
+    inboundAccess: { allBots: [legacy, custom] } }, {})
+  const mapping = () => JSON.parse(readFileSync(join(root, 'mappings/plugin-instances.json'), 'utf8'))
+  const uuid = mapping().find(row => row.id === 'sandbox').uuid
+  const cfg = readSettings()
+  assert.deepEqual(cfg.modules[id], { enabled: false })
+  assert.deepEqual(cfg.ext[id], { selfId: 'local' })
+  assert.deepEqual(cfg.inboundAccess.allBots, [custom])
+  assert.equal(mapping().find(row => row.id === id).uuid, uuid)
+  assert.equal(mapping().some(row => row.id === 'sandbox'), false)
+  assert.equal(existsSync(join(root, 'config/@aurabot-plugin/sandbox', uuid + '.json')), false)
+  assert.deepEqual(readSettings(), cfg)
+  const edited = structuredClone(cfg)
+  edited.inboundAccess.allBots.push(legacy)
+  writeSettings(edited, cfg)
+  assert.deepEqual(readSettings().inboundAccess.allBots, [custom, legacy])
+})
+
 test('OneBot 更名保留主账号和额外实例的配置 UUID 与账号数据引用', t => {
   const root = tempV2Dir(join(tmpdir(), 'aurabot-onebot-upgrade-'))
   const previous = process.env.AURABOT_DATA_DIR

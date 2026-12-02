@@ -265,10 +265,11 @@ export function createDeliver(deps: DeliverDeps) {
         if (isDisposed() || opts.replyToken?.superseded) return
         const it = items[i]
         const selected = it.replyTo?.startsWith('id:') ? turnRefs.get(it.replyTo.slice(3))
-          : it.replyTo ? refs[it.replyTo] : (!explicit && i === firstSendable ? opts.autoReply : null)
+          : it.replyTo ? refs[it.replyTo] : (!opts.replyToken?.replyTo && !explicit && i === firstSendable ? opts.autoReply : null)
         const replyId = selected?.mid
         // 她自己引用了 @ 她的人就照常 @；自动回复只有一个人说话时才有
         const userId = selected && (selected.direct || opts.autoReply?.uid === selected.uid) ? selected.uid : undefined
+        if (it.replyTo && !replyId && opts.replyToken?.replyTo) throw Error('本轮指定的评论引用无法定位')
         if (it.replyTo && !replyId) log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
         // 这条真发出去没有，看 outputScope 的 sent 计数有没有涨（sendSegments 只在真发/捕获时计数；
         // 总开关关闭时不涨 → sentTexts 为空，她没说出口的话不能算说过）。

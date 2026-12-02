@@ -56,24 +56,6 @@ export async function downloadWithMirror(python, rel, dest, note, log, onProgres
   return fetchFile(python, dest, HF_HOSTS.map((host) => `${host}/IAHispano/Applio/resolve/main/Resources/${rel}`), note, log, onProgress, rel, sha256, signal)
 }
 
-export { UV_SOURCES } from '../../../../../src/core/support/util/uv-sources.ts'
-
-/** 在目录里（含子目录）找一个文件名。 */
-export function findFile(dir, name) {
-  const stack = [dir]
-  while (stack.length) {
-    const d = stack.pop()
-    let names
-    try { names = readdirSync(d, { withFileTypes: true }) } catch (error) { continue }
-    for (const e of names) {
-      const full = join(d, e.name)
-      if (e.isDirectory()) stack.push(full)
-      else if (e.name.toLowerCase() === name) return full
-    }
-  }
-  return ''
-}
-
 /** 默认分离模型的文件都在不在。 */
 export function separatorReady(dir, model) {
   const files = SEPARATOR_FILES[model]
@@ -160,7 +142,7 @@ export function explainInstallError(msg) {
 }
 
 /** 安装的几步（面板按这个画步骤条）。 */
-export const INSTALL_STEPS = ['创建 Python 环境', '下载 Applio（RVC 推理引擎）', '安装 PyTorch、RVC 和人声分离（最大的一步）', '准备 ffmpeg', '下载 RVC 需要的预训练文件（音高、音色特征）', '下载人声分离模型']
+export const INSTALL_STEPS = ['创建 Python 环境', '下载 Applio（RVC 推理引擎）', '安装 PyTorch、RVC 和人声分离（最大的一步）', '下载 RVC 需要的预训练文件（音高、音色特征）', '下载人声分离模型']
 
 // 默认人声分离模型要的文件：[文件名, 下载地址（按顺序试）, sha256]。提前下好，免得第一次点歌时卡着不动。
 // 模型 640 MB，GitHub 在国内经常下不动：先走 HuggingFace 镜像（有人转存了同一个文件，校验值一样），再试官方。
@@ -267,7 +249,6 @@ export function pathsOf(root, { platform = process.platform, allowLegacy = true 
     models: join(root, 'models'),
     separatorModels: join(root, 'separator-models'),
     bin: join(root, 'bin'),
-    ffmpeg: binary(['bin', 'ffmpeg.exe'], ['bin', 'ffmpeg']),
     rmvpe: join(root, 'Applio', 'rvc', 'models', 'predictors', 'rmvpe.pt'),
     contentvec: join(root, 'Applio', 'rvc', 'models', 'embedders', 'contentvec', 'pytorch_model.bin'),
   }

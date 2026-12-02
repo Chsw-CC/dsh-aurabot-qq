@@ -1,29 +1,31 @@
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { autoShift, medianF0, pcm16ToFloat, voiceKind } from '../audio/pitch.ts'
-import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync, readFileSync, rmSync, copyFileSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync, readFileSync, rmSync, copyFileSync, renameSync } from 'node:fs'
 import { join, basename, dirname, delimiter } from 'node:path'
-import { homedir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { searchSongs, songUrl, account } from '../source/netease.ts'
-import { installLinuxUv } from '../source/linux-uv.ts'
 import { SongClipError, validateSongClip, clipCacheParts, clipLabel, clipFade } from '../audio/segment.ts'
 
-import { APPLIO_COMMIT, TORCH_INDEX, TORCH_CPU_INDEX, CN_PYPI, CN_TORCH, CN_PYTHON, shouldUseCnMirror, PREREQS, downloadWithMirror, UV_SOURCES, separatorReady, fetchFile, findFile, ensureReadable, dirSize, defaultRoot, explainInstallError, INSTALL_STEPS, SEPARATOR_FILES, BUNDLED_SEP, separatorLinks, importSeparator, SEPARATOR_LIST, checkRoot, pathsOf } from './env/install.ts'
+import { APPLIO_COMMIT, TORCH_INDEX, TORCH_CPU_INDEX, CN_PYPI, CN_TORCH, CN_PYTHON, shouldUseCnMirror, PREREQS, downloadWithMirror, separatorReady, fetchFile, ensureReadable, dirSize, defaultRoot, explainInstallError, INSTALL_STEPS, SEPARATOR_FILES, BUNDLED_SEP, separatorLinks, importSeparator, SEPARATOR_LIST, checkRoot, pathsOf } from './env/install.ts'
 import { listVoices, importModels, deleteVoice, pruneCache } from './vocal/voice.ts'
 import { VOCAL_MIN_DB, mixArgs, rankCandidates, explainSongError, SongDeliveryError, songFailureReason, cutFirstWith } from './vocal/audio.ts'
+import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { run as runProcess } from './env/run.ts'
 
-type CreateSongStudioOptions = Partial<Record<'getConfig' | 'log' | 'sendVoiceFile' | 'sendText' | 'say' | 'onSung' | 'local' | 'readPcm' | 'platform' | 'runInstallCommand' | 'renderer' | 'workDir', any>>
+type CreateSongStudioOptions = Partial<Record<'getConfig' | 'log' | 'sendVoiceFile' | 'sendText' | 'say' | 'onSung' | 'local' | 'readPcm' | 'platform' | 'runInstallCommand' | 'renderer' | 'workDir', any>> & {
+  python?: () => PluginContext['python']
+  ffmpeg?: () => PluginContext['ffmpeg']
+}
 type ConvertSpeechOptions = Partial<Record<'voice' | 'pitch' | 'outDir', any>>
 
-export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say, onSung, local, readPcm: readPcmInjected, platform = process.platform, runInstallCommand: installCommand = runProcess, renderer = () => null, workDir } : CreateSongStudioOptions = {}) {
+export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say, onSung, local, readPcm: readPcmInjected, platform = process.platform, runInstallCommand: installCommand = runProcess, renderer = () => null, python = () => null, ffmpeg = () => null, workDir } : CreateSongStudioOptions = {}) {
   const lifetime = new AbortController()
   const { signal } = lifetime
   const run = (cmd, args, opts = {}) => runProcess(cmd, args, { ...opts, signal })
   const runInstallCommand = (cmd, args, opts = {}) => installCommand(cmd, args, { ...opts, signal })
   const cfg = () => getConfig().song
   const linux = platform === 'linux'
-  const P = () => pathsOf(cfg().root || defaultRoot(platform), { platform })
+  const P = (allowLegacy = true) => ({ ...pathsOf(cfg().root || defaultRoot(platform), { platform, allowLegacy }), ffmpeg: ffmpeg()?.path() || '' })
   const work = () => workDir || join(P().root, 'songs')
   // 确认过没有人声的歌（网易云 id），下次直接跳过，不用再花几分钟分离一遍
   const noVocalFile = () => join(work(), 'no-vocals.json')
@@ -49,24 +51,10 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
   const failNoticed = new Map() // chatId → { at, why }
   const FAIL_NOTICE_GAP = 60_000
 
-  // 光看 shim 文件在不在会骗人：env/Scripts/*.exe 在 Linux 上只是一行「转给真解释器」的脚本，
-  // 真解释器（venv）被删了文件还在，一跑就 127。所以真跑一次探针。
-  // status 是面板轮询接口，结果缓存 10 秒，免得每个请求都起进程。
-  let probe = { at: 0, root: '', python: false, separator: false }
-  function probeEnv(p) {
-    if (probe.root === p.root && Date.now() - probe.at < 10_000) return probe
-    let python = false
-    let separator = false
-    if (existsSync(p.python)) {
-      try {
-        // find_spec 只查包在不在，不真 import（audio_separator 会拖 torch，几秒）
-        const out = execFileSync(p.python, ['-c', 'import importlib.util as u;print(1 if u.find_spec("audio_separator") else 0)'], { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-        python = true
-        separator = String(out).trim().endsWith('1') && existsSync(p.separatorExe)
-      } catch (error) {}
-    }
-    probe = { at: Date.now(), root: p.root, python, separator }
-    return probe
+  function probeEnv(p, force = false) {
+    const info = python()?.detect({ executable: p.python, modules: ['audio_separator'], force })
+    const ready = !!info?.version.startsWith('3.12.')
+    return { python: ready, separator: ready && info.modules.audio_separator && existsSync(p.separatorExe) }
   }
 
   function status() {
@@ -74,10 +62,10 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     const env = probeEnv(p)
     const voices = listVoices(p.models)
     const parts = {
-      python: env.python,
+      venv: env.python,
       applio: existsSync(join(p.applio, 'core.py')),
       separator: env.separator,
-      ffmpeg: existsSync(p.ffmpeg),
+      ffmpeg: !!p.ffmpeg,
       weights: existsSync(p.rmvpe) && existsSync(p.contentvec),
       separatorModel: separatorReady(p.separatorModels, cfg().separatorModel),
     }
@@ -92,7 +80,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       defaultRoot: defaultRoot(platform),
       rootCheck: checkRoot(p.root, platform),
       pypiMirror: cfg().pypiMirror || 'auto',
-      parts,
+      parts: { ...parts, python: !!python()?.detect() },
       voices: voices.map((v) => ({ id: v.id, hasIndex: Boolean(v.index) })),
       separatorLinks: parts.separatorModel ? [] : separatorLinks(cfg().separatorModel),
       voice: cfg().voice,
@@ -134,13 +122,12 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       mkdirSync(p.root, { recursive: true })
       mkdirSync(p.models, { recursive: true })
       await step('创建 Python 环境', '第一次要下载 Python 3.12（约 30 MB）和安装工具，一般 1~3 分钟', async () => {
-        uv = await ensureUv(p, note)
-        if (linux ? probeEnv(p).python : existsSync(p.python)) return note('  已经有了，跳过')
-        if (linux) p = pathsOf(p.root, { platform, allowLegacy: false })
+        uv = await python().ensureUv({ executable: join(p.bin, linux ? 'uv' : 'uv.exe'), signal })
+        if (probeEnv(p).python) return note('  已经有了，跳过')
+        if (linux) p = { ...p, ...pathsOf(p.root, { platform, allowLegacy: false }) }
         const stop = watchDownload(join(p.root, 'python'))
         try {
-          const keepExisting = linux ? ['--allow-existing'] : []
-          await runInstallCommand(uv, ['venv', '-q', ...keepExisting, join(p.root, 'env'), '--python', '3.12'], { log, onLine: note, env: uvEnv, timeoutMs: 30 * 60_000 })
+          await python().prepare(join(p.root, 'env'), { version: '3.12', uv, env: uvEnv, signal })
         } finally {
           stop()
         }
@@ -190,13 +177,12 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
         try {
           const separator = linux ? 'audio-separator[cpu]' : 'audio-separator[gpu]'
           const torch = linux ? ['--extra-index-url', TORCH_CPU_INDEX] : cn ? ['--find-links', CN_TORCH] : ['--extra-index-url', TORCH_INDEX]
-          await runInstallCommand(uv, ['pip', 'install', '--python', p.python, '-r', join(p.applio, 'requirements-engine.txt'), separator, 'imageio-ffmpeg',
+          await runInstallCommand(uv, ['pip', 'install', '--python', p.python, '-r', join(p.applio, 'requirements-engine.txt'), separator,
             ...mirror, ...torch, '--index-strategy', 'unsafe-best-match'], { log, onLine: note, env: uvEnv, timeoutMs: 120 * 60_000 })
         } finally {
           stop()
         }
       })
-      await step('准备 ffmpeg', '几秒钟', async () => setupFfmpeg(p))
       await step('下载 RVC 需要的预训练文件（音高、音色特征）', '约 560 MB，看网速几分钟', async () => {
         for (const [rel, dest, sha] of PREREQS) {
           await downloadWithMirror(p.python, rel, join(p.applio, dest), note, log, (done, total) => {
@@ -223,7 +209,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       install = { ...install, running: false, ok: false, progress: null, message: `「${install.step}」这步失败了：${explainInstallError(error.message)}`, error: String(error.message).slice(0, 2000) }
       log.warn('翻唱安装失败：', install.message)
     }
-    probe.at = 0
+    probeEnv(p, true)
     return { ok: install.ok, message: install.message }
   }
 
@@ -252,45 +238,6 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
       { log, env: { AB_ZIP: zip, AB_DIR: dir }, timeoutMs: 10 * 60_000 })
   }
 
-  /** 准备 uv（装 Python 和各种包的工具）：电脑上有就用，没有就下一个放进安装目录。 */
-  async function ensureUv(p, note) {
-    if (process.env.AURABOT_UV) return process.env.AURABOT_UV
-    const local = join(p.bin, linux ? 'uv' : 'uv.exe')
-    if (existsSync(local)) return local
-    try {
-      await runInstallCommand('uv', ['--version'], { log, timeoutMs: 15_000 })
-      return 'uv'
-    } catch (error) {}
-    if (linux) {
-      const installed = [join(homedir(), '.local', 'bin', 'uv'), join(homedir(), '.cargo', 'bin', 'uv')].find(existsSync)
-      if (installed) return installed
-      note('  电脑上没有 uv，下载一个放进安装目录')
-      return installLinuxUv(local, { note, signal })
-    }
-    note('  电脑上没有 uv，下载一个放进安装目录')
-    const zip = join(p.root, 'downloads', 'uv.zip')
-    const tmp = join(p.root, 'downloads', 'uv')
-    let lastError = null
-    for (const src of UV_SOURCES) {
-      try {
-        await fetchWithProgress(src.url, zip, 5 * 60)
-        if (src.sha256 && createHash('sha256').update(readFileSync(zip)).digest('hex') !== src.sha256) throw new Error('下载的文件校验对不上')
-        rmSync(tmp, { recursive: true, force: true })
-        await expandZip(p.python, zip, tmp)
-        const exe = findFile(tmp, 'uv.exe')
-        if (!exe) throw new Error('里面没找到 uv.exe')
-        mkdirSync(p.bin, { recursive: true })
-        copyFileSync(exe, local)
-        rmSync(join(p.root, 'downloads'), { recursive: true, force: true })
-        return local
-      } catch (error) {
-        lastError = error
-        note(`  从 ${new URL(src.url).host} 下 uv 没成功（${error.message.slice(0, 80)}），换一个源`)
-      }
-    }
-    throw new Error('uv 下载失败：' + (lastError?.message || ''))
-  }
-
   /** 每 4 秒统计一次下载缓存有多大，算出已下载多少、网速多少，给面板看。返回停止函数。 */
   function watchDownload(dir) {
     let last = { at: Date.now(), bytes: dirSize(dir) }
@@ -307,20 +254,10 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     return () => clearInterval(t)
   }
 
-  /** 把 imageio-ffmpeg 带的程序放到翻唱目录的 bin，供人声分离使用。 */
-  async function setupFfmpeg(p) {
-    if (existsSync(p.ffmpeg)) return
-    const out = await runInstallCommand(p.python, ['-c', 'import imageio_ffmpeg;print(imageio_ffmpeg.get_ffmpeg_exe())'], { log })
-    const src = out.trim().split(/\r?\n/).pop()
-    mkdirSync(p.bin, { recursive: true })
-    copyFileSync(src, p.ffmpeg)
-    if (linux) chmodSync(p.ffmpeg, 0o755)
-  }
-
   // ---------- 做一首 ----------
   const pyEnv = () => {
     const p = P()
-    return { PATH: p.bin + delimiter + process.env.PATH, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+    return { PATH: [p.ffmpeg && dirname(p.ffmpeg), process.env.PATH].filter(Boolean).join(delimiter), PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
   }
 
   async function ffprobeDuration(file) {
@@ -465,10 +402,10 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     mkdirSync(dir, { recursive: true })
     let source = input
     if (!local?.active('song')) {
-      if (!existsSync(p.python) || !existsSync(join(p.applio, 'core.py')) || !existsSync(p.rmvpe) || !existsSync(p.contentvec)) {
+      if (!probeEnv(p).python || !existsSync(join(p.applio, 'core.py')) || !existsSync(p.rmvpe) || !existsSync(p.contentvec)) {
         throw new Error('翻唱环境还没装好：面板「翻唱」页点「一键安装」，装好后再给语音条变声')
       }
-      if (existsSync(p.ffmpeg)) {
+      if (p.ffmpeg) {
         const wav = join(dir, 'speech-in.wav')
         await run(p.ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, '-ar', '44100', '-ac', '1', wav], { log })
         if (existsSync(wav)) source = wav
@@ -526,7 +463,7 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     const song = job.file || (await download(job, dir))
     current.title = job.title || job.query
     const parts = local?.active('song') ? status().parts : null
-    if (parts && !(parts.python && parts.separator && parts.ffmpeg && parts.separatorModel)) {
+    if (parts && !(parts.venv && parts.separator && parts.ffmpeg && parts.separatorModel)) {
       current.stage = '使用本地脚本翻唱'
       const file = await convert(song, dir, voice, pitch, {
         inputKind: 'song', clip: job.clip, maxDurationSec: Number(c.maxVoiceSec) || 120,
@@ -682,12 +619,19 @@ export function createSongStudio({ getConfig, log, sendVoiceFile, sendText, say,
     configured() {
       if (local?.active('song') || renderer()?.render) return true
       const p = P()
-      return [p.python, p.separatorExe, p.ffmpeg, p.rmvpe, p.contentvec, join(p.applio, 'core.py')].every(file => existsSync(file)) &&
+      const env = probeEnv(p)
+      return env.python && env.separator && !!p.ffmpeg && [p.rmvpe, p.contentvec, join(p.applio, 'core.py')].every(file => existsSync(file)) &&
         separatorReady(p.separatorModels, cfg().separatorModel) && listVoices(p.models).length > 0
     },
     dispose() { lifetime.abort(); queue.length = 0; failNoticed.clear() },
     convertSpeech,
-    install: () => { runInstall(); return { ok: true, message: '开始安装，要下载好几个 GB，可能要十几分钟' } },
+    install() {
+      if (install.running) return { ok: false, message: '已经在装了' }
+      if (!python()) return { ok: false, message: '请先启用 Python 服务' }
+      if (!ffmpeg()?.path()) return { ok: false, message: '请先在 FFmpeg 服务中安装或指定可执行文件' }
+      void runInstall()
+      return { ok: true, message: '开始安装，要下载好几个 GB，可能要十几分钟' }
+    },
     request,
     search: (q) => searchSongs(q, { cookie: cfg().neteaseCookie, limit: 8 }),
     account: () => account(cfg().neteaseCookie),

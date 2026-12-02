@@ -11,6 +11,7 @@ import { Schema } from '../../../src/core/config/shape/schema.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
 export const name = 'HTTP 请求'
+export const usage = '需要代理时，为对应的 HTTP 服务实例配置 HTTP 或 SOCKS 代理。可在下方管理插件请求规则。'
 export const description = '为插件发送 HTTP 请求。支持按实例配置 HTTP 或 SOCKS 代理，并为 GitHub 文件下载选择最快的有效线路。'
 export const kind = 'service'
 export const Config = Schema.object({

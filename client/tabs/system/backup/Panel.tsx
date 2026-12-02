@@ -1,3 +1,4 @@
+import { PasswordInput } from '../../../core/ui/PasswordInput.tsx'
 import React from '../../../core/ui/react.ts'
 import { confirmAction } from '../../../core/ui/dialog.ts'
 import { useState, useEffect, useRef } from '../../../core/ui/react.ts'
@@ -66,7 +67,12 @@ function RemoteBackup({ toast, st, onRestored }) {
   if (!form) return null
   const job = s && s.job
   const webdav = form.provider === 'webdav'
-  const Input = (k, placeholder, type) => (
+  const Input = (k, placeholder, type) => type === 'password' ? (
+    <PasswordInput className="ab-input ab-backup-input" aria-label={k === 'token' ? '仓库令牌' : 'WebDAV 密码'}
+      source={{ path: k === 'token' ? 'backup.remote.token' : 'backup.remote.webdav.password' }}
+      saved={k === 'token' ? s?.remote?.hasToken : s?.remote?.webdav?.hasPassword}
+      value={form[k]} placeholder={placeholder} onValue={v => setForm(current => ({ ...current, [k]: v }))} />
+  ) : (
     <input
       className="ab-input ab-backup-input"
       type={type || 'text'}
@@ -91,7 +97,7 @@ function RemoteBackup({ toast, st, onRestored }) {
         url: form.webdavUrl.trim(),
         username: form.webdavUsername.trim(),
         configOnly: form.webdavConfigOnly,
-        ...(form.webdavPassword ? { password: form.webdavPassword } : {}),
+        ...(form.webdavPassword !== '' ? { password: form.webdavPassword } : {}),
       }
     } else {
       Object.assign(b, {
@@ -101,7 +107,7 @@ function RemoteBackup({ toast, st, onRestored }) {
         autoCreate: form.autoCreate,
         forceOverwrite: form.forceOverwrite,
       })
-      if (form.token) b.token = form.token
+      if (form.token !== '') b.token = form.token
     }
     return b
   }
@@ -186,9 +192,7 @@ function RemoteBackup({ toast, st, onRestored }) {
             {Field(
               '密码/应用授权码',
               'webdavPassword',
-              s && s.remote && s.remote.webdav && s.remote.webdav.hasPassword
-                ? '已保存，留空就不改'
-                : '坚果云：账户信息 → 安全选项 → 添加应用密码',
+              '坚果云：账户信息 → 安全选项 → 添加应用密码',
               'password',
             )}
           </div>
@@ -220,7 +224,7 @@ function RemoteBackup({ toast, st, onRestored }) {
             {Field(
               'Gitee 私人令牌',
               'token',
-              s && s.remote && s.remote.hasToken ? '已保存，留空就不改' : '下面第 2 步生成的那串',
+              '下面第 2 步生成的那串',
               'password',
             )}
           </div>

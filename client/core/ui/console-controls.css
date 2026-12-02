@@ -119,9 +119,6 @@
    reserve only their actual width, even inside a narrow desktop host. */
 .ab-root{--ab-field-width:20rem}
 .ab-root .ab-directory>.ab-pinned{margin-bottom:-5px}
-.ab-root .ab-model-fetch{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:min(100%,calc(var(--ab-field-width) + 7rem))}
-.ab-root .ab-model-fetch .ab-setting-actions,.ab-root .ab-model-fetch input{width:100%;min-width:0;max-width:100%}
-.ab-root .ab-model-fetch .ab-setting-actions{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
 .ab-link-field{display:flex;align-items:center;gap:5px;min-width:0;flex:1}
 .ab-root .ab-link-field>.ab-input{flex:1;min-width:0;width:100%}
 .ab-link-field a{color:var(--ab-sea);padding:4px;text-decoration:none}
@@ -335,3 +332,7 @@
 .ab-root .ab-path-settings .ab-row .ab-ctl .ab-flex input.ab-workspace-destination{flex:0 1 32rem;width:min(100%,32rem);max-width:32rem}
 
 .ab-database,.ab-database .ab-card{min-width:0}
+
+.ab-schema-dynamic{min-width:0;width:min(100%,calc(var(--ab-field-width) + 7rem))}
+.ab-schema-dynamic .ab-sel{flex:1;min-width:0}
+.ab-schema-dynamic small{display:block;margin-top:4px;color:var(--ab-dim)}

@@ -5,6 +5,7 @@ import { createQQOfficialBotSpec, type QQOfficialBotSpecOptions } from './index.
 import { Schema } from '../../../../../src/core/config/shape/schema.ts'
 
 export const name = 'adapter-qq-official'
+export const usage = '添加机器人时，可以用手机 QQ 扫码授权，也可以手动填写 QQ 开放平台的 `AppID` 和 `AppSecret`。'
 export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true

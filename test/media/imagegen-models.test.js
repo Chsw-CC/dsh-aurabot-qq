@@ -2,8 +2,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fetchOpenAIModels } from '../../packages/modules/imagegen/engine.ts'
-import { normalize, mergeFromPanel } from '../../src/core/config/index.ts'
-import imagegenModule from '../../packages/modules/imagegen/index.ts'
+import { normalize } from '../../src/core/config/index.ts'
+import { DynamicSchemas } from '../../src/core/module/context/dynamic-schema.ts'
+import { apply } from '../../packages/modules/imagegen/index.ts'
 
 const log = { info() {}, warn() {}, debug() {} }
 const jsonResponse = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -46,18 +47,20 @@ test('fetchOpenAIModels：地址不对、没 Key、404、连不上、没模型�
   await assert.rejects(fetchOpenAIModels({ baseUrl: 'https://x.test/v1', fetchImpl: async () => new Response('not json', { status: 200 }) }), /不是模型列表/)
 })
 
-test('模块路由 /image/models：用草稿里的地址和已保存的 Key，不回传 Key', async (t) => {
-  const cfg = normalize({ imageGen: { enabled: true, provider: 'openai', baseUrl: 'https://saved.example/v1', model: 'saved-model', apiKey: 'sk-saved-secret' } })
+function install(config) {
   const routes = new Map()
-  imagegenModule.setup({
-    config: () => cfg,
-    log,
-    dsh: {},
-    lazy: () => ({}),
-    route: (path, handler) => routes.set(path, handler),
-    tool: () => {},
-    core: { hub: {}, local: { active: () => false }, http: { body: async (req) => req.body } },
+  const sources = new DynamicSchemas()
+  apply({
+    root: { config }, logger: log, get() {}, lazy() {}, provide() {}, prompt() {}, tool() {},
+    schema: sources.forPlugin({}, () => {}),
+    server: { post: (path, handler) => routes.set(path, handler), get() {}, body: req => req.body },
   })
+  return { routes, sources }
+}
+
+test('模块路由 /image/models：用草稿里的地址和已保存的 Key，不回传 Key', async (t) => {
+  const cfg = normalize({ imageGen: { enabled: true, provider: 'openai', baseUrl: 'https://draft.example/saved', model: 'saved-model', apiKey: 'sk-saved-secret' } })
+  const { routes, sources } = install(cfg)
   const handler = routes.get('/image/models')
   assert.ok(handler, '模块要注册 /image/models')
   let seenAuth = ''
@@ -68,22 +71,16 @@ test('模块路由 /image/models：用草稿里的地址和已保存的 Key，�
   })
   const result = await handler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { imageGen: { baseUrl: 'https://draft.example/v1', apiKey: '' } } })
   assert.deepEqual(result, { ok: true, models: ['draft-model'] })
-  assert.equal(seenAuth, 'Bearer sk-saved-secret', '面板没重填 Key 时用已保存的那份')
+  assert.equal(seenAuth, 'Bearer sk-saved-secret', '同一服务未重填 Key 时使用已保存的凭据')
+  assert.deepEqual(await sources.options('imagegen.models', { baseUrl: 'https://draft.example/v1', apiKey: 'typed' }),
+    [{ value: 'draft-model', label: 'draft-model' }])
+  assert.equal(seenAuth, 'Bearer typed')
   assert.equal(JSON.stringify(result).includes('sk-saved-secret'), false)
 })
 
 test('模块路由 /image/models：自定义接口 / Codex 明确说不支持，错误会脱敏', async (t) => {
   const base = normalize({ imageGen: { enabled: true, provider: 'openai', baseUrl: 'https://api.example/v1', model: 'm', apiKey: 'sk-secret' } })
-  const routes = new Map()
-  imagegenModule.setup({
-    config: () => base,
-    log,
-    dsh: {},
-    lazy: () => ({}),
-    route: (path, handler) => routes.set(path, handler),
-    tool: () => {},
-    core: { hub: {}, local: { active: () => false }, http: { body: async (req) => req.body } },
-  })
+  const { routes } = install(base)
   const handler = routes.get('/image/models')
   const custom = await handler({ method: 'POST', headers: { 'content-type': 'application/json' }, body: { imageGen: { provider: 'custom' } } })
   assert.equal(custom.ok, false)

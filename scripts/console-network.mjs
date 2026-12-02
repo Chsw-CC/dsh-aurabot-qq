@@ -2,10 +2,10 @@ import { createServer } from 'node:net'
 import { isIP } from 'node:net'
 
 export function launcherNetwork(env) {
-  const port = Number(env.DSH_PORT ?? 8787)
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('DSH_PORT 无效')
   const host = env.DSH_HOST || '127.0.0.1'
   if (!isIP(host) || host === '0.0.0.0' || host === '::') throw Error('DSH_HOST 需要具体的网卡地址')
+  const port = Number(env.DSH_PORT ?? (host === '::1' || host.startsWith('127.') ? 8787 : 7643))
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('DSH_PORT 无效')
   return {host, preferredPort:port, portStart:Math.max(1,port-10), portEnd:Math.min(65535,port+10)}
 }
 

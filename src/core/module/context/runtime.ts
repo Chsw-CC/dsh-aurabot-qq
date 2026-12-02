@@ -1,3 +1,4 @@
+import { DynamicSchemas } from './dynamic-schema.ts'
 import * as Cordis from 'cordis'
 import { RuntimeCommand } from './runtime-command.ts'
 import { Schema } from '../../config/shape/schema.ts'
@@ -36,6 +37,7 @@ export class Context extends CordisContext {
   options = {}
   filter = (_session: any) => true
   i18n = new Messages()
+  dynamicSchemas = new DynamicSchemas()
   schema: typeof Schema = Schema
   permissions = { test: async (names: string[], session: any) => names.every(name => {
     const level = /^authority:(\d+)$/.exec(name)

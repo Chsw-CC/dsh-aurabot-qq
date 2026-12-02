@@ -3,6 +3,7 @@ import { assertTarget } from '../../../src/core/pipeline/target.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
 
 export const name = '主动私聊'
+export const usage = '设置主动私聊的节奏，查看机器人积累的观察和候选话题。机器人会按计划联系主人。'
 
 export const version = '1.0.0'
 

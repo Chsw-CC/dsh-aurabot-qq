@@ -24,3 +24,5 @@ dist/*
 .future/
 .futures/
 HANDOFF.md
+data\dev.out.log
+data\dev.err.log

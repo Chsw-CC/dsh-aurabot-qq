@@ -30,6 +30,7 @@ export const kind = 'adapter'
 export const reusable = true
 export const reloadOnConfig = true
 export const name = 'adapter-onebot'
+export const usage = '手动添加时，填写机器人的 QQ 号和网关的**正向 WebSocket 地址**。网关设置了访问令牌时，请填写相同的令牌。'
 export const config = Schema.object({
   selfId: Schema.string().title('机器人 QQ 号').description('填写后会核对网关当前登录的账号。'),
   wsUrl: Schema.string().default('ws://127.0.0.1:3001').description('OneBot WebSocket 地址（正向）'),

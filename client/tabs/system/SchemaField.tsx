@@ -1,4 +1,7 @@
+import { PasswordInput } from '../../core/ui/PasswordInput.tsx'
 import { SchemaPath, PickerScope } from './SchemaPath.tsx'
+import { post } from '../../core/api/api.ts'
+import type { DynamicOptions } from '../../../src/core/config/shape/schema.ts'
 import React from '../../core/ui/react.ts'
 import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { RegexTools } from '../../../packages/modules/outbound-filter/web/client.ts'
@@ -6,6 +9,7 @@ import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch } from '../../core/ui/ui.ts'
 
 interface Field {
+  dynamic?: DynamicOptions & { source: string }
   key: string
   type: string
   label?: string
@@ -30,6 +34,7 @@ interface Field {
   hidden?: boolean
 }
 interface Props {
+  siblings?: object
   field: Field
   accounts?: {
     id: string
@@ -85,6 +90,7 @@ export function SchemaField({
   moduleId,
   instanceId,
   stepKey,
+  siblings,
 }: Props) {
   const parent = React.useContext(PickerScope)
   const scope = moduleId
@@ -99,7 +105,7 @@ export function SchemaField({
         saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
       }
     >
-      <FieldInput field={field} value={value} onChange={onChange} saved={saved} accounts={accounts} />
+      <FieldInput siblings={siblings} field={field} value={value} onChange={onChange} saved={saved} accounts={accounts} />
     </ResetValue>
   )
   const content = field.collapsed ? (
@@ -123,11 +129,69 @@ export function SchemaField({
   )
 }
 
-function FieldInput({ field, value, onChange, saved, accounts }: Props) {
+function DynamicSelect({ field, value, onChange, draft }: Props & { draft: Record<string, unknown> }) {
+  const [options, setOptions] = React.useState([])
+  const [loading, setLoading] = React.useState(false)
+  const [message, setMessage] = React.useState('')
+  const request = React.useRef(0)
+  const { source, refresh, allowCustom } = field.dynamic
+  async function load() {
+    const version = ++request.current
+    setLoading(true)
+    setMessage('')
+    const result = await post('/modules/schema-options', { source, draft })
+    if (request.current !== version) return
+    const choices = result.ok && Array.isArray(result.options) ? result.options : []
+    setOptions(choices)
+    if (!result.ok) setMessage(result.message || '获取候选项失败')
+    else if (!choices.length) setMessage('没有可用的候选项')
+    else if (refresh) setMessage('已获取 ' + choices.length + ' 个候选项')
+    setLoading(false)
+  }
+  React.useEffect(() => {
+    if (!refresh) void load()
+    return () => { request.current++ }
+  }, [])
+  const current = value ?? field.default
+  const choices = current != null && current !== '' && !options.some(o => o.value === current)
+    ? [{ value: current, label: String(current) }, ...options] : options
+  return (
+    <div className="ab-schema-dynamic">
+      <div className="ab-flex">
+        <Select
+          ariaLabel={field.label || field.key}
+          value={current}
+          options={choices}
+          onOpen={!refresh && !loading ? load : undefined}
+          onChange={onChange}
+          customOption={allowCustom ? text => ({ value: text, label: '使用「' + text + '」' }) : undefined}
+        />
+        {refresh && <Btn small disabled={loading} onClick={load}>{loading ? '获取中…' : refresh}</Btn>}
+      </div>
+      {message && <small role="status">{message}</small>}
+    </div>
+  )
+}
+
+function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props) {
   const scope = React.useContext(PickerScope)
   const groupName = useId()
   const label = field.label || field.key
   let input
+  if (field.dynamic) {
+    const draft = Object.fromEntries((field.dynamic.dependencies || []).map(key => [key, siblings?.[key]]))
+    return <DynamicSelect key={JSON.stringify([field.dynamic.source, draft])} field={field}
+      draft={draft} value={value} onChange={onChange} />
+  }
+  if (field.type === 'password' || field.key === 'video.custom.headers') {
+    const source = scope ? { module: scope.id, instance: scope.instance, key: field.key } : { path: field.key }
+    const composite = field.fields || field.item
+    return <PasswordInput source={source} saved={saved} value={value} onValue={onChange}
+      className="ab-input" aria-label={label} placeholder={field.placeholder} required={!scope && field.required}
+      multiline={field.role === 'textarea'} renderEditor={composite ? (current, change) =>
+        <FieldInput field={{ ...field, type: field.fields ? 'object' : 'array' }} value={current}
+          onChange={change} accounts={accounts} saved={false} /> : undefined} />
+  }
   if (field.type === 'path') return <SchemaPath field={field} value={value} onChange={onChange} />
   if (field.type === 'constant') return <span>{String(field.literal)}</span>
   if (field.type === 'variant')
@@ -293,7 +357,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
             <td key={column.key}>
               {fieldVisible(column, data) && (
                 <PickerScope.Provider value={{ ...scope, trail: [...(scope?.trail || []), null] }}>
-                  <SchemaField accounts={accounts} field={column} value={data[column.key]} onChange={update} />
+                  <SchemaField siblings={data} accounts={accounts} field={column} value={data[column.key]} onChange={update} />
                 </PickerScope.Provider>
               )}
             </td>
@@ -375,6 +439,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
               <SchemaField
                 accounts={accounts}
                 field={s}
+                siblings={data}
                 value={data[s.key] ?? s.default}
                 onChange={(next) => onChange({ ...data, [s.key]: next })}
               />
@@ -427,6 +492,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
     )
     input = (
       <Select
+        ariaLabel={label}
         value={value ?? initial(field)}
         options={options}
         compact={options.length > 0 && options.every((option) => String(option.label || option.value).length <= 6)}
@@ -435,7 +501,6 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
     )
   } else {
     const number = field.type === 'number'
-    const secret = field.type === 'password'
     const Control = field.type === 'textarea' ? 'textarea' : 'input'
     input = (
       <Control
@@ -463,9 +528,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
             ? field.role === 'slider'
               ? 'range'
               : 'number'
-            : secret
-              ? 'password'
-              : field.type === 'date' || field.role === 'datetime'
+            : field.type === 'date' || field.role === 'datetime'
                 ? 'datetime-local'
                 : ['time', 'date', 'color'].includes(field.role)
                   ? field.role
@@ -479,7 +542,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
         min={field.min}
         max={field.max}
         step={field.step}
-        placeholder={saved ? '已保存，留空保留' : field.placeholder}
+        placeholder={field.placeholder}
         onChange={(e) =>
           onChange(
             number && e.target.value !== ''
@@ -506,14 +569,6 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
             ↗
           </a>
         )}
-      </div>
-    )
-  }
-  if (saved && field.type === 'password' && (field.fields || field.item)) {
-    return (
-      <div className="ab-grid">
-        <small>已保存。编辑后将整体替换此组配置。</small>
-        {input}
       </div>
     )
   }
@@ -554,22 +609,15 @@ function Variant({ field, value, onChange, accounts }: Props) {
   return (
     branch && (
       <div className="ab-schema-list">
-        <select
-          aria-label={field.label || '选择类型'}
-          className="ab-select"
+        <Select
+          ariaLabel={field.label || '选择类型'}
           value={index}
-          onChange={(e) => {
-            const next = Number(e.target.value)
+          options={branches.map((f, i) => ({ value: i, label: f.label || String(f.literal ?? f.type), disabled: f.disabled }))}
+          onChange={next => {
             setChosen(next)
             onChange(initial(branches[next]))
           }}
-        >
-          {branches.map((f, i) => (
-            <option key={i} value={i} disabled={f.disabled}>
-              {f.label || String(f.literal ?? f.type)}
-            </option>
-          ))}
-        </select>
+        />
         {branch.type !== 'constant' && (
           <SchemaField stepKey={index} accounts={accounts} field={branch} value={value} onChange={onChange} />
         )}

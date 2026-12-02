@@ -141,6 +141,36 @@ test('driver handoff and restart keep committed chat, memory and authority', asy
   }
 })
 
+test('记录后端省略的可空权限字段可反复切回 SQLite，并保留显式等级零', async t => {
+  const { records, sqlite, open } = await setup(t)
+  let engine = await open(sqlite)
+  try {
+    engine.service.extend('sparse_level', {
+      id: 'string', level: { type: 'integer', nullable: true, initial: null },
+    }, { primary: 'id' })
+    await engine.service.create('sparse_level', { id: 'unset', level: null })
+    await engine.service.create('sparse_level', { id: 'zero', level: 0 })
+    await engine.migrate(records)
+    await engine.close()
+    const tables = records.load()
+    const rows = tables.find(t => t.name === 'sparse_level').rows
+    delete rows.find(r => r.id === 'unset').level
+    records.replace(tables)
+    engine = await open(records)
+    for (let i = 0; i < 3; i++) {
+      await engine.migrate(sqlite)
+      await engine.close()
+      engine = await open(sqlite)
+      await engine.migrate(records)
+      await engine.close()
+      engine = await open(records)
+      assert.deepEqual(await engine.service.get('sparse_level', {}, { sort: { id: 'asc' } }), [
+        { id: 'unset', level: null }, { id: 'zero', level: 0 },
+      ])
+    }
+  } finally { await engine.close() }
+})
+
 test('legacy SQL journal is imported once and incomplete trailing bytes are ignored', async (t) => {
   const { records, dir, open } = await setup(t)
   writeFileSync(

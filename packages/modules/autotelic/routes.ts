@@ -3,40 +3,20 @@ import { join } from 'node:path'
 import { verifyAuditChain, readAuditDay } from './impl/observe/audit.ts'
 import { scheduleConfig, quietOf } from './impl/plan/schedule.ts'
 import { verifyDecisionLog } from './impl/plan/index.ts'
-import { envUsable } from './impl/exec/python.ts'
 import { changeTakeover, takeoverView } from './impl/exec/takeover.ts'
 import { reconcileDay, problemsText } from './impl/feedback/reconcile.ts'
 
 export function registerRoutes(deps: Record<string, any>) {
-  const { auditDir, audit, auditWired, note, log, own, settings, observe, constraintFile, ctxOf, getBook, journal, exec, schedule, oldSkills, resetEnvCache, probeFn, readEnv, pythonEnv, quietNow, liveModuleIds, takeoverProbe, takeoverBackup, ctx } = deps
+  const { auditDir, audit, auditWired, note, log, own, settings, observe, constraintFile, ctxOf, getBook, journal, exec, schedule, oldSkills, pythonEnv, quietNow, liveModuleIds, takeoverProbe, takeoverBackup, ctx } = deps
   // ---------- 面板路由 ----------
   ctx.server.get('/autotelic/proposals', async () => {
     let list = []
     try { list = readdirSync(own('proposals')).filter((f) => f.endsWith('.md')).sort().reverse().slice(0, 20) } catch {}
     return { ok: true, list }
   })
-  async function environment(req) {
-    let probeOnly = false
-    if (req && req.method === 'POST') {
-      const body = await ctx.server.body(req).catch(() => ({}))
-      if (body && typeof body.pythonBin === 'string' && body.pythonBin.trim()) {
-        const bin = body.pythonBin.trim()
-        const hit = await probeFn({ configured: bin })
-        if (!hit || hit.bin !== bin) return { ok: false, message: `这个路径跑不出 Python 3（${bin}）。检查一下是不是全路径、是不是真装了` }
-        ctx.updateConfig({ pythonBin: bin })
-        resetEnvCache()
-      }
-      probeOnly = Boolean(body?.probe)
-    }
-    const s = settings()
-    const env = s.enabled && s.allowPython ? await pythonEnv({ force: probeOnly }) : readEnv()
-    return {
-      ok: true,
-      env: env || null,
-      usable: envUsable(env),
-      source: env?.source || '',
-      hint: env?.pythonBin ? `${env.pythonBin}（${env.version}，${env.source === 'configured' ? '手填' : '自动探测'}，已持久化 env.json）` : '本机没有可用 Python（可以在这里手填解释器路径，会先验真再存）',
-    }
+  function environment(req) {
+    const env = pythonEnv(req?.method === 'POST')
+    return { ok: true, env, usable: !!env, hint: env ? env.pythonBin + ' · Python ' + env.version : '请在服务 → Python 检查解释器。' }
   }
   ctx.server.get('/autotelic/env', environment)
   ctx.server.post('/autotelic/env', environment)
@@ -232,7 +212,7 @@ export function registerRoutes(deps: Record<string, any>) {
       summary: book.summary(),
       tasks: tasks.slice(-20).reverse(),
       heartbeats: book.meta().ticks,
-      env: cfg.enabled && cfg.allowPython ? await pythonEnv() : readEnv(),
+      env: pythonEnv(),
       skills: oldSkills.list().slice(0, 12),
       proposals: (() => { try { return readdirSync(own('proposals')).filter((f) => f.endsWith('.md')).length } catch { return 0 } })(),
       sayPending: (() => { try { return (JSON.parse(readFileSync(own('say-pending.json'), 'utf8') || '[]') || []).length } catch { return 0 } })(),

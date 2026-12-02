@@ -8,6 +8,7 @@ import { binaryBuild, installBinary } from './install.ts'
 const execute = promisify(execFile)
 export const kind = 'service'
 export const name = 'FFmpeg'
+export const usage = '在这里检查 **FFmpeg** 是否可用。未找到程序时，可安装或指定本机可执行文件，供点歌、翻唱等插件处理音视频。'
 export const description = '检测本机媒体工具，为插件提供音视频转码与处理。'
 export { createFfmpegPanel as panel } from './panel.ts'
 

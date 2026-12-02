@@ -34,7 +34,7 @@ export const config = Schema.intersect([
       [provider]: Schema.const('custom'),
       'video.custom.createUrl': path('创建地址', '支持 {prompt}、{seconds}、{image} 和 {reqid}。'),
       'video.custom.createMethod': Schema.union(['POST', 'GET']).title('创建方式'),
-      'video.custom.headers': Schema.string().role('textarea', { rows: [2, 6] }).title('请求头').description('每行一个 Key: Value。已保存的请求头留空保留。'),
+      'video.custom.headers': Schema.string().role('textarea', { rows: [2, 6] }).title('请求头').description('每行一个 Key: Value。'),
       'video.custom.body': Schema.string().role('textarea', { rows: [3, 8] }).title('请求体').description('POST 请求的 JSON 模板，支持与创建地址相同的占位符。'),
       'video.custom.taskIdPath': path('任务 ID 路径', '从创建结果中读取，例如 task_id 或 task.id。'),
       'video.custom.queryUrl': path('轮询地址', '使用 {taskId} 填入任务 ID。'),

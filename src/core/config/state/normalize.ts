@@ -1,6 +1,5 @@
 import { LEGACY_SATORI_PLATFORMS } from './satori-platform.ts'
 import { proxyOptions } from '../github-mirrors.ts'
-import { resolveConsoleHost } from '../console-addresses.ts'
 import { normalizeProactiveAccounts } from '../../../chat/proactive-settings.ts'
 import { defaultPatterns, usesPreviousDefaultPatterns } from '../shape/outbound-patterns.ts'
 import { mediaLimits } from '../../message/media/limits.ts'
@@ -139,7 +138,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   }))
   c.allow = { private: chatIdList(c.allow.private), groups: channelIdList(c.allow.groups) }
   // 发文件：开关、大小上限、额外允许的目录（只认绝对路径；空行忽略）
-  if (isObj(c.consoleNetwork) && c.consoleNetwork.host === '0.0.0.0') c.consoleNetwork.host = resolveConsoleHost('0.0.0.0')
+  c.consoleNetwork = { ...DEFAULTS.consoleNetwork }
   if (!isObj(c.files)) c.files = structuredClone(DEFAULTS.files)
   if (!isObj(c.security)) c.security = structuredClone(DEFAULTS.security)
   c.security.lanFileDirectory = typeof c.security.lanFileDirectory === 'string' ? c.security.lanFileDirectory.trim() : ''
@@ -263,8 +262,8 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   // 云端语音识别：provider 只认内置两项和 custom；地址/模型留空时由 asr.js 用预置默认值
   if (!isObj(c.voice.asrApi)) c.voice.asrApi = structuredClone(DEFAULTS.voice.asrApi)
   const asrApi = c.voice.asrApi
-  asrApi.provider = ['', 'siliconflow', 'openai', 'custom'].includes(asrApi.provider) ? asrApi.provider : ''
-  for (const k of ['baseUrl', 'model', 'apiKey', 'language']) asrApi[k] = String(asrApi[k] ?? '').trim()
+  asrApi.provider = ['', 'modelscope', 'huggingface', 'siliconflow', 'openai', 'custom'].includes(asrApi.provider) ? asrApi.provider : ''
+  for (const k of ['baseUrl', 'model', 'apiKey', 'modelscopeToken', 'language']) asrApi[k] = String(asrApi[k] ?? '').trim()
   asrApi.baseUrl = asrApi.baseUrl.replace(/\/+$/, '')
   asrApi.prefer = ['platform', 'cloud'].includes(asrApi.prefer) ? asrApi.prefer : 'platform'
   c.voice.http.fallback = ['edge', 'text'].includes(c.voice.http.fallback) ? c.voice.http.fallback : 'windows'
@@ -601,6 +600,13 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     m.useBuiltin = bool(m.useBuiltin, false)
   }
   if (!isObj(c.ext)) c.ext = {}
+  const previousPython = c.ext.autotelic?.pythonBin
+  if (typeof previousPython === 'string') {
+    if (previousPython.trim() && c.ext.python?.executable === undefined) {
+      c.ext.python = { ...c.ext.python, executable: previousPython.trim() }
+    }
+    delete c.ext.autotelic.pythonBin
+  }
   const satori = c.ext['adapter-satori']
   if (isObj(satori)) {
     const migrate = (settings, botId, inherited = '') => {

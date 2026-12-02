@@ -27,7 +27,6 @@ const AUTOTELIC_DEFAULTS = {
   dreamTo: '05:00',
   allowUserModules: false,
   allowPython: false,
-  pythonBin: '',
   scriptTimeoutMs: 120000,
 }
 
@@ -634,41 +633,8 @@ function Autotelic({ st, draft, setDraft, toast }) {
         })}
       </Card>
       <Card title="她的手" desc="框架代码（src/）对她锁死；Python 和用户模块是她攒本事的两条路。">
-        <Row label="Python" hint="留空自动探测（滤商店假货）；探测不到时手填全路径（会先验真再存）">
-          {s && s.env && (s.env.pythonBin || s.env.bin) ? (
-            <span className="ab-small" style={{ color: 'var(--ab-ok)' }}>
-              {'✓ ' +
-                (s.env.pythonBin || s.env.bin) +
-                '（' +
-                s.env.version +
-                '）' +
-                (s.env.source === 'configured' ? ' · 手填' : ' · 自动探测，已持久化')}
-            </span>
-          ) : (
-            <span className="ab-muted ab-small">没探测到</span>
-          )}
-          {f.text('ext.autotelic.pythonBin', { placeholder: '留空自动探测' })}
-          <Btn
-            small
-            disabled={busy === 'env'}
-            onClick={async () => {
-              setBusy('env')
-              try {
-                const r = await post('/autotelic/env', { probe: true })
-                toast(
-                  r.hint || (r.ok ? '检测完了' : '没检测到'),
-                  r.ok && r.env && r.env.pythonBin ? 'ok' : 'err',
-                )
-                load()
-              } catch (e) {
-                toast(e.message, 'err')
-              } finally {
-                setBusy('')
-              }
-            }}
-          >
-            {busy === 'env' ? '检测中…' : '重新检测'}
-          </Btn>
+        <Row label="Python" hint="解释器路径和版本由「服务 → Python」统一管理。">
+          <span className="ab-small">{s?.env ? 'Python ' + s.env.version + ' · ' + s.env.pythonBin : '未检测到可用解释器'}</span>
         </Row>
         <Row label="允许跑 Python">{f.sw('ext.autotelic.allowPython')}</Row>
         {NumRow({

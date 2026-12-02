@@ -208,14 +208,12 @@ export function VolcanoVoice({ draft, setDraft }) {
     <Row
       key="k"
       label="API Key"
-      hint="火山控制台左侧「API Key」里那一串；只存在这台电脑上，存过就不再显示"
+      hint="火山控制台左侧「API Key」里那一串"
     >
       {f.text('voice.volcano.apiKey', {
         type: 'password',
         size: 'wide',
-        placeholder: cv.apiKeySet
-          ? '已保存（不改就留空）'
-          : '粘进来就行，别的都不用填',
+        placeholder: '粘进来就行，别的都不用填',
       })}
       <a
         key="open"

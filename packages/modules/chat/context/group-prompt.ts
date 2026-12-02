@@ -28,7 +28,7 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
     // 时间戳可能同一毫秒：直接取上一轮之后的消息，避免紧接着到达的消息丢失。
     const called = triggers.filter(x => !x.fed)
     const remaining = 20 - called.length
-    const background = remaining > 0 ? buf.filter(x => !x.fed && !called.includes(x)).slice(-remaining) : []
+    const background = !chat.replyTo && remaining > 0 ? buf.filter(x => !x.fed && !called.includes(x)).slice(-remaining) : []
     const selected = new Set([...called, ...background])
     const fresh = [...called.filter(x => !buf.includes(x)), ...buf.filter(x => selected.has(x))].sort((a, b) => a.t - b.t)
     const older = buf.filter((x) => x.fed).slice(-8)
@@ -38,7 +38,7 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
     const pendingVoices = fresh.filter((x) => x.voicePromise && !x.voiceText).map((x) => x.voicePromise)
     if (pendingVoices.length) await Promise.all(pendingVoices)
     check()
-    for (const x of [...buf, ...called]) x.fed = true
+    for (const x of chat.replyTo ? fresh : [...buf, ...called]) x.fed = true
     // 引用内容只在这一段真要交给她时才取（缓存在 quoteCache 里，取失败也会记一笔）
     const need = fresh.filter((x) => x.replyId && !('quote' in x))
     if (need.length) {

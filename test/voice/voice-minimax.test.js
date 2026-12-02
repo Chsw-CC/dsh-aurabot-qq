@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { cacheDirectory } from '../../src/core/store/temp.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 // 生成的音频别落到主人真实的语音缓存里
@@ -25,7 +26,7 @@ const server = createServer((req, res) => {
 await new Promise((done) => server.listen(0, '127.0.0.1', done))
 const base = `http://127.0.0.1:${server.address().port}`
 
-const { minimaxSynth, textToSpeech } = await import('../../src/voice/tts/index.ts')
+const { minimaxSynth, textToSpeech } = await import('../../packages/modules/voice/tts/index.ts')
 const { normalize, publicConfig, mergeFromPanel, DEFAULTS } = await import('../../src/core/config/index.ts')
 
 const mp3 = Buffer.alloc(900, 0x55)
@@ -44,13 +45,13 @@ after(() => {
   cleanupDir(dataDir)
 })
 
-test('正常合成：Bearer 鉴权，hex 还原成 mp3，落在插件的数据目录里', async () => {
+test('正常合成：Bearer 鉴权，hex 还原成 mp3，落在语音缓存目录里', async () => {
   hits.length = 0
   respond = (res) => json(res, okBody())
 
   const file = await minimaxSynth('你好呀', conf())
   assert.equal(readFileSync(file).length, mp3.length, 'hex 要还原成完整文件')
-  assert.ok(file.startsWith(dataDir), '音频要落在插件的数据目录里，不能写到外面')
+  assert.equal(dirname(file), cacheDirectory('voice'))
 
   const h = hits[0]
   assert.equal(h.method, 'POST')

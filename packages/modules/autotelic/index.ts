@@ -14,7 +14,7 @@ import { createFeedback } from './impl/feedback/index.ts'
 import { createSkillStore, createSkills, writeUserModule } from './impl/feedback/skills.ts'
 import { createPrefixCache } from './impl/feedback/prefix.ts'
 import { createBook } from './impl/plan/book.ts'
-import { probePython, loadEnvCache, saveEnvCache, envUsable, runPython } from './impl/exec/python.ts'
+import { runPython } from './impl/exec/python.ts'
 import { probeTakeovers, findFlipped, repressTakeover, takeoverView } from './impl/exec/takeover.ts'
 import { createJournal } from './impl/observe/reflect.ts'
 import { inQuietHours } from '../../../src/core/support/time/clock.ts'
@@ -22,9 +22,9 @@ import { dataDir, writeJson } from '../../../src/core/store/index.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { personaDataDir, personaNow, currentPersonaText } from '../../../src/persona/personas.ts'
 
-type PythonEnvOptions = Partial<Record<'force', any>>
 
 export const name = '自主计划'
+export const usage = '设置计划检查和安静时段后，可手动运行一次，再查看计划与复盘记录。需要执行 Python 脚本时，请先在 **Python** 服务页确认解释器可用。'
 
 export const version = '0.5.0'
 
@@ -441,20 +441,9 @@ export function apply(ctx, config) {
   // ---------- 她的手（只在 system:autotelic* 的会话里出现） ----------
   const oldSkills = createSkills(ctx.dataDir())
   const userModulesDir = () => { try { return ctx.chat.modules.dir() } catch { return '' } }
-  let envCache = null
-  const resetEnvCache = () => { envCache = null }
-  const probeFn = ctx.__autotelicTestHooks?.probePython || probePython
-  const readEnv = () => { if (envCache == null) envCache = loadEnvCache(ctx.dataDir('env.json')); return envCache }
-  const pythonEnv = async ({ force = false } : PythonEnvOptions = {}) => {
-    const cached = readEnv()
-    const s = settings()
-    if (!force && envUsable(cached) && (!s.pythonBin || cached.source === 'configured')) return cached
-    envCache = await probeFn({ configured: s.pythonBin })
-    if (envCache) envCache.source = s.pythonBin ? 'configured' : 'probed'
-    saveEnvCache(ctx.dataDir('env.json'), envCache)
-    if (!envCache) log.info?.('自驱：本机没有探测到可用 Python，这项能力关闭')
-    else log.info?.(`自驱：Python 用 ${envCache.bin}（${envCache.version}，${envCache.source === 'configured' ? '手填' : '自动探测'}）`)
-    return envCache
+  function pythonEnv(force = false) {
+    const info = ctx.python?.detect({ force })
+    return info ? { pythonBin: info.path, version: info.version } : null
   }
   const spend = (what) => {
     const bk = getBook()
@@ -528,7 +517,7 @@ export function apply(ctx, config) {
           const s = settings()
           if (!s.allowPython) return { ok: false, message: '「允许跑 Python 脚本」没开（主人关的）' }
           const env = await pythonEnv()
-          if (!env || !env.pythonBin) return { ok: false, message: '本机没有可用 Python（这项能力关闭；面板「自主计划」页可手动填解释器路径）' }
+          if (!env || !env.pythonBin) return { ok: false, message: '本机没有可用 Python（这项能力关闭；请在服务 → Python 检查解释器路径）' }
           const spendR = spend('autotelic_run_python')
           if (!spendR.ok) return spendR
           const r: any = await runPython({ dir: ctx.dataDir(), pythonBin: env.pythonBin, code, timeoutMs: Number(s.scriptTimeoutMs) || 120000 })
@@ -611,7 +600,7 @@ export function apply(ctx, config) {
     ]
   })
 
-  const { run, skills } = registerRoutes({ auditDir, audit, auditWired, note, log, own, settings, observe, constraintFile, ctxOf, getBook, journal, exec, schedule, oldSkills, resetEnvCache, probeFn, readEnv, pythonEnv, quietNow, liveModuleIds, takeoverProbe, takeoverBackup, ctx })
+  const { run, skills } = registerRoutes({ auditDir, audit, auditWired, note, log, own, settings, observe, constraintFile, ctxOf, getBook, journal, exec, schedule, oldSkills, pythonEnv, quietNow, liveModuleIds, takeoverProbe, takeoverBackup, ctx })
 
   return {
     auditDir,

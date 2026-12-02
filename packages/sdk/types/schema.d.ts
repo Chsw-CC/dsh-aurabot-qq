@@ -28,6 +28,9 @@ export declare const h: ElementFactory
 export declare const Schema: SchemaFactory
 
 export interface SchemaFactory {
+  dynamic<T extends string | number | boolean = string>(name: string, options?: {
+    refresh?: string; dependencies?: string[]; allowCustom?: boolean
+  }): SchemaField<T>
   string(): SchemaField<string>
   boolean(): SchemaField<boolean>
   number(): SchemaField<number>

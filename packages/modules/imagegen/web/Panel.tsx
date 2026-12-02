@@ -1,8 +1,11 @@
+import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import styles from './panel.css'
 import React, { useState, useEffect, useRef, Fragment } from '../../../../client/core/ui/react.ts'
 import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Row, Seg, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { Btn, Card, Row, Seg, useField } from '../../../../client/core/ui/ui.ts'
+import { modelSettings } from '../shape.ts'
+import { SchemaRows } from '../../../../client/tabs/system/SchemaRows.tsx'
 import { PaintGallery } from './Gallery.tsx'
 import { SchemaField } from '../../../../client/tabs/system/schema-field.ts'
 
@@ -15,70 +18,6 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
   const c = draft.imageGen
   const [testing, setTesting] = useState('')
   const [results, setResults] = useState({})
-  // 「获取模型」按当前服务地址拉 /models；列表只是候选，手填模型名始终可用。
-  const [models, setModels] = useState([])
-  const [modelsLoading, setModelsLoading] = useState(false)
-  const [modelsError, setModelsError] = useState('')
-  const modelSource = `${c.provider}|${c.baseUrl}|${c.apiKeySet ? 1 : 0}`
-  useEffect(() => {
-    setModels([])
-    setModelsError('')
-  }, [modelSource])
-  const fetchModels = async () => {
-    setModelsLoading(true)
-    setModelsError('')
-    try {
-      const r = await post('/image/models', { imageGen: c })
-      const list = Array.isArray(r.models) ? r.models : []
-      if (r.ok !== true) {
-        setModels([])
-        setModelsError(r.message || '获取失败')
-        toast(r.message || '获取模型失败', 'err')
-        return
-      }
-      setModels(list)
-      setModelsError(list.length ? '' : '接口没有返回任何模型')
-      toast(
-        list.length ? `找到 ${list.length} 个模型，点下面的列表选择` : '接口没有返回任何模型',
-        list.length ? 'ok' : 'err',
-      )
-    } finally {
-      setModelsLoading(false)
-    }
-  }
-  const modelField = () => (
-    <Fragment>
-      <Row label="模型">
-        <div className="ab-model-fetch">
-          {f.text('imageGen.model', { size: 'wide', placeholder: '例如 Kwai-Kolors/Kolors' })}
-          <Btn
-            small
-            disabled={modelsLoading}
-            onClick={fetchModels}
-            title="按上面的服务地址和 API Key 拉一次 /models"
-          >
-            {modelsLoading ? '获取中…' : '获取模型'}
-          </Btn>
-        </div>
-      </Row>
-      {models.length ? (
-        <Row label="可用模型" hint="点选后填入上面的模型名；也可以继续手动输入">
-          <Select
-            value={models.includes(c.model) ? c.model : ''}
-            options={models.map((id) => ({ value: id, label: id }))}
-            width={360}
-            placeholder="从获取到的模型里选择"
-            onChange={(v) => setDraft(setPath(draft, 'imageGen.model', v))}
-          />
-        </Row>
-      ) : null}
-      {modelsError ? (
-        <div className="ab-note err" role="alert" style={{ marginTop: -4, marginBottom: 8 }}>
-          {'获取模型失败：' + modelsError}
-        </div>
-      ) : null}
-    </Fragment>
-  )
   const snapshot = JSON.stringify(c)
   const current = useRef(snapshot)
   current.current = snapshot
@@ -185,7 +124,7 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
             <Row label="API Key" hint="会以 Authorization: Bearer 发出；不需要就留空">
               {f.text('imageGen.apiKey', {
                 type: 'password',
-                placeholder: c.apiKeySet ? '已保存（不改就留空）' : '没有就留空',
+                placeholder: '没有就留空',
               })}
             </Row>
             <div className="ab-parameter-heading">
@@ -261,13 +200,16 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
                 onChange={(value) => setDraft(setPath(draft, 'imageGen.baseUrl', value))}
               />
             </Row>
-            <Row label="API Key" hint="只存在本机，不会显示出来">
+            <Row label="API Key">
               {f.text('imageGen.apiKey', {
                 type: 'password',
-                placeholder: c.apiKeySet ? '已保存（不改就留空）' : '没有就留空',
+                placeholder: '没有就留空',
               })}
             </Row>
-            {modelField()}
+            <SchemaRows fields={modelSettings} render={field => (
+              <SchemaField field={field} siblings={c} value={c[field.key]}
+                onChange={value => setDraft(current => setPath(current, 'imageGen.' + field.key, value))} />
+            )} />
           </div>
         )}
         <div className="ab-muted ab-small">
@@ -311,13 +253,9 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
                   />
                 </Row>
                 <Row label="API Key">
-                  <input
-                    className="ab-input"
-                    type="password"
-                    value={e.apiKey || ''}
-                    placeholder={e.apiKeySet ? '已保存' : '没有就留空'}
-                    onChange={(event) => setFallback(i, 'apiKey', event.target.value)}
-                  />
+                  <PasswordInput className="ab-input" aria-label="备用接口 API Key"
+                    source={{ kind: 'image', row: e.id }} saved={e.apiKeySet}
+                    value={e.apiKey} placeholder="API Key" onValue={v => setFallback(i, 'apiKey', v)} />
                 </Row>
               </Fragment>
             )}

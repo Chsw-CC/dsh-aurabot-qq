@@ -163,8 +163,8 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
     '/backup/remote/config',
     backupAction(async (req) => {
       const patch = { ...(await readBody(req)) }
-      if (!patch.token) delete patch.token // 令牌留空 = 沿用旧值，别把配好的抹掉
-      if (patch.webdav && !patch.webdav.password) delete patch.webdav.password // WebDAV 密码同理
+      if (patch.token === '') delete patch.token // 令牌留空 = 沿用旧值，别把配好的抹掉
+      if (patch.webdav?.password === '') delete patch.webdav.password // WebDAV 密码同理
       setConfig(mergeFromPanel(getConfig(), { backup: { remote: patch } })) // setConfig 里会重排定时器
       const r = getConfig().backup.remote
       const where = r.provider === 'webdav' ? r.webdav?.url || 'WebDAV' : `${r.owner}/${r.repo}`

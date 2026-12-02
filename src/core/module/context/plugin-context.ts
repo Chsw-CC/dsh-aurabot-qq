@@ -151,7 +151,8 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     if (api.log?.[level]) logger[level] = api.log[level].bind(api.log)
   }
   value('logger', logger)
-  for (const key of ['schema', 'permissions', 'i18n'] as const) getter(key, () => native[key])
+  value('schema', host.dynamicSchemas.forPlugin(ctx, (cleanup) => api.onDispose(cleanup)))
+  for (const key of ['permissions', 'i18n'] as const) getter(key, () => native[key])
   value('component', (name, component, options) => native.component(name,
     component))
   for (const key of ['sleep', 'throttle'] as const) value(key, native[key].bind(native))
@@ -249,6 +250,15 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
       browserClients.set(service, client)
     }
     return client
+  })
+  getter('python', () => {
+    const service = services?.get<NonNullable<PluginContext['python']>>('python')
+    if (!service) return null
+    return {
+      detect: service.detect,
+      ensureUv: (options = {}) => scope.run(signal => service.ensureUv({ ...options, signal }), options.signal),
+      prepare: (directory, options = {}) => scope.run(signal => service.prepare(directory, { ...options, signal }), options.signal),
+    } satisfies NonNullable<PluginContext['python']>
   })
   const ffmpegClients = new WeakMap<NonNullable<PluginContext['ffmpeg']>, NonNullable<PluginContext['ffmpeg']>>()
   getter('ffmpeg', () => {
@@ -646,8 +656,12 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: RuntimeContex
       wrapped = new Proxy(bot, {
         get(original, key) {
           if (key === 'sendMessage' || key === 'sendPrivateMessage') {
-            return (id, content, options) => send({ platform: original.platform, botId: original.id,
-              type: key === 'sendPrivateMessage' ? 'private' : knownChannel(original, id)?.type === 'group' ? 'group' : 'channel', id }, content, options, original, true)
+            return (id, content, options) => {
+              const known = key === 'sendMessage' ? knownChannel(original, id) : undefined
+              if (known === null) throw Error('频道 ID 有多个会话，请传入 session.target')
+              return send(known ?? { platform: original.platform, botId: original.id,
+                type: key === 'sendPrivateMessage' ? 'private' : 'channel', id }, content, options, original, true)
+            }
           }
           if (key === 'internal') return original.internal
           if (key === 'broadcast') return (channels: string[], content: unknown, interval?: number) =>

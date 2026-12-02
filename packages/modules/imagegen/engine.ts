@@ -188,11 +188,12 @@ export function customRequest (imageGen, prompt, image, images = image ? [image]
   return { url, method, headers, body }
 }
 
+const imageDataUrlPrefix = /^\s*data:image\/[^;,\s]+;base64,/i
+
 /** 接口返回的「图片地址 / base64」变成 Buffer。 */
 async function valueToBuffer (v) {
   if (typeof v !== 'string' || !v) throw new Error('生图接口没有返回图片')
-  const b64 = /^data:image\/[^;]+;base64,(.+)$/i.exec(v)
-  if (b64) return Buffer.from(b64[1], 'base64')
+  if (imageDataUrlPrefix.test(v)) return Buffer.from(v.replace(imageDataUrlPrefix, ''), 'base64')
   if (/^https?:\/\//i.test(v)) return fetchImage(v, { maxBytes: 20 * 1024 * 1024, allowLocal: false, timeoutMs: 120000 })
   throw new Error('生图接口返回的既不是图片地址也不是图片')
 }
@@ -305,7 +306,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, upstream
     }
     const item = (j.data || j.images || [])[0] || {}
     let buf
-    if (item.b64_json) buf = Buffer.from(item.b64_json, 'base64')
+    if (item.b64_json) buf = Buffer.from(item.b64_json.replace(imageDataUrlPrefix, ''), 'base64')
     // 有的服务返回 CDN 链接，下载可能要几十秒（实测 22 秒），默认 20 秒会误判成失败
     else if (item.url) buf = await fetchImage(item.url, { maxBytes: 20 * 1024 * 1024, allowLocal: false, timeoutMs: 120000 })
     else throw new Error('生图服务没有返回图片')

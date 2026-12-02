@@ -60,7 +60,7 @@ Saving a TypeScript file in the package reloads the plugin and releases its prev
 
 ## Development
 
-If Harness is already running and its Web profile loads this checkout, open a terminal at the repository root and run `pnpm run dev:client`. Keep the watcher running while editing TSX or CSS. Each successful rebuild updates `dist/client.js` and the Web client reloads AuraBot. For full development, use `pnpm run dev` and open the complete login URL printed by that launch. To reuse port 8787, close the existing instance first.
+Run `pnpm dev` to launch Harness with backend hot reload and frontend rebuilds. Open the full login URL printed by the launcher.
 
 ```bash
 pnpm run check

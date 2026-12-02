@@ -129,13 +129,13 @@ const minimalSt = {
   personas: PERSONAS,
   persona: { current: 'dafeiyu', dataOwner: 'dafeiyu' },
   modules: [
-    { id: 'logger', name: '日志', enabled: true, running: 'builtin' },
+    { id: 'logger', name: '日志', enabled: true, running: 'builtin', usage: '按 **级别** 筛选' },
     ...['persona', 'chat', 'llm'].map(id => ({ id, name: id, builtin: true, running: 'builtin', enabled: true })),
     { id: 'memory', name: '记忆', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
     { id: 'voice', name: '语音', running: 'builtin', enabled: true, availability: 'ready', platforms: [] },
     { id: 'bili', name: 'B站', running: 'builtin', enabled: true, availability: 'ready', platforms: ['qq'] },
-    { id: 'douyin', name: '抖音', running: 'user', enabled: true, availability: 'ready', platforms: [] },
-    { id: 'heybox', name: '小黑盒', running: null, enabled: false, availability: 'disabled', platforms: [] },
+    { id: 'douyin', name: '抖音', description: '仅用于市场列表', usage: '输入 `hello`\n\n1. **保存**\n2. [帮助](https://example.com)\n\n<script>hello()</script>', running: 'user', enabled: true, availability: 'ready', platforms: [] },
+    { id: 'heybox', name: '小黑盒', description: '仅用于市场列表', running: null, enabled: false, availability: 'disabled', platforms: [] },
   ],
   stickers: { count: 0 },
   voice: { edgeInstalled: false },
@@ -186,6 +186,24 @@ test('关键页面在外壳内渲染各自的正文', async () => {
     const tree = await readyPanel(tab)
     assert.ok(text(tree).includes(expected), tab + ' 应渲染 ' + expected)
   }
+})
+
+test('插件配置页顶部渲染 usage Markdown，未导出时隐藏说明', async () => {
+  const tree = await readyPanel('ext:douyin')
+  assert.doesNotMatch(text(tree), /仅用于市场列表/)
+  assert.equal(text(tree).split('使用说明').length - 1, 1)
+  function markup(node) {
+    if (Array.isArray(node)) return node.map(markup).join('')
+    return node?.props?.dangerouslySetInnerHTML?.__html || (node?.children ? markup(node.children) : '')
+  }
+  const html = markup(tree)
+  assert.match(html, /<code>hello<\/code>/)
+  assert.match(html, /<ol>/)
+  assert.match(html, /<strong>保存<\/strong>/)
+  assert.match(html, /href="https:\/\/example.com"/)
+  assert.doesNotMatch(html, /<script>/)
+  assert.match(markup(await readyPanel('logs')), /<strong>级别<\/strong>/)
+  assert.doesNotMatch(text(await readyPanel('ext:heybox')), /使用说明|仅用于市场列表/)
 })
 
 test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在组件」回归）', () => {

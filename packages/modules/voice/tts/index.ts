@@ -6,9 +6,10 @@ export const runCloud = createKeyRouter()
 //   兜底：系统自带语音——Windows 用 System.Speech（Huihui 等中文音色）、macOS 用 say，什么都不装也能用。
 // 管线：文字 → TTS → 文件路径。任何一步失败由调用方退回发文字。（RVC 音色目前用在翻唱上，见 src/song/）
 
+import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { fishSpeech } from './fish.ts'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { buildWav } from '../../../../src/core/message/media/wav.ts'
 import { join, dirname } from 'node:path'
 import { homedir } from 'node:os'
@@ -70,71 +71,28 @@ function outDir() {
   return d
 }
 
-export function edgeInstalled() {
-  if (!existsSync(pyExe())) return false
-  if (WIN) return existsSync(join(PYENV_DIR, 'Lib', 'site-packages', 'edge_tts'))
+export function edgeInstalled(python: PluginContext['python']) {
+  return !!python?.detect({ executable: pyExe(), modules: ['edge_tts'] })?.modules.edge_tts
+}
+
+export async function installEdge(log, python: PluginContext['python']) {
+  if (!python) return { ok: false, message: '请先启用 Python 服务' }
   try {
-    return readdirSync(join(PYENV_DIR, 'lib')).some((v) => v.startsWith('python') && existsSync(join(PYENV_DIR, 'lib', v, 'site-packages', 'edge_tts')))
-  } catch (error) {
-    return false
-  }
-}
-
-/** 面板「安装语音组件」：建虚拟环境并 pip 安装 edge-tts（开源，LGPL）。 */
-export async function installEdge(log) {
-  mkdirSync(PYENV_DIR, { recursive: true })
-  if (!existsSync(pyExe())) {
-    // 电脑上有 Python 就直接用；没有就用 uv 下一个私有的 Python（不用用户自己装）
-    let r: { code: number; out: string; err: string } = WIN ? await run('py', ['-3', '-m', 'venv', PYENV_DIR], { timeoutMs: 180000 }) : { code: -1, out: '', err: '' }
-    if (r.code !== 0) r = await run('python3', ['-m', 'venv', PYENV_DIR], { timeoutMs: 180000 })
-    if (r.code !== 0) r = await run('python', ['-m', 'venv', PYENV_DIR], { timeoutMs: 180000 })
-    if (r.code !== 0) {
-      log?.info('电脑上没有可用的 Python，用 uv 准备一个私有的')
-      const uv = await findOrFetchUv(log)
-      if (!uv) return { ok: false, message: WIN ? '准备 Python 失败：下载安装工具 uv 没成功，检查一下网络（开代理或换个网络）再试' : '准备 Python 失败：电脑上没有能建虚拟环境的 Python（Debian / Ubuntu 装一下 python3-venv），也没有 uv（curl -LsSf https://astral.sh/uv/install.sh | sh）' }
-      const env = { UV_PYTHON_INSTALL_DIR: join(dirname(PYENV_DIR), 'python'), UV_PYTHON_INSTALL_MIRROR: 'https://registry.npmmirror.com/-/binary/python-build-standalone' }
-      r = await run(uv, ['venv', '-q', PYENV_DIR, '--python', '3.12'], { timeoutMs: 600000, env })
-      if (r.code !== 0) return { ok: false, message: '准备 Python 失败：' + r.err.slice(-300) }
-    }
-  }
-  log?.info('正在安装 edge-tts …')
-  let r = await run(pyExe(), ['-m', 'pip', 'install', '-q', 'edge-tts'], { timeoutMs: 300000 })
-  if (r.code !== 0) {
-    r = await run(pyExe(), ['-m', 'pip', 'install', '-q', '-i', 'https://mirrors.aliyun.com/pypi/simple', 'edge-tts'], { timeoutMs: 300000 })
-  }
-  // uv 建的环境里没有 pip：改用 uv 装
-  if (r.code !== 0 && /No module named pip/.test(r.err)) {
-    const uv = await findOrFetchUv(log)
-    if (uv) {
-      r = await run(uv, ['pip', 'install', '-q', '--python', pyExe(), 'edge-tts'], { timeoutMs: 300000 })
-      if (r.code !== 0) r = await run(uv, ['pip', 'install', '-q', '--python', pyExe(), '--default-index', 'https://mirrors.aliyun.com/pypi/simple', 'edge-tts'], { timeoutMs: 300000 })
-    }
-  }
-  if (r.code !== 0) return { ok: false, message: '安装 edge-tts 失败：' + r.err.slice(-300) }
-  return { ok: true, message: '语音组件装好了' }
-}
-
-/** 找 uv：电脑上有就用，翻唱装过的也能用，都没有就下一个（走系统代理）。 */
-async function findOrFetchUv(log) {
-  if (process.env.AURABOT_UV) return process.env.AURABOT_UV
-  if ((await run('uv', ['--version'], { timeoutMs: 15000 })).code === 0) return 'uv'
-  // Linux / macOS：只找装好的（官方安装脚本默认放 ~/.local/bin 或 ~/.cargo/bin），不自动下载
-  if (!WIN) return [join(homedir(), '.local', 'bin', 'uv'), join(homedir(), '.cargo', 'bin', 'uv')].find((p) => existsSync(p)) || ''
-  const local = join(dirname(PYENV_DIR), 'bin', 'uv.exe')
-  for (const p of [local, join('C:\\Aurabot', 'rvc', 'bin', 'uv.exe'), join(homedir(), 'Aurabot', 'rvc', 'bin', 'uv.exe')]) if (existsSync(p)) return p
-  log?.info('下载 uv …')
-  const zip = join(dirname(PYENV_DIR), 'bin', 'uv.zip')
-  const tmp = join(dirname(PYENV_DIR), 'bin', 'uv-src')
-  mkdirSync(dirname(zip), { recursive: true })
-  // 和翻唱安装用同一组下载源：国内镜像上的 uv 安装包优先，最后才试 GitHub；有校验值的核对一下
-  const { UV_SOURCES } = await import('../../../../src/core/support/util/uv-sources.ts')
-  const ps = "$ProgressPreference='SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -Uri $env:AB_URL -OutFile $env:AB_OUT -UseBasicParsing -TimeoutSec 300; if ($env:AB_SHA -and (Get-FileHash $env:AB_OUT -Algorithm SHA256).Hash.ToLower() -ne $env:AB_SHA) { throw 'sha256 mismatch' }; if (Test-Path $env:AB_TMP) { Remove-Item $env:AB_TMP -Recurse -Force }; Expand-Archive -LiteralPath $env:AB_OUT -DestinationPath $env:AB_TMP -Force; $e = Get-ChildItem $env:AB_TMP -Recurse -Filter uv.exe | Select-Object -First 1; Copy-Item $e.FullName $env:AB_DEST -Force; Remove-Item $env:AB_OUT; Remove-Item $env:AB_TMP -Recurse -Force"
-  for (const src of UV_SOURCES) {
-    const r = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeoutMs: 400000, env: { AB_URL: src.url, AB_OUT: zip, AB_TMP: tmp, AB_DEST: local, AB_SHA: src.sha256 || '' } })
-    if (r.code === 0 && existsSync(local)) return local
-    log?.info(`从 ${new URL(src.url).host} 下 uv 没成功，换一个源`)
-  }
-  return existsSync(local) ? local : ''
+    const bin = await python.prepare(PYENV_DIR, { env: {
+      UV_PYTHON_INSTALL_DIR: join(dirname(PYENV_DIR), 'python'),
+      UV_PYTHON_INSTALL_MIRROR: 'https://registry.npmmirror.com/-/binary/python-build-standalone',
+    } })
+    log?.info('正在安装 edge-tts …')
+    const pip = python.detect({ executable: bin, modules: ['pip'] })?.modules.pip
+    const cmd = pip ? bin : await python.ensureUv()
+    const args = pip ? ['-m', 'pip', 'install'] : ['pip', 'install', '--python', bin]
+    let result = await run(cmd, [...args, '-q', 'edge-tts'], { timeoutMs: 300000 })
+    if (result.code !== 0) result = await run(cmd, [...args, '-q', '-i', 'https://mirrors.aliyun.com/pypi/simple', 'edge-tts'], { timeoutMs: 300000 })
+    if (result.code !== 0) throw Error(result.err.slice(-300))
+    const installed = python.detect({ executable: bin, modules: ['edge_tts'], force: true })
+    if (!installed?.modules.edge_tts) throw Error('虚拟环境里未找到 edge_tts')
+    return { ok: true, message: '语音组件装好了' }
+  } catch (error) { return { ok: false, message: '安装 Edge TTS 失败：' + error.message } }
 }
 
 async function edgeSynth(text, voice, rate, pitch) {
@@ -583,7 +541,7 @@ export const voiceConverters = []
 /**
  * @returns {Promise<{file:string, engine:string}>}
  */
-export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?) {
+export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?, python: PluginContext['python'] = null) {
   const clean = String(text || '').trim()
   if (!clean) throw new Error('没有要念的文字')
   let file = ''
@@ -609,7 +567,7 @@ export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?) {
       // 云端音色的调用方可显式选择 Edge 或文字回退，不能再悄悄降成系统机械声。
       if (opt.engine === 'http' && opt.http?.fallback === 'edge') {
         log?.warn(`http 失败：${error.message} → 改用 Edge 语音`)
-        if (!edgeInstalled()) throw new Error('HTTP 语音失败，Edge 语音组件未安装；不使用 Windows 语音', { cause: error })
+        if (!edgeInstalled(python)) throw new Error('HTTP 语音失败，Edge 语音组件未安装；不使用 Windows 语音', { cause: error })
         file = await edgeSynth(clean, opt.voice || 'zh-CN-XiaoyiNeural', opt.rate, opt.pitch)
         engine = 'edge'
       } else if (opt.engine === 'http' && opt.http?.fallback === 'text') {
@@ -618,7 +576,7 @@ export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?) {
         log?.warn(`${opt.engine} 失败：${error.message} → 改用系统语音`)
       }
     }
-  } else if (edgeAllowed(opt.engine) && edgeInstalled()) {
+  } else if (edgeAllowed(opt.engine) && edgeInstalled(python)) {
     try {
       file = await edgeSynth(clean, opt.voice || 'zh-CN-XiaoyiNeural', opt.rate, opt.pitch)
       engine = 'edge'

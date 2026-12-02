@@ -23,6 +23,9 @@ export function isAccountEnabled(row: { enabled?: boolean; stage?: string; adapt
 const protocolLabels: Record<string, string> = {
   'adapter-onebot': 'OneBot v11',
   'adapter-qq-official': 'QQ 官方开放平台',
+  'adapter-yunhu': '云湖',
+  'adapter-iirose': '蔷薇花园',
+  'adapter-bilibili': '哔哩哔哩私信',
   'adapter-satori': 'Satori 协议',
   'adapter-telegram': 'Telegram Bot API',
 }

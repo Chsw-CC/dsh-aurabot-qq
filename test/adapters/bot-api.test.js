@@ -4,31 +4,30 @@ import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
 import { Bot } from '../../src/core/bot/index.ts'
 
-test('OneBot 按当前网关公布的操作识别空间能力，旧连接不能恢复权限', async () => {
-  let actions = []
-  let version = { app_name: 'SnowLuma', app_version: '1.14.17-node' }
-  const bot = new OneBotBot({ isConnected: () => true,
-    call: async action => action === 'get_supported_actions' ? actions : version })
+test('OneBot 只记录网关返回的操作名，调用扩展无需事先枚举', async () => {
+  const calls = []
+  let actions
+  const bot = new OneBotBot({ isConnected: () => true, call: async (action, params) => {
+    calls.push([action, params])
+    if (action === 'get_supported_actions') return actions
+    return { value: 42 }
+  } })
   bot.markOnline()
   await bot.discoverNativeActions()
+  assert.deepEqual(calls.map(([action]) => action), ['get_supported_actions'])
   assert.deepEqual(bot.nativeActions, [])
-  actions = undefined
+  assert.deepEqual(await bot.internal('custom_action', { id: 1 }), { value: 42 })
+  assert.deepEqual(calls.at(-1), ['custom_action', { id: 1 }])
+
+  actions = { actions: ['custom_action', null] }
   await bot.discoverNativeActions()
-  assert.ok(bot.nativeActions.includes('send_qzone_msg'))
-  bot.markOffline()
-  bot.markOnline()
-  version = { app_name: 'LLOneBot', app_version: '1.14.17' }
-  await bot.discoverNativeActions()
-  assert.deepEqual(bot.nativeActions, [])
-  actions = { actions: ['send_qzone_msg'] }
-  await bot.discoverNativeActions()
-  assert.ok(bot.nativeActions.includes('send_qzone_msg'))
+  assert.deepEqual(bot.nativeActions, ['custom_action'])
   let finish
   actions = new Promise(resolve => { finish = resolve })
   const previous = bot.discoverNativeActions()
   bot.markOffline()
   bot.markOnline()
-  finish(['send_qzone_msg'])
+  finish(['old_action'])
   await previous
   assert.deepEqual(bot.nativeActions, [])
 })

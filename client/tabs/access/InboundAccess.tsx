@@ -248,7 +248,9 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
       {lists
         .filter((list) => blacklist === list.key.startsWith('blocked'))
         .map(({ key, title, target }) => (
-          <Card key={key} title={title}>
+          <Card key={key} title={title} desc={key === 'groups'
+            ? '选择机器人后，可填写完整 ID 或前缀，例如 fix:*。单独填 * 可放行该范围内的所有群和频道。私聊单独配置。'
+            : undefined}>
             <RuleList
               key={platform}
               rules={settings[key] || []}

@@ -6,6 +6,8 @@ import { Btn, Card, Row, cx, useField } from '../../../../client/core/ui/ui.ts'
 
 export function Asr({ draft, setDraft, toast, go }) {
   const f = useField(draft, setDraft)
+  const provider = draft.voice.asrApi?.provider
+  const community = provider === 'modelscope' || provider === 'huggingface'
   return (
     <div className="ab-grid">
       <Card
@@ -20,6 +22,8 @@ export function Asr({ draft, setDraft, toast, go }) {
           {f.select(
             'voice.asrApi.provider',
             [
+              { value: 'modelscope', label: '魔搭社区（Hugging Face 备用）' },
+              { value: 'huggingface', label: 'Hugging Face · SenseVoice' },
               { value: '', label: '不用云端识别' },
               { value: 'siliconflow', label: '硅基流动' },
               { value: 'openai', label: 'OpenAI' },
@@ -28,9 +32,13 @@ export function Asr({ draft, setDraft, toast, go }) {
             { width: 220 },
           )}
         </Row>
-        {draft.voice.asrApi?.provider
+        {provider === 'modelscope' && <Row label="ModelScope Token" hint="填写后优先发往魔搭；留空或魔搭调用失败时，录音会发往 Hugging Face 公共空间。">
+          {f.text('voice.asrApi.modelscopeToken', { type: 'password', placeholder: '可留空' })}
+        </Row>}
+        {provider === 'huggingface' && <p className="ab-note">录音将发往 Hugging Face 的 SenseVoice 公共空间，无需密钥。</p>}
+        {provider
           ? [
-              <Row
+              !community && <Row
                 key="u"
                 label="服务地址"
                 hint="只填到 /v1，不要带 /audio/transcriptions；留空用预置：硅基 https://api.siliconflow.cn/v1；OpenAI https://api.openai.com/v1"
@@ -45,7 +53,7 @@ export function Asr({ draft, setDraft, toast, go }) {
                         : 'http://127.0.0.1:8000/v1',
                 })}
               </Row>,
-              <Row
+              !community && <Row
                 key="m"
                 label="模型"
                 hint="留空用预置：硅基 FunAudioLLM/SenseVoiceSmall；OpenAI whisper-1。换 XingChenASR 要带完整 ID：XingChenAGI/XingChenASR-V3.2-Ultra"
@@ -60,16 +68,14 @@ export function Asr({ draft, setDraft, toast, go }) {
                         : 'whisper-1',
                 })}
               </Row>,
-              <Row
+              !community && <Row
                 key="k"
                 label="API Key"
-                hint="只存在本机，面板不回显；本地服务可留空"
+                hint="使用本地服务时可留空"
               >
                 {f.text('voice.asrApi.apiKey', {
                   type: 'password',
-                  placeholder: draft.voice.asrApi?.apiKeySet
-                    ? '已保存（不改就留空）'
-                    : '没有就留空',
+                  placeholder: '没有就留空',
                 })}
               </Row>,
               <Row

@@ -1,4 +1,5 @@
 import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
+import { panelSecret } from './secret-field.ts'
 import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { cpus, freemem, totalmem } from 'node:os'
 import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
@@ -106,6 +107,13 @@ export function registerBootstrap({
   // 本机找到的浏览器：扫码登录 B 站 / 网易云时用，面板「浏览器」页展示
   route('/panel/browser', async req => {
     return { ok: true, ...(mods.use('browser')?.status(query(req).refresh === '1') ?? { found: false, candidates: [], message: '浏览器插件已停用' }) }
+  })
+  route('/panel/secret', async (req, res) => {
+    if (req.method !== 'POST' || req.headers?.['x-aurabot-reveal'] !== '1') {
+      return send(res, 403, { ok: false, message: '请从配置项查看密码' })
+    }
+    const ref = await http.readBody(req)
+    return { ok: true, value: panelSecret(getConfig(), mods?.fields, ref) }
   })
   route('/panel/config', async (req, res) => {
     if (bootstrapping(res)) return

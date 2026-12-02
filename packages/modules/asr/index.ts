@@ -12,6 +12,7 @@ import { asrConfigured, transcribeAudio } from './cloud.ts'
 import { createRecognizer, type VoiceInput } from './recognize.ts'
 
 export const name = '语音识别'
+export const usage = '开启语音转写后，收到的语音消息会交给识别服务处理。在 **语音** 页选择并配置识别接口。'
 export const config = Schema.object({
   enabled: Schema.boolean().default(true).description('转写收到的语音消息'),
   registerCommands: Schema.boolean().default(false).title('注册 /asr 语音识别指令'),

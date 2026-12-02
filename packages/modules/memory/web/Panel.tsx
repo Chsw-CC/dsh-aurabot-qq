@@ -617,10 +617,10 @@ function MemoryPage({ st, draft, setDraft, toast }) {
                 <Row label="模型" hint="硅基 BAAI/bge-m3；方舟填控制台开通的 doubao-embedding-*">
                   {f.text('memory.vector.model', { size: 'wide', placeholder: 'BAAI/bge-m3' })}
                 </Row>,
-                <Row label="API Key" hint="只存在本机，面板不回显；本地服务可留空">
+                <Row label="API Key" hint="使用本地服务时可留空">
                   {f.text('memory.vector.apiKey', {
                     type: 'password',
-                    placeholder: draft.memory.vector?.apiKeySet ? '已保存（不改就留空）' : '没有就留空',
+                    placeholder: '没有就留空',
                   })}
                 </Row>,
                 <Row

@@ -21,6 +21,28 @@ test('白名单区分平台、机器人和会话类型，黑名单优先', () =>
   assert.equal(pass('alpha', 'second', 'channel', 'blocked', 'g'), false)
 })
 
+test('群与频道的前缀按原文匹配，只放行所选机器人的会话', () => {
+  const bot = { platform: 'bilibili', id: 'bot' }
+  const rule = id => ({ platform: bot.platform, botId: bot.id, id })
+  const policy = { ...defaultInboundAccess, groups: ['fix:*', 'BV：*', 'a.b*'].map(rule),
+    privateUsers: [rule('fix:*')], blacklistEnabled: true, blockedGroups: [rule('fix:blocked')], blockedUsers: [rule('blocked')] }
+  const pass = (type, channelId, actor = bot, userId = channelId) => acceptsInbound(policy, actor, { type, channelId, userId })
+  for (const type of ['channel', 'group']) {
+    for (const id of ['fix:', 'fix:new', 'BV：123', 'a.b/c']) assert.equal(pass(type, id), true, id)
+    for (const id of ['prefix:1', 'FIX:new', 'BV:123', 'axb/c', 'fix:blocked']) assert.equal(pass(type, id), false, id)
+    assert.equal(pass(type, 'fix:new', { ...bot, id: 'other' }), false)
+    assert.equal(pass(type, 'fix:new', { ...bot, platform: 'other' }), false)
+    assert.equal(pass(type, 'fix:new', bot, 'blocked'), false)
+  }
+  assert.equal(pass('private', 'fix:new'), false)
+  policy.groups = [rule('*')]
+  assert.equal(pass('group', 'other'), true)
+  assert.equal(pass('channel', 'new'), true)
+  assert.equal(pass('channel', ''), false)
+  assert.equal(pass('private', 'other'), false)
+  assert.equal(pass('channel', 'fix:blocked'), false)
+})
+
 test('旧配置关闭白名单时，仍只接受已列入名单的会话', () => {
   const gate = { ...defaultInboundAccess, limitGroups: false, limitPrivate: false, platformLimits: [{ platform: 'alpha', limitPrivate: true, limitGroups: false }],
     privateUsers: [{ platform: 'alpha', id: 'guest' }] }
@@ -90,7 +112,7 @@ test('通过权限配置保存的全局规则在插件事件、指令和中间�
   assert.ok(adminCommands.includes('probe-admin'), JSON.stringify(adminCommands))
   assert.ok((await commands(guest.id)).includes('probe'))
   assert.ok(!(await commands(guest.id)).includes('probe-admin'))
-  const policy = { ...defaultInboundAccess, allBots: [], blacklistEnabled: true, limitGroups: true, limitPrivate: true,
+  const policy = { ...defaultInboundAccess, allBots: [], blacklistEnabled: true, limitGroups: true, limitPrivate: true, groups: [{ platform: 'alpha', id: 'BV：*' }],
     privateUsers: [{ platform: 'alpha', id: 'friend' }], blockedUsers: [{ platform: 'alpha', id: 'boss' }] }
   assert.equal((await call('/save', { inboundAccess: policy })).ok, true)
   assert.ok((await commands('admin')).includes('probe-admin'))

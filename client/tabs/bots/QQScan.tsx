@@ -11,10 +11,9 @@ interface ScanState {
   message?: string
 }
 
-const path = '/panel/qq-official/scan'
 const initial: ScanState = { phase: 'starting' }
 
-export function useQQScan(enabled: boolean, requestId: string) {
+export function useQQScan(enabled: boolean, requestId: string, path = '/panel/qq-official/scan') {
   const [state, setState] = useState(initial)
   const [revision, refresh] = useState(0)
   useEffect(() => {
@@ -49,20 +48,20 @@ export function useQQScan(enabled: boolean, requestId: string) {
       clearTimeout(timer)
       if (ticket) void cancel()
     }
-  }, [enabled, requestId, revision])
+  }, [enabled, requestId, revision, path])
   return { state, retry() { setState(initial); refresh(n => n + 1) } }
 }
 
-export function QQScan({ state, retry }: { state: ScanState; retry: () => void }) {
+export function QQScan({ state, retry, provider = 'QQ' }: { provider?: string; state: ScanState; retry: () => void }) {
   const descriptions = {
-    starting: '正在向腾讯获取二维码…',
-    waiting: '请用手机 QQ 扫描二维码，并在手机上确认授权。',
+    starting: '正在获取' + provider + '二维码…',
+    waiting: '请用手机端' + provider + '扫描二维码，并确认授权。',
     authorized: '已授权机器人 ' + (state.appId || ''),
     expired: '二维码已过期，请重新获取。',
-    failed: state.message || '获取授权失败，请重新扫码或手动填写凭据。',
+    failed: state.message || '获取授权失败，请重新扫码。',
   }
   return <div className="ab-qq-scan">
-    {state.image && <img width="240" height="240" alt="手机 QQ 授权二维码" src={state.image} />}
+    {state.image && <img width="240" height="240" alt={provider + ' 授权二维码'} src={state.image} />}
     <p role="status">{descriptions[state.phase]}</p>
     {(state.phase === 'failed' || state.phase === 'expired') && <Btn small onClick={retry}>重新获取二维码</Btn>}
   </div>

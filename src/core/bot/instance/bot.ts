@@ -25,7 +25,7 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
     if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
     let elements = normalize(content)
     if (options.transform) elements = await options.transform(elements, wrapped)
-    const resolved = options.speak && needsVoiceResolve(elements) ? await resolveVoice(elements, options.speak) : elements
+    const resolved = options.speak && supports('voice') && needsVoiceResolve(elements) ? await resolveVoice(elements, options.speak) : elements
     return resolved
   }
 

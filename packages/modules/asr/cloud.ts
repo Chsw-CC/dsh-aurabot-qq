@@ -1,4 +1,5 @@
 import { providerFetch } from '../../../src/core/llm/usage/proxy.ts'
+import { communityTranscription, communityHosts } from './sensevoice.ts'
 export const ASR_PRESETS = {
   siliconflow: {
     name: '硅基流动',
@@ -22,6 +23,13 @@ export function asrSettings(voice) {
   if (!c || typeof c !== 'object') return null
   const provider = str(c.provider)
   if (!provider) return null
+  if (provider === 'modelscope' || provider === 'huggingface') {
+    return {
+      provider, baseUrl: communityHosts[provider], model: 'SenseVoiceSmall',
+      apiKey: provider === 'modelscope' ? str(c.modelscopeToken) : '',
+      language: str(c.language), prefer: c.prefer === 'cloud' ? 'cloud' : 'platform',
+    }
+  }
   const preset = ASR_PRESETS[provider] || null
   if (!preset && provider !== 'custom') return null
   // 服务地址只填到 /v1；用户把完整 /audio/transcriptions 贴进来时自动去掉，避免拼成双路径 404
@@ -56,19 +64,23 @@ export async function transcribeAudio(buffer: Buffer, voice, log, {
   const c = asrSettings(voice)
   if (!c) throw new Error('没配置云端识别')
   if (!buffer || !buffer.length) throw new Error('没有音频')
+  const timeout = AbortSignal.timeout(timeoutMs)
+  const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout
+  if (c.provider === 'modelscope' || c.provider === 'huggingface') {
+    return communityTranscription(buffer, c, fetchImpl, deadline, log)
+  }
   const form = new FormData()
   form.append('file', new Blob([new Uint8Array(buffer)], { type: 'audio/wav' }), 'voice.wav')
   form.append('model', c.model)
   if (c.language) form.append('language', c.language)
   const headers: Record<string, any> = {}
   if (c.apiKey) headers.Authorization = `Bearer ${c.apiKey}`
-  const timeout = AbortSignal.timeout(timeoutMs)
   const started = Date.now()
   const r = await providerFetch({ module: '语音识别', model: c.model, provider: c.provider }, fetchImpl)(`${c.baseUrl}/audio/transcriptions`, {
     method: 'POST',
     headers,
     body: form,
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    signal: deadline,
     redirect: 'error',
   })
   const raw = await r.text().catch(() => '')

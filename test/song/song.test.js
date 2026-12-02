@@ -197,28 +197,39 @@ function makeShim(root, body) {
   return shim
 }
 
-test('翻唱环境：shim 在、转发到的解释器没了，不能算装好', { skip: process.platform === 'win32' }, () => {
+test('翻唱从服务分别读取宿主、虚拟环境、人声分离包和 FFmpeg 状态', t => {
   const root = mkdtempSync(join(tmpdir(), 'rvc-'))
-  const shim = makeShim(root, '#!/bin/bash\nexec /nonexistent/sep-venv/bin/python "$@"\n')
-  const cfg = normalize({ song: { enabled: true, root } })
-  const s = studio.createSongStudio({ getConfig: () => cfg, log: { info() {}, warn() {}, debug() {} }, sendVoiceFile: async () => {} })
-  const st = s.status()
-  assert.equal(st.parts.python, false, `${dirname(shim)} 里的 shim 转发到的解释器不存在，不能报就绪`)
-  assert.equal(st.ready, false)
+  t.after(() => cleanupDir(root))
+  const config = normalize({ song: { enabled: true, root } })
+  const paths = studio.pathsOf(root)
+  const host = { path: 'host-python', version: '3.13.0', modules: {} }
+  let env = null
+  const python = {
+    detect(options) {
+      if (!options?.executable) return host
+      assert.equal(options.executable, paths.python)
+      assert.deepEqual(options.modules, ['audio_separator'])
+      return env
+    },
+  }
+  let ffmpeg = null
+  const s = studio.createSongStudio({ getConfig: () => config, python: () => python, ffmpeg: () => ffmpeg })
+  assert.equal(s.status().parts.python, true)
+  assert.equal(s.status().parts.venv, false)
+  assert.match(s.install().message, /FFmpeg/)
+  ffmpeg = { path: () => 'shared-ffmpeg' }
+  env = { version: '3.12.8', modules: { audio_separator: true } }
+  assert.equal(s.status().parts.ffmpeg, true)
+  assert.equal(s.status().parts.venv, true)
+  assert.equal(s.status().parts.separator, false)
+  mkdirSync(dirname(paths.separatorExe), { recursive: true })
+  writeFileSync(paths.separatorExe, 'fixture')
+  assert.equal(s.status().parts.separator, true)
+  env.version = '3.11.9'
+  assert.equal(s.status().parts.venv, false)
 })
 
-test('翻唱环境：解释器真能跑才算 python 就绪，包缺了分离器仍不算', { skip: process.platform === 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'rvc-'))
-  makeShim(root, '#!/bin/bash\necho 1\n')
-  const cfg = normalize({ song: { enabled: true, root } })
-  const s = studio.createSongStudio({ getConfig: () => cfg, log: { info() {}, warn() {}, debug() {} }, sendVoiceFile: async () => {} })
-  const st = s.status()
-  assert.equal(st.parts.python, true)
-  assert.equal(st.parts.separator, false, '没放 audio-separator.exe，分离器不能报就绪')
-  assert.equal(st.ready, false)
-})
-
-test('Linux 一键安装从 uv 到 ffmpeg 走原生路径，保留残留的手工安装文件', { timeout: 5000 }, async (t) => {
+test('Linux 一键安装委托 Python 服务并复用共享 FFmpeg，保留旧环境文件', { timeout: 5000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-song-linux-'))
   t.after(() => cleanupDir(root))
   const oldPython = makeShim(root, '#!/bin/sh\nexit 127\n')
@@ -245,6 +256,19 @@ test('Linux 一键安装从 uv 到 ffmpeg 走原生路径，保留残留的手�
   const finished = new Promise((resolve) => { finish = resolve })
   const s = studio.createSongStudio({
     platform: 'linux',
+    python: () => ({
+      detect: () => null,
+      async ensureUv({ executable }) { assert.equal(executable, uv); return uv },
+      async prepare(dir, options) {
+        assert.equal(dir, join(root, 'env'))
+        assert.equal(options.version, '3.12')
+        assert.equal(options.uv, uv)
+        mkdirSync(dirname(p.python), { recursive: true })
+        writeFileSync(p.python, 'fixture')
+        return p.python
+      },
+    }),
+    ffmpeg: () => ({ path: () => ffmpegSource }),
     getConfig: () => config,
     log: {
       info: (message) => { if (message === '翻唱环境装好了') finish() },
@@ -252,10 +276,7 @@ test('Linux 一键安装从 uv 到 ffmpeg 走原生路径，保留残留的手�
     },
     runInstallCommand: async (command, args) => {
       commands.push([command, args])
-      if (args[0] === 'venv') {
-        mkdirSync(dirname(p.python), { recursive: true })
-        writeFileSync(p.python, 'fixture')
-      } else if (args[1] === 'zipfile') {
+      if (args[1] === 'zipfile') {
         const unpacked = join(args.at(-1), 'Applio-unpacked')
         for (const relative of ['core.py', 'requirements-engine.txt', 'rvc/models/predictors/rmvpe.pt',
           'rvc/models/embedders/contentvec/config.json', 'rvc/models/embedders/contentvec/pytorch_model.bin']) {
@@ -263,17 +284,17 @@ test('Linux 一键安装从 uv 到 ffmpeg 走原生路径，保留残留的手�
           mkdirSync(dirname(file), { recursive: true })
           writeFileSync(file, 'fixture')
         }
-      } else if (args[0] === '-c') return ffmpegSource
+      }
       return ''
     },
   })
   s.install()
   assert.equal(await finished, undefined)
   assert.equal(s.status().install.ok, true)
-  assert.deepEqual(commands.map(([command, args]) => [command, args[0]]), [[uv, 'venv'], [p.python, '-m'], [uv, 'pip'], [p.python, '-c']])
-  assert.ok(commands[2][1].includes('audio-separator[cpu]'))
+  assert.deepEqual(commands.map(([command, args]) => [command, args[0]]), [[p.python, '-m'], [uv, 'pip']])
+  assert.ok(commands[1][1].includes('audio-separator[cpu]'))
   assert.ok(existsSync(oldPython))
-  assert.equal(readFileSync(p.ffmpeg, 'utf8'), 'fixture')
+  assert.equal(existsSync(join(root, 'bin', 'ffmpeg')), false)
 })
 
 test('/sing：歌名和变调', () => {
@@ -359,7 +380,7 @@ test('安装：报错翻译成人话、安装位置检查、列出各个盘', as
     const drives = studio.listDrives()
     assert.ok(drives.some((d) => d.drive === 'C:' && d.root === 'C:\\Aurabot\\rvc' && d.totalGB > 0))
   })
-  assert.equal(studio.INSTALL_STEPS.length, 6)
+  assert.equal(studio.INSTALL_STEPS.length, 5)
 })
 
 test('翻唱缓存只留最新的几个', async () => {
@@ -387,7 +408,6 @@ test('人声分离模型：手动导入要核对校验值；下载地址先给�
   delete studio.SEPARATOR_FILES['fake.ckpt']
   const links = studio.separatorLinks('model_bs_roformer_ep_317_sdr_12.9755.ckpt')
   assert.match(links[0], /^https:\/\/hf-mirror\.com\//)
-  assert.ok(studio.UV_SOURCES[0].url.includes('mirrors.aliyun.com') && studio.UV_SOURCES[0].sha256)
 })
 
 test('下载源：自动模式下官方源慢就用国内镜像；老配置自动迁移', async () => {

@@ -106,7 +106,7 @@ export function moduleLabel (key: unknown): string {
     const id = s.slice(7).replace(/^ext-/, '')
     return (MODULE_LABELS[id] || id) + '（后台）'
   }
-  if (s.startsWith('group:') || s.startsWith('private:')) return '聊天'
+  if (/^(?:private|group|channel):/.test(s)) return '聊天'
   return MODULE_LABELS[s] || s
 }
 

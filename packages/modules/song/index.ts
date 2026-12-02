@@ -12,6 +12,7 @@ import { parseSingRequest } from './audio/command.ts'
 export { config } from './config.ts'
 export { cleanFailLine, failPrompt }
 export const name = '翻唱'
+export const usage = '先检查翻唱环境，再导入有权使用的 **RVC 音色模型**。准备就绪后，可在支持语音的平台点歌；开启插件指令后也可发送 `/sing 歌名`。'
 export const version = '2.0.0'
 export const description = '点歌、制作翻唱并将语音发送到发起会话'
 export const tab = 'song'
@@ -31,6 +32,7 @@ export function apply(ctx) {
   }
   const studio = createSongStudio({
     getConfig: () => ({ song: settings() }), log: ctx.logger, workDir: ctx.dataDir('songs'),
+    python: () => ctx.python, ffmpeg: () => ctx.ffmpeg,
     local, renderer: () => ctx.get('song-renderer'),
     async say({ destination: delivery, chatId, title, why }) {
       if (!delivery.current()) return

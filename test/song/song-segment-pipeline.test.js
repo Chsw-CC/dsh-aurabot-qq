@@ -15,10 +15,14 @@ test('片段无人声不封禁整首；越界不发语音；失败后下一首�
   put(join(root,'env/Scripts/python.exe'),script("console.log('1')"),true)
   put(join(root,'separator-models/test.onnx'),'model')
   put(join(root,'env/Scripts/audio-separator.exe'),script(`fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(a)+'\\n'); const dir=a[a.indexOf('--output_dir')+1];fs.writeFileSync(p.join(dir,'part_(Vocals).wav'),'v');fs.writeFileSync(p.join(dir,'part_(Instrumental).wav'),'i');`),true)
-  put(join(root,'bin/ffmpeg.exe'),script(`if(a.includes('volumedetect')){console.error('mean_volume: '+fs.readFileSync(${JSON.stringify(mode)},'utf8'));}else if(a.length===3){console.error('Duration: 00:01:40.00');}else{fs.writeFileSync(a.at(-1),'audio');}`),true)
+  const sharedFfmpeg = join(data, 'tools', 'ffmpeg')
+  put(sharedFfmpeg,script(`if(a.includes('volumedetect')){console.error('mean_volume: '+fs.readFileSync(${JSON.stringify(mode)},'utf8'));}else if(a.length===3){console.error('Duration: 00:01:40.00');}else{fs.writeFileSync(a.at(-1),'audio');}`),true)
   put(mode,'-100');const input=join(data,'song.wav');put(input,'input')
   const cfg=normalize({song:{enabled:true,root,separatorModel:'test.onnx',keepWork:false}}),sent=[],notices=[],spoken=[];let conversions=0,failConversion=false,delivery,sung=0
-  const s=createSongStudio({workDir:join(data,'songs'),getConfig:()=>cfg,log:{info(){},warn(){}},local:{active:()=>true,call:async(_n,o)=>{conversions++;if(failConversion)throw Error('ENOENT /home/private/secret.py at internalFn()');put(o.output,'converted');return o.output}},say:async o=>spoken.push(o),onSung:()=>sung++,sendVoiceFile:async(_c,f)=>{if(delivery===undefined)sent.push(f);return delivery},sendText:async(_c,t)=>notices.push(t)})
+  const s=createSongStudio({
+    python: () => ({ detect: () => ({ version: '3.12.2', modules: { audio_separator: true } }) }),
+    ffmpeg: () => ({ path: () => sharedFfmpeg }),
+    workDir:join(data,'songs'),getConfig:()=>cfg,log:{info(){},warn(){}},local:{active:()=>true,call:async(_n,o)=>{conversions++;if(failConversion)throw Error('ENOENT /home/private/secret.py at internalFn()');put(o.output,'converted');return o.output}},say:async o=>spoken.push(o),onSung:()=>sung++,sendVoiceFile:async(_c,f)=>{if(delivery===undefined)sent.push(f);return delivery},sendText:async(_c,t)=>notices.push(t)})
   async function request(o){assert.equal(s.request({song:'测试',file:input,chatId:'private:'+Date.now(),...o}).ok,true);for(let i=0;i<500;i++){if(!s.status().current)return;await new Promise(r=>setTimeout(r,10))}throw Error('queue timeout')}
   await request({startSec:20,durationSec:8});assert.equal(sent.length,0);assert.match(notices.at(-1),/这段没有检测到人声/)
   assert.equal(existsSync(join(data,'songs/no-vocals.json')),false);assert.equal(readFileSync(calls,'utf8').trim().split('\n').length,1,'no retry of a different track')

@@ -6,6 +6,7 @@ import { privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.
 import { createImageGen, drawResultBlocks, drawToolMessage, imageToolBlock, resolveDrawImage, isUnsupportedReference, isSingleReferenceOnly, fetchOpenAIModels } from './engine.ts'
 import { listPaintings, openPaintFolder, paintingPath, rememberPainting, removePainting, savePainting } from './paintings.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
+import { Schema } from '../../../src/core/config/shape/schema.ts'
 import { SIZE_OPTIONS } from './shape.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { mimeOf } from '../../../src/core/message/media/inspect.ts'
@@ -16,6 +17,7 @@ import { redact } from '../../../src/core/support/log/redact.ts'
 function reason(error) { if (error?.gifRequestError) return error.message; if (error?.imageStatus) return `接口返回 HTTP ${error.imageStatus}`; if (error?.imageNetworkFailure) return error.name === 'TimeoutError' ? '连接超时' : '连接失败'; const m = String(error?.message || ''); if (m.includes('不支持参考图')) return '该模型不支持参考图'; return '生图请求失败' }
 
 export const name = '生图'
+export const usage = '选择并配置生图服务，然后在聊天中描述想生成的画面。生成结果会发回发起请求的会话。'
 
 export const version = '2.0.0'
 
@@ -50,20 +52,23 @@ export function apply(ctx, config) {
     if (req?.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(String(req.headers?.['content-type'] || ''))) return { ok: false, message: '账号操作需要 POST JSON 请求' }
     return fn(req)
   }
+  const loadModels = async (draft) => {
+    const { imageGen: c } = mergeFromPanel(ctx.root.config, { imageGen: draft })
+    if (c.provider === 'custom') throw Error('自定义接口没有统一的模型列表接口，请手动填写模型名')
+    if (c.provider !== 'openai') throw Error('请先选择 OpenAI 格式')
+    try {
+      return await fetchOpenAIModels({ baseUrl: c.baseUrl, apiKey: c.apiKey })
+    } catch (error) {
+      const message = redact(error?.message || String(error))
+      throw Error(c.apiKey ? message.split(c.apiKey).join('***') : message)
+    }
+  }
+  ctx.schema.set('imagegen.models', async draft => Schema.union(await loadModels(draft)))
   ctx.server.post('/image/models', accountAction(async (req) => {
     const body = await ctx.server.body(req)
     if (!body?.imageGen || typeof body.imageGen !== 'object') return { ok: false, message: '缺少生图配置' }
-    const config = mergeFromPanel(ctx.root.config, { imageGen: body.imageGen }); const c = config.imageGen
-    if (c.provider === 'custom') return { ok: false, message: '自定义接口没有统一的模型列表接口，请手动填写模型名' }
-    if (c.provider !== 'openai') return { ok: false, message: '请先选择 OpenAI 格式' }
-    try {
-      const models = await fetchOpenAIModels({ baseUrl: c.baseUrl, apiKey: c.apiKey })
-      return { ok: true, models }
-    } catch (error) {
-      let message = redact(error?.message || String(error))
-      if (c.apiKey) message = message.split(c.apiKey).join('***')
-      return { ok: false, message }
-    }
+    try { return { ok: true, models: await loadModels(body.imageGen) } }
+    catch (error) { return { ok: false, message: error.message } }
   }))
   ctx.server.post('/image/test', accountAction(async (req) => {
     const body = await ctx.server.body(req)

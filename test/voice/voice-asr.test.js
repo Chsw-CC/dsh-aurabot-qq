@@ -8,10 +8,10 @@ import { buildWav } from '../../src/core/message/media/wav.ts'
 const log = { info() {}, warn() {}, debug() {} }
 const wav = () => buildWav(new Int16Array(24000), 24000)
 
-test('默认关闭；选硅基只填 Key 就能用预置地址和模型', () => {
+test('默认使用魔搭社区；选硅基只填 Key 就能用预置地址和模型', () => {
   const empty = normalize({})
-  assert.deepEqual(empty.voice.asrApi, { provider: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' })
-  assert.equal(asrConfigured(empty.voice), false)
+  assert.deepEqual(empty.voice.asrApi, { provider: 'modelscope', modelscopeToken: '', baseUrl: '', model: '', apiKey: '', language: '', prefer: 'platform' })
+  assert.equal(asrConfigured(empty.voice), true)
 
   const cfg = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'sk-asr' } } })
   const s = asrSettings(cfg.voice)
@@ -99,8 +99,50 @@ test('没密钥也能用；HTTP 失败报状态但不泄露密钥', async () => 
 test('没配置或空音频时给人话，不发请求', async () => {
   let calls = 0
   const fake = async () => { calls++; return { ok: true, text: async () => '{"text":"x"}' } }
-  await assert.rejects(transcribeAudio(wav(), normalize({}).voice, log, { fetchImpl: fake }), /没配置云端识别/)
+  await assert.rejects(transcribeAudio(wav(), normalize({ voice: { asrApi: { provider: '' } } }).voice, log, { fetchImpl: fake }), /没配置云端识别/)
   const cfg = normalize({ voice: { asrApi: { provider: 'siliconflow', apiKey: 'k' } } })
   await assert.rejects(transcribeAudio(Buffer.alloc(0), cfg.voice, log, { fetchImpl: fake }), /没有音频/)
   assert.equal(calls, 0)
+})
+
+test('社区转写调用 Gradio 上传和队列，仅向魔搭发送 Token', async () => {
+  for (const [provider, token, fail, hosts] of [
+    ['modelscope', 'secret', false, ['modelscope']],
+    ['modelscope', 'secret', true, ['modelscope', 'huggingface']],
+    ['modelscope', '', false, ['huggingface']],
+    ['huggingface', 'unused', false, ['huggingface']],
+  ]) {
+    const voice = normalize({ voice: { asrApi: { provider, modelscopeToken: token, language: 'zh' } } }).voice
+    const uploads = []
+    const fetchImpl = async (url, init) => {
+      const ms = new URL(url).host === 'studio-iic-sensevoice.api-inference.modelscope.net'
+      assert.equal(init.headers.get('authorization'), ms ? 'Bearer secret' : null)
+      const path = new URL(url).pathname.replace(ms ? /^$/ : /^\/gradio_api/, '')
+      if (path === '/upload') {
+        uploads.push(ms ? 'modelscope' : 'huggingface')
+        assert.ok(init.body.get('files') instanceof Blob)
+        if (ms && fail) return new Response(null, { status: 403 })
+        return Response.json(['/uploaded/voice.wav'])
+      }
+      if (path === '/call/model_inference') {
+        const [file, language] = JSON.parse(init.body).data
+        assert.equal(file.path, '/uploaded/voice.wav')
+        assert.equal(file.meta._type, 'gradio.FileData')
+        assert.equal(language, 'zh')
+        return Response.json({ event_id: 'abc' })
+      }
+      assert.equal(path, '/call/model_inference/abc')
+      return new Response('event: heartbeat\ndata: null\n\nevent: complete\ndata: ["听清了。"]\n\n')
+    }
+    assert.equal(await transcribeAudio(wav(), voice, log, { fetchImpl }), '听清了。')
+    assert.deepEqual(uploads, hosts)
+  }
+})
+
+test('面板隐藏魔搭 Token，保存脱敏配置时保留原值', () => {
+  const cfg = normalize({ voice: { asrApi: { modelscopeToken: 'secret-ms-example' } } })
+  const pub = publicConfig(cfg)
+  assert.equal(pub.voice.asrApi.modelscopeTokenSet, true)
+  assert.equal(JSON.stringify(pub).includes('secret-ms-example'), false)
+  assert.equal(mergeFromPanel(cfg, pub).voice.asrApi.modelscopeToken, 'secret-ms-example')
 })

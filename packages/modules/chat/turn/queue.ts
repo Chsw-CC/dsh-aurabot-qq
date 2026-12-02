@@ -32,7 +32,8 @@ export function createTurnQueue({
 
   function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; forwardCaption?: string; groupEntry?: any } = {}) {
     if (!groupChatAllowed(chat.chatId)) return
-    const p = pending.get(chat.chatId) || {
+    const head = pending.get(chat.chatId)
+    const p = (!chat.replyTo && head) || {
       chat,
       texts: [],
       queryTexts: [],
@@ -62,8 +63,19 @@ export function createTurnQueue({
     }
     if (senderId) p.senders.add(String(senderId))
     p.wantVoice = p.wantVoice || wantVoice
+    if (chat.replyTo && head) {
+      head.following ??= []
+      head.following.push(p)
+      p.waiting = true
+      if (!isBusy(chat.chatId)) void flush(chat.chatId).catch(error => log.error('提交评论失败：', error.message))
+      return
+    }
     pending.set(chat.chatId, p)
     p.waiting = false
+    if (chat.replyTo) {
+      void flush(chat.chatId).catch(error => log.error('提交评论失败：', error.message))
+      return
+    }
     const received = Date.now()
     const latest = (extra.forwardCaption ?? extra.userText)?.trim() || ''
     const previous = p.utterances.get(senderId)
@@ -122,7 +134,11 @@ export function createTurnQueue({
       p.images = [] // 已在 retryContent 里，下次只追加新来的图片
     }
     const next = pending.get(chatId)
-    if (next) {
+    if (next && p.chat.replyTo) {
+      clearTimeout(next.timer)
+      p.following = [next, ...(next.following ?? [])]
+      delete next.following
+    } else if (next) {
       clearTimeout(next.timer)
       p.texts.push(...next.texts)
       p.queryTexts.push(...next.queryTexts)
@@ -181,10 +197,15 @@ export function createTurnQueue({
       p.waiting = true
       return
     }
-    pending.delete(chatId)
+    const following = p.following?.shift()
+    if (following) {
+      following.following = p.following
+      pending.set(chatId, following)
+    } else pending.delete(chatId)
+    delete p.following
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
     let content
-    const turnToken = { signature: turnSignature(chatId), replySenders: p.senders, superseded: false }
+    const turnToken = { signature: turnSignature(chatId), replyTo: p.chat.replyTo, replySenders: p.senders, superseded: false }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
     clearRunning(chatId)

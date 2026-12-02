@@ -1,7 +1,7 @@
 import { followUpStatus } from './follow-up.ts'
 import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerRoom, personRoom, ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
-import { roomKey, roomOf } from '../../../../../src/core/bot/room.ts'
+import { isSharedRoom, roomKey, roomOf } from '../../../../../src/core/bot/room.ts'
 import type { OwnerChannel } from '../../owners.ts'
 import { dataDir, readJson, writeJson } from '../../../../../src/core/store/index.ts'
 import { isSessionBackoff } from '../../../../../src/chat/session-backoff.ts'
@@ -95,7 +95,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
     const per = new Map()
     const pick = (chatId) => {
       let c = per.get(chatId)
-      if (!c) { c = { key: chatId, type: chatId === ownerKey ? 'private' : 'group', platform: roomOf(chatId)?.platform ?? '', recentMessages: [], activeTopics: [], pendingThoughts: [] }; per.set(chatId, c) }
+      if (!c) { c = { key: chatId, type: roomOf(chatId)?.kind ?? (chatId === ownerKey ? 'private' : 'group'), platform: roomOf(chatId)?.platform ?? '', recentMessages: [], activeTopics: [], pendingThoughts: [] }; per.set(chatId, c) }
       return c
     }
     try {
@@ -103,7 +103,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       for (const day of days.slice(-2)) {
         for (const e of hub.chatLogOf?.(day) || []) {
           if (!e?.chatId || e.forgottenAt) continue
-          if (e.chatId !== ownerKey && (friend || !String(e.chatId).startsWith('group:'))) continue
+          if (e.chatId !== ownerKey && (friend || !(isSharedRoom(e.chatId) || String(e.chatId).startsWith('group:')))) continue
           pick(e.chatId).recentMessages.push({
             text: String(e.text || ''),
             time: Number(e.t) || 0,
