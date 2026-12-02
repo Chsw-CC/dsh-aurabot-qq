@@ -1,4 +1,15 @@
+import { microphoneButton } from './microphone.ts'
 import type { SandboxMessage, SandboxSnapshot } from '../protocol.ts'
+import type { Element as MessageElement } from '../../../../src/types/core/element.ts'
+
+declare const markdownit: (options: { html: boolean }) => { render(source: string): string }
+const markdown = markdownit({ html: false })
+
+function markdownSource(node: MessageElement): string {
+  if (node.type === 'text') return String(node.attrs.content ?? '')
+  if (node.type === 'br') return '\n'
+  return (node.children ?? []).map(markdownSource).join('')
+}
 
 function applyAppearance(values: URLSearchParams) {
   const scheme = values.get('scheme') || 'default'
@@ -61,23 +72,19 @@ function showFiles() {
     remove.onclick = () => { files.splice(i,1); showFiles() }; tray.append(remove)
   })
 }
-function addFiles(list: FileList | null) {
+function addFiles(list: FileList | File[] | null) {
   const next = files.concat(Array.from(list || []))
   if (next.length > 5 || next.reduce((n,f) => n + f.size, 0) > 5 * 1024 * 1024) { status.textContent = '一次最多发送 5 个附件，共 5 MB'; return }
   files = next; showFiles()
 }
+const cancelRecording = microphoneButton(
+  document.querySelector<HTMLButtonElement>('#record')!,
+  document.querySelector<HTMLElement>('#record-status')!,
+  file => addFiles([file]),
+)
 picker.onchange = () => { addFiles(picker.files); picker.value = '' }
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
-document.addEventListener('drop', e => { if (e.dataTransfer?.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } })
-input.onpaste = e => {
-  if (e.clipboardData?.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); return }
-  const text = e.clipboardData?.getData('text/plain')?.trim()
-  if (/^file:\/\/\//i.test(text || '')) {
-    e.preventDefault()
-    status.textContent = '选择这个本地文件后即可预览和发送'
-    picker.click()
-  }
-}
+document.addEventListener('drop', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 const suggest = () => { mention.hidden = kind.value !== 'group' || !self.id || !/@[^\s@]*$/.test(input.value.slice(0, input.selectionStart ?? 0)); mention.textContent = '@' + self.name }
 mention.onclick = () => { const at = input.selectionStart ?? input.value.length; input.setRangeText('@' + self.name + ' ', input.value.lastIndexOf('@', at - 1), at, 'end'); mention.hidden = true; input.focus() }
 let commandRequest = 0
@@ -111,6 +118,7 @@ async function showCommands() {
 input.oninput = () => { cursor = -1; suggest(); void showCommands() }
 try { if (sessionStorage.getItem('aurabot.sandbox.room') === 'private') kind.value = 'private' } catch {}
 kind.onchange = () => {
+  cancelRecording()
   try { sessionStorage.setItem('aurabot.sandbox.room', kind.value) } catch {}
   cursor = -1
   setQuote(); suggestions.hidden = true; commandRequest++; catalog = []
@@ -183,13 +191,34 @@ function renderMessage(bubble: HTMLElement, message: SandboxMessage) {
       const link = document.createElement('a')
       link.href = url.href; link.textContent = label; link.target = '_blank'; link.rel = 'noopener noreferrer'
       if (url.origin === location.origin) link.download = label
-      if (tag === 'file') { bubble.append(link); return }
-      const media = tag === 'image' ? document.createElement('img') : document.createElement(tag === 'video' ? 'video' : 'audio')
+      let preview = tag
+      if (tag === 'file') {
+        const mime = String(attrs.mime || attrs['mime-type'] || '').toLowerCase().split(';')[0].trim()
+        const videoName = /\.(?:mp4|m4v|webm|ogv|mov)$/i
+        const untyped = !mime || mime === 'application/octet-stream'
+        if (mime.startsWith('video/') || (untyped && (videoName.test(label) || videoName.test(url.pathname)))) preview = 'video'
+        else { bubble.append(link); return }
+      }
+      const media = preview === 'image' ? document.createElement('img') : document.createElement(preview === 'video' ? 'video' : 'audio')
       if (media instanceof HTMLImageElement) { media.alt = label; media.loading = 'lazy'; media.referrerPolicy = 'no-referrer' }
       else { media.controls = true; media.preload = 'metadata'; media.setAttribute('aria-label', label) }
+      if (media instanceof HTMLVideoElement) media.playsInline = true
       media.onerror = () => { link.textContent = label + '无法预览 · 打开附件'; media.replaceWith(link) }
       media.src = url.href
       bubble.append(media instanceof HTMLAudioElement ? voicePlayer(media, link) : media)
+    } else if (tag === 'sandbox:markdown' && message.direction === 'out') {
+      const block = document.createElement('div')
+      block.className = 'sandbox-markdown'
+      block.innerHTML = markdown.render(markdownSource(node))
+      for (const link of block.querySelectorAll('a')) {
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+      }
+      for (const img of block.querySelectorAll('img')) {
+        img.loading = 'lazy'
+        img.referrerPolicy = 'no-referrer'
+      }
+      bubble.append(block)
     } else if (tag === 'at') {
       const at = document.createElement('span')
       at.className = 'at'; at.textContent = '@' + (attrs.id === self.id ? self.name : String(attrs.name || attrs.id || ''))
@@ -339,6 +368,7 @@ async function loadUsers(selected: string | null) {
   switchActor()
 }
 function switchActor() {
+  cancelRecording()
   try { sessionStorage.setItem('aurabot.sandbox.actor', actor.value) } catch {}
   actor.title = '发言用户 ID · ' + actor.value
   input.value = ''; files = []; showFiles(); cursor = -1; setQuote(); suggest()

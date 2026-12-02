@@ -2,8 +2,24 @@ import { build } from 'esbuild'
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+async function bundleSandboxWeb(root, source, target) {
+  const web = join(target, 'web')
+  await mkdir(web, { recursive: true })
+  await build({
+    entryPoints: [join(source, 'web/chat.ts')], outfile: join(web, 'chat.js'),
+    platform: 'browser', target: 'es2022', format: 'esm', bundle: true, charset: 'utf8', legalComments: 'none',
+  })
+  for (const file of ['index.html', 'chat.css', 'microphone-worklet.mjs']) {
+    await copyFile(join(source, 'web', file), join(web, file))
+  }
+  await copyFile(join(root, 'src/core/config/appearance.css'), join(web, 'appearance.css'))
+  const markdown = new URL(import.meta.resolve('markdown-it/dist/markdown-it.min.js'))
+  await copyFile(markdown, join(web, 'markdown-it.min.js'))
+  await copyFile(new URL('../LICENSE', markdown), join(web, 'markdown-it.LICENSE'))
+}
+
 export async function bundleAdapters(root, output) {
-  for (const folder of ['qq/onebot-v11', 'qq/qq-official', 'satori', 'telegram']) {
+  for (const folder of ['qq/onebot-v11', 'qq/qq-official', 'satori', 'telegram', 'sandbox']) {
     const source = join(root, 'packages', 'adapters', folder)
     const manifest = JSON.parse(await readFile(join(source, 'package.json'), 'utf8'))
     const target = join(output, manifest.name)
@@ -15,9 +31,11 @@ export async function bundleAdapters(root, output) {
       platform: 'node',
       target: 'node22',
       format: 'esm',
+      banner: { js: "import { createRequire as createAdapterRequire } from 'node:module'; const require = createAdapterRequire(import.meta.url);" },
       legalComments: 'none',
     })
     await writeFile(join(target, 'package.json'), JSON.stringify({ ...manifest, main: './index.js' }, null, 2) + '\n')
     await copyFile(join(root, 'LICENSE'), join(target, 'LICENSE'))
+    if (folder === 'sandbox') await bundleSandboxWeb(root, source, target)
   }
 }

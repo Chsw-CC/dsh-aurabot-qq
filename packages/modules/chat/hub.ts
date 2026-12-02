@@ -149,11 +149,15 @@ export function createHub({
   const noticesFor = new Map() // chatId → [一句话]  下次交给她时带上的群事件（撤回、禁言、进群……）
   const saidElsewhere = new Map() // chatId → [{ at, text }]  别处安排她在这里发的话，下次这个聊天交给她时补进去
   const proactiveLogAt = new Map() // chatId → 已从流水补进过一次的最大时间戳（重启后回捞用，避免同一批重复注入）
+  const replyElementsFor = (chatId: string) => {
+    const bot = botOf()
+    return targetForAccount(chatId, bot) ? bot.replyElements : undefined
+  }
   const { outputSources, outputScope, sourcesFor, cleaningFor } = createDeliverySources(
     (chatId) => isOwnerRoom(getConfig(), chatId),
     (chatId) => hooks?.secrets?.({ chatId }) ?? [],
     (message) => log.warn(message),
-    () => botOf()?.replyElements,
+    replyElementsFor,
   )
 
   let disposed = false
@@ -295,7 +299,7 @@ export function createHub({
     buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
-    replyElementHint: () => botOf()?.replyElementHint,
+    replyElementsFor,
     toolsGeneration,
     turnState,
     turnGuard,

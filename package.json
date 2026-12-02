@@ -91,6 +91,7 @@
     "@minatojs/driver-sqlite": "5.0.3",
     "@tencent-connect/qqbot-connector": "1.2.0",
     "cordis": "4.0.0-rc.3",
+    "markdown-it": "^14.3.3",
     "minato": "4.0.1",
     "onnxruntime-web": "1.22.0",
     "puppeteer-core": "^24.43.1",

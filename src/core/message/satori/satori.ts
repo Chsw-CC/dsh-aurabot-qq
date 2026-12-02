@@ -28,6 +28,10 @@ const FROM_SATORI: Record<string, string> = {
 const ATTR_OUT: Record<string, string> = { url: 'src' }
 const ATTR_IN: Record<string, string> = { src: 'url' }
 
+function alias(names: Record<string, string>, key: string): string {
+  return Object.hasOwn(names, key) ? names[key] : key
+}
+
 function escapeText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
@@ -37,12 +41,12 @@ function escapeAttr(value: unknown): string {
 }
 
 function render(element: Element): string {
-  const type = TO_SATORI[element.type] || element.type
+  const type = alias(TO_SATORI, element.type)
   if (element.type === 'text') return escapeText(String(element.attrs.content ?? ''))
   const attributes = element.type === 'forward' ? { ...element.attrs, forward: true } : element.attrs
   const attrs = Object.entries(attributes)
     .filter(([, value]) => value !== undefined && value !== null)
-    .map(([key, value]) => value === true ? ' ' + (ATTR_OUT[key] || key) : ` ${ATTR_OUT[key] || key}="${escapeAttr(value)}"`)
+    .map(([key, value]) => value === true ? ' ' + alias(ATTR_OUT, key) : ` ${alias(ATTR_OUT, key)}="${escapeAttr(value)}"`)
     .join('')
   if (!element.children || !element.children.length) return `<${type}${attrs}/>`
   return `<${type}${attrs}>${element.children.map(render).join('')}</${type}>`
@@ -58,8 +62,8 @@ export function toSatori(source: ElementSource): string {
   return `<message>${toSatoriBody(source)}</message>`
 }
 
-export function fromSatori(xml: string): Element[] {
-  const roots = parse(String(xml ?? ''))
+export function fromSatori(xml: string, accept?: (type: string) => boolean): Element[] {
+  const roots = parse(String(xml ?? ''), accept)
   // 外层 <message> 是协议外壳，不是内容；里面的 <message forward> 才当转发处理
   const body = roots.length === 1 && roots[0].type === 'message' && !Object.keys(roots[0].attrs).length ? roots[0].children || [] : roots
   return normalize(body.map(convert))
@@ -67,9 +71,9 @@ export function fromSatori(xml: string): Element[] {
 
 function convert(element: Element): Element {
   const forward = element.type === 'message' && (element.attrs.forward === true || element.attrs.forward === 'true')
-  const type = forward ? 'forward' : FROM_SATORI[element.type] || element.type
+  const type = forward ? 'forward' : alias(FROM_SATORI, element.type)
   const attrs: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(element.attrs)) attrs[ATTR_IN[key] || key] = value
+  for (const [key, value] of Object.entries(element.attrs)) attrs[alias(ATTR_IN, key)] = value
   if (forward) delete attrs.forward
   return element.children?.length ? { type, attrs, children: element.children.map(convert) } : { type, attrs }
 }

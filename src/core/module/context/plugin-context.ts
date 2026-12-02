@@ -1,3 +1,4 @@
+import { hostPage } from './page.ts'
 import { availability, serviceKey, childLifetime, dependencyKeys, createScopedHttpClient, linkServices, matchResponse } from './application.ts'
 import { Argv, Context as RuntimeContext } from './runtime.ts'
 import { stringify } from '../../message/element/element.ts'
@@ -497,8 +498,12 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   })
   // 页面注册：先统一进宿主的页面表，侧栏按这份表渲染。
   value('page', (page: any) => {
-    if (!extras.registerPage) return () => {}
     api.assertActive?.()
+    if (page.createServer) {
+      if (!extras.registerPage) throw Error('当前宿主不支持注册页面')
+      return hostPage(page, lifetime, extras.registerPage)
+    }
+    if (!extras.registerPage) return () => {}
     return extras.registerPage(page)
   })
 
@@ -512,7 +517,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
       on: (...args) => track(api.on(...args)), route: (...args) => track(api.route(...args)),
       tool: (...args) => track(api.tool(...args)), context: fn => track(api.context(fn)), rule: fn => track(api.rule(fn)),
     }
-    const childExtras = { ...extras, hostContext: host, registerPage: extras.registerPage && (page => track(extras.registerPage(page))) }
+    const childExtras = { ...extras, hostContext: host, registerPage: extras.registerPage && ((page, onRemove) => track(extras.registerPage(page, onRemove))) }
     return createPluginContext(childApi, childExtras, child)
   }
   const httpFor = (selection: RuntimeContext, service: any) => {

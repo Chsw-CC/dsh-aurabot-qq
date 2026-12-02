@@ -635,3 +635,44 @@ test('浏览器启动同时绑定调用插件和单次操作的取消信号', as
   assert.equal(signals.length, 3)
   assert.equal(signals[2].aborted, false)
 })
+
+test('24 个前端入口并发注册，公布各自服务的端口，替换、冲突与卸载会释放监听', async t => {
+  const contexts = {}
+  const ids = Array.from({ length: 24 }, (_, index) => 'pages-' + index)
+  const f = fixture(t, {}, ids.map(id => ({ id, apply(ctx) { contexts[id] = ctx } })))
+  f.config().consoleNetwork = { host: '0.0.0.0', portStart: 8777, portEnd: 8797 }
+  await f.modules.boot()
+  const servers = []
+  function options(index) {
+    return { name: '页面 ' + index, path: '/page-' + index, entry: '/app/', localOnly: index % 2 === 0,
+      createServer() {
+        const server = createServer((req, res) => res.end(index + ' ' + req.url))
+        servers.push(server)
+        return server
+      } }
+  }
+  const urls = await Promise.all(ids.map((id, index) => contexts[id].page(options(index))))
+  assert.equal(new Set(urls.map(page => new URL(page.url).port)).size, 24)
+  const rows = f.modules.pages()
+  await Promise.all(urls.map(async (page, index) => {
+    const row = rows.find(row => row.path === '/page-' + index)
+    assert.equal(row.url, page.url)
+    assert.equal(row.followConsoleNetwork, false)
+    const request = new URL(page.url)
+    assert.equal(request.hostname, '127.0.0.1')
+    request.hostname = '127.0.0.1'
+    assert.equal(await (await fetch(request)).text(), index + ' /app/')
+  }))
+  const before = servers.length
+  await assert.rejects(contexts[ids[1]].page(options(0)), /已经被/)
+  assert.ok(servers.slice(before).every(server => !server.listening))
+  const replacement = await contexts[ids[0]].page(options(0))
+  urls[0].dispose()
+  assert.ok(f.modules.pages().some(row => row.url === replacement.url))
+  replacement.dispose()
+  assert.equal(f.modules.pages().length, 23)
+  for (const id of ids) f.config().modules[id].enabled = false
+  await f.modules.sync()
+  assert.equal(f.modules.pages().length, 0)
+  assert.ok(servers.every(server => !server.listening))
+})

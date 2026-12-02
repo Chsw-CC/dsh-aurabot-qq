@@ -7,12 +7,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createSandboxServer } from '../../packages/modules/sandbox/server.ts'
+import { createSandboxServer } from '../../packages/adapters/sandbox/server.ts'
+import { PAGE_SIZE } from '../../packages/adapters/sandbox/history.ts'
 import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
 import { satoriAdapter } from '../../packages/adapters/satori/src/index.ts'
+import { readAudio } from '../../src/core/message/media/audio-input.ts'
+import { parseReply } from '../../src/chat/reply/format/parse.ts'
+import { findBrowser } from '../../src/core/runtime/browser.ts'
 
-import * as sandboxModule from '../../packages/modules/sandbox/index.ts'
+import * as sandboxModule from '../../packages/adapters/sandbox/index.ts'
 
 async function waitFor(check, timeoutMs = 3000) {
   const started = Date.now()
@@ -74,12 +78,22 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
 
   handle = await startAdapter(
     registry,
-    satoriAdapter(),
+    sandboxModule.sandboxAdapter(server.prepareMedia),
     { endpoint: server.url, token: 'sandbox-token', platform: 'sandbox' },
     { platform: 'sandbox', log: () => {}, emitMessage: (message) => inbound.push(message), emitEvent: (type, data) => notices.push({ type, data }) },
   )
   assert.equal(handle.bot.id, 'sandbox-bot')
   assert.equal(handle.bot.status, 'online')
+
+  const marked = '<message>**普通文字**<sandbox:markdown># 标题\n\n**加粗**</sandbox:markdown></message>'
+  for (const modelReply of [true, false]) {
+    const { items } = parseReply(marked, { modelReply, replyElements: handle.bot.replyElements })
+    assert.deepEqual(items[0].value, [
+      { type: 'text', attrs: { content: '**普通文字**' } },
+      { type: 'sandbox:markdown', attrs: {}, children: [{ type: 'text', attrs: { content: '# 标题\n\n**加粗**' } }] },
+    ])
+  }
+  assert.equal(parseReply(marked, { modelReply: true }).items[0].value, '**普通文字**')
 
   const sent = await postJson(`${server.url}/_sandbox/send`, { text: '你好', kind: 'group', userName: '小明', userId: 'u1' })
   assert.equal(sent.status, 200)
@@ -126,6 +140,14 @@ test('聊天沙盒：网页发消息进适配器，机器人回复回到网页',
     const data = await fetch(`${server.url}/_sandbox/state`).then((r) => r.json())
     return data.messages.some((m) => m.direction === 'out' && m.channelId === 'dm-u9')
   })
+
+  const wav = readFileSync(new URL('../../data/assets/service-probe.wav', import.meta.url))
+  const upload = await postJson(server.url + '/_sandbox/send', { kind: 'private', userId: 'u9',
+    files: [{ name: '录音.wav', data: 'data:audio/wav;base64,' + wav.toString('base64') }] })
+  assert.equal(upload.status, 200)
+  const voice = await waitFor(() => inbound.flatMap(message => message.elements).find(el => el.type === 'voice'))
+  assert.deepEqual(await readAudio(voice.attrs.url || voice.attrs.src, ''), wav)
+
 })
 
 test('聊天沙盒：令牌不对就连不上', async (t) => {
@@ -141,8 +163,77 @@ test('聊天沙盒：令牌不对就连不上', async (t) => {
   ), /code=1008 沙盒登录令牌不正确/)
 })
 
+test('沙盒网页实时及历史 Markdown、语音录制与附件回放', async t => {
+  const executablePath = findBrowser()
+  if (!executablePath) return t.skip('需要本地 Chromium 验证页面渲染')
+  const { launch } = await import('puppeteer-core')
+  const server = createSandboxServer({ storage: await testDatabase(t), port: 0 })
+  await server.start()
+  let handle, browser
+  t.after(async () => { await browser?.close(); await handle?.dispose(); await server.close() })
+  handle = await startAdapter(new BotRegistry(), sandboxModule.sandboxAdapter(server.prepareMedia), { endpoint: server.url, platform: 'sandbox' },
+    { platform: 'sandbox', log() {}, emitMessage() {} })
+  const { replyElements } = handle.bot
+  const example = replyElements['sandbox:markdown'].example
+  const send = async (xml, modelReply) => {
+    const [item] = parseReply(xml, { modelReply, replyElements }).items
+    assert.equal(item.kind, 'elements')
+    await handle.bot.sendMessage('sandbox-1', item.value)
+  }
+  browser = await launch({ executablePath, headless: true,
+    args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] })
+  const page = await browser.newPage()
+  await page.goto(server.url)
+  await page.waitForSelector('#status[data-connected="true"]')
+  await send(example, true)
+  const mixed = '<message>**块外**<sandbox:markdown>**块内**</sandbox:markdown>**后文**</message>'
+  await send(mixed, false)
+  const typed = '<sandbox:markdown>**用户输入**</sandbox:markdown>'
+  assert.equal((await postJson(server.url + '/_sandbox/send', { kind: 'group', text: typed })).status, 200)
+  async function assertBubbles() {
+    await page.waitForSelector('#log .row:nth-child(3)')
+    const result = await page.$$eval('#log .bubble', bubbles => bubbles.map(bubble => ({
+      text: bubble.textContent, title: bubble.querySelector('h2')?.textContent,
+      list: [...bubble.querySelectorAll('li')].map(li => li.textContent),
+      bold: [...bubble.querySelectorAll('strong')].map(el => el.textContent),
+    })))
+    assert.equal(result[0].title, '今日安排')
+    assert.deepEqual(result[0].list, ['读书', '散步'])
+    assert.deepEqual(result[1].bold, ['块内'])
+    assert.match(result[1].text, /^\*\*块外\*\*[\s\S]*\*\*后文\*\*$/)
+    assert.equal(result[2].text, typed)
+    assert.deepEqual(result[2].bold, [])
+  }
+  await assertBubbles()
+  await page.reload()
+  await assertBubbles()
+
+  await page.click('#record')
+  await page.waitForSelector('#record[aria-pressed="true"]')
+  await new Promise(resolve => setTimeout(resolve, 300))
+  await page.click('#record')
+  await page.waitForSelector('#attachments button')
+  await page.click('#send button[type=submit]')
+  const recording = await page.waitForSelector('#log audio')
+  const audioSrc = await recording.evaluate(audio => audio.src)
+  assert.equal(new URL(audioSrc).origin, server.url)
+  const wav = Buffer.from(await (await fetch(audioSrc)).arrayBuffer())
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(wav.toString('ascii', 8, 12), 'WAVE')
+  assert.ok(wav.length > 44)
+
+  for (let i = 0; i < PAGE_SIZE; i++) await handle.bot.sendMessage('sandbox-1', '用于翻页的消息 ' + i)
+  await page.reload()
+  await page.waitForSelector('#earlier:not([hidden])')
+  assert.equal(await page.$('#log audio'), null)
+  await page.click('#earlier')
+  await page.waitForSelector('#log audio')
+  assert.equal(await page.$eval('#log audio', audio => audio.src), audioSrc)
+  assert.equal(await page.$eval('#log .bubble h2', title => title.textContent), '今日安排')
+})
+
 test('聊天沙盒：网页能拿到状态', async (t) => {
-  assert.equal(sandboxModule.name, '聊天沙盒')
+  assert.equal(sandboxModule.name, 'adapter-sandbox')
   assert.equal(sandboxModule.Config.defaults().sandbox, undefined)
   assert.equal(sandboxModule.Config.defaults().portStart, undefined)
   assert.equal(sandboxModule.Config.defaults().portEnd, undefined)
@@ -156,9 +247,15 @@ test('聊天沙盒：网页能拿到状态', async (t) => {
   assert.match(html, /data-adaptive-schemes="default mono"/)
   const script = await fetch(new URL('/chat.js', page.url))
   assert.equal(script.status, 200)
-  // In source mode the sandbox HTTP server strips types and serves a standalone entry.
-  // Runtime imports from the repository resolve outside the sandbox's public routes.
-  assert.doesNotMatch(await script.text(), /^\s*import\s/m)
+  assert.match(html, /<script src="\/markdown-it\.js"><\/script>/)
+  assert.equal((await fetch(new URL('/markdown-it.js', page.url))).status, 200)
+  const entry = await script.text()
+  for (const [, path] of entry.matchAll(/^\s*import .*? from ['"]([^'"]+)['"]/gm)) {
+    const asset = await fetch(new URL(path, script.url))
+    assert.equal(asset.status, 200)
+    assert.match(asset.headers.get('content-type'), /javascript/)
+  }
+  assert.equal((await fetch(new URL('/microphone-worklet.mjs', page.url))).status, 200)
   const state = await fetch(`${server.url}/_sandbox/state`).then((r) => r.json())
   assert.equal(state.ok, true)
   assert.ok(state.channels.some((c) => c.id === 'sandbox-1'))
@@ -180,7 +277,8 @@ test('沙盒重启后按原会话读取消息、附件和翻页游标', async t 
   const privateRow = await (await upload({ text: '私聊记录', kind: 'private' })).json()
   const img = new URL('../../data/assets/dafeiyu.jpg', import.meta.url)
   const wav = readFileSync(new URL('../../data/assets/service-probe.wav', import.meta.url))
-  const prepared = await server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/>')
+  const mp4Header = Buffer.from('000000186674797069736f6d00000200', 'hex')
+  const prepared = await server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/><file title="clip" src="base64://' + mp4Header.toString('base64') + '"/>')
   const [sent] = await rpc('message.create', { channel_id: 'sandbox-1', content: prepared })
   const oversized = Buffer.alloc(1120000)
   readFileSync(img).copy(oversized)
@@ -191,11 +289,13 @@ test('沙盒重启后按原会话读取消息、附件和翻页游标', async t 
   await server.start()
   const page = kind => fetch(server.url + '/_sandbox/history?kind=' + kind).then(r => r.json())
   assert.deepEqual((await page('private')).messages.map(m => m.id), [privateRow.id])
-  assert.deepEqual((await page('group')).messages.map(m => m.id), [first.id, sent.id, large.id])
+  const group = (await page('group')).messages
+  assert.deepEqual(group.map(m => m.id), [first.id, sent.id, large.id])
+  assert.equal(group.find(m => m.id === sent.id).elements.find(e => e.type === 'file').attrs.mime, 'video/mp4')
   const props = { channel_id: 'sandbox-1', message_id: sent.id }
   const message = await rpc('message.get', props)
   const urls = [...message.content.matchAll(/src="([^"]+)"/g)].map(m => m[1])
-  assert.equal(urls.length, 2)
+  assert.equal(urls.length, 3)
   assert.equal(new URL(urls[0]).origin, server.url)
   assert.deepEqual(Buffer.from(await (await fetch(urls[0])).arrayBuffer()), readFileSync(img))
   const partial = await fetch(urls[1], { headers: { Range: 'bytes=0-11' } })

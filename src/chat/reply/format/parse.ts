@@ -1,11 +1,12 @@
 // 解析一轮回复：拆气泡、认语音/表情/戳一戳/引用，并给出「她说过的话」的一行文本。
 
 import { fromSatori } from '../../../core/message/satori/satori.ts'
-import { toText } from '../../../core/message/element/element.ts'
+import type { ReplyElements } from '../../../types/adapter/bot.ts'
+import { select, toText } from '../../../core/message/element/element.ts'
 import { fencedParts } from './code-fences.ts'
 import { splitReplyMessages } from './messages.ts'
 import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
-import { SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
+import { acceptsReplyElement, SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
 
 /** 模型偶尔把协议标签写成中文参数语法（<参数 name="sticker">名字<参数>）；转成可解析标签。 */
 function normalizeParamTags (text) {
@@ -22,8 +23,9 @@ export function parseReply(text, options) {
   const forwarded = options?.modelReply ? source : normalizeParamTags(source)
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
   const clean = cleanOutboundText(forwarded, options)
+  const structured = /<message\b/i.test(clean)
   const cleaned = fencedParts(clean).map(({ value, code }) => code ? value
-    : value.replace(/\S[\s\S]*\S|\S/, chunk => stripModelArtifacts(chunk))).join('')
+    : value.replace(/\S[\s\S]*\S|\S/, chunk => stripModelArtifacts(chunk, structured))).join('')
   const code = codeRanges(cleaned)
   const raw = options?.modelReply ? cleaned.trim() : cleaned.replace(/<br\s*\/?>/gi, (tag, offset) => insideCode(code, offset, offset + tag.length) ? tag : '\n').trim()
   if (isSilence(raw)) return { silent: true, items: [] }
@@ -43,12 +45,16 @@ export function parseReply(text, options) {
   }
   const bubbles = splitReplyMessages(raw, Boolean(options?.modelReply))
   for (const { body, framed } of bubbles) {
-    if (options?.modelReply && framed) {
-      items.push(...modelMessageItems(body))
-      continue
+    const protectedCode = codeRanges(body)
+    const declared: ReplyElements | undefined = options?.replyElements
+    if (framed && (options?.modelReply || declared)) {
+      const tree = parseReplyElements(body, protectedCode, declared)
+      if (options?.modelReply || select(tree, el => Object.hasOwn(declared!, el.type)).length) {
+        items.push(...modelMessageItems(tree))
+        continue
+      }
     }
     // Keep adapter-specific lookups (member IDs, sticker library, platform faces) in the existing delivery path.
-    const protectedCode = codeRanges(body)
     // Text-only delivery flattens inline styling without introducing another message.
     const inline = framed ? body.replace(/<\/?(?:text|b|strong|i|em|u|ins|s|del|sup|sub|p)\s*>/gi, (tag, offset) =>
       insideCode(protectedCode, offset, offset + tag.length) ? tag : /^<\/p/i.test(tag) ? '\n' : '') : body
@@ -67,13 +73,13 @@ export function parseReply(text, options) {
       if (insideCode(partCode, m.index, re.lastIndex)) continue
       // In model replies an implicit text node cannot request a media action.
       if (options?.modelReply && (m[4] !== undefined || m[5] !== undefined)) continue
-      if (m[11] && !options?.replyElements?.includes(m[11])) continue
+      if (m[11] && !(declared && Object.hasOwn(declared, m[11]))) continue
       let from = items.length
       pushText(items, part.slice(last, m.index), framed)
       attach(from)
       from = items.length
       if (m[11]) {
-        items.push({ kind: 'elements', value: parse(m[0]) })
+        items.push({ kind: 'elements', value: parse(m[0], type => acceptsReplyElement(type, declared)) })
       } else if (m[10] !== undefined) {
         const el = parse(m[0])[0]
         const url = String(el?.attrs.url ?? '')
@@ -122,19 +128,20 @@ export function parseReply(text, options) {
   return { silent: false, items: bubbles.some(bubble => bubble.framed) ? items : capBubbles(items) }
 }
 
-/** Parse public model output once into framework elements. Only bot actions that
- * need conversation state (speech synthesis, sticker lookup, quotes) become commands. */
-function modelMessageItems(body: string) {
-  const ranges = codeRanges(body)
+function parseReplyElements(body: string, ranges: ReturnType<typeof codeRanges>, declared?: ReplyElements) {
   const markup = body.replace(/<[^<>]*>|[<>]/g, (tag, offset) => {
     if (insideCode(ranges, offset, offset + tag.length)) return tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     const legacy = /^<(at|reply|face|sticker):([^<>"]+)>$/i.exec(tag)
-    if (legacy) {
+    if (legacy && !(declared && Object.hasOwn(declared, tag.slice(1, -1)))) {
       const attr = ['at', 'reply'].includes(legacy[1]) ? 'id' : 'name'
       return '<' + legacy[1] + ' ' + attr + '="' + legacy[2].trim() + '"/>'
     }
     return tag
   })
+  return fromSatori(markup, type => acceptsReplyElement(type, declared))
+}
+
+function modelMessageItems(tree: ReturnType<typeof fromSatori>) {
   const items = []
   let elements = []
   let replyTo = ''
@@ -150,7 +157,7 @@ function modelMessageItems(body: string) {
     } else add({ kind: 'elements', value: elements })
     elements = []
   }
-  for (const el of fromSatori(markup)) {
+  for (const el of tree) {
     if (el.type === 'quote' || el.type === 'reply') {
       flush()
       replyTo = (el.type === 'quote' ? 'id:' : '') + String(el.attrs.id || '')

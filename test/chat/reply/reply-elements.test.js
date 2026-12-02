@@ -55,6 +55,27 @@ test('Satori 的引用、提及和图片进入已有的发送链路', () => {
   assert.deepEqual(kinds(parseReply('<message><sticker name="开心"/></message>')), [['sticker', '开心']])
 })
 
+test('模型和工具用声明保留属性、缩进与附件，仅执行实例自有的标签', () => {
+  const tag = 'demo:infoCard'
+  const declared = Object.assign(Object.create({ 'other:action': {} }), {
+    [tag]: { description: '显示排版内容。', example: '<message><demo:infoCard/></message>' },
+  })
+  const body = '第一行\n    四格缩进\n\n\n第二段 & 说明'
+  const xml = '<message>前<' + tag + ' title="A  &amp;  B">' + body.replace('&', '&amp;') +
+    '</' + tag + '><img src="https://example.org/a"/><other:action/><constructor/>后</message>'
+  for (const modelReply of [true, false]) {
+    const [item] = parseReply(xml, { modelReply, replyElements: declared }).items
+    assert.deepEqual(item.value.map(el => el.type), ['text', tag, 'image', 'text'])
+    assert.equal(item.value[1].attrs.title, 'A  &  B')
+    assert.equal(item.value[1].children[0].attrs.content, body)
+    const code = ['<message>示例', '```xml', '<demo:infoCard title="示例"/>', '```', '</message>'].join('\n')
+    const literal = parseReply(code, { modelReply, replyElements: declared }).items
+    assert.equal(literal.length, 1)
+    assert.equal(literal[0].kind, 'text')
+    assert.match(literal[0].value, /<demo:infoCard title="示例"\/>/)
+  }
+})
+
 test('显式的多条消息保持边界；指定语音时不朗读消息外壳', () => {
   const six = Array.from({length:6}, (_, i) => '<message>第' + i + '条</message>').join('')
   assert.equal(parseReply(six).items.length, 6)

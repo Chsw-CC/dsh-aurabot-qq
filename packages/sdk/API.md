@@ -243,7 +243,58 @@ for (const bot of ctx.bots.list()) {
 
 OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })` 或 `<onebot:poke id="12345"/>`；OneBot 也接受 `<poke/>`。会话回复可省略目标，群内主动发送须指定目标。通过 `bot.supports("onebot:poke")` 查询能力。
 
-AI 输出须包含完整的 `<message>`。标准元素可直接使用，额外允许 AI 使用的平台标签可通过机器人实例的 `readonly replyElements = ['demo:badge']` 声明。文本平台可以跳过图片并继续处理其后的文字。沙盒可以将图文、文件和视频放在同一条消息里。
+### 声明模型可用的专属标签
+
+模型回复和工具代发的 XML 使用完整的 `<message>` 外壳。宿主从目标机器人实例的 `replyElements` 生成提示，并按同一对象的自有键校验平台标签。只使用标准元素的实例可以省略该字段。连接能力会变化时，实例可用 getter 返回当前声明。
+
+每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 SDK 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。
+
+| 字段 | 作用 |
+| --- | --- |
+| `description` | 必填。说明使用时机以及用户看到的效果。 |
+| `example` | 必填。提供编码器能发送的最小完整消息，包含 `<message>` 外壳。 |
+| `attributes` | 可选。逐个说明属性用途、取值来源、必填与否及省略效果。 |
+| `body` | 可选。说明子元素或正文的格式，如 Markdown 的真实换行。 |
+
+下例的演示平台把徽章发成文字 `【已完成】`，私聊频道 ID 等于用户 ID。在 `connect` 中把实例 ID、登录账号 ID 和平台的文本发送函数传给 `BadgeBot`。编码器负责参数校验和回执。
+
+```ts
+import { Bot, MessageEncoder, type Element, type ReplyElements } from '@aurabot/plugin-api'
+
+type PostText = (channelId: string, text: string) => Promise<{ id: string }>
+
+class BadgeEncoder extends MessageEncoder<{ id: string }> {
+  private text = ''
+  constructor(private channelId: string, private post: PostText) { super() }
+
+  protected async visit(element: Element) {
+    if (element.type === 'demo:badge') {
+      const label = element.attrs.label
+      if (typeof label !== 'string' || !label.trim()) throw Error('徽章缺少 label')
+      this.text += '【' + label.trim() + '】'
+    } else if (element.type === 'text') this.text += element.attrs.content
+    else if (element.children) await this.render(element.children)
+  }
+  protected flush() { return this.post(this.channelId, this.text) }
+}
+
+export class BadgeBot extends Bot {
+  readonly platform = 'demo'
+  readonly status = 'online' as const
+  readonly replyElements = {
+    'demo:badge': {
+      description: '把状态显示为带方括号的文字徽章，适合标记任务进度。',
+      attributes: { label: '必填。填写要显示的简短状态文字。' },
+      example: '<message><demo:badge label="已完成"/></message>',
+    },
+  } satisfies ReplyElements
+
+  constructor(readonly id: string, readonly selfId: string, private post: PostText) { super() }
+  supports(cap: string) { return cap === 'text' || cap === 'demo:badge' }
+  protected createMessageEncoder(channelId: string) { return new BadgeEncoder(channelId, this.post) }
+  sendPrivateMessage(userId: string, content: unknown) { return this.sendMessage(userId, content) }
+}
+```
 
 消息是 Satori 元素树。`h` 由宿主注入到全局，也可以从 `@aurabot/plugin-api` 导入。
 

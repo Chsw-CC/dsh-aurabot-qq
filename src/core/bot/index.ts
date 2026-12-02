@@ -12,6 +12,7 @@ import type {
   Message,
   MessagePage,
   MessageQuery,
+  ReplyElements,
   SendOptions,
   User,
 } from '../../types/adapter/bot.ts'
@@ -33,6 +34,8 @@ export type {
   Message,
   MessagePage,
   MessageQuery,
+  ReplyElementSpec,
+  ReplyElements,
   SendOptions,
   User,
 } from '../../types/adapter/bot.ts'
@@ -68,8 +71,7 @@ export class UnsupportedApiError extends Error {
  * 适配器继承 `Bot`，只覆盖自己真能实现的那些。
  */
 export abstract class Bot implements BotLike {
-  readonly replyElements?: readonly string[]
-  readonly replyElementHint?: string
+  declare readonly replyElements?: ReplyElements
   abstract readonly id: string
   abstract readonly platform: string
   abstract readonly selfId: string

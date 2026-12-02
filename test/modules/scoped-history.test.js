@@ -5,7 +5,7 @@ import { apply } from '../../packages/modules/chat-tools/index.ts'
 import { readHistory } from '../../packages/modules/chat-tools/history.ts'
 import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { satoriAdapter } from '../../packages/adapters/satori/src/index.ts'
-import { createSandboxServer } from '../../packages/modules/sandbox/server.ts'
+import { createSandboxServer } from '../../packages/adapters/sandbox/server.ts'
 
 test('同号群、好友与第二个 QQ 实例按回合目标查历史', async () => {
   const calls = []

@@ -1,4 +1,5 @@
 import type { AdapterHandle, AdapterInfo, AdapterRuntime, AdapterSpec, InboundMessage } from '../../../types/adapter/adapter.ts'
+import { sandboxAdapterId } from '../sandbox.ts'
 import { loginSnapshot, rememberBotUser } from '../instance/protocol.ts'
 import type { Login } from '../../../types/adapter/protocol.ts'
 import type { AdapterBot } from '../../../types/adapter/protocol.ts'
@@ -145,9 +146,11 @@ export class AdapterRegistry {
         this.changed()
       }).catch(() => {})
     }
+    // Local and remote Satori connections can advertise the same sandbox login.
+    const instanceIdentity = scoped || (platform === 'sandbox' && instance !== sandboxAdapterId)
     const wrapBot = this.deps.wrapBot
     const connection = await startAdapter(this.deps.bots, spec, config, runtime, {
-      platform, wrapBot: wrapBot && ((bot, spec) => wrapBot(bot, spec, scoped ? instance : undefined)),
+      platform, wrapBot: wrapBot && ((bot, spec) => wrapBot(bot, spec, instanceIdentity ? instance : undefined)),
       active: () => !signal.aborted,
       statusChanged: reason => {
         if (!entry) return

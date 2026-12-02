@@ -10,6 +10,7 @@ import type {
   GuildMember,
   Message,
   MessageQuery,
+  ReplyElements,
   SendOptions,
   User,
 } from '../../../../../src/types/adapter/bot.ts'
@@ -39,10 +40,24 @@ export interface OneBotBotInit {
 
 const CAPABILITIES: Capability[] = ['text', 'at', 'face', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'onebot:poke']
 
+const pokeAttributes = {
+  id: '可选。填写目标成员的 QQ 号。私聊只能戳当前对方。群聊省略时戳本条消息的发言人，没有发言人时需指定目标。',
+}
+
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
-  readonly replyElements = ['onebot:poke', 'poke']
-  readonly replyElementHint = '想戳对方时可写 <message><onebot:poke/></message>；指定群成员可用 id 属性。'
+  readonly replyElements = {
+    'onebot:poke': {
+      description: '想轻轻提醒对方或回应对方的戳一戳时，在 QQ 会话中戳一下对方。',
+      attributes: pokeAttributes,
+      example: '<message><onebot:poke/></message>',
+    },
+    poke: {
+      description: 'QQ 戳一戳的兼容写法，作用同 onebot:poke。新回复优先用 onebot:poke。',
+      attributes: pokeAttributes,
+      example: '<message><poke/></message>',
+    },
+  } as const satisfies ReplyElements
   readonly call: OneBotCall
   readonly expandForwards: ReturnType<typeof createForwardExpansion>
   private readonly connected: () => boolean

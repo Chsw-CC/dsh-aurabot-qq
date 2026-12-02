@@ -14,6 +14,8 @@ import { join, isAbsolute, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { InvalidPluginPackage, pluginPackage } from '../../store/plugin-package.ts'
+import { sandboxAdapterId } from '../../bot/sandbox.ts'
+import { migrateSandbox } from './sandbox.ts'
 import { legacyOneBot, migrateOneBot, oneBotModule } from './onebot.ts'
 import { sectionsByPlugin } from '../plugin-sections.ts'
 import { layoutPath, storageRoot } from '../../store/layout.ts'
@@ -202,9 +204,10 @@ function transaction<T>(
       const used = new Set([...entries.values()].map((e) => e.uuid))
       // A renamed package keeps its UUID. The journal writes the new package directory
       // before removing the old files, so interruption and replay are safe.
-      if (changes['plugin-' + legacyOneBot] === null) {
-        for (const entry of entries.values()) if (entry.id === legacyOneBot &&
-          imported.get(keyOf(oneBotModule, entry.instance))?.uuid === entry.uuid) used.delete(entry.uuid)
+      for (const [previous, current] of [[legacyOneBot, oneBotModule], ['sandbox', sandboxAdapterId]]) {
+        if (changes['plugin-' + previous] !== null) continue
+        for (const entry of entries.values()) if (entry.id === previous &&
+          imported.get(keyOf(current, entry.instance))?.uuid === entry.uuid) used.delete(entry.uuid)
       }
       const next = new Map(entries)
       const put: Parts = Object.create(null)
@@ -315,12 +318,18 @@ export function readSettings() {
       unlinkSync(legacy)
       parts = next
     }
-    if (!Object.hasOwn(parts, 'plugin-' + legacyOneBot)) return combine(parts)
-    const config = combine(structuredClone(parts))
-    if (migrateOneBot(config)) {
-      const renamed = mapping().filter(entry => entry.id === legacyOneBot)
-        .map(entry => ({ ...entry, id: oneBotModule }))
-      apply(delta(parts, split(config)), renamed)
+    const hasOneBot = Object.hasOwn(parts, 'plugin-' + legacyOneBot)
+    // OneBot also migrates nested data. Preserve the old values to compute the journal delta.
+    const config = combine(hasOneBot ? structuredClone(parts) : parts)
+    const rename = new Map<string, string>()
+    if (hasOneBot && migrateOneBot(config)) rename.set(legacyOneBot, oneBotModule)
+    if (migrateSandbox(config)) rename.set('sandbox', sandboxAdapterId)
+    if (rename.size) {
+      const renamed = mapping().filter(entry => rename.has(entry.id))
+        .map(entry => ({ ...entry, id: rename.get(entry.id)! }))
+      const next = split(config)
+      apply(delta(parts, next), renamed)
+      return combine(next)
     }
     return config
   })

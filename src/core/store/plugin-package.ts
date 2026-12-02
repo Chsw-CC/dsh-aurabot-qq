@@ -2,7 +2,7 @@ import { legacyOneBot } from '../config/state/onebot.ts'
 // Market source IDs stay stable across an npm scope rename (including installed versions).
 const officialPublishers = new Set(['shangxueink', 'aureth-labs'])
 const builtins = new Set(
-  'logger database-sqlite database http browser ffmpeg outbound-filter llm persona chat stickers voice asr mood memory chat-tools owner-commands imagegen purpose autotelic song video image-recovery sandbox adapter-satori adapter-onebot adapter-qq-official market outbound-policy'.split(
+  'logger database-sqlite database http browser ffmpeg outbound-filter llm persona chat stickers voice asr mood memory chat-tools owner-commands imagegen purpose autotelic song video image-recovery sandbox adapter-sandbox adapter-satori adapter-onebot adapter-qq-official market outbound-policy'.split(
     ' ',
   ),
 )

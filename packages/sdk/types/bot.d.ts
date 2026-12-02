@@ -1,5 +1,5 @@
 import type { Element, ElementSource, ConnectedBot } from './platform.js'
-import type { BotStatus, Capability, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
+import type { BotStatus, Capability, ReplyElements, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
 
 export declare abstract class MessageEncoder<Result = unknown> {
   send(content: ElementSource): Promise<Result>
@@ -16,9 +16,8 @@ export interface ModuleSendOptions extends SendOptions {
 
 /** 一个已上线的机器人。资源方法对齐 Satori；平台不支持的会抛 UnsupportedApiError。 */
 export declare abstract class Bot {
-  /** Adapter-specific element names accepted from model replies. */
-  readonly replyElements?: readonly string[]
-  readonly replyElementHint?: string
+  /** 当前连接允许模型使用的专属标签及其写法。 */
+  readonly replyElements?: ReplyElements
   readonly nativeActions?: readonly string[]
   abstract readonly id: string
   abstract readonly platform: string

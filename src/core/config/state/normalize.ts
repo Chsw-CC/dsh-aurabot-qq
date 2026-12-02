@@ -19,6 +19,8 @@ import { normalizeEmotions } from '../../../persona/emotions.ts'
 import { allowNewOwnerChats, validInboundAccess } from '../../../chat/inbound/filter/global-access.ts'
 import { DEFAULTS } from '../shape/defaults.ts'
 import { channelIdList, chatIdList } from '../../bot/id.ts'
+import { sandboxAdapterId } from '../../bot/sandbox.ts'
+import { migrateSandbox } from './sandbox.ts'
 import { migrateOneBot } from './onebot.ts'
 import { deepMerge, isObj } from './shared.ts'
 import type { AurabotConfig, NoticeWorkspace } from '../shape/defaults.ts'
@@ -78,6 +80,7 @@ function normalizeNotice (v: unknown): AurabotConfig['notice'] {
 export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   const c = deepMerge<AurabotConfig>(DEFAULTS, raw)
   migrateOneBot(c)
+  migrateSandbox(c)
   if (isObj(raw?.imageGen) && raw.imageGen.apiKey && !raw.imageGen.baseUrl) c.imageGen.baseUrl = ''
   // 几个老字段是从原始配置里直接读的（不经过 deepMerge），先摘出来，免得每处都判一遍
   const market = isObj(c.ext?.market) ? c.ext.market : undefined
@@ -591,6 +594,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   br.autoCreate = bool(br.autoCreate, true)
   br.forceOverwrite = bool(br.forceOverwrite, false)
   if (!isObj(c.modules)) c.modules = {}
+  c.modules[sandboxAdapterId] ??= { enabled: true }
   for (const [id, m] of Object.entries(c.modules)) {
     if (!isObj(m)) { delete c.modules[id]; continue }
     m.enabled = bool(m.enabled, true)

@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../bot/sandbox.ts'
 import { dependencyEntries } from '../dependency-declaration.ts'
 import { applicationServices, bindApplication, linkServices } from '../context/application.ts'
 import { Context as RuntimeContext } from '../context/runtime.ts'
@@ -103,8 +104,18 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const availableServices = applicationServices(hostContext)
   const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
 
-  const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
-  const modCfg = (id) => ({ enabled: builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter', ...getConfig().modules?.[id], ...(builtinDefs.get(id)?.kind === 'adapter' && { removed: false }), ...(coreModules.has(id) && { enabled: true, removed: false }) })
+  const coreModules = new Set(['chat-tools', 'image-recovery'])
+  const externalAdapter = (def?: { id?: string; kind?: string }) => def?.kind === 'adapter' && def.id !== sandboxAdapterId
+  const pausedAdapter = (def?: { id?: string; kind?: string }) => getConfig().enabled === false && externalAdapter(def)
+  const modCfg = (id: string) => {
+    const builtin = builtinDefs.get(id)
+    return {
+      enabled: !!builtin && !externalAdapter(builtin),
+      ...getConfig().modules?.[id],
+      ...(builtin?.kind === 'adapter' && { removed: false }),
+      ...(coreModules.has(id) && { enabled: true, removed: false }),
+    }
+  }
   const isEnabled = (id) => !['shangxueink/commands', 'aureth-labs/hello'].includes(id) && modCfg(id).enabled !== false && !modCfg(id).removed
   const isUserOn = () => !getConfig().safeMode
   const installed = new Map<string, UserModule>()
@@ -147,7 +158,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   }
   // 接口挂在哪：内置模块（以及从内置搬到社区库的那几个）沿用原来的根路径，别的模块挂在自己的 /ext/<id>/ 下。
   // 面板里的 call('/x') 要用同一份判断决定基址（见 status().routesAtRoot），两边不能各算各的。
-  const routesAtRoot = (id) => (builtinDefs.has(id) && builtinDefs.get(id).kind !== 'adapter')
+  const routesAtRoot = (id) => (builtinDefs.has(id) && !externalAdapter(builtinDefs.get(id)))
 
   const healthListeners = new Set<() => void>()
   let healthRevision = 0
@@ -194,7 +205,8 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
 
   /** 插件在面板侧栏注册的页面：路径唯一，模块卸载一起撤。 */
-  function registerPage(rec: ModuleRecord, page: any) {
+  const pageDisposers = new Map<string, () => void>()
+  function registerPage(rec: ModuleRecord, page: any, onRemove?: () => void) {
     const path = '/' + String(page?.path || '').replace(/^\/+/, '')
     if (path === '/') throw new Error('ctx.page 需要 path，例如 { path: "/sandbox", name: "聊天沙盒" }')
     const current = pages.get(path)
@@ -211,14 +223,19 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       group: 'platform',
       url: /^https?:\/\//i.test(String(page.url || '')) ? String(page.url) : '/aurabot/api' + prefix + path,
     }
+    pageDisposers.get(path)?.()
     pages.set(path, item)
     bumpNavigation()
     const removePage = () => {
       if (pages.get(path) === item) {
         pages.delete(path)
+        pageDisposers.delete(path)
+        remove(rec.offs, removePage)
+        onRemove?.()
         bumpNavigation()
       }
     }
+    pageDisposers.set(path, removePage)
     rec.offs.push(removePage)
     return removePage
   }
@@ -261,7 +278,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   // ---------- 启动 / 停止 ----------
   async function start(def, source, extra : StartOptions = {}) {
-    if (disposed || !isEnabled(def.id) || (def.kind === 'adapter' && getConfig().enabled === false)) return null
+    if (disposed || !isEnabled(def.id) || pausedAdapter(def)) return null
     const id = def.id
     const instance = String(extra.instance || '').trim()
     if (!instance && def.kind === 'adapter' && modCfg(id).baseDisabled) return null
@@ -316,7 +333,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         tts: core.tts,
         startAdapter: core.adapters && ((spec, config, signal) => core.adapters.start(spec, config, signal, rec.key, def.kind === 'adapter' && modCfg(id).instanceBotIds?.includes(rec.key))),
         services,
-        registerPage: (page) => registerPage(rec, page),
+        registerPage: (page, onRemove) => registerPage(rec, page, onRemove),
         nativePreview: id === 'memory' && personaMemoryRuntime
           ? (read) => api.onDispose(personaMemoryRuntime.registerNativePreview(read))
           : undefined,
@@ -442,16 +459,22 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     const builtin = builtinDefs.get(id)
     const user = isUserOn() && users.find(u => u.id === id)
     if (user && !(builtin && modCfg(id).useBuiltin)) {
-      return getConfig().enabled === false && user.manifest?.kind === 'adapter' ? null : 'user'
+      return pausedAdapter(user.manifest) ? null : 'user'
     }
-    return builtin && !(getConfig().enabled === false && builtin.kind === 'adapter') ? 'builtin' : null
+    return builtin && !pausedAdapter(builtin) ? 'builtin' : null
   }
 
   /** 插件加载时：内置模块同步启动（被替换 / 关掉的跳过），自己写的随后异步加载。 */
   function boot() {
     if (disposed) return Promise.resolve()
     const users = isUserOn() ? scanUser() : []
-    const starting = builtins.filter(def => wanted(def.id, users) === 'builtin').map(def => start(def, 'builtin'))
+    // Start available services immediately. The sync below starts their dependants after async providers settle.
+    const starting = []
+    for (const def of builtins) {
+      if (wanted(def.id, users) !== 'builtin') continue
+      if (dependencyEntries(def.inject).some(([name, meta]) => meta.required && !availableServices.has(name))) continue
+      starting.push(start(def, 'builtin'))
+    }
     return (async () => {
       await Promise.all(starting)
       if (disposed) return
@@ -647,7 +670,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   function stopDisabled() {
     for (const [key, rec] of live) {
       if (!isEnabled(rec.moduleId) || (rec.source === 'user' && !isUserOn()) ||
-          (rec.def.kind === 'adapter' && getConfig().enabled === false)) {
+          pausedAdapter(rec.def)) {
         stop(key)
         userSeen.delete(rec.moduleId)
         instanceSeen.delete(key)

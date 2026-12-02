@@ -22,6 +22,16 @@ export interface PageOptions {
   url?: string
 }
 
+/** 每次调用返回一个尚未监听的 HTTP Server，框架负责分配端口和释放连接。 */
+export interface HostedPageOptions extends Omit<PageOptions, 'url' | 'followConsoleNetwork'> {
+  createServer: () => import('node:http').Server
+  /** HTTP 服务内的入口路径，默认 /。 */
+  entry?: string
+  /** 兼容旧插件，托管页面现在统一绑定本机回环地址。 */
+  localOnly?: boolean
+  url?: never
+}
+
 export interface GenerateImageOptions {
   shape?: 'square' | 'portrait' | 'landscape' | 'wide'
   size?: string

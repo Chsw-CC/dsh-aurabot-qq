@@ -20,6 +20,8 @@ export type {
   Message,
   MessageQuery,
   MessagePage,
+  ReplyElements,
+  ReplyElementSpec,
   SendOptions,
   User,
 } from './adapter/bot.ts'

@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
-import { cleanupDir } from '../helpers/cleanup.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
 
-async function until(check) {
-  for (let i = 0; i < 120; i++) {
+async function until(check, timeout = 3000) {
+  const deadline = Date.now() + timeout
+  while (Date.now() < deadline) {
     const result = await check()
     if (result) return result
     await delay(25)
@@ -17,19 +18,19 @@ async function until(check) {
 }
 
 test('插件和机器人开关独立控制注册、外部连接与沙盒；卸载写入实时和归档日志', async t => {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-host-switch-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-host-switch-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
-  const fake = createFakeDsh({ brain: async () => '收到' })
+  const fake = createFakeDsh({ brain: async () => '<message>收到</message>' })
   t.after(() => {
     fake.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
-    cleanupDir(root)
   })
   const id = 'probe'
   const path = join(root, 'modules', id)
   mkdirSync(path, { recursive: true })
+  writeFileSync(join(path, 'package.json'), JSON.stringify({ name: id, type: 'module', main: 'index.mjs', aurabot: { api: 3 } }))
   writeFileSync(join(path, 'index.mjs'), `
     export const name = 'probe'
     export function apply(ctx) {
@@ -73,7 +74,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   assert.ok(cmds().some(c => c.name === 'hostprobe'))
   const sandbox = await until(async () => { const s = await call('/sandbox/status'); return s.connected && s })
   const send = (text, kind = 'group') => fetch(sandbox.url + '/_sandbox/send', { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, kind, userId: 'tester' }) })
+    body: JSON.stringify({ text, kind, userId: 'admin' }) })
   const output = async () => (await (await fetch(sandbox.url + '/_sandbox/state')).json()).messages.filter(m => m.direction === 'out')
   for (const [input, expected] of [['/hostprobe', 'pong'], ['hostmiddleware', 'middleware']]) {
     assert.ok((await send(input)).ok)
@@ -86,8 +87,11 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   await delay(120)
   assert.equal((await output()).length, before)
   await save({ modules: { chat: { enabled: true } }, merge: { enabled: false } })
-  await send('能收到我的消息吗', 'private')
-  await until(async () => (await output()).some(m => m.content.includes('收到') && m.content !== '能收到我的消息吗'))
+  await until(() => app.modules.has('chat'))
+  assert.ok((await send('能收到我的消息吗', 'private')).ok)
+  // A private turn waits for the chat module's normal input completion window.
+  await until(async () => (await output()).some(m => m.kind === 'private' && m.content.includes('收到')), 20000)
+  assert.ok(fake.turns.some(turn => turn.userText.includes('能收到我的消息吗') && turn.reply === '<message>收到</message>'))
   await save({ enabled: true })
   await until(() => app.bots.get('bot', 'external'))
   assert.equal(app.modules.has(id), false)

@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { cpus, freemem, totalmem } from 'node:os'
 import { DEFAULTS } from '../../../../src/core/config/shape/defaults.ts'
@@ -7,7 +8,7 @@ const STAGE: Record<string, string> = { online: 'connected', connecting: 'connec
 
 export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nativeActions?: readonly string[]; appId?: string; nickname?: string; avatar?: string; reason?: string; configured?: boolean; adapterEnabled?: boolean }>) {
   return rows.map((row) => {
-    const active = (enabled || row.instance === 'sandbox') && row.adapterEnabled !== false
+    const active = (enabled || row.instance === sandboxAdapterId) && row.adapterEnabled !== false
     return {
       ...(row.appId && { appId: row.appId }),
       ...(row.nickname && { nickname: row.nickname }),

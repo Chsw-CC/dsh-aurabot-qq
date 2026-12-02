@@ -1,4 +1,4 @@
-import { pluginPageUrl } from './ui/page-url.ts'
+import { isLocalSandboxPage, pluginPageUrl } from './ui/page-url.ts'
 import React, { useEffect, useRef, useState } from './ui/react.ts'
 
 export function useNavMenu({ select, rename, add, remove, toast }) {
@@ -186,7 +186,7 @@ export function useNavMenu({ select, rename, add, remove, toast }) {
           ? [
               renameButton,
               action('在新标签页中打开', () => {
-                const consoleTab = !menu.tab.page || menu.tab.page.path === '/sandbox'
+                const consoleTab = !menu.tab.page || isLocalSandboxPage(menu.tab.page)
                 const url = new URL(
                   consoleTab ? location.href : pluginPageUrl(menu.tab.page.url),
                   location.href,

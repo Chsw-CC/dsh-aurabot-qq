@@ -294,7 +294,7 @@ export interface PluginContextExtras {
   tts?: TtsFacade
   startAdapter?: (spec: AdapterSpec, config: unknown, signal?: AbortSignal) => Promise<AdapterHandle>
   /** 注册面板页面（内核把页面表交给前端侧栏）。 */
-  registerPage?: (page: PluginPage) => () => void
+  registerPage?: (page: PluginPage, onRemove?: () => void) => () => void
   /** 记忆模块的本地预览入口（内核注入，只有 memory 用）。 */
   nativePreview?: (read: any) => () => void
   /** 内核服务表（voice / sing / database / ffmpeg…）。 */
@@ -302,6 +302,7 @@ export interface PluginContextExtras {
 }
 
 export interface PluginPage {
+  followConsoleNetwork?: boolean
   /** 面板路由路径，例如 /sandbox 或 /adapters/qq。 */
   path: string
   /** 侧栏显示的名字。 */
@@ -314,6 +315,16 @@ export interface PluginPage {
   group?: 'home' | 'self' | 'express' | 'platform' | 'system' | 'market'
   /** 页面地址。给绝对地址（http://…）时直接用它，否则按插件路由前缀拼。 */
   url?: string
+}
+
+/** 每次调用返回一个尚未监听的 HTTP Server，框架负责分配端口和释放连接。 */
+export interface HostedPluginPage extends Omit<PluginPage, 'url' | 'followConsoleNetwork'> {
+  createServer: () => import('node:http').Server
+  /** HTTP 服务内的入口路径，默认 /。 */
+  entry?: string
+  /** 兼容旧插件，托管页面现在统一绑定本机回环地址。 */
+  localOnly?: boolean
+  url?: never
 }
 
 /**
@@ -390,7 +401,8 @@ export interface PluginContext extends ScopeFactory {
   /** 给面板加 HTTP 接口（`/aurabot/api/ext/<id>/…`）。 */
   server: ServerFacade
   /** 在面板侧栏注册一个页面。 */
-  page: (page: PluginPage) => () => void
+  page(page: HostedPluginPage): Promise<{ url: string; dispose: () => void }>
+  page(page: PluginPage): () => void
   /** 日志：info / warn / debug / error；debug 只在调试模式输出。 */
   logger: ((name: string) => import('./runtime-api.ts').RuntimeLogger) & { info: (...args: any[]) => void; warn: (...args: any[]) => void; error: (...args: any[]) => void; debug: (...args: any[]) => void }
   /** DeepSeek Harness 的 ctx。 */

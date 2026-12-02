@@ -17,7 +17,7 @@ import { API_VERSION, BUILTIN_DIR, INSTANCE_RE } from '../loader.ts'
 import type { ModuleDef, ModuleRecord } from '../loader.ts'
 import { deepMerge, isObj, lazyProxy } from './util.ts'
 import { scopeCoreForModule } from '../governance.ts'
-import { dataDir } from '../../store/index.ts'
+import { dataDir, pluginDataDir } from '../../store/index.ts'
 import { defineTool } from '../../../tools/index.ts'
 import { personaScope, personaNow } from '../../../persona/personas.ts'
 import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
@@ -157,7 +157,7 @@ export function createApi(deps: ApiDeps) {
     let home: string
     const pluginHome = () => {
       if (home) return home
-      const legacy = dataDir('modules-data', ...suffix)
+      const legacy = pluginDataDir(id, rec.instance)
       mkdirSync(legacy, { recursive: true })
       const root = dataDir('module-homes', ...suffix)
       mkdirSync(root, { recursive: true })

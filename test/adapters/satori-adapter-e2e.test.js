@@ -218,6 +218,7 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   assert.equal(handle.bot.id, '42')
   assert.equal(handle.bot.platform, 'discord')
   assert.equal(handle.bot.status, 'online')
+  assert.equal(handle.bot.replyElements, undefined)
   assert.equal(server.state.token, 'secret-token')
   assert.deepEqual(online, ['42'])
   assert.equal(registry.get('42'), handle.bot)
@@ -285,6 +286,7 @@ test('QQ 经 Satori 接入时使用 OneBot 的登录标识，HTTP 仍使用服�
   })
   assert.equal(handle.bot.platform, 'qq')
   assert.equal(handle.bot.status, 'online')
+  assert.equal(handle.bot.replyElements, undefined)
   await handle.bot.sendMessage('group', '前<b><onebot:poke/></b><poke/>后')
   assert.doesNotMatch(server.state.posts.at(-1).body.content, /poke/)
   assert.equal((await handle.bot.sendMessage('group', '<onebot:poke/>')).skipped, true)
@@ -293,8 +295,8 @@ test('QQ 经 Satori 接入时使用 OneBot 的登录标识，HTTP 仍使用服�
 })
 
 
-test('沙盒登录报告离线时等待所选账号的第一条消息，并回送转义后的正文', async t => {
-  const loginPlatform = 'sandbox:test'
+test('通用 Satori 的登录即使自报 sandbox，上线后也不声明沙盒 Markdown', async t => {
+  const loginPlatform = 'sandbox'
   const server = await startSatoriServer(loginPlatform, 0)
   let handle
   t.after(async () => { await handle?.dispose(); await server.close() })
@@ -303,16 +305,21 @@ test('沙盒登录报告离线时等待所选账号的第一条消息，并回�
     endpoint: server.endpoint, platform: 'satori', loginPlatform, selfId: '42',
   }, { platform: 'satori', log() {}, emitMessage: message => received.push(message) })
   assert.equal(handle.bot.status, 'offline')
+  assert.equal(handle.bot.replyElements, undefined)
   const event = { type: 'message-created', user: { id: 'Alice' }, channel: { id: '@Alice', type: 1 }, message: { id: 'm', content: 'ping' } }
   server.pushEvent({ ...event, login: { platform: 'onebot', user: { id: '42' } } })
   server.pushEvent({ ...event, login: { platform: loginPlatform, user: { id: '42' } } })
   await waitFor(() => received.length)
   assert.equal(received.length, 1)
   assert.equal(handle.bot.status, 'online')
+  assert.equal(handle.bot.replyElements, undefined)
   await handle.bot.sendPrivateMessage('Alice', 'pong <&>')
   const post = server.state.posts.at(-1)
   assert.equal(post.headers['satori-platform'], loginPlatform)
   assert.deepEqual(post.body, { channel_id: '@Alice', content: 'pong &lt;&amp;&gt;' })
+  server.pushEvent({ type: 'login-removed', login: { platform: loginPlatform, user: { id: '42' } } })
+  await waitFor(() => handle.bot.status === 'offline')
+  assert.equal(handle.bot.replyElements, undefined)
 })
 
 test('旧 Satori 配置迁移后可以用原账号连接网关', async t => {

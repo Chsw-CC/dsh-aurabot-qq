@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import * as React from 'react'
 import styles from './panel.css'
 import { botAccountKey } from '../../../../src/core/bot/account-key.ts'
@@ -330,7 +331,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
       </Card>
       {!st?.config?.modelConfirmed &&
       !(st?.connections || []).some(
-        (row) => row.instanceId !== 'sandbox' && row.stage === 'connected',
+        (row) => row.instanceId !== sandboxAdapterId && row.stage === 'connected',
       ) ? (
         <div className="ab-flex">
           <Btn

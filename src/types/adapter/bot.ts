@@ -107,11 +107,19 @@ export interface FileRef {
   extra?: Record<string, unknown>
 }
 
+export interface ReplyElementSpec {
+  readonly description: string
+  readonly example: string
+  readonly attributes?: Readonly<Record<string, string>>
+  readonly body?: string
+}
+
+export type ReplyElements = Readonly<Record<string, ReplyElementSpec>>
+
 export interface BotLike {
+  /** Platform XML elements accepted from model replies on this connection. */
+  readonly replyElements?: ReplyElements
   /** Native actions explicitly supported by the current adapter connection. */
-  /** Adapter-specific element names accepted from model replies. */
-  readonly replyElements?: readonly string[]
-  readonly replyElementHint?: string
   readonly nativeActions?: readonly string[]
   readonly id: string
   readonly platform: string

@@ -1,5 +1,7 @@
 // 发送前剥离模型的思考前缀，拦截重复文本和草稿标记。
 
+import type { ReplyElements } from '../../../types/adapter/bot.ts'
+
 /** 插件约定的「这轮不说话」标记，和 reply.js 的 SILENCE 是同一个字符串。 */
 export const SILENCE = '[沉默]'
 
@@ -121,11 +123,12 @@ const LEGIT_MARKUP = /<\s*\/?\s*(?:poke|voice|sticker|face|reply|at|state)\b[^<>
  * 整条是不是只剩协议残渣。
  * @returns {boolean} true = 没有真正要说的话，应当按沉默处理
  */
-function isProtocolResidue (text) {
+function isProtocolResidue (text, declared?: ReplyElements) {
   const t = String(text || '')
   if (!t.trim()) return true
   // 只有插件自己的合法标记（发个戳一戳 / 发个语音 / 发个表情）：那是内容，不是残渣。
   if (LEGIT_MARKUP.test(t)) return false
+  if (declared && Array.from(t.matchAll(/<([a-z][\w:-]*)(?=[\s/>])/gi)).some(m => Object.hasOwn(declared, m[1]))) return false
   // 先把已知标记挖空；挖完什么都不剩 → 残渣。
   const hollow = t
     .replace(/```[\s\S]*?```/g, '') // 围栏内是正当内容，不参与判定
@@ -159,7 +162,7 @@ export function codeFenceInstruction () {
  * @returns {{ ok: boolean, text: string, reason: string }}
  *   ok=false 时调用方应当不发这一条（宁可沉默），并把 reason 记日志。
  */
-export function guardOutgoing (text, opts: { source?: string; framed?: boolean } = {}) { // eslint-disable-line no-unused-vars
+export function guardOutgoing (text, opts: { source?: string; framed?: boolean; replyElements?: ReplyElements } = {}) { // eslint-disable-line no-unused-vars
   const raw = String(text || '').trim()
   if (!raw) return { ok: false, text: '', reason: 'empty' }
 
@@ -190,7 +193,7 @@ export function guardOutgoing (text, opts: { source?: string; framed?: boolean }
   if (isBlank(work)) return { ok: false, text: '', reason: 'blank' }
   // 整条只剩协议标记/属性串（cleanOutboundText 还不认识的新形态）：宁可沉默，也不发脏内容。
   // 放在退化检测之前：残渣常常带一长串属性，LONG_TOKEN 会把它从退化检测里豁免掉。
-  if (isProtocolResidue(work)) return { ok: false, text: '', reason: 'protocol-residue' }
+  if (isProtocolResidue(work, opts.replyElements)) return { ok: false, text: '', reason: 'protocol-residue' }
   // base64 / 哈希 / 长 ID 这类长串不按「复读」处理，否则贴一串数据就被当成退化了。
   if (!LONG_TOKEN.test(work) && isDegenerate(work)) return { ok: false, text: '', reason: 'degenerate' }
   if (DRAFT_MARK.test(work)) return { ok: false, text: '', reason: 'draft' }

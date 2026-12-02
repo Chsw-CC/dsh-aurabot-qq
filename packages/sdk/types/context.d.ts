@@ -3,7 +3,7 @@ import type { BotsAccessor } from './bot.js'
 import type { ConnectedBot as Bot, Login } from './platform.js'
 import type { Session, MessageDraft, SendEvent, NoticeName, PlatformNotice, Middleware, MiddlewareOptions } from './session.js'
 import type { CommandInfo, CommandBuilder, ToolContext, ToolSpec } from './commands.js'
-import type { Logger, PageOptions, LlmFacade, TtsFacade, ServerFacade, Services, ManagedBrowser } from './services.js'
+import type { Logger, PageOptions, HostedPageOptions, LlmFacade, TtsFacade, ServerFacade, Services, ManagedBrowser } from './services.js'
 import type { AdapterSpec } from './adapter.js'
 import type { ChatFacade, ProactiveFacade } from './chat.js'
 import type { SchemaField } from './schema.js'
@@ -77,6 +77,7 @@ interface AuraContext {
   defineTool(spec: ToolSpec): any
 
   server: ServerFacade
+  page(options: HostedPageOptions): Promise<{ url: string; dispose: () => void }>
   page(options: PageOptions): () => void
 
   /** 自定义事件；别的插件 ctx.on(名字) 能收到。 */

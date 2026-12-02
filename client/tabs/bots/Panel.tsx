@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
@@ -84,7 +85,8 @@ export function ConnectGuide({
   onBusy = (_busy: boolean) => {},
   toast,
 }) {
-  const first: Adapter | undefined = adapters.find((a) => a.id === initialId)
+  const externalAdapters = adapters.filter((adapter) => adapter.id !== sandboxAdapterId)
+  const first: Adapter | undefined = externalAdapters.find((a) => a.id === initialId)
   const firstPlatform = first?.platforms.length === 1 ? first.platforms[0] : ''
   const [step, setStep] = useState(first?.platforms.includes(initialPlatform) ? 2 : 0)
   const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
@@ -109,8 +111,8 @@ export function ConnectGuide({
   const [requestId] = useState(() =>
     [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, '0')).join(''),
   )
-  const platformIds = [...new Set<string>(adapters.flatMap((a) => a.platforms))]
-  const available = adapters.filter((a) => a.platforms.includes(platform))
+  const platformIds = [...new Set<string>(externalAdapters.flatMap((a) => a.platforms))]
+  const available = externalAdapters.filter((a) => a.platforms.includes(platform))
   const adapter: Adapter | undefined = available.find((a) => a.id === adapterId)
   const fields = adapter?.fields.filter((f) => f.key !== 'platform' && fieldVisible(f, settings)) || []
   const [method, setMethod] = useState('appId' in initialSettings || 'clientSecret' in initialSettings ? 'manual' : 'qr')
@@ -438,10 +440,10 @@ export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
               <button
                 type="button"
                 className="ab-account"
-                title={row.platform === 'sandbox' ? '打开聊天沙盒' : '查看机器人配置'}
+                title={row.instanceId === sandboxAdapterId ? '打开聊天沙盒' : '查看机器人配置'}
                 onClick={() =>
                   go(
-                    row.platform === 'sandbox'
+                    row.instanceId === sandboxAdapterId
                       ? 'page:/sandbox'
                       : row.instanceId
                         ? 'ext:' + row.instanceId
@@ -452,7 +454,7 @@ export function AccountCards({ rows, go, right, toast, reload, onAdd }) {
                 <AccountIdentity row={row} rows={rows} />
                 <span className="ab-account-status">
                   <i className={cx('ab-dot', STATUS_DOT[status])} />
-                  {row.platform === 'sandbox' ? '沙盒' : STATUS_TEXT[status] || status}
+                  {row.instanceId === sandboxAdapterId ? '沙盒' : STATUS_TEXT[status] || status}
                 </span>
               </button>
               <Btn
@@ -501,7 +503,7 @@ function BotList({ rows, owners, toast, reload, go }) {
             ) : null}
           </div>
           <span className="ab-small">{STATUS_TEXT[row.status] || row.status}</span>
-          {row.status === 'online' && row.instance !== 'sandbox' ? (
+          {row.status === 'online' && row.instance !== sandboxAdapterId ? (
             <BindOwner row={row} owners={owners} toast={toast} reload={reload} />
           ) : null}
           <Btn
@@ -652,7 +654,7 @@ export function Bots({ toast, st, go, reloadAccounts }) {
           <BotList
             go={go}
             rows={data.connections.filter(
-              (row) => isAccountEnabled(row) && row.instance.split('@')[0] !== 'sandbox',
+              (row) => isAccountEnabled(row) && row.instance !== sandboxAdapterId,
             )}
             owners={data.owners}
             toast={toast}

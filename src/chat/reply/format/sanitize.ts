@@ -1,6 +1,7 @@
 // 清洗：Markdown、协议残片、工具调用文本、思考前缀、提示词复读，全在这里剥掉。
 // 出站清洗与截断也在这一层，因为它和区间表共用同一套坐标。
 
+import type { ReplyElements } from '../../../types/adapter/bot.ts'
 import { chatRecordRanges, contextInjectionRanges, currentPromptSources, imageHandleRanges, memoryTranscriptRanges, promptFingerprint, promptTextRanges } from '../../../security/leak-guard.ts'
 import { stripMarkers } from '../context/reply-marker.ts'
 import { fenceRanges } from './code-fences.ts'
@@ -8,7 +9,7 @@ import { discardedElementRanges } from '../../../core/message/element/parse.ts'
 import { codeRanges, insideCode, toolTag, toolTextRanges, withoutToolRanges, mergeRanges } from './tool-ranges.ts'
 export { codeRanges, insideCode, hasInvalidVoiceMarkup } from './tool-ranges.ts'
 export type ToolTextRangesOptions = Partial<Record<'ownerPrivate', any>>
-export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>> & { replyElements?: readonly string[] }
+export type CleanOutboundTextOptions = Partial<Record<'warn' | 'promptSources' | 'fingerprint' | 'userText' | 'ownerPrivate' | 'allowPromptEcho' | 'onPromptDecision' | 'onRanges', any>> & { replyElements?: ReplyElements }
 
 export const SILENCE = '[沉默]'
 
@@ -151,16 +152,14 @@ const REF_INLINE = new RegExp(`(?<![A-Za-z0-9])(?:${CONTEXT_REF})(?![A-Za-z0-9])
 const REF_IN_BAD_TAG = new RegExp(`<reply\\s*[:：]\\s*(?:${CONTEXT_REF})\\s*>`, 'gi')
 
 /** 洗掉模型漏出来的内部标记与消息编号：行首连标点一起清，行中行尾留个空格；洗完是空的就当「这次不说话」。 */
-export function stripModelArtifacts(text) {
-  return String(text || '')
+export function stripModelArtifacts(text, preserveSpacing = false) {
+  const cleaned = String(text || '')
     .replace(SPECIAL_TOKEN, '')
     .replace(REF_IN_BAD_TAG, '')
     .split('\n')
     .map((line) => line.replace(REF_AT_HEAD, '').replace(REF_INLINE, ''))
     .join('\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  return preserveSpacing ? cleaned : cleaned.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
 }
 
 const SILENCE_MARK_SOURCE = '\\[沉默\\]|［沉默］|\\(沉默\\)|（沉默）'
@@ -379,7 +378,11 @@ function visibleContent(text) {
 const modelElements = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'sticker', 'quote', 'reply', 'forward', 'message', 'author', 'br',
   'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
 
-function outboundMarkupRanges(raw: string, toolRanges, replyElements?: readonly string[]) {
+export function acceptsReplyElement(type: string, declared?: ReplyElements): boolean {
+  return modelElements.has(type) || Boolean(declared && Object.hasOwn(declared, type))
+}
+
+function outboundMarkupRanges(raw: string, toolRanges, replyElements?: ReplyElements) {
   if (!raw.includes('<')) return []
   const protectedRanges = [...codeRanges(raw), ...toolRanges]
   // QQ 对话的旧模型指令由 parseReply 与 mentions 消费；遮蔽只影响语法检查的那份副本。
@@ -392,7 +395,7 @@ function outboundMarkupRanges(raw: string, toolRanges, replyElements?: readonly 
     cursor = range.end
   }
   const source = masked + raw.slice(cursor)
-  const discarded = discardedElementRanges(source, type => modelElements.has(type) || Boolean(replyElements?.includes(type)))
+  const discarded = discardedElementRanges(source, type => acceptsReplyElement(type, replyElements))
   for (const m of source.matchAll(/<\s+\/\s*[\w:-]+\s*>/g)) discarded.push({ start: m.index, end: m.index + m[0].length })
   return discarded
 }

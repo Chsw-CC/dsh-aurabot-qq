@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
 import {
   type InboundAccess,
@@ -110,7 +111,7 @@ function RuleList({ rules, setRules, accounts, platform, target }) {
 export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
   const settings: InboundAccess = draft.inboundAccess || defaultInboundAccess
   const accounts: Account[] = (st.connections || []).filter(
-    (row) => isAccountEnabled(row) && row.platform && row.id && (blacklist || row.platform !== 'sandbox'),
+    (row) => isAccountEnabled(row) && row.platform && row.id && (blacklist || row.instanceId !== sandboxAdapterId),
   )
   const [scope, setPlatform] = useState('*')
   const platform = blacklist ? scope : '*'
@@ -126,7 +127,7 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
     ]),
   ].filter((id) => id && id !== '*')
   const allBots = settings.allBots || []
-  const botScopes = new Map<string, { platform: string; botId: string; name: string; selfId?: string }>()
+  const botScopes = new Map<string, { platform: string; botId: string; name: string; selfId?: string; instanceId?: string }>()
   for (const row of allBots)
     botScopes.set(JSON.stringify([row.platform, row.botId]), { ...row, name: row.botId })
   for (const row of draft.owners || [])
@@ -144,10 +145,11 @@ export function InboundAccessPage({ st, draft, setDraft, blacklist }) {
         botId: row.id,
         name: row.nickname || row.appId || row.id,
         selfId: row.appId || row.selfId,
+        instanceId: row.instanceId,
       })
     }
   const displayedBots = [...botScopes.values()].filter(
-    (row) => (blacklist || row.platform !== 'sandbox') && (platform === '*' || row.platform === platform),
+    (row) => (blacklist || row.instanceId !== sandboxAdapterId) && (platform === '*' || row.platform === platform),
   )
   const local = limits.find((row) => row.platform === platform)
   const change = (patch: Partial<InboundAccess>) =>

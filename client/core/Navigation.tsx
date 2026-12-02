@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
 import { Component, type ReactNode } from 'react'
 import { icon as overviewIcon } from '../../packages/app/client.ts'
 import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
@@ -101,7 +102,7 @@ const BUILTIN_PAGES = {
 }
 export const pluginTab = (id) => BUILTIN_PAGES[id] || 'ext:' + id
 export function pluginSettingsTab(id, kind, state) {
-  if (kind !== 'adapter' || state.connections?.some((account) => account.instanceId === id))
+  if (id === sandboxAdapterId || kind !== 'adapter' || state.connections?.some((account) => account.instanceId === id))
     return pluginTab(id)
   const first = state.config?.ext?.[id]?.instances?.[0]
   return first?.id ? 'ext:' + id + '@' + first.id : 'new-bot:' + id
@@ -152,7 +153,7 @@ const NAV_GROUPS = [
 const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
 // 固定入口不进入目录分组。
-export const internalFeatures = new Set(['chat-tools', 'image-recovery', 'sandbox'])
+export const internalFeatures = new Set(['chat-tools', 'image-recovery'])
 const footer = ['appearance', 'about']
 const PINNED = ['global', ...footer]
 const navGroupOf = (t) =>

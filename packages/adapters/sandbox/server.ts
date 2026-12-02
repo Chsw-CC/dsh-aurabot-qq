@@ -1,7 +1,6 @@
 import type { PluginTheme } from '../../../src/core/config/plugin-themes.ts'
 import http from 'node:http'
 import { once } from 'node:events'
-import { validPortRange, portDefaults } from './ports.ts'
 import crypto from 'node:crypto'
 import { openHistory, PAGE_SIZE } from './history.ts'
 import { archiveMedia, mediaType } from './media.ts'
@@ -38,8 +37,7 @@ export interface SandboxServerOptions {
   storeScope?: string
   host?: string
   port?: number
-  portStart?: number
-  portEnd?: number
+  publish?: (server: http.Server) => Promise<{ dispose: () => void }>
   token?: string
   selfId?: string
   selfName?: string
@@ -141,9 +139,6 @@ function readBody(req: http.IncomingMessage, limit = 1024 * 1024): Promise<Recor
 
 export function createSandboxServer(options: SandboxServerOptions = {}) {
   const host = options.host || '127.0.0.1'
-  const port = options.port ?? options.portStart ?? portDefaults.portStart
-  const end = options.port ?? options.portEnd ?? portDefaults.portEnd
-  if (options.port === undefined && !validPortRange(port, end)) throw new Error('端口范围至少要包含 10 个有效端口')
   const hostname = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host.includes(':') ? '[' + host + ']' : host
   const boundPort = () => {
     const address = server?.address()
@@ -173,7 +168,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     const attributes = ' title="' + escapeXml(file.name).replaceAll('"', '&quot;') + '"' + (sticker ? ' sticker="true"' : '')
     const media = (source: string) => '<' + tag + ' src="' + source + '"' + attributes + '/>'
     const preview = media(path)
-    return { preview, inbound: isImage ? media(file.data) : media(addressOf() + path) }
+    return { preview, inbound: isImage || tag === 'audio' ? media('data:' + mime + ';base64,' + match[2]) : media(addressOf() + path) }
   }
   const channels = new Map<string, { id: string; name: string; type: number }>([
     ['sandbox-1', { id: 'sandbox-1', name: '沙盒群', type: 0 }],
@@ -191,6 +186,7 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   }
   let sn = 0
   let server: http.Server | null = null
+  let removePage: (() => void) | undefined
   let closing = false
   let starting: Promise<{ url: string; port: number }> | undefined
   let stopping: Promise<void> | undefined
@@ -199,6 +195,10 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     if (message.direction !== 'out' && !message.rich) return message
     const elements = fromSatori(message.content)
     for (const node of elements) {
+      if (node.type === 'file' && typeof node.attrs.url === 'string' && node.attrs.url.startsWith('/_sandbox/assets/')) {
+        const asset = await history.asset(node.attrs.url)
+        if (asset) node.attrs.mime = asset.mime
+      }
       if (node.type === 'at') node.attrs.name ||= users.get(String(node.attrs.id))?.name
       if (node.type !== 'quote') continue
       const original = await history.get(message.channelId, String(node.attrs.id))
@@ -606,18 +606,17 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
       socket.on('close', () => sockets.delete(conn))
     })
     const listener = server
-    for (let candidate = port; candidate <= end; candidate++) {
-      try {
+    try {
+      if (options.publish) {
+        removePage = (await options.publish(listener)).dispose
+      } else {
         const ready = once(listener, 'listening')
-        listener.listen(candidate, host)
+        listener.listen(options.port ?? 0, host)
         await ready
-        break
-      } catch (error) {
-        if (server !== listener || closing) throw error
-        if (error.code === 'EADDRINUSE' && candidate < end) continue
-        server = null
-        throw error
       }
+    } catch (error) {
+      server = null
+      throw error
     }
     if (closing) throw Error('沙盒启动已取消')
     log(`聊天沙盒已启动：${addressOf()}`)
@@ -641,6 +640,11 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     streams.clear()
     const current = server
     server = null
+    if (removePage) {
+      removePage()
+      removePage = undefined
+      return
+    }
     current.closeAllConnections?.()
     await new Promise<void>((resolve) => current.close(() => resolve()))
   }

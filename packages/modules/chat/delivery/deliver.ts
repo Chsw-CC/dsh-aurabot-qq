@@ -152,7 +152,8 @@ export function createDeliver(deps: DeliverDeps) {
     // 记下清洗前的样子：模型兜底要判断的是「原本有没有可疑标签残渣」，
     // 而不是「清洗后还剩没剩」——正则剥干净之后，条件就永远不成立了。
     const beforeClean = text
-    text = cleanOutboundText(text, { ...cleaningFor(chatId), onPromptDecision: (allow) => { outputScope.getStore().allowPromptEcho = allow } })
+    const cleaning = cleaningFor(chatId)
+    text = cleanOutboundText(text, { ...cleaning, onPromptDecision: (allow) => { outputScope.getStore().allowPromptEcho = allow } })
     // ACP 模型兜底（默认关）：清洗前有标签/属性残渣时，再问一次模型确认它真的干净了。
     // 三道保险：① 只在 chat.acpSanitize.modelFallback 打开时才走；② 每个聊天有冷却窗，不会每条都问；
     // ③ 失败/超时/模型输出更脏，一律退回上面的正则结果 —— 绝不因此卡住或丢掉这条回复。
@@ -163,7 +164,7 @@ export function createDeliver(deps: DeliverDeps) {
     // 这里切掉思考前缀、拦住退化内容；拦下就当她这轮没说话，宁可沉默也不发半句思考。
     if (opts.modelReply) text = replyMessageFrames(text)
     if (cfg.chat?.thinkingGuard?.enabled !== false) {
-      const guarded = guardOutgoing(text, { framed: Boolean(opts.modelReply), source: opts.fromThinking ? 'reasoning' : (opts.interim ? 'interim' : 'message') })
+      const guarded = guardOutgoing(text, { framed: Boolean(opts.modelReply), replyElements: cleaning.replyElements, source: opts.fromThinking ? 'reasoning' : (opts.interim ? 'interim' : 'message') })
       if (!guarded.ok) {
         // 带上被拦原文的前 80 字：blank / thinking-only 这类判定看不出拦了什么，排查时只能靠它。
         log.info(`${chatId}：这条没发出去（${guarded.reason}）：${String(text || '').replace(/\s+/g, ' ').slice(0, 80)}`)

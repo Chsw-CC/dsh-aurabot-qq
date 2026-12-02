@@ -26,6 +26,11 @@ export function dataDir(...parts) {
   return organized(root) ? join(root, layoutPath(parts.join('/'))) : join(root, ...parts)
 }
 
+/** ctx.dataDir() 指向的实例数据目录（不经过工作目录的链接）。 */
+export function pluginDataDir(id: string, instance?: string) {
+  return dataDir('modules-data', id, ...(instance ? ['instances', instance] : []))
+}
+
 export function ensureDir(p) {
   mkdirSync(p, { recursive: true })
   return p

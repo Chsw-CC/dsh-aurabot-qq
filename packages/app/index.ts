@@ -49,6 +49,8 @@ import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { roomOf } from '../../src/core/bot/room.ts'
 import { listHostModels } from '../../src/core/llm/catalog.ts'
 import { defaultModel, type AskModelOptions } from '../../src/core/llm/index.ts'
+import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
+import { acceptsInbound } from '../../src/chat/inbound/filter/global-access.ts'
 import { ownerRoom, isOwnerOf, ownerId, setOwnerBots } from '../../src/core/config/owners.ts'
 import { createDialogue } from '../../src/core/llm/session-turn.ts'
 import { createMediaAccess } from '../../src/core/message/media/media.ts'
@@ -283,12 +285,12 @@ export function apply(ctx) {
   }
 
   const generate = (options: AskModelOptions): Promise<string> => mods.services.require('llm').generate(options)
-  ctx.effect(() => setOwnerBots(() => botRegistry.list(), (platform, id) => adapterRegistry.instanceOf(platform, id)?.split('@')[0] === 'sandbox'))
+  ctx.effect(() => setOwnerBots(() => botRegistry.list(), (platform, id) => adapterRegistry.instanceOf(platform, id) === sandboxAdapterId))
   const engines = createChatEngines({
     registry: botRegistry, log: logger.child('chat'), ownerChat: () => ownerRoom(getConfig()),
     create: (bot, scope) => createChatHub({
       bot, scope, resolveBot: (id, platform) => botRegistry.get(id, platform),
-      getConfig: () => !cfg.enabled && adapterRegistry.instanceOf(scope.platform, scope.botId) === 'sandbox' ? { ...cfg, enabled: true } : cfg,
+      getConfig: () => !cfg.enabled && adapterRegistry.instanceOf(scope.platform, scope.botId) === sandboxAdapterId ? { ...cfg, enabled: true } : cfg,
       local, ctx, logger, stickers: stickersFor(bot), tts, use, mutes, personaMemoryRuntime, generate,
       modules: () => mods, models: () => modelCache, deniedTools: () => bridge?.deniedTools() || [],
     }),
@@ -420,7 +422,11 @@ export function apply(ctx) {
   })
   core.autotelicAuditOn = true
   mods.services.provide('autotelic-audit', autotelicAudit)
-  mods.services.provide('session-authority', { read: directory.authority })
+  mods.services.provide('session-authority', {
+    read: directory.authority,
+    accepts: (scope: { platform: string; botId: string }, message: Parameters<typeof acceptsInbound>[2]) =>
+      acceptsInbound(getConfig().inboundAccess, { platform: scope.platform, id: scope.botId }, message),
+  })
   mods.services.provide('modules', { list: () => mods.summarizeModules().modules })
   ctx.effect(() => {
     let off = null

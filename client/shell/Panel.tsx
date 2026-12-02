@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
 import React from '../core/ui/react.ts'
 import { logPages } from '../../packages/modules/logger/web/client.ts'
 import { settingsEqual } from '../core/ui/settings-equal.ts'
@@ -879,7 +880,7 @@ function AurabotPage() {
   const cfg = st.config
   const enabledAccounts = (st.connections || []).filter(isAccountEnabled)
   const rows = enabledAccounts.filter(
-    (row) => row.platform !== 'sandbox' && row.instanceId?.split('@')[0] !== 'sandbox',
+    (row) => row.instanceId !== sandboxAdapterId,
   )
   const online = rows.filter((row) => row.stage === 'connected')
   const conn = online.length > 0
@@ -1074,7 +1075,7 @@ function AurabotPage() {
       (m) =>
         !internalFeatures.has(m.id) &&
         pluginTab(m.id).startsWith('ext:') &&
-        (m.kind !== 'adapter' || accounts.has(m.id)),
+        (m.kind !== 'adapter' || m.id === sandboxAdapterId || accounts.has(m.id)),
     )
     .map((m) => ({
       id: 'ext:' + m.id,
@@ -1242,7 +1243,7 @@ function AurabotPage() {
   const accountCards = curTab.id === 'overview' && (
     <AccountCards
       rows={enabledAccounts}
-      onAdd={() => st.connections?.some((row) => row.instanceId !== 'sandbox') ? go('bots') : setGuide('open')}
+      onAdd={() => st.connections?.some((row) => row.instanceId !== sandboxAdapterId) ? go('bots') : setGuide('open')}
       go={go}
       toast={toast}
       reload={reload}

@@ -18,6 +18,7 @@ import type {
   GuildMember,
   Message,
   MessageQuery,
+  ReplyElements,
   SendOptions,
   User,
 } from '../../../../src/types/adapter/bot.ts'
@@ -102,6 +103,7 @@ class SatoriMessageEncoder extends MessageEncoder {
 }
 
 class SatoriBot extends Bot {
+  declare replyElements?: ReplyElements
   readonly platform: string
   private readonly client: SatoriClient
   private readonly log: (message: string) => void
@@ -114,10 +116,12 @@ class SatoriBot extends Bot {
   private reason = ''
 
   private readonly prepareContent: (body: string) => string | Promise<string>
+  private readonly onlineElements?: ReplyElements
 
-  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string | Promise<string>) {
+  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string | Promise<string>, replyElements?: ReplyElements) {
     super()
     this.prepareContent = prepareContent
+    this.onlineElements = replyElements
     this.platform = platform
     this.client = client
     this.log = log
@@ -153,11 +157,13 @@ class SatoriBot extends Bot {
   markOnline(): void {
     this.state = 'online'
     this.reason = ''
+    this.replyElements = this.onlineElements
   }
 
   markOffline(reason: string): void {
     this.state = 'offline'
     this.reason = reason
+    this.replyElements = undefined
   }
 
   rememberDirect(userId: string, channelId: string): void {
@@ -415,7 +421,7 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(prepareContent: (body: string) => string | Promise<string> = body => body, webSocketImpl?: typeof WebSocket): AdapterSpec {
+export function satoriAdapter(prepareContent: (body: string) => string | Promise<string> = body => body, webSocketImpl?: typeof WebSocket, replyElements?: ReplyElements): AdapterSpec {
   return {
     platform: 'satori',
     // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
@@ -502,7 +508,7 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
         },
       })
 
-      bot = new SatoriBot(platform, client, runtime.log, prepareContent)
+      bot = new SatoriBot(platform, client, runtime.log, prepareContent, replyElements)
       const cancel = () => client.close()
       runtime.signal?.throwIfAborted()
       runtime.signal?.addEventListener('abort', cancel, { once: true })

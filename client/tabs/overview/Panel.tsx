@@ -1,3 +1,4 @@
+import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
 import { ownerChoices } from '../../core/ui/bot-account.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
@@ -108,7 +109,7 @@ function ClaimBanner({ st, toast }) {
 function Overview({ st, toast, go, accountCards }) {
   const cfg = st.config
   const s = st.stats || {}
-  const accounts = (st.connections || []).filter((row) => row.instanceId !== 'sandbox')
+  const accounts = (st.connections || []).filter((row) => row.instanceId !== sandboxAdapterId)
   const connected = (st.connections || []).filter((row) => row.stage === 'connected')
   const targets = onlineOwnerTargets(cfg.owners || [], connected)
   const [recipient, setRecipient] = useState('')

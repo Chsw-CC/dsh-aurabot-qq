@@ -29,7 +29,7 @@ import * as autotelic from './modules/autotelic/index.ts'
 import * as song from './modules/song/index.ts'
 import * as video from './modules/video/index.ts'
 import * as imageRecovery from './modules/image-recovery/index.ts'
-import * as sandbox from './modules/sandbox/index.ts'
+import * as sandbox from './adapters/sandbox/index.ts'
 import * as official from './adapters/qq/qq-official/src/plugin.ts'
 import * as oneBot from './adapters/qq/onebot-v11/src/plugin.ts'
 
@@ -58,7 +58,6 @@ const entries: Array<[string, Record<string, any>]> = [
   ['song', song],
   ['video', video],
   ['image-recovery', imageRecovery],
-  ['sandbox', sandbox],
 ]
 
 function builtinAdapter(folder: string, mod: Record<string, unknown>, id?: string): ModuleDef {
@@ -83,4 +82,6 @@ export const BUILTINS: ModuleDef[] = [
   const { manifest, error } = readManifest(packageDir, {id})
   if (!manifest || error || manifest.id !== id) throw new Error('内置包清单无效 ' + id + ' ' + error)
   return { ...def, id, packageDir, inject: def.inject ?? manifest.inject, version: manifest.version, platforms: manifest.platforms, capabilities: manifest.capabilities }
-})]
+}),
+  builtinAdapter('sandbox', sandbox, 'adapter-sandbox'),
+]

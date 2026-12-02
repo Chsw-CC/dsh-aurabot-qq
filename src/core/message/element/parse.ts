@@ -30,7 +30,9 @@ function finish({ type, attrs, children }: Frame): Element {
 
 type Discard = (start: number, end: number) => void
 
-export function parse(source: string): Element[] { return parseElements(source) }
+export function parse(source: string, accept?: (type: string) => boolean): Element[] {
+  return parseElements(source, undefined, undefined, accept)
+}
 
 export function discardedElementRanges(source: string, accept?: (type: string) => boolean) {
   const ranges: Array<{ start: number; end: number }> = []
@@ -84,7 +86,8 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
     const tail = end.exec(input)
     if (!tail) { discard?.(stack[0]?.start ?? ignored?.start ?? match.index, input.length); return root }
     cursor = end.lastIndex
-    const type = match[2].toLowerCase()
+    const name = match[2]
+    const type = accept?.(name) ? name : name.toLowerCase()
     const closing = Boolean(match[1])
     const body = tail[0].slice(0, -1).trimEnd()
     const empty = body.endsWith('/')

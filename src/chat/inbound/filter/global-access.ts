@@ -1,3 +1,5 @@
+import { isSandboxAccount } from '../../../core/config/owners.ts'
+
 export interface InboundRule {
   platform: string
   botId?: string
@@ -19,7 +21,7 @@ export interface InboundAccess {
 }
 
 export const defaultInboundAccess: InboundAccess = {
-  allBots: [{ platform: 'sandbox', botId: 'sandbox-bot' }], limitGroups: true, limitPrivate: true, blacklistEnabled: false, blockedGroups: [], groups: [], privateUsers: [], blockedUsers: [],
+  allBots: [], limitGroups: true, limitPrivate: true, blacklistEnabled: false, blockedGroups: [], groups: [], privateUsers: [], blockedUsers: [],
 }
 
 type Actor = { platform: string; id: string }
@@ -57,7 +59,7 @@ export function listMembership(gate: InboundAccess | undefined, bot: Actor, mess
     (rule.platform === '*' || rule.platform === bot.platform) && (!rule.botId || rule.botId === bot.id) &&
     (rule.channels === undefined || (message.type !== 'private' && (rule.channels === '*' || rule.channels.includes(message.channelId)))))
   if (listed(gate.blockedUsers, message.userId, true) || (message.type !== 'private' && listed(gate.blockedGroups ?? [], message.channelId, true))) return 'blacklisted'
-  if (includeWholeBot && bot.platform === 'sandbox') return 'whitelisted'
+  if (includeWholeBot && isSandboxAccount(bot.platform, bot.id)) return 'whitelisted'
   if (includeWholeBot && gate.allBots?.some(row => row.platform === bot.platform && row.botId === bot.id)) return 'whitelisted'
   const listedHere = message.type === 'private' ? listed(gate.privateUsers, message.userId) : listed(gate.groups, message.channelId)
   return listedHere ? 'whitelisted' : 'ordinary'

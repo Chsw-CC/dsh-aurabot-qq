@@ -15,6 +15,6 @@
     "removeComments": true,
     "declaration": false
   },
-  "include": ["client/**/*.ts", "client/**/*.tsx", "packages/modules/*/web/**/*.ts", "packages/modules/*/web/**/*.tsx"],
+  "include": ["client/**/*.ts", "client/**/*.tsx", "packages/*/*/web/**/*.ts", "packages/*/*/web/**/*.tsx"],
   "exclude": ["node_modules", "lib", "dist"]
 }

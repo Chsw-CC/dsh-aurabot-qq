@@ -215,7 +215,6 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     mods.testEnabledServices?.(before, committed)
     if (body.consoleNetwork && !isDeepStrictEqual(before.consoleNetwork, getConfig().consoleNetwork)) {
       const listeners = new Set<string>(mods.pages().filter(page => page.followConsoleNetwork).map(page => page.id))
-      if (getConfig().modules.sandbox?.enabled !== false) listeners.add('sandbox')
       for (const id of listeners) await mods.reload(id)
     }
     // 模块启停 / 生图开关变化后工具清单可能变了：已挂载的会话重新挂一遍

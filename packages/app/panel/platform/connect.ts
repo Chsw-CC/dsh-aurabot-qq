@@ -5,6 +5,7 @@ import { listPersonas } from '../../../../src/persona/personas.ts'
 import { randomUUID } from 'node:crypto'
 import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
+import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
 import { isDeepStrictEqual } from 'node:util'
 import type { createHttp } from '../../http.ts'
 import type { AdapterRegistry } from '../../../../src/core/bot/adapter/registry.ts'
@@ -169,7 +170,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
   http.route('/panel/connect/owner', async (req) => {
     if (req.method !== 'POST') return fail('请使用 POST')
     const { instance, platform, botId, ownerId, selfId } = record(await http.readBody(req))
-    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.instance.split('@')[0] !== 'sandbox' && row.id === botId && row.status === 'online')
+    const bot = connections().find(row => row.instance === instance && row.platform === platform && row.instance !== sandboxAdapterId && row.id === botId && row.status === 'online')
     if (!bot) return fail('请等待机器人上线后再绑定主人')
     if (ownerId !== undefined) return fail('请通过私聊验证码绑定主人')
     if (selfId && bot.selfId !== selfId) return fail('登录账号已变化，请重新核对账号')
@@ -205,6 +206,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
       setupModel = { provider, model }
     }
     if (body.newAccount === true) {
+      if (adapter.id === sandboxAdapterId) return fail('请在聊天沙盒的插件设置中管理本地机器人')
       if (body.ownerIds !== undefined && (!Array.isArray(body.ownerIds) || body.ownerIds.length > 0)) return fail('请在机器人上线后通过私聊绑定主人')
       if (body.phase !== 'connect' && (typeof body.persona !== 'string' || !listPersonas().some(card => card.id === body.persona))) return fail('请选择可用的角色卡')
     }

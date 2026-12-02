@@ -1,5 +1,6 @@
 import { renderComponents } from '../../../src/core/module/context/application.ts'
 import { currentSendSession } from '../../../src/core/bot/send-events.ts'
+import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import { accountOwners } from '../../../src/core/config/owners.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
@@ -71,11 +72,11 @@ export function createTransport({
   pipeline.onLlm(respond)
 
   const allowed = (bot: Pick<BotLike, 'platform' | 'id'>): boolean => !closed &&
-    (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === 'sandbox')
+    (getConfig().enabled || adapterRegistry.instanceOf(bot.platform, bot.id) === sandboxAdapterId)
 
   function hasOwner(bot: BotLike) {
     const instance = adapterRegistry.instanceOf(bot.platform, bot.id)
-    if (instance === 'sandbox') return true
+    if (instance === sandboxAdapterId) return true
     return accountOwners(getConfig(), bot.platform, bot.id).some(owner => (owner.role ?? 5) === 5)
   }
 
