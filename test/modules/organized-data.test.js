@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, unlinkSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, unlinkSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -19,7 +20,7 @@ test('七条连发只进入当前轮；此前同文的独立消息仍可补看',
 })
 
 test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async t => {
-  const root = mkdtempSync(join(tmpdir(),'aurabot-layout-'))
+  const root = tempV2Dir(join(tmpdir(),'aurabot-layout-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   t.after(() => {
@@ -64,7 +65,7 @@ test('旧目录迁移、独立插件写入、并发编辑和备份恢复', async
 })
 
 test('迁移编码文件名，同名插件和同插件的两个实例独立落盘',t=>{
-  const root=mkdtempSync(join(tmpdir(),'aurabot-scope-'))
+  const root=tempV2Dir(join(tmpdir(),'aurabot-scope-'))
   const prev=process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR=root
   t.after(()=>{if(prev)process.env.AURABOT_DATA_DIR=prev;else delete process.env.AURABOT_DATA_DIR;cleanupDir(root)})
@@ -93,7 +94,7 @@ test('迁移编码文件名，同名插件和同插件的两个实例独立落�
 })
 
 test('OneBot 更名保留主账号和额外实例的配置 UUID 与账号数据引用', t => {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-onebot-upgrade-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-onebot-upgrade-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = root
   t.after(() => {

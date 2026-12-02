@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { installOwnerCommands } from '../helpers/community-commands.js'
 // 模块系统 + 联动：自己写的模块、替换 / 关掉内置模块、热重载、安全模式、复制内置模块、开放接口、DSH 联动工具。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -72,7 +73,7 @@ async function brain({ text }) {
 }
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-mod-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-mod-'))
   process.env.AURABOT_DATA_DIR = dataDir
   installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')

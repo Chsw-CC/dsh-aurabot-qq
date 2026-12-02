@@ -1,6 +1,7 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -8,7 +9,7 @@ import { createModules } from '../../src/core/module/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('新建 TS 插件可使用指令，修改相对导入的子文件触发热重载', async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-ts-plugin-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-ts-plugin-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const handlers = new Map()

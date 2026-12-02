@@ -1,13 +1,14 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 单文件插件：modules/<id>.mjs 直接当模块用（只认 ESM，写完保存就热重载）。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 function makeModulesDir(files) {
-  const root = mkdtempSync(join(tmpdir(), 'aurabot-single-'))
+  const root = tempV2Dir(join(tmpdir(), 'aurabot-single-'))
   const dir = join(root, 'modules')
   mkdirSync(dir, { recursive: true })
   for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body, 'utf8')

@@ -1,9 +1,10 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { Pipeline } from '../../src/core/pipeline/index.ts'
 // 模块 import / setup 跨过插件卸载时，不能复活旧模块或留下定时任务。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBotsAccessor, BotRegistry } from '../../src/core/bot/instance/registry.ts'
@@ -23,7 +24,7 @@ async function bounded(promise) {
 }
 
 function fixture(t, { core = {}, builtins = [], onSetConfig, deliverModule } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-module-lifecycle-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-module-lifecycle-'))
   const previousDir = process.env.AURABOT_DATA_DIR
   const previousGlobal = globalThis.aurabot
   process.env.AURABOT_DATA_DIR = dir
