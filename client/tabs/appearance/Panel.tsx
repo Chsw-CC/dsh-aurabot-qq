@@ -6,7 +6,7 @@ import { themes } from '../../../src/core/config/themes.ts'
 import { followsMode, schemeIds } from '../../../src/core/config/appearance-css.ts'
 import { resolvedKey } from '../system/theme-state.ts'
 export { initialAppearance } from '../system/theme-state.ts'
-export function Appearance({ appearance, changeAppearance, systemDark, extraThemes = {} }) {
+export function Appearance({ appearance, changeAppearance, systemDark, extraThemes = {}, onboarding = false }) {
   const [preview, setPreview] = useState(appearance)
   useEffect(() => setPreview(appearance), [appearance])
   const palettes = { ...themes, ...extraThemes }
@@ -33,9 +33,36 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
       ))}
     </div>
   )
+  const modes = (
+    <Card
+      title="明暗模式"
+      desc={fixed ? '当前方案自带' + (palettes[key].mode === 'dark' ? '暗色' : '浅色') : undefined}
+    >
+      {choices(
+        'mode',
+        [
+          ['system', '跟随系统'],
+          ['light', '浅色'],
+          ['dark', '暗色'],
+        ],
+        fixed,
+      )}
+      {appearance.scheme === 'default' && (
+        <div>
+          <h4>强调色</h4>
+          {choices('accent', [
+            ['ink', '墨青'],
+            ['rose', '樱粉'],
+            ['mono', '黑白'],
+          ])}
+        </div>
+      )}
+    </Card>
+  )
   return (
     <div className="ab-grid">
       <style>{styles}</style>
+      {onboarding && modes}
       <Card title="配色方案" desc="默认与简约黑白支持浅色、暗色和跟随系统。">
         <div className="v2-themes">
           {[...schemeIds, ...Object.keys(extraThemes)].map((id) => {
@@ -64,31 +91,8 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
           })}
         </div>
       </Card>
-      <Card
-        title="明暗模式"
-        desc={fixed ? '当前方案自带' + (palettes[key].mode === 'dark' ? '暗色' : '浅色') : undefined}
-      >
-        {choices(
-          'mode',
-          [
-            ['system', '跟随系统'],
-            ['light', '浅色'],
-            ['dark', '暗色'],
-          ],
-          fixed,
-        )}
-        {appearance.scheme === 'default' && (
-          <div>
-            <h4>强调色</h4>
-            {choices('accent', [
-              ['ink', '墨青'],
-              ['rose', '樱粉'],
-              ['mono', '黑白'],
-            ])}
-          </div>
-        )}
-      </Card>
-      <Card title="实时预览">
+      {!onboarding && modes}
+      {!onboarding && <Card title="实时预览">
         <section className="v2-preview" data-scheme={key} data-accent={preview.accent}>
           <b>沙盒机器人</b>
           <span>✓ 在线</span>
@@ -98,7 +102,7 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
           </p>
           <blockquote>收到，我在这里。</blockquote>
         </section>
-      </Card>
+      </Card>}
     </div>
   )
 }
