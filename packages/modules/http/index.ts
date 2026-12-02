@@ -28,7 +28,6 @@ export const Config = Schema.object({
 
 export function apply(ctx: PluginContext) {
   const agents = new Map<string, Dispatcher>()
-  const lifetime = new AbortController()
   const closeUnused = () => {
     const kept = new Set((ctx.config.rules || []).filter(row => row.enabled !== false).map(row => row.proxy))
     for (const [url, agent] of agents) if (!kept.has(url)) {
@@ -38,7 +37,6 @@ export function apply(ctx: PluginContext) {
   }
   ctx.on('config', closeUnused)
   ctx.effect(() => {
-    lifetime.abort()
     for (const agent of agents.values()) void agent.destroy()
     agents.clear()
   })
@@ -47,19 +45,19 @@ export function apply(ctx: PluginContext) {
       return {
         mirrors: ctx.config.githubProxy === false ? { proxyEnabled: false } : ctx.root?.config.github || {},
         fetcher(url, init) {
-          const signal = init.signal ? AbortSignal.any([lifetime.signal, init.signal]) : lifetime.signal
-          signal.throwIfAborted()
-          const rules: ProxyRule[] = ctx.config.rules || []
-          const observed = discoverRule(rules, caller, instance, displayName)
-          if (observed !== rules) ctx.updateConfig?.({ rules: observed })
-          const rule = effectiveRule(observed, caller, instance)
-          if (!rule || rule.enabled === false) return fetch(url, { ...init, signal })
-          let dispatcher = agents.get(rule.proxy)
-          if (!dispatcher) {
-            dispatcher = proxyDispatcher(rule.proxy)
-            agents.set(rule.proxy, dispatcher)
-          }
-          return fetch(url, { ...init, dispatcher, signal } as RequestInit)
+          return ctx.scope.run(signal => {
+            const rules: ProxyRule[] = ctx.config.rules || []
+            const observed = discoverRule(rules, caller, instance, displayName)
+            if (observed !== rules) ctx.updateConfig?.({ rules: observed })
+            const rule = effectiveRule(observed, caller, instance)
+            if (!rule || rule.enabled === false) return fetch(url, { ...init, signal })
+            let dispatcher = agents.get(rule.proxy)
+            if (!dispatcher) {
+              dispatcher = proxyDispatcher(rule.proxy)
+              agents.set(rule.proxy, dispatcher)
+            }
+            return fetch(url, { ...init, dispatcher, signal } as RequestInit)
+          }, init.signal ?? undefined)
         },
       }
     },
@@ -67,10 +65,11 @@ export function apply(ctx: PluginContext) {
       return githubDownload(service.transport(caller, instance, displayName), String(url), init,
         async (response, _mirrored, racing) => racing ? validGithubFile(response, new URL(url)) : response)
     },
-    client(caller: string, instance: string, active, routeHelpers, displayName = caller) {
+    client(caller: string, instance: string, active, routeHelpers, displayName = caller, callerLifetime?: AbortSignal) {
       const request = (url: string | URL, init?: RequestInit) => {
         active?.()
-        return service.fetch(caller, instance, url, init, displayName)
+        const signal = callerLifetime && init?.signal ? AbortSignal.any([callerLifetime, init.signal]) : callerLifetime ?? init?.signal
+        return service.fetch(caller, instance, url, { ...init, signal }, displayName)
       }
       // 旧版插件使用 http.body 等读取面板请求。
       return { ...routeHelpers, fetch: request,

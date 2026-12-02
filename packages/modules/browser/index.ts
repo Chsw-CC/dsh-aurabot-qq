@@ -14,11 +14,10 @@ export function apply(ctx: PluginContext) {
   const pages = new Map<Page, number>()
   const closing = new Set<Page>()
   const activity = new Map<Page, () => Promise<number>>()
-  let disposed = false
   const config = () => ctx.root.config.browser
   const status = (refresh = false) => browserStatus(refresh, config().executablePath)
   const observe = async (page: Page) => {
-    if (page.isClosed() || pages.has(page) || disposed) return
+    if (page.isClosed() || pages.has(page) || !ctx.scope.isActive) return
     pages.set(page, Date.now())
     page.once('close', () => { pages.delete(page); activity.delete(page) })
     const session = await page.createCDPSession()
@@ -42,13 +41,13 @@ export function apply(ctx: PluginContext) {
   const service = {
     executablePath: () => status().path,
     async launch(options: LaunchOptions = {}) {
-      if (disposed) throw Error('浏览器服务已停用')
+      if (!ctx.scope.isActive) throw Error('浏览器服务已停用')
       const selected = options.executablePath || service.executablePath()
       if (!selected) throw Error(status().message)
       const { launch } = await import('puppeteer-core')
-      if (disposed) throw Error('浏览器服务已停用')
+      if (!ctx.scope.isActive) throw Error('浏览器服务已停用')
       const browser = await launch({ ...options, executablePath: selected })
-      if (disposed) { await browser.close(); throw Error('浏览器服务已停用') }
+      if (!ctx.scope.isActive) { await browser.close(); throw Error('浏览器服务已停用') }
       browsers.add(browser)
       browser.once('disconnected', () => {
         browsers.delete(browser)
@@ -82,7 +81,6 @@ export function apply(ctx: PluginContext) {
     return Promise.all([...pages].filter(([, at]) => now - at >= idleMs).map(([page]) => reap(page, now, idleMs)))
   }, '回收闲置浏览器页面')
   ctx.effect(async () => {
-    disposed = true
     await Promise.allSettled([...browsers].map(browser => browser.close()))
     pages.clear(); activity.clear()
   })

@@ -28,16 +28,14 @@ interface Draft {
 }
 
 export function apply(ctx: PluginContext) {
-  const controller = new AbortController()
-  ctx.effect(() => controller.abort())
   const media = dataDir('media')
-  const service = createRecognizer(ctx, media, controller.signal)
+  const service = createRecognizer(ctx, media)
   const resolve = (platform: string, botId: string, el: Element, messageId?: string) => {
     const source = ctx.get<{ open(el: Element, id?: string): VoiceInput }>('voice-source/' + JSON.stringify([platform, botId]))
     return source?.open(el, messageId) ?? { read: () => readAudio(String(el.attrs.url || el.attrs.src || ''), media) }
   }
   const asr = { ...service, resolve, configured: asrConfigured,
-    cloud: (wav: Buffer, voice) => transcribeAudio(wav, voice, ctx.logger, { signal: controller.signal }) }
+    cloud: (wav: Buffer, voice) => ctx.scope.run(signal => transcribeAudio(wav, voice, ctx.logger, { signal })) }
   ctx.provide('asr', asr)
   ctx.on('before-parse', async (draft: Draft) => {
     if (!service.active() || (!ctx.root.config.enabled && !isSandboxAccount(draft.platform, draft.botId)) || ctx.root.config.debug) return
@@ -61,9 +59,9 @@ export function apply(ctx: PluginContext) {
       if (!service.active()) return session.send('请先开启语音识别。')
       await session.send('请在一分钟内发送一条语音。')
       const reply = await session.promptMessage(60000, {
-        signal: controller.signal, accept: message => message.elements.some(el => el.type === 'voice'),
+        accept: message => message.elements.some(el => el.type === 'voice'),
       })
-      if (!reply || controller.signal.aborted) return
+      if (!reply) return
       const voice = reply.elements.find(el => el.type === 'voice')
       const transcript = voice?.children.find(el => el.type === 'translateVoice')?.children
         .filter(el => el.type === 'text').map(el => el.attrs.content).join('')

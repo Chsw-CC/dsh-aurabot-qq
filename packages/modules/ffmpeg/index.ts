@@ -17,7 +17,7 @@ export function apply(ctx: PluginContext) {
     return found ? resolve(found) : ''
   }
   const verify = async (file: string) => {
-    const { stdout } = await execute(file, ['-version'], { timeout: 5000, windowsHide: true, signal: ctx.signal })
+    const { stdout } = await ctx.scope.run(signal => execute(file, ['-version'], { timeout: 5000, windowsHide: true, signal }))
     if (!/^ffmpeg version /im.test(stdout)) throw Error('所选程序未返回 FFmpeg 版本')
   }
   let pending: Promise<string> | undefined
@@ -27,8 +27,8 @@ export function apply(ctx: PluginContext) {
       const file = path()
       if (!file) throw Error('未找到 FFmpeg，请在服务插件里安装或指定路径')
       if (!Array.isArray(args) || args.some(arg => typeof arg !== 'string')) throw Error('FFmpeg 参数应为字符串数组')
-      return execute(file, args, { encoding: 'buffer', timeout: timeoutMs, windowsHide: true, cwd, maxBuffer: 32 * 1024 * 1024,
-        signal: signal ? AbortSignal.any([signal, ctx.signal]) : ctx.signal })
+      return ctx.scope.run(combined => execute(file, args, { encoding: 'buffer', timeout: timeoutMs, windowsHide: true, cwd, maxBuffer: 32 * 1024 * 1024,
+        signal: combined }), signal)
     },
   }
   ctx.provide('ffmpeg', service)
@@ -36,7 +36,7 @@ export function apply(ctx: PluginContext) {
   ctx.server.post('/ffmpeg/install', async () => {
     try {
       const existing = path()
-      const file = existing || await (pending ??= installBinary(ctx.signal, verify).finally(() => { pending = undefined }))
+      const file = existing || await (pending ??= ctx.scope.run(signal => installBinary(signal, verify)).finally(() => { pending = undefined }))
       return { ok: true, path: file }
     } catch (error) { return { ok: false, message: error instanceof Error ? error.message : '下载失败' } }
   })

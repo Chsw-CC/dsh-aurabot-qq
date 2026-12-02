@@ -35,11 +35,10 @@ function nativeWav(audio: Buffer) {
 
 export function apply(ctx: PluginContext) {
   async function convert(file: string, outputDir?: string) {
-    ctx.signal.throwIfAborted()
     if (!isAbsolute(file)) throw Error('Silk 需要本地文件的绝对路径')
     const info = await stat(file)
     if (!info.isFile() || !info.size || info.size > fileLimitBytes(ctx.root.config)) throw Error('音频为空、过大或不是普通文件')
-    const audio = await readFile(file)
+    const audio = await ctx.scope.run(signal => readFile(file, { signal }))
     if (audio[0] === 2 && audio.toString('ascii', 1, 10) === '#!SILK_V3') {
       let offset = 10
       while (offset + 2 <= audio.length) {
@@ -63,10 +62,10 @@ export function apply(ctx: PluginContext) {
         '-ac', '1', '-ar', '24000', '-f', 's16le', 'pipe:1'])).stdout
       rate = 24000
     }
-    const encoded = await encode(pcm, rate, ctx.signal)
+    const encoded = await ctx.scope.run(signal => encode(pcm, rate, signal))
     const tmp = output + '.' + randomUUID()
     try {
-      await writeFile(tmp, encoded, { flag: 'wx', signal: ctx.signal })
+      await ctx.scope.run(signal => writeFile(tmp, encoded, { flag: 'wx', signal }))
       await rename(tmp, output)
     } finally { await rm(tmp, { force: true }) }
     return output

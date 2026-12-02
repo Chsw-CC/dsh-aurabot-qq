@@ -13,9 +13,9 @@ export interface Recognition {
   url?: string
 }
 
-export function createRecognizer(ctx: PluginContext, media: string, signal: AbortSignal) {
+export function createRecognizer(ctx: PluginContext, media: string) {
   const speech = () => ctx.harness.get('speechToText')
-  const active = () => !signal.aborted && ctx.config.enabled !== false && ctx.root.config.voice.asr !== false
+  const active = () => ctx.scope.isActive && ctx.config.enabled !== false && ctx.root.config.voice.asr !== false
   async function recognize(input: VoiceInput, localOnly = false, current = active): Promise<Recognition> {
     if (!current()) throw Error('语音识别已关闭')
     const voice = ctx.root.config.voice
@@ -23,13 +23,12 @@ export function createRecognizer(ctx: PluginContext, media: string, signal: Abor
     try {
       bytes = await input.read()
       if (!current()) return { text: '' }
-      signal.throwIfAborted()
       url = await archiveAudio(bytes, media)
     } catch (error) { ctx.logger.debug('未取得语音文件', error.message) }
     let converted: Promise<Buffer> | undefined
-    const wav = () => converted ??= bytes && url ? pcmAudio(bytes, ctx.root.config.local.ffmpegPath, signal) : Promise.reject(Error('没有音频'))
+    const wav = () => converted ??= bytes && url ? ctx.scope.run(signal => pcmAudio(bytes, ctx.root.config.local.ffmpegPath, signal)) : Promise.reject(Error('没有音频'))
     const local = ctx.get<any>('local-scripts')
-    const cloud = asrSettings(voice) && (() => wav().then(audio => transcribeAudio(audio, voice, ctx.logger, { signal })))
+    const cloud = asrSettings(voice) && (() => wav().then(audio => ctx.scope.run(signal => transcribeAudio(audio, voice, ctx.logger, { signal }))))
     const platform = input.platformText
     const providers = [
       local?.active('asr') && (async () => {
@@ -48,7 +47,7 @@ export function createRecognizer(ctx: PluginContext, media: string, signal: Abor
           return ''
         }
         const audio = new Uint8Array(await wav())
-        const value = await stt.transcribe(stt.resolve({ audio }), AbortSignal.any([signal, AbortSignal.timeout(60000)]))
+        const value = await ctx.scope.run(signal => stt.transcribe(stt.resolve({ audio }), signal), AbortSignal.timeout(60000))
         return typeof value === 'string' ? value : value?.text || value?.transcript
       },
     ]
