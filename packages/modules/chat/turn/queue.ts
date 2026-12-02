@@ -71,9 +71,9 @@ export function createTurnQueue({
     const shortFragment = /^\p{Script=Han}{1,4}$/u.test(latest)
     const shortRun = shortFragment ? (previous?.shortRun || 0) + 1 : 0
     const explicitEnding = /[。！？!?～~了啦吗呢吧呀嘛哦喔哟哈啊的]$/u.test(latest) || /^(好的?|收到|谢谢|明白|可以|没错|嗯嗯?)$/u.test(latest)
-    const incomplete = received + 10_000
+    const incomplete = received + 15_000
     const fragmentRun = shortRun >= 3 && !explicitEnding
-    const quietUntil = received + (chat.kind === 'group' ? 5000 : 2500)
+    const quietUntil = received + 5000
     // An uncaptioned forward supplies context. Give its sender time to type the request.
     const awaitingCaption = extra.forwardCaption !== undefined && !latest
     const state = { text, shortRun, readyAt: latest ? quietUntil : received }
@@ -82,7 +82,7 @@ export function createTurnQueue({
     const schedule = () => {
       clearTimeout(p.timer)
       const readyAt = Math.max(...Array.from(p.utterances.values(), (part: typeof state) => part.readyAt))
-      const at = Math.min(p.firstAt + 30_000, readyAt)
+      const at = Math.min(p.firstAt + getConfig().chat.maxInputWaitSec * 1000, readyAt)
       p.timer = setTimeout(() => {
         if (!isDisposed() && pending.get(chat.chatId) === p) void flush(chat.chatId).catch(error => log.error('提交聊天消息失败：', error.message))
       }, Math.max(0, at - Date.now()))

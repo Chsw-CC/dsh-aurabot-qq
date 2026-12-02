@@ -5,9 +5,9 @@ import { h } from '../../src/core/message/element/element.ts'
 import { parseInbound } from '../../packages/modules/chat/events/parse.ts'
 import { normalize } from '../../src/core/config/index.ts'
 
-function setup(t, classify, overrides = {}) {
+function setup(t, classify, overrides = {}, chat = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 })
-  const config = normalize({ merge: overrides })
+  const config = normalize({ merge: overrides, chat })
   const sent = []
   const turnGuard = {
     groupChatAllowed: () => true, isBusy: () => false, clearRunning() {},
@@ -28,7 +28,7 @@ test('连发三个引子先等待，补完整句后按原顺序只提交一次',
   const {say, tick, sent} = setup(t, async text => { inputs.push(text.trim()); return 0.99 })
   for (const part of ['哦对了','我想起来了','就是']) { say(part); await tick(3200); assert.equal(sent.length, 0) }
   say('活动改到周六下午三点了，你能来吗？')
-  await tick(2500)
+  await tick(5000)
   const all = '哦对了\n我想起来了\n就是\n活动改到周六下午三点了，你能来吗？'
   assert.deepEqual(inputs, [all])
   assert.deepEqual(sent, [['sandbox:a', all]])
@@ -37,9 +37,9 @@ test('连发三个引子先等待，补完整句后按原顺序只提交一次',
 test('分类器判断未完时继续等待；并行会话的完整问句正常提交', async t => {
   const {say, tick, sent} = setup(t, async text => text.includes('回去拿') ? 0.1 : 0.99)
   say('我打算回去拿'); say('几点集合？', 'sandbox:b')
-  await tick(2500)
+  await tick(5000)
   assert.deepEqual(sent, [['sandbox:b','几点集合？']])
-  await tick(7500)
+  await tick(10000)
   assert.deepEqual(sent[1], ['sandbox:a', '我打算回去拿'])
 })
 
@@ -48,7 +48,7 @@ test('迟到的分类结果不能抢在新分句前提交，停发后只提交�
   const {say, tick, sent} = setup(t, () => new Promise(r => { resolve = r }), {maxSec: 8})
   say('我今天'); await tick(200)
   say('就是'); resolve(1); await tick(0)
-  await tick(9900); assert.equal(sent.length, 0)
+  await tick(14900); assert.equal(sent.length, 0)
   await tick(100); await tick(30000)
   assert.deepEqual(sent, [['sandbox:a', '我今天\n就是']])
 })
@@ -56,21 +56,21 @@ test('迟到的分类结果不能抢在新分句前提交，停发后只提交�
 test('旧配置关闭了连发合并也使用本地判断', async t => {
   let calls = 0
   const {say, tick, sent} = setup(t, async () => { calls++; return 0.1 }, {enabled:false, checkCompleteness:false})
-  say('我发现'); await tick(2500)
+  say('我发现'); await tick(5000)
   assert.equal(calls, 1); assert.equal(sent.length, 0)
-  await tick(7500); assert.equal(sent.length, 1)
+  await tick(10000); assert.equal(sent.length, 1)
 })
 
 test('模型不可用时按基础停顿提交', async t => {
   const {say, tick, sent} = setup(t, async () => { throw Error('离线') })
-  say('明天几点集合？'); await tick(2500)
+  say('明天几点集合？'); await tick(5000)
   assert.equal(sent.length, 1)
 })
 
 test('分类器超时后仍提交一次', async t => {
   let resolve
   const {say, tick, sent} = setup(t, () => new Promise(r => { resolve = r }))
-  say('明天几点集合？'); await tick(2500); await tick(1000)
+  say('明天几点集合？'); await tick(5000); await tick(1000)
   resolve(0); await tick(10000)
   assert.equal(sent.length, 1)
 })
@@ -85,7 +85,7 @@ test('截图里的拆词持续超过旧上限，结束时八段只提交一次',
     assert.equal(sent.length, 0, part)
   }
   say('了')
-  await tick(2500)
+  await tick(5000)
   assert.deepEqual(sent, [['sandbox:a', parts.join('\n')]])
 })
 
@@ -94,19 +94,19 @@ test('整句高分但最新短片段不完整时等，单独的完整短答案�
   say('刚才我看了那个视频')
   say('好像')
   say('收到', 'sandbox:b')
-  await tick(2500)
+  await tick(5000)
   assert.deepEqual(sent, [['sandbox:b', '收到']])
-  await tick(7500)
+  await tick(10000)
   assert.equal(sent.length, 2)
 })
 
 test('连续短片段在模型超时的情况下也能等到真正停顿', async t => {
   const { say, tick, sent } = setup(t, () => new Promise(() => {}))
   for (const part of ['说起', '那次', '旅行']) say(part)
-  await tick(2500)
+  await tick(5000)
   await tick(1000)
   assert.equal(sent.length, 0)
-  await tick(6500)
+  await tick(9000)
   assert.deepEqual(sent, [['sandbox:a', '说起\n那次\n旅行']])
 })
 
@@ -142,7 +142,7 @@ test('单发合并转发后补问题，只判断提问并把转发和问题一�
   assert.deepEqual(sent, [])
   assert.deepEqual(inputs, [])
   say(question)
-  await tick(2499)
+  await tick(4999)
   assert.deepEqual(sent, [])
   await tick(1)
   await tick(30000)
@@ -154,7 +154,7 @@ test('转发自带说明时按普通私聊停顿，正文不参与完整度判�
   const inputs = []
   const { tick, sent, queue } = setup(t, async text => { inputs.push(text); return 1 })
   enqueueForward(queue, [h('forward', {}, [h.text('别人说的')]), h.text('你怎么看？')])
-  await tick(2499)
+  await tick(4999)
   assert.deepEqual(sent, [])
   await tick(1)
   assert.deepEqual(inputs, ['你怎么看？'])
@@ -165,7 +165,7 @@ test('只有未展开的转发也能在停顿后提交一次', async t => {
   const inputs = []
   const { tick, sent, queue } = setup(t, async text => { inputs.push(text); return 1 })
   enqueueForward(queue, [h('forward', { id: 'record' })])
-  await tick(9999)
+  await tick(14999)
   assert.deepEqual(sent, [])
   await tick(1)
   await tick(30000)
@@ -173,13 +173,16 @@ test('只有未展开的转发也能在停顿后提交一次', async t => {
   assert.deepEqual(sent, [['sandbox:a', '[合并转发]']])
 })
 
-test('连续转发仍受整轮最长等待限制', async t => {
-  const { tick, sent, queue } = setup(t, async () => 1)
-  for (let i = 0; i < 4; i++) {
+for (const [setting, limit] of [[undefined, 50], [30, 30], [72, 72], [90, 90], [10, 30], [100, 90]]) {
+test('连续转发使用整轮最长等待 ' + setting, async t => {
+  const { tick, sent, queue } = setup(t, async () => 1, {}, { maxInputWaitSec: setting })
+  const count = Math.ceil(limit / 10)
+  for (let i = 0; i < count; i++) {
     enqueueForward(queue, [h('forward', { id: String(i) })])
-    await tick(i === 3 ? 2999 : 9000)
+    await tick(i === count - 1 ? (limit - i * 10) * 1000 - 1 : 10000)
     assert.equal(sent.length, 0)
   }
   await tick(1)
-  assert.deepEqual(sent, [['sandbox:a', Array(4).fill('[合并转发]').join('\n')]])
+  assert.deepEqual(sent, [['sandbox:a', Array(count).fill('[合并转发]').join('\n')]])
 })
+}

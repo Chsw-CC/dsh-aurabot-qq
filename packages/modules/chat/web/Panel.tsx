@@ -295,9 +295,12 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
       </Card>
       <Card
         title="一条消息怎么变成回复"
-        desc="私聊停顿 2.5 秒、群聊停顿 5 秒后接话。模型判断话没说完，或只收到合并转发时，会多等一会儿。群里只判断准备接话的发言者。"
+        desc="说完后停顿 5 秒接话；判断未说完或只发合并转发时，等 15 秒让对方补充。群里只判断准备接话的发言者。"
       >
         <div className="ab-grp-row">
+          <Row label="整轮最长等待" hint="从本轮第一条消息开始计时，连续补充也不会超过这个上限。">
+            {f.range('chat.maxInputWaitSec', 30, 90, 1, (v) => v + ' 秒')}
+          </Row>
           <Row
             label="多步骤回复"
             hint="选择何时发送各生成步骤的正文。每个 <message> 仍是单独一条消息，<br/> 在消息内换行。显式标记的工具前回复会先发。"

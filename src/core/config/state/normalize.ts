@@ -336,6 +336,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     modelMaxChars: Math.round(num(c.chat.acpSanitize?.modelMaxChars, 800, 100, 4000)),
     modelTimeoutMs: Math.round(num(c.chat.acpSanitize?.modelTimeoutMs, 4000, 500, 15000)),
   }
+  c.chat.maxInputWaitSec = Math.round(num(c.chat.maxInputWaitSec, DEFAULTS.chat.maxInputWaitSec, 30, 90))
   c.chat.turnTimeoutMinutes = num(c.chat.turnTimeoutMinutes, 30, 0, 180)
   c.memory.recallCount = num(c.memory.recallCount, 6, 0, BIG)
   // 总数护栏：0 表示不限制（直接 recallCount + 联想 assoc.recall）；设了就封顶，防止上下文爆掉

@@ -233,7 +233,7 @@ export const DEFAULTS = {
   //   enabled：正则剥离，默认开——纯字符串处理，零延迟零成本，必须默认生效；
   //   modelFallback：正则剥完仍像有标签残渣时，再问一次模型兜底改写（要花 token 与延迟，默认关）；
   //   modelMaxChars / modelTimeoutMs：兜底的文本长度上限与单次超时；超时或失败一律退回正则结果。
-  chat: { triggers: { private: true, mention: true, quote: true, name: true, poke: false }, seedHistory: true, seedHistoryCount: 20, everyStep: 'auto' as const, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
+  chat: { triggers: { private: true, mention: true, quote: true, name: true, poke: false }, seedHistory: true, seedHistoryCount: 20, everyStep: 'auto' as const, dupSimilarity: 0.45, rescueFromThinking: false, turnTimeoutMinutes: 30, maxInputWaitSec: 50, thinkingGuard: { enabled: true }, replyMarker: { enabled: false }, acpSanitize: { enabled: true, modelFallback: false, modelMaxChars: 800, modelTimeoutMs: 4000 } },
   // 原话档案独立于摘要记忆；默认关闭，由使用者明确开启并管理保留期限。
   conversationContext: { enabled: false },
   memory: {
