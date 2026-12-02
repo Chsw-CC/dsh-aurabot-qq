@@ -1,3 +1,57 @@
+.ab-orbit-avatar {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fefefe;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.ab-orbit-avatar:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 3px;
+}
+.ab-orbit-avatar svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ab-avatar-float { animation: ab-avatar-float 5s ease-in-out infinite; }
+.ab-avatar-ring {
+  transform-origin: 101px 112px;
+  animation: ab-avatar-ring 5s ease-in-out infinite;
+}
+.ab-avatar-star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ab-avatar-twinkle 3.6s ease-in-out infinite;
+}
+.ab-avatar-gaze {
+  transform: translate(var(--x, 0px), var(--y, 0px));
+  transition: transform 120ms ease-out;
+}
+.ab-avatar-lids rect {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ab-avatar-blink 5.2s infinite;
+}
+.ab-avatar-star-eyes,
+.ab-orbit-avatar[data-stars] .ab-avatar-lids { display: none; }
+.ab-orbit-avatar[data-stars] .ab-avatar-star-eyes { display: inline; }
+@keyframes ab-avatar-float {
+  50% { transform: translateY(-3px); }
+}
+@keyframes ab-avatar-ring {
+  50% { transform: rotate(-1.5deg); }
+}
+@keyframes ab-avatar-twinkle {
+  50% { transform: scale(.78); opacity: .74; }
+}
+@keyframes ab-avatar-blink {
+  0%, 92%, 97%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(.12); }
+}
 .ab-about-lead {
   grid-column: 1/-1;
   padding: 20px 22px;

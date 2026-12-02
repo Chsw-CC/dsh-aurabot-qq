@@ -62,16 +62,37 @@ export function BrandMark({ size = 30, orbit = false }) {
   return (
     <Face
       ref={face}
-      className="v2-face"
+      className={orbit ? 'ab-orbit-avatar' : 'v2-face'}
       style={{ width: size, height: size }}
       data-stars={stars || undefined}
       {...(orbit ? { type: 'button', onClick: tap, 'aria-label': '灵境以太头像' } : { 'aria-hidden': true })}
     >
-      {orbit && <span className="v2-orbit" />}
-      <span className="v2-eyes">
-        <i />
-        <i />
-      </span>
+      {orbit ? (
+        <svg viewBox="12 12 176 176" aria-hidden="true" focusable="false">
+          <g className="ab-avatar-float" fill="#141e69">
+            <path d="M94.8 167.7C103.2 157.4 102.6 146.1 89.4 140.3C79.6 136 63 136.1 51.3 128.6C39.1 120.7 36.5 109.8 40.5 94.1C48.7 63.4 77.1 33.9 108.3 31.9C133.1 30.1 151.5 44.3 157.3 67.7C158.9 74.2 158.8 79.5 154.9 80.9C151 82.4 148.2 79.9 147.5 76C142.3 52.4 128.1 42.2 108.5 43.7C84.9 45.3 60.8 67.8 50.9 90.5C44.3 106.2 49.1 117.2 66.3 123.1C78.1 127.4 94.3 127.8 104.1 135.8C117 146.4 109.7 162.4 94.8 167.7Z" />
+            <path d="M146 110.7C148.1 103.6 148.5 96.7 148.7 91.2C148.8 84 157.6 83.7 158 90.7C158.4 96.2 157.8 101.5 156.4 106.7ZM143.4 115.4L155.6 110.1C150.7 124.8 137.5 136.5 120.7 137.5C114.6 138 113.1 134.9 118.5 133.3C130 130.4 138.5 123.4 143.4 115.4Z" />
+            <g className="ab-avatar-ring">
+              <path d="M37.4 103.4C21.5 113.6 25.2 121.1 46.3 126.9C19.6 124.4 15.1 112.6 37.4 103.4ZM87.2 126.1C111.1 124.6 144 115.8 162.2 105.6C176 98 177.6 91.2 162.7 86C181.5 87.3 184.3 96.7 167.6 106.5C147.1 118.1 111 126.6 87.2 126.1Z" />
+            </g>
+            <path className="ab-avatar-star" d="M168.8 68.1C169.7 73.4 171.5 75.2 176.3 76.2C171.6 77 169.6 79.2 168.8 84.4C168 79.1 166.1 77.1 161.4 76.2C166.2 75.1 168 73.2 168.8 68.1Z" />
+            <g className="ab-avatar-gaze" fill="#00b7c2">
+              <g className="ab-avatar-lids">
+                <rect x="78.8" y="75" width="16" height="30.2" rx="8" />
+                <rect x="113" y="88.8" width="14.1" height="24.7" rx="7" />
+              </g>
+              <g className="ab-avatar-star-eyes">
+                <path d="m86.8 76 3 10 6.8 4.1-6.8 4-3 10-3-10-6.8-4 6.8-4.1Z M120 89l2.7 8.4 5.7 3.6-5.7 3.5-2.7 8.5-2.6-8.5-5.8-3.5 5.8-3.6Z" />
+              </g>
+            </g>
+          </g>
+        </svg>
+      ) : (
+        <span className="v2-eyes">
+          <i />
+          <i />
+        </span>
+      )}
     </Face>
   )
 }
