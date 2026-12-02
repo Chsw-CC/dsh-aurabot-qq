@@ -5,13 +5,14 @@ import { configRevision, publicConfig } from '../../../../src/core/config/index.
 
 const STAGE: Record<string, string> = { online: 'connected', connecting: 'connecting', registered: 'connecting', offline: 'disconnected', error: 'disconnected' }
 
-export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; appId?: string; nickname?: string; avatar?: string; reason?: string; configured?: boolean; adapterEnabled?: boolean }>) {
+export function connectionRows(enabled: boolean, rows: Array<{ instance: string; platform: string; id: string; selfId: string; status: string; nativeActions?: readonly string[]; appId?: string; nickname?: string; avatar?: string; reason?: string; configured?: boolean; adapterEnabled?: boolean }>) {
   return rows.map((row) => {
     const active = (enabled || row.instance === 'sandbox') && row.adapterEnabled !== false
     return {
       ...(row.appId && { appId: row.appId }),
       ...(row.nickname && { nickname: row.nickname }),
       ...(row.avatar && { avatar: row.avatar }),
+      nativeActions: row.nativeActions ?? [],
       platform: row.platform,
       instanceId: row.instance,
       ...(row.configured !== undefined && { configured: row.configured }),

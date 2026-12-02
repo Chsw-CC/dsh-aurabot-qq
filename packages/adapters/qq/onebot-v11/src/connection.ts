@@ -87,6 +87,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
     verified = true
     bot.setSelfId(uin)
     bot.markOnline()
+    void bot.discoverNativeActions().catch(error => options.log.debug(String(error)))
     options.onOnline(bot)
     for (const event of pending.splice(0)) {
       if (current !== generation) return

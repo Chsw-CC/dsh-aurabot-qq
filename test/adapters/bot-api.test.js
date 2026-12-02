@@ -4,6 +4,35 @@ import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { wrapAdapterBot } from '../../src/core/bot/instance/bot.ts'
 import { Bot } from '../../src/core/bot/index.ts'
 
+test('OneBot 按当前网关公布的操作识别空间能力，旧连接不能恢复权限', async () => {
+  let actions = []
+  let version = { app_name: 'SnowLuma', app_version: '1.14.17-node' }
+  const bot = new OneBotBot({ isConnected: () => true,
+    call: async action => action === 'get_supported_actions' ? actions : version })
+  bot.markOnline()
+  await bot.discoverNativeActions()
+  assert.deepEqual(bot.nativeActions, [])
+  actions = undefined
+  await bot.discoverNativeActions()
+  assert.ok(bot.nativeActions.includes('send_qzone_msg'))
+  bot.markOffline()
+  bot.markOnline()
+  version = { app_name: 'LLOneBot', app_version: '1.14.17' }
+  await bot.discoverNativeActions()
+  assert.deepEqual(bot.nativeActions, [])
+  actions = { actions: ['send_qzone_msg'] }
+  await bot.discoverNativeActions()
+  assert.ok(bot.nativeActions.includes('send_qzone_msg'))
+  let finish
+  actions = new Promise(resolve => { finish = resolve })
+  const previous = bot.discoverNativeActions()
+  bot.markOffline()
+  bot.markOnline()
+  finish(['send_qzone_msg'])
+  await previous
+  assert.deepEqual(bot.nativeActions, [])
+})
+
 function onebot() {
   const calls = []
   const bot = new OneBotBot({

@@ -27,7 +27,7 @@ test('网关就绪：connect 返回已上线的 bot，disconnect 让它离线', 
   assert.equal(bot.id, '1787850032')
 
   await bot.sendMessage('123456', '你好')
-  assert.deepEqual(calls[0], { action: 'send_group_msg', params: { group_id: '123456', message: '你好' } })
+  assert.deepEqual(calls.at(-1), { action: 'send_group_msg', params: { group_id: '123456', message: '你好' } })
 
   await spec.disconnect(bot, {})
   assert.equal(bot.status, 'offline')

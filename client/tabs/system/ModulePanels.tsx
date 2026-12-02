@@ -990,7 +990,7 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
       <div className="ab-plugin-panel">
         <Comp
           running={Boolean(m.running)}
-          accounts={accounts.map(({ platform, id, selfId, nickname }) => ({ platform, id, selfId, nickname }))}
+          accounts={accounts.map(({ platform, id, selfId, nickname, nativeActions }) => ({ platform, id, selfId, nickname, nativeActions }))}
           settings={settings}
           draftSettings={draftSettings}
           setSettings={setSettings}
