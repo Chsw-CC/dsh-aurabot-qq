@@ -10,7 +10,7 @@ import type { RawPools } from './key-pool.ts'
 import { normalizeMemberFilter } from '../../../chat/inbound/filter/member-filter.ts'
 import { normalizeChatEfforts } from '../chat-effort.ts'
 import { normalizeChatModels } from '../chat-model.ts'
-import { normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
+import { inputWaitLimit, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
 import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
 import { DELEGATED_COMMANDS, isDelegatedCommandKey } from '../../../chat/policy/rules/delegation.ts'
@@ -336,7 +336,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     modelMaxChars: Math.round(num(c.chat.acpSanitize?.modelMaxChars, 800, 100, 4000)),
     modelTimeoutMs: Math.round(num(c.chat.acpSanitize?.modelTimeoutMs, 4000, 500, 15000)),
   }
-  c.chat.maxInputWaitSec = Math.round(num(c.chat.maxInputWaitSec, DEFAULTS.chat.maxInputWaitSec, 30, 90))
+  c.chat.maxInputWaitSec = inputWaitLimit(c.chat.maxInputWaitSec, DEFAULTS.chat.maxInputWaitSec)
   c.chat.turnTimeoutMinutes = num(c.chat.turnTimeoutMinutes, 30, 0, 180)
   c.memory.recallCount = num(c.memory.recallCount, 6, 0, BIG)
   // 总数护栏：0 表示不限制（直接 recallCount + 联想 assoc.recall）；设了就封顶，防止上下文爆掉

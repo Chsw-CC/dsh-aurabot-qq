@@ -174,15 +174,23 @@ test('只有未展开的转发也能在停顿后提交一次', async t => {
 })
 
 for (const [setting, limit] of [[undefined, 50], [30, 30], [72, 72], [90, 90], [10, 30], [100, 90]]) {
-test('连续转发使用整轮最长等待 ' + setting, async t => {
-  const { tick, sent, queue } = setup(t, async () => 1, {}, { maxInputWaitSec: setting })
-  const count = Math.ceil(limit / 10)
-  for (let i = 0; i < count; i++) {
-    enqueueForward(queue, [h('forward', { id: String(i) })])
-    await tick(i === count - 1 ? (limit - i * 10) * 1000 - 1 : 10000)
-    assert.equal(sent.length, 0)
-  }
-  await tick(1)
-  assert.deepEqual(sent, [['sandbox:a', Array(count).fill('[合并转发]').join('\n')]])
-})
+  test('连续转发使用整轮最长等待 ' + setting, async t => {
+    const { tick, sent, queue } = setup(t, async () => 1, {}, { maxInputWaitSec: setting })
+    const count = Math.ceil(limit / 10)
+    for (let i = 0; i < count; i++) {
+      enqueueForward(queue, [h('forward', { id: String(i) })])
+      await tick(i === count - 1 ? (limit - i * 10) * 1000 - 1 : 10000)
+      assert.equal(sent.length, 0)
+    }
+    await tick(1)
+    assert.deepEqual(sent, [['sandbox:a', Array(count).fill('[合并转发]').join('\n')]])
+  })
 }
+
+test('单个会话的等待上限同样限制在 30 到 90 秒，无效覆盖值继承共用设置', () => {
+  const key = JSON.stringify(['qq', 'private', 'alice'])
+  for (const [input, expected] of [[100, 90], [1, 30], [57, 57], ['bad', undefined]]) {
+    const cfg = normalize({ chatRooms: { [key]: { chat: { maxInputWaitSec: input } } } })
+    assert.equal(cfg.chatRooms[key].chat.maxInputWaitSec, expected)
+  }
+})

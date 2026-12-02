@@ -21,6 +21,11 @@ function object(value: unknown): value is Settings {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+export function inputWaitLimit(value: unknown, fallback: number): number {
+  const seconds = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN
+  return Number.isFinite(seconds) ? Math.max(30, Math.min(90, Math.round(seconds))) : fallback
+}
+
 export function normalizeRoomSettings(value: unknown) {
   if (!object(value)) return {}
   return Object.fromEntries(Object.entries(value).filter(([key, patch]) => {
@@ -32,6 +37,13 @@ export function normalizeRoomSettings(value: unknown) {
     } catch { return false }
   }).map(([key, patch]) => {
     const { merge: retired, ...settings } = patch
+    if (object(settings.chat) && Object.hasOwn(settings.chat, 'maxInputWaitSec')) {
+      const chat = { ...settings.chat }
+      const limit = inputWaitLimit(chat.maxInputWaitSec, NaN)
+      if (Number.isFinite(limit)) chat.maxInputWaitSec = limit
+      else delete chat.maxInputWaitSec
+      settings.chat = chat
+    }
     if (object(settings.files)) {
       const { maxMB: retiredLimit, ...files } = settings.files
       settings.files = files
