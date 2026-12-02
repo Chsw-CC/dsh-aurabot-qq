@@ -1,18 +1,14 @@
-# AuraBot 插件接口（v2）
+# AuraBot 插件 API 3
 
 插件是一个 ES 模块：具名导出 `name`、可选的 `config`，以及 `apply(ctx, config)`。能力全部从 `ctx` 取，注册的东西随插件卸载自动回收。开发依赖 `@aurabot/plugin-api` 提供 `Schema`、`h`、`Bot` 和类型；运行时由宿主注入同一套实现。这份文件随插件同步到数据目录 `data/modules/`，不要手改。
 
 所有 Bot 地位相同。插件不要假设某个平台是「主平台」，按 `session.platform`、`session.bot` 或 `ctx.bots` 取账号。
 
-## API 3 迁移
+## 插件清单与生命周期
 
-插件清单声明 `aurabot.api: 3`。旧的卸载回调改为 `ctx.on('dispose', cleanup)`。`ctx.effect(setup)` 立即执行 setup，接管它返回的清理函数或可释放对象。定时器参数顺序为 `(callback, ms)`。
+在 `package.json` 中声明 `"aurabot": { "api": 3 }`。宿主加载入口并调用 `apply(ctx, config)`，每个实例使用自己的配置和作用域。
 
-`ctx.bots` 是全局实时数组。按登录身份查找用 `ctx.bots.find(b => b.platform === platform && b.selfId === selfId)`。筛选会话用 `ctx.platform(platform).self(selfId)`。单次监听与防抖分别使用 `ctx.once(event, callback)` 与 `ctx.debounce(callback, ms)`。
-
-命令参数解析后位于 `argv.args`，原始参数文本位于 `argv.rawArgs`。使用 `ctx.command('search <query>').option('limit', '-n <count:number>')` 声明选项，然后在 action 中读取 `argv.options.limit`。`ctx.inject(['service'], child => ...)` 中的注册项随依赖可用性加载和释放。
-
-HTTP 服务的 `ctx.http.get(url)` 返回解码后的正文，`ctx.http.head(url)` 返回响应头。需要 Fetch Response 或宿主 GitHub 下载镜像时使用 `ctx.http.fetch(url, init)`。指定实例的广播迁移为 `ctx.broadcastTo(bot, ids, content)`。
+用 `ctx.on('dispose', cleanup)` 登记停用时要执行的回调。需要同时描述资源的创建和释放时，使用 `ctx.effect(setup)`。宿主立即调用 `setup`，并在停用时调用其返回的清理函数或对象的 `dispose()`。`ctx.setTimeout(fn, ms)` 和 `ctx.setInterval(fn, ms)` 注册的定时器随实例停用而取消。
 
 ## 最小例子
 
@@ -53,7 +49,7 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 ## 指令与工具
 
-两者都能让插件被触发，区别在于谁来触发：
+指令按签名解析位置参数，并将它们传给 `.action((argv, ...args) => ...)`。处理函数也可以读取 `argv.args`、原始参数文本 `argv.rawArgs` 和选项 `argv.options`。
 
 | | 指令 `ctx.command` | 工具 `ctx.tool` |
 | --- | --- | --- |
@@ -141,7 +137,10 @@ export function apply(ctx: Context) {
 | `ctx.chat` | 聊天中枢运行态（房间键用 `roomKey(target)`）；`available` 为 false 时没有聊天中枢 |
 | `ctx.server.get/post/put/patch/delete` + `ctx.server.body/raw/query/send` | 面板接口，默认走面板鉴权 |
 | `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |
-| `ctx.on / ctx.emit` | 事件 |
+| `ctx.on(event, fn)` / `ctx.once(event, fn)` / `ctx.emit(event, ...args)` | 订阅事件、只监听一次或触发事件 |
+| `ctx.debounce(fn, ms)` | 等待期内重复调用时，使用最后一次的参数执行回调。停用时取消待执行的回调 |
+| `ctx.platform(platform).self(selfId)` | 按平台和登录号筛选会话。子上下文的 `ctx.bots` 仍包含全部机器人 |
+| `ctx.inject(deps, child => …)` | 服务就绪时激活子插件。依赖移除时释放注册项，再次就绪时重新激活 |
 | `ctx.provide / ctx.require / ctx.get / ctx.lazy / ctx.has / ctx.services` | 服务 |
 | `ctx.bots.find(b => b.platform === 'nextchat' && b.selfId === selfId)` | 在全局按平台和登录号找机器人；未命中返回 undefined。也支持 map、filter 等数组方法，持有数组引用时也能看到机器人上线和移除。 |
 | `ctx.bots[0]` | 全局注册顺序中的第一个机器人。列表为空时返回 undefined。 |
@@ -149,7 +148,8 @@ export function apply(ctx: Context) {
 | `bot.selfId` / `bot.userId` / `bot.sid` | 前两者是平台登录号。`sid` 形如 `nextchat:42`，可用 `ctx.bots[bot.sid]` 读取全局的首个匹配实例。 |
 | `bot.user` | 登录账号资料。`bot.name`、`bot.nick`、`bot.avatar` 分别读取 `user.name`、`user.nick`、`user.avatar`。同步读取不会发起请求，平台未提供的字段为 undefined。 |
 | `bot.status` / `bot.isActive` | 连接中和在线时 `isActive` 为 true。判断是否已上线可用 `bot.status === 'online'`。 |
-| `ctx.http.get/post/put/patch/delete/head(url, init?)` | 启用 HTTP 请求插件后可用，返回 Fetch Response。首次请求会登记插件名称及实例 ID。控制台可为各实例开启、关闭或删除 HTTP(S)、SOCKS4/4a、SOCKS5/5h 代理。公开 GitHub 文件默认与全局选中的镜像竞速；鉴权请求和分段下载使用原地址。 |
+| `ctx.http(url, config?)` | 启用 HTTP 服务后，可从返回值读取 `status`、`headers` 和解码后的 `data` |
+| `ctx.http.get/delete(url, config?)`、`ctx.http.post/put/patch(url, data?, config?)` | 返回解码后的正文。`ctx.http.head(url)` 返回响应头，`ctx.http.fetch(url, init)` 返回原生 `Response`。控制台可按插件实例配置代理。公开 GitHub 文件默认与全局选中的镜像竞速，鉴权请求和分段下载使用原地址 |
 | `ctx.baseDir` / `ctx.pluginDir` | 实例工作目录 / 安装源码目录。`join(ctx.baseDir, 'data')` 与 `ctx.dataDir()` 相同。 |
 | `session.isDirect` / `await session.send(content)` | 使用适配器的会话类型；发送返回消息 ID 数组，可传给 `session.bot.deleteMessage(session.channelId, ids)`。 |
 | `ctx.accessOf(session)` | 返回 owner、whitelisted、blacklisted 或 ordinary。 |
@@ -211,12 +211,12 @@ Schema 字段可用 `.visibleWhen('开关键')` 绑定同级布尔设置。开�
 
 Bot 承载平台 API，方法面对齐 Satori：
 
-- 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`editMessage`、`deleteMessage`；旧接口 `updateMessage` 返回消息资源
+- 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`editMessage`、`deleteMessage`
 - 资源：`getSelf`、`getUser`、`getFriendList`、`getGuild`、`getGuildList`、`getUserList`、`getChannel`、`getChannelList`
 - 表态：`createReaction`、`deleteReaction`
 - 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability)`
 
-订阅 `login-added`、`login-updated` 和 `login-removed` 可取得当前实例和 Login 资源。普通消息使用 `message-created` 或旧名称 `message`。通过 `session.event` 可以读取事件、来源和消息资源，旧的 `session.id` 仍是消息 ID。`session.sendQueued(content, delay)` 与下一条排队发送间隔指定毫秒数（默认 0），`cancelQueued()` 取消同一机器人、同一会话仍在等待的消息。
+订阅 `login-added`、`login-updated` 和 `login-removed` 可取得当前实例和 Login 资源。订阅 `message-created` 可处理入站消息。从 `session.event` 读取事件、来源和消息资源，从 `session.messageId` 读取消息 ID。`session.sendQueued(content, delay)` 与下一条排队发送间隔指定毫秒数（默认 0），`cancelQueued()` 取消同一机器人、同一会话仍在等待的消息。
 
 OneBot v11 机器人额外提供 `bot._request(action, params, options?)`，用当前实例的连接向协议端发送原始动作。
 

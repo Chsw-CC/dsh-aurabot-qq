@@ -1,6 +1,6 @@
 # 插件模板
 
-一个 AuraBot v2 插件只需一个目录 + 一份清单式入口，没有单独的 `index.mjs`。
+一个内置 API 3 插件占用一个目录。`package.json` 声明模块信息，`index.ts` 导出插件入口。
 
 ```text
 packages/<id>/
