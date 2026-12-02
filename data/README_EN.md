@@ -4,7 +4,7 @@
 
 **An AI companion living in chat platforms · DeepSeek Harness plugin**
 
-[简体中文](README.md) · **English**
+[简体中文](../README.md) · **English**
 
 </div>
 
@@ -56,7 +56,7 @@ export function apply(ctx: Ctx) {
 }
 ```
 
-Saving a TypeScript file in the package reloads the plugin and releases its previous registrations. Single-file ESM utilities can live at `modules/<id>.mjs`. Marketplace packages include a manifest and a built JavaScript entry. See the [plugin SDK](packages/sdk/API.md) for the context, element tree, and adapter contracts.
+Saving a TypeScript file in the package reloads the plugin and releases its previous registrations. Single-file ESM utilities can live at `modules/<id>.mjs`. Marketplace packages include a manifest and a built JavaScript entry. See the [plugin SDK](../packages/sdk/API.md) for the context, element tree, and adapter contracts.
 
 ## Development
 
@@ -80,4 +80,4 @@ pnpm test
 
 ## License
 
-[MIT](LICENSE)
+[MIT](../LICENSE)

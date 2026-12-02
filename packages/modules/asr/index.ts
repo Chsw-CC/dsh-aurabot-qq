@@ -69,7 +69,7 @@ export function apply(ctx: PluginContext) {
     })
   }
   return { ...asr, checkService: service.active, async testService() {
-    const result = await service.recognize({ read: async () => readFileSync(probePath(ROOT, 'assets/service-probe.wav')) })
+    const result = await service.recognize({ read: async () => readFileSync(probePath(ROOT, 'data/assets/service-probe.wav')) })
     if (!result.text.trim()) throw Error('测试语音没有得到转写文本。')
   } }
 }

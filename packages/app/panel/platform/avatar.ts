@@ -21,7 +21,7 @@ export function registerAvatarRoutes({ http, ROOT, log }) {
       const buf = readFileSync(AVATAR())
       return send(res, 200, buf, mimeOf(buf))
     }
-    const p = join(ROOT, 'assets', 'dafeiyu.jpg')
+    const p = join(ROOT, 'data', 'assets', 'dafeiyu.jpg')
     if (!existsSync(p)) return send(res, 404, '')
     send(res, 200, readFileSync(p), 'image/jpeg')
   })

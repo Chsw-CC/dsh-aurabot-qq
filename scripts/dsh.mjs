@@ -7,7 +7,7 @@
 // Windows 双击 start-dev.bat 会确认 Harness 安装路径、固定端口并打开浏览器。
 import { availablePort, launcherNetwork } from './console-network.mjs'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createWriteStream, mkdirSync, existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -30,11 +30,21 @@ function resolveBin() {
 const env = { ...process.env, AURABOT_DEV: dev ? '1' : '0' }
 
 const children = []
-const run = (args) => {
-  const child = spawn(process.execPath, args, { stdio: 'inherit', env })
+const logDir = join(import.meta.dirname, '..', 'data')
+if (dev) mkdirSync(logDir, { recursive: true })
+const logFile = name => createWriteStream(join(logDir, name), { flags: 'a', mode: 0o600 })
+const outLog = dev ? logFile('dev.out.log') : null
+const errLog = dev ? logFile('dev.err.log') : null
+
+function forward(child) {
+  child.stdout.pipe(process.stdout, { end: false })
+  child.stderr.pipe(process.stderr, { end: false })
+  if (outLog) child.stdout.pipe(outLog, { end: false })
+  if (errLog) child.stderr.pipe(errLog, { end: false })
   children.push(child)
-  return child
 }
+
+process.once('beforeExit', () => { outLog?.end(); errLog?.end() })
 
 function hostArgs(bin) {
   const args = [bin, '--profile', 'web']
@@ -58,22 +68,26 @@ async function startConsole(args, firstPort, lastPort) {
         error.message === '配置范围内的控制台端口均被占用') return startConsole(args, network.portStart, network.preferredPort - 1)
     throw error
   }
-  if (dev && !compiler) compiler = run([join(import.meta.dirname, 'dev.mjs')])
+  if (dev && !compiler) {
+    compiler = spawn(process.execPath, [join(import.meta.dirname, 'dev.mjs')], { stdio: ['inherit', 'pipe', 'pipe'], env })
+    forward(compiler)
+  }
   const noOpen = !desktop || process.argv.includes('--no-open')
   const child = spawn(process.execPath, [...args, ...(noOpen ? ['--no-open'] : []), ...(desktop || process.env.DSH_HOST ? ['--host',network.host] : []), '--port', String(port)],
     { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, AURABOT_CONSOLE_PORT: String(port) } })
-  children.push(child)
+  forward(child)
   let conflict = false
-  for (const [source, output] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+  for (const source of [child.stdout, child.stderr]) {
     let tail = ''
     source.on('data', chunk => {
       const message = tail + chunk.toString()
       if (message.includes('EADDRINUSE') && message.includes(String(port))) conflict = true
       tail = message.slice(-256)
     })
-    source.pipe(output, { end: false })
   }
-  console.log(`[dsh] ${dev ? '开发' : '生产'}模式，监听 ${process.env.DSH_HOST || 'DSH 配置地址'}，端口 ${port || '自动分配'}`)
+  const status = `[dsh] ${dev ? '开发' : '生产'}模式，监听 ${process.env.DSH_HOST || 'DSH 配置地址'}，端口 ${port || '自动分配'}`
+  console.log(status)
+  outLog?.write(status + '\n')
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
   if (code && conflict && desktop) throw Error('8787 在启动期间已被占用。请释放端口后重试。')
   if (code && conflict && port && port <= lastPort) return startConsole(args, port + 1, lastPort)
@@ -95,5 +109,9 @@ try {
   } else bin = resolveBin()
   process.exitCode = await startConsole(hostArgs(bin), network.preferredPort, desktop ? network.preferredPort : network.portEnd)
 }
-catch (error) { console.error('[dsh]', error.message); process.exitCode = 1 }
+catch (error) {
+  console.error('[dsh]', error.message)
+  errLog?.write('[dsh] ' + error.message + '\n')
+  process.exitCode = 1
+}
 finally { stop() }

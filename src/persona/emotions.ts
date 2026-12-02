@@ -153,20 +153,7 @@ export function normalizeEmotionVector(raw, emotions) {
 
 const HOUR = 3600_000
 
-/**
- * 心情向量的跨轮推导：先按半衰期整体向 0 衰减（心情会淡忘），再给触发它的那一项抬一手。
- *
- * 与旧 engine.js 的 deriveMoods 的差别只有一处：抬升从「固定 +0.45」改成可传权重，
- * 因为现在由心情模块统一记账，聊天里的关键词/模型判断也可能想推一把弱的。
- *
- * @param {object} opts
- * @param {object} opts.vector 上一轮的向量
- * @param {number} opts.at 上一轮的结算时间（0/非法 = 不衰减，避免刚启动就把心情洗光）
- * @param {string|string[]|object} opts.boost 要抬的键（数组 = 每项抬一次；对象 = 键→权重）
- * @param {number} opts.halfLifeHours 半衰期（小时），非正数回落 6
- * @param {number} opts.now 现在
- * @param {Array} opts.emotions 心情项配置
- */
+/** 先按半衰期衰减上一轮的心情向量，再按 boost 的权重调整触发项。 */
 export function deriveEmotionVector({
   vector = {},
   at = 0,

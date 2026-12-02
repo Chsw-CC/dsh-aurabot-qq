@@ -23,7 +23,7 @@ const BATCH = 10
  * 模型文件可能放在这几个位置，依次找：
  *   1. 数据目录的 models/（自动下载存这儿，用户换模型也放这儿）
  *   2. 数据目录的 memory-assets/（旧路径）
- *   3. 插件自带的 models/（开发者本地或离线安装时放这儿）
+ *   3. 插件自带的 data/models/（开发者本地或离线安装时放这儿）
  */
 export function resolveAssets(dataDir) {
   const assets = (relative: string) => fileURLToPath(new URL(relative, import.meta.url))
@@ -33,7 +33,7 @@ export function resolveAssets(dataDir) {
     join(dataDir, 'models'),
     join(dataDir, 'memory-assets'),
     assets('../../models'),
-    join(packageRoot, 'models'),
+    join(packageRoot, 'data', 'models'),
   ]
   for (const dir of cands) {
     if (existsSync(join(dir, 'model_int8.onnx')) && existsSync(join(dir, 'vocab.txt'))) return dir
@@ -47,7 +47,7 @@ export function createLocalVectorIndex({ dataDir, indexDir = dataDir, log }) {
   let assets = resolveAssets(dataDir)
   let embedder = assets ? createEmbedder(assets) : null
 
-  // 模型随插件一起发布（仓库 models/ 目录，package.json 的 files 已包含它），
+  // 模型随插件一起发布（仓库 data/models/ 目录，package.json 的 files 已包含它），
   // **不再联网自动下载**。早期版本去 GitHub Release 拉 assets，但那个 Release
   // 从来没有上传过资源（实测 404），只会让面板一直显示「下载失败」。
   // 现在模型不在时直接给一句能看懂的说明，让人知道该把文件放哪。

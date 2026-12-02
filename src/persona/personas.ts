@@ -1,6 +1,4 @@
-// 人格卡：Markdown 文件（可带 --- 头），放在 ~/.dsh/plugins-data/aurabot/personas/。
-// 首次运行时把插件自带的人格（personas/*.md）复制过去，之后以数据目录里的为准（面板可编辑）。
-// 当前人格通过 DSH 的提示词变量 {{aurabot_persona}} 注入到 Aurabot 两个 preset 的系统提示词最前面。
+// 首次启动将 data/personas 中的内置人格卡复制到用户数据目录，供面板编辑。
 
 import { MESSAGE_FORMAT } from '../chat/reply/format/messages.ts'
 import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs'
@@ -14,7 +12,7 @@ import { ROOT } from '../core/support/util/root.ts'
 
 type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
 
-const BUNDLED = join(ROOT, 'personas')
+const BUNDLED = join(ROOT, 'data', 'personas')
 const dir = () => dataDir('personas')
 
 // 仅在启动时更新仍与发行版完全相同的默认卡，用户编辑的角色卡始终优先。

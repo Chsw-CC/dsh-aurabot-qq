@@ -13,7 +13,7 @@ const origin = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 async function modelAsset(name: string, sha: string, mirrors: GithubMirrorOptions) {
-  const bundled = await readFile(join(ROOT, 'models', 'debouncer-small', name)).catch(() => null)
+  const bundled = await readFile(join(ROOT, 'data', 'models', 'debouncer-small', name)).catch(() => null)
   if (bundled && hash(bundled) === sha) return bundled
   const dest = join(ensureDir(dataDir('module-homes', 'chat', 'models', 'debouncer-small')), name)
   for (const file of [dest, join(tempRoot(), 'debouncer-small', sha)]) {
@@ -22,7 +22,7 @@ async function modelAsset(name: string, sha: string, mirrors: GithubMirrorOption
   }
   const bytes = await fetchMarketBytes(fetch, [
     origin + '/releases/latest/download/debouncer-small-' + name,
-    'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-v2/beta/models/debouncer-small/' + name,
+    'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-v2/beta/data/models/debouncer-small/' + name,
   ], mirrors, 'archive', 60_000, name === 'model.onnx' ? 16 * 1024 ** 2 : 512 * 1024, data => {
     if (hash(data) !== sha) throw Error('模型文件校验失败')
   })

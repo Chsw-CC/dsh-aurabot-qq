@@ -13,20 +13,11 @@ type ImageToolBlockOptions = Partial<Record<'ffmpegPath' | 'maxSide' | 'maxBytes
 
 const resourcesPathOf = (): string => (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || ''
 
-/**
- * 把图缩到 maxSide 以内，输出 JPEG（走 stdin/stdout，不落临时文件）。
- * 失败 / 没 ffmpeg 返回 null，不抛。
- */
-/**
- * 找宿主自带的 sharp：先在插件自己能解析的地方找，再找 DSH（Electron）的 app.asar。
- * 找到了就用它缩图，用户不必另外装 ffmpeg。找不到返回 null。
- */
-/** 动态 import 的注入点：宿主和测试用的模块解析器。 */
 type Importer = (specifier: string) => Promise<{ default?: unknown } | undefined>
 
-/** findSharp 的入参。 */
 export interface FindSharpOptions { resourcesPath?: string; importer?: Importer }
 
+/** 依次从插件和 DSH 的 app.asar 加载 sharp，找不到时返回 null。 */
 export async function findSharp ({ resourcesPath = resourcesPathOf(), importer = (u: string) => import(u) }: FindSharpOptions = {}): Promise<unknown> {
   try {
     const m = await importer('sharp')
@@ -62,6 +53,7 @@ export async function shrinkWithSharp(sharp, buf, maxSide) {
   }
 }
 
+/** 用 ffmpeg 通过管道缩图并输出 JPEG，失败时返回 null。 */
 export function shrinkImage(buf, maxSide, ffmpeg, { timeoutMs = 30000 } : ShrinkImageOptions = {}) {
   if (!ffmpeg) return Promise.resolve(null)
   return new Promise((resolve) => {

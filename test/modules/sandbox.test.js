@@ -178,8 +178,8 @@ test('沙盒重启后按原会话读取消息、附件和翻页游标', async t 
   }
   const first = await (await upload({ text: '群消息' })).json()
   const privateRow = await (await upload({ text: '私聊记录', kind: 'private' })).json()
-  const img = new URL('../../assets/dafeiyu.jpg', import.meta.url)
-  const wav = readFileSync(new URL('../../assets/service-probe.wav', import.meta.url))
+  const img = new URL('../../data/assets/dafeiyu.jpg', import.meta.url)
+  const wav = readFileSync(new URL('../../data/assets/service-probe.wav', import.meta.url))
   const prepared = await server.prepareMedia('<img src="' + img.href + '"/><audio src="base64://' + wav.toString('base64') + '"/>')
   const [sent] = await rpc('message.create', { channel_id: 'sandbox-1', content: prepared })
   const oversized = Buffer.alloc(1120000)

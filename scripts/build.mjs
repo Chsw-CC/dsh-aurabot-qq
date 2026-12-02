@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, readdirSync, statSync, writeFileSync, readFileSync } from 'node:fs'
 import { join, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changelogSection } from '../src/core/runtime/update.ts'
 import { bundleClient } from './bundle-client.mjs'
 import { bundleSdk } from './bundle-sdk.mjs'
 import { bundleAdapters } from './bundle-adapters.mjs'
@@ -59,6 +60,14 @@ process.on('exit', () => rmSync(staging, { recursive: true, force: true, maxRetr
 const STAGE = { lib: join(staging, 'lib'), dist: join(staging, 'dist') }
 mkdirSync(STAGE.lib, { recursive: true })
 mkdirSync(STAGE.dist, { recursive: true })
+
+// 单独检出框架也可构建。发布工作区有文档仓时，附带当前版本的离线说明。
+const history = join(ROOT, '..', 'dsh-aurabot-qq-docs', 'CHANGELOG.md')
+if (existsSync(history)) {
+  const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
+  const notes = changelogSection(readFileSync(history, 'utf8'), version)
+  if (notes) writeFileSync(join(STAGE.lib, 'release-notes.json'), JSON.stringify({ version, notes }))
+}
 
 tsc('tsconfig.json', STAGE.lib)
 // 插件作者要的类型声明：只出 src/types 这一层（见 tsconfig.types.json）

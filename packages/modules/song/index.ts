@@ -97,7 +97,7 @@ export function apply(ctx) {
   const service = { ...studio, request: ({ target, ...options }) => request(options, target, () => true) }
   ctx.provide('sing', service)
   return { ...service, checkService: studio.configured, async testService() {
-    const file = probePath(ROOT, 'assets/service-probe.wav')
+    const file = probePath(ROOT, 'data/assets/service-probe.wav')
     const output = await studio.convertSpeech(file)
     if (!output || !readFileSync(output).length) throw Error('换声服务没有返回音频文件。')
   } }

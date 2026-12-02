@@ -15,7 +15,7 @@ export function createMediaAccess({ root, use, config }) {
   return {
     mimeOf, parseWav, toMono16k,
     ffmpegPath: () => findFfmpeg(config().local?.ffmpegPath || ''),
-    avatar: () => picture(existsSync(dataDir('avatar.img')) ? dataDir('avatar.img') : join(root, 'assets', 'dafeiyu.jpg')),
+    avatar: () => picture(existsSync(dataDir('avatar.img')) ? dataDir('avatar.img') : join(root, 'data', 'assets', 'dafeiyu.jpg')),
     sticker(md5) {
       return use('stickers')?.picture?.(md5) ?? null
     },

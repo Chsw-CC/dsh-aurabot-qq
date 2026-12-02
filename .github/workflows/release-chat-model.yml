@@ -15,6 +15,6 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           for name in model.onnx vocab.txt LICENSE.txt README.md; do
-            cp "models/debouncer-small/$name" "$RUNNER_TEMP/debouncer-small-$name"
+            cp "data/models/debouncer-small/$name" "$RUNNER_TEMP/debouncer-small-$name"
           done
           gh release upload "$TAG" "$RUNNER_TEMP"/debouncer-small-* --clobber

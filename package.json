@@ -58,14 +58,13 @@
     "client",
     "lib",
     "dist",
-    "models",
-    "personas",
-    "assets",
+    "data/models",
+    "data/personas",
+    "data/assets",
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md",
-    "README_EN.md"
+    "data/README_EN.md"
   ],
   "optionalDependencies": {
     "onnxruntime-node": "^1.20.0"
