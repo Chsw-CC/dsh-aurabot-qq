@@ -237,6 +237,7 @@ export interface ChatFacade {
 
 /** HTTP 插件提供的出站请求，以及兼容旧面板的入站请求辅助方法。 */
 export interface HttpHelpers {
+  request: import('./http.ts').PluginHttp
   fetch(url: string | URL, init?: RequestInit): Promise<Response>
   get(url: string | URL, init?: RequestInit): Promise<Response>
   post(url: string | URL, init?: RequestInit): Promise<Response>

@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { connect, createServer as createTcpServer } from 'node:net'
 import { proxyAddress } from '../../packages/modules/http/proxy-address.ts'
+import { createPluginScope } from '../../src/core/module/context/scope.ts'
 import { apply } from '../../packages/modules/http/index.ts'
 import { createPluginContext } from '../../src/core/module/context/plugin-context.ts'
 
@@ -31,17 +32,20 @@ test('HTTP 直连和按实例走代理各自独立，插件停用会释放代理
   await once(proxy, 'listening')
   let service, dispose
   t.after(() => { dispose?.(); echo.closeAllConnections(); echo.close(); proxy.close() })
-  apply({config: {rules: [{ plugin: 'demo@second', proxy: 'http://127.0.0.1:' + proxy.address().port }]},
+  const provider = new AbortController()
+  apply({scope: createPluginScope(provider.signal), config: {rules: [{ plugin: 'demo@second', proxy: 'http://127.0.0.1:' + proxy.address().port }]},
     on() {}, effect(fn) { dispose = fn }, provide(_name, impl) { service = impl }})
   const plugin = instanceId => createPluginContext({id: 'demo', instanceId, log: {}, settings: () => ({}), http: {}},
     {services: { get: () => service, require: () => service }})
   const url = 'http://127.0.0.1:' + port
   assert.equal(await (await plugin('demo').http.get(url)).text(), 'GET:')
+  assert.equal(await plugin('demo').http.request.get(url, { responseType: 'text' }), 'GET:')
   assert.equal(tunnels, 0)
   assert.equal(await (await plugin('demo@second').http.post(url, { body: 'hello' })).text(), 'POST:hello')
   assert.equal(tunnels, 1)
   const consumer = plugin("demo")
   const oldClient = consumer.http
+  provider.abort()
   dispose()
   service = null
   assert.equal(consumer.http, null)
@@ -71,7 +75,7 @@ test('SOCKS 别名、实例自动登记、关闭和删除后重新登记', async
   await once(proxy, 'listening')
   let service, dispose, onConfig, writes = 0
   const config = {rules: []}
-  apply({config, on(_, fn) { onConfig = fn }, effect(fn) { dispose = fn }, provide(_, value) { service = value },
+  apply({scope: createPluginScope(new AbortController().signal), config, on(_, fn) { onConfig = fn }, effect(fn) { dispose = fn }, provide(_, value) { service = value },
     updateConfig(patch) { writes++; Object.assign(config, patch); onConfig() } })
   t.after(() => { dispose(); end.closeAllConnections(); end.close(); proxy.close() })
   const get = instance => service.client('demo', instance, undefined, {}, '演示插件').get('http://127.0.0.1:' + end.address().port).then(r => r.text())

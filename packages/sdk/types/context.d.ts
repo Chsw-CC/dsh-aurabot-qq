@@ -148,6 +148,7 @@ export interface Ctx {
     sent(receipt: unknown): boolean
   }
   readonly http: {
+    request: import('./platform.js').PluginHttp
     fetch(url: string | URL, init?: RequestInit): Promise<Response>
     get(url: string | URL, init?: RequestInit): Promise<Response>
     post(url: string | URL, init?: RequestInit): Promise<Response>

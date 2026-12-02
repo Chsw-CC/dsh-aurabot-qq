@@ -1,3 +1,4 @@
+import { createHttpClient } from '../../../src/core/module/context/http-client.ts'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
@@ -72,7 +73,7 @@ export function apply(ctx: PluginContext) {
         return service.fetch(caller, instance, url, { ...init, signal }, displayName)
       }
       // 旧版插件使用 http.body 等读取面板请求。
-      return { ...routeHelpers, fetch: request,
+      return { ...routeHelpers, fetch: request, request: createHttpClient({ fetch: request }),
         ...Object.fromEntries(['get', 'post', 'put', 'patch', 'delete', 'head'].map(method =>
           [method, (url, init) => request(url, { ...init, method: method.toUpperCase() })])) }
     },
