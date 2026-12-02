@@ -25,11 +25,9 @@ export const description = '她的心情：会随聊天起伏，影响表情 / �
 export const tab = 'mood'
 
 export function apply(ctx, config) {
-  let active = true
-  ctx.effect(() => { active = false })
   const mood = createMood({
     getConfig: () => ctx.root.config, dsh: ctx.harness, log: ctx.logger, generate: ctx.ask,
-    active: () => active, available: () => ctx.services.has('llm'),
+    active: () => ctx.scope.isActive, available: () => ctx.services.has('llm'),
   })
   // 理由的相对时间每轮变化，和相关记忆一样放进本轮消息，避免上下文快照膨胀。
   // 带上当前 chat：只在原因所属的聊天里显示「因为…」，别的私聊/群不继承。

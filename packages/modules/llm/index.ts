@@ -10,10 +10,8 @@ export const name = '模型服务'
 export const description = '通过 DeepSeek Harness 提供生成、润色、改写和摘要'
 
 export function apply(ctx: PluginContext) {
-  let active = true
-  ctx.effect(() => { active = false })
   ctx.provide('llm', createLlmFacade({
-    config: { model: modelPreferences(ctx.dataDir('chat-models.json'), () => listHostModels(ctx.harness), () => active,
+    config: { model: modelPreferences(ctx.dataDir('chat-models.json'), () => listHostModels(ctx.harness), () => ctx.scope.isActive,
       (target, choice, effort) => {
         if (!effortId(effort)) throw Error('思考强度无效')
         saveEffort(ctx.root.config, roomKey(target), choice, effort, next => ctx.root.update({ chatEfforts: next.chatEfforts }))
