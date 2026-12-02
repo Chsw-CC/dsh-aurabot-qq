@@ -11,19 +11,18 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
   useEffect(() => setPreview(appearance), [appearance])
   const palettes = { ...themes, ...extraThemes }
   const key = resolvedKey(preview, systemDark, extraThemes)
-  const fixed = !followsMode(appearance.scheme)
+  const supportsModes = followsMode(appearance.scheme)
   const select = (field, value, event) => {
     const next = { ...appearance, [field]: value }
     setPreview(next)
     changeAppearance(next, event)
   }
-  const choices = (field, options, disabled = false) => (
+  const choices = (field, options) => (
     <div className="ab-seg">
       {options.map(([id, label]) => (
         <button
           key={id}
           type="button"
-          disabled={disabled}
           aria-pressed={appearance[field] === id}
           className={appearance[field] === id ? 'on' : ''}
           onClick={(e) => select(field, id, e)}
@@ -33,11 +32,8 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
       ))}
     </div>
   )
-  const modes = (
-    <Card
-      title="明暗模式"
-      desc={fixed ? '当前方案自带' + (palettes[key].mode === 'dark' ? '暗色' : '浅色') : undefined}
-    >
+  const modes = supportsModes && (
+    <Card title="明暗模式">
       {choices(
         'mode',
         [
@@ -45,7 +41,6 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
           ['light', '浅色'],
           ['dark', '暗色'],
         ],
-        fixed,
       )}
       {appearance.scheme === 'default' && (
         <div>
