@@ -1,5 +1,5 @@
-import { availability, serviceKey, childLifetime, dependencyKeys, koishiHttp, linkServices, matchResponse } from './koishi.ts'
-import { Argv, Context as KoishiContext } from './runtime.ts'
+import { availability, serviceKey, childLifetime, dependencyKeys, createScopedHttpClient, linkServices, matchResponse } from './application.ts'
+import { Argv, Context as RuntimeContext } from './runtime.ts'
 import { stringify } from '../../message/element/element.ts'
 import { themeService } from '../../config/plugin-themes.ts'
 import { withCommandLifetime } from '../../pipeline/prompt.ts'
@@ -98,14 +98,14 @@ function nativeEvent(event: string) {
     event.startsWith('command/') || event.startsWith('http/') || ['command-added', 'command-updated', 'command-removed', 'command-error'].includes(event)
 }
 
-export function createPluginContext(api: KernelApi, extras: PluginContextExtras = {}, existing?: KoishiContext): PluginContext {
-  const host = extras.koishi ?? new KoishiContext()
+export function createPluginContext(api: KernelApi, extras: PluginContextExtras = {}, existing?: RuntimeContext): PluginContext {
+  const host = extras.hostContext ?? new RuntimeContext()
   let native = existing
   if (!native) {
-    const unlink = !extras.koishi && extras.services && linkServices(host, extras.services)
+    const unlink = !extras.hostContext && extras.services && linkServices(host, extras.services)
     const fork = host.plugin(() => {})
     native = fork.ctx
-    api.onDispose(() => { fork.dispose(); if (!extras.koishi) { unlink?.(); return host.stop() } })
+    api.onDispose(() => { fork.dispose(); if (!extras.hostContext) { unlink?.(); return host.stop() } })
   }
   const ctx = {} as PluginContext
   const value = (key: string, v: unknown) => Object.defineProperty(ctx, key, { enumerable: true, configurable: true, writable: true, value: v })
@@ -502,7 +502,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     return extras.registerPage(page)
   })
 
-  const childContext = (child: KoishiContext, config?: Record<string, any>) => {
+  const childContext = (child: RuntimeContext, config?: Record<string, any>) => {
     const { signal, track } = childLifetime(lifetime, child)
     const childApi: KernelApi = {
       ...api, signal, onDispose: track,
@@ -512,13 +512,13 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
       on: (...args) => track(api.on(...args)), route: (...args) => track(api.route(...args)),
       tool: (...args) => track(api.tool(...args)), context: fn => track(api.context(fn)), rule: fn => track(api.rule(fn)),
     }
-    const childExtras = { ...extras, koishi: host, registerPage: extras.registerPage && (page => track(extras.registerPage(page))) }
+    const childExtras = { ...extras, hostContext: host, registerPage: extras.registerPage && (page => track(extras.registerPage(page))) }
     return createPluginContext(childApi, childExtras, child)
   }
-  const httpFor = (selection: KoishiContext, service: any) => {
+  const httpFor = (selection: RuntimeContext, service: any) => {
     if (typeof service?.client !== 'function') return service
     const raw = service.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http, api.displayName, lifetime)
-    return koishiHttp(raw, selection)
+    return createScopedHttpClient(raw, selection)
   }
   const view = installScopes(ctx, api, native, childContext, httpFor)
   publicRoot = view.any()
@@ -584,11 +584,11 @@ function messageOf(error: unknown): string {
 
 
 /** 给 ctx 装上 `platform() / guild() / private()`：每次调用返回一层更窄的视图。 */
-function installScopes(ctx: PluginContext, api: KernelApi, native: KoishiContext,
-  childContext: (child: KoishiContext, config?: Record<string, any>) => PluginContext, httpFor: (selection: KoishiContext, service: any) => any): PluginContext {
+function installScopes(ctx: PluginContext, api: KernelApi, native: RuntimeContext,
+  childContext: (child: RuntimeContext, config?: Record<string, any>) => PluginContext, httpFor: (selection: RuntimeContext, service: any) => any): PluginContext {
   let bots: BotsAccessor
-  const plugins = new WeakMap<object, Parameters<KoishiContext['plugin']>[0]>()
-  const scoped = (selection: KoishiContext): PluginContext => {
+  const plugins = new WeakMap<object, Parameters<RuntimeContext['plugin']>[0]>()
+  const scoped = (selection: RuntimeContext): PluginContext => {
     const accepts = (session: unknown) => selection.filter(session as never)
     // 用属性描述符复制，不走 spread：`root` 是取值器，spread 会把它固化成快照
     const view = Object.create(
@@ -755,7 +755,7 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: KoishiContext
             if (typeof plugin !== 'function') return plugin.apply(context, settings as Parameters<typeof plugin.apply>[1]) as any
             if (plugin.prototype && typeof plugin.prototype === 'object') {
               const instance = Reflect.construct(plugin, [context, settings])
-              if (instance[KoishiContext.expose]) context.set(instance[KoishiContext.expose], instance)
+              if (instance[RuntimeContext.expose]) context.set(instance[RuntimeContext.expose], instance)
               if (typeof instance.fork === 'function') child.on('fork', instance.fork.bind(instance))
               return typeof instance.dispose === 'function' ? () => instance.dispose() : undefined
             }
@@ -773,7 +773,7 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: KoishiContext
     view.any = () => scoped(selection.any())
     view.never = () => scoped(selection.never())
     for (const key of ['intersect', 'union', 'exclude'] as const) {
-      view[key] = arg => scoped(selection[key]((typeof arg === 'function' ? arg : arg.filter) as unknown as Parameters<KoishiContext['intersect']>[0]))
+      view[key] = arg => scoped(selection[key]((typeof arg === 'function' ? arg : arg.filter) as unknown as Parameters<RuntimeContext['intersect']>[0]))
     }
 
     view.extend = (meta = {}) => scoped(selection.extend(meta))
@@ -798,7 +798,7 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: KoishiContext
     }
     view.provide = (name, service) => {
       const key = serviceKey(selection, name)
-      return selection[KoishiContext.isolate][key] !== native.root[KoishiContext.isolate][key]
+      return selection[RuntimeContext.isolate][key] !== native.root[RuntimeContext.isolate][key]
         ? view.set(name, service) : ctx.provide(name, service)
     }
     return new Proxy(view, {

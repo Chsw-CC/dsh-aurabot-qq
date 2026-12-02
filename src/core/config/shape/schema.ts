@@ -295,13 +295,16 @@ export class SchemaNode<T = unknown> {
     return out
   }
 
-  validate(input: unknown, checkPath?: (path: string, options: PathOptions) => void): ValidateResult<T> {
+  validate(
+    input: unknown,
+    checkPath?: (path: string, options: PathOptions) => void,
+    mode: 'complete' | 'draft' = 'complete',
+  ): ValidateResult<T> {
     const missing = input === undefined || input === null
-    if (missing) {
-      if (this.isRequired) return { ok: false, error: '必填项为空' }
-      return { ok: true, value: this.defaultValue as T }
+    if (this.isRequired && (missing || (typeof input === 'string' && !input.trim()))) {
+      return mode === 'draft' ? { ok: true, value: input as T } : { ok: false, error: '必填项为空' }
     }
-    if (this.isRequired && typeof input === 'string' && !input.trim()) return { ok: false, error: '必填项为空' }
+    if (missing) return { ok: true, value: this.defaultValue as T }
     switch (this.kind) {
       case 'constant':
         return input === this.members[0] ? { ok: true, value: input as T } : { ok: false, error: '值不匹配' }
@@ -315,7 +318,6 @@ export class SchemaNode<T = unknown> {
         const pickerRoot = input === 'data/files' && filters?.includes('directory')
         if (typeof input !== 'string' || (input && !pickerRoot && !validPickerPath(input)))
           return { ok: false, error: '请选择插件目录中的路径' }
-        if (!input && this.isRequired) return { ok: false, error: '请选择文件或目录' }
         if (
           input &&
           filters?.length &&
@@ -346,7 +348,11 @@ export class SchemaNode<T = unknown> {
       }
       case 'transform': {
         const result = this.item!.validate(input, checkPath)
-        if (!result.ok) return { ok: false, error: result.error }
+        if (!result.ok) {
+          // A transform requires complete inputs. Keep a valid partial input editable.
+          if (mode === 'complete') return { ok: false, error: result.error }
+          return this.item!.validate(input, checkPath, mode) as ValidateResult<T>
+        }
         try {
           return { ok: true, value: this.mapper!(result.value) as T }
         } catch (error) {
@@ -357,7 +363,7 @@ export class SchemaNode<T = unknown> {
         if (!isPlainObject(input)) return { ok: false, error: '要对象' }
         const value = {}
         for (const node of this.branches) {
-          const r = node.validate({ ...input, ...value }, checkPath)
+          const r = node.validate({ ...input, ...value }, checkPath, mode)
           if (!r.ok) return { ok: false, error: r.error }
           Object.assign(value, r.value)
         }
@@ -371,7 +377,7 @@ export class SchemaNode<T = unknown> {
         const entries = []
         for (const [key, value] of Object.entries(input)) {
           if (['__proto__', 'constructor', 'prototype'].includes(key)) return { ok: false, error: '无效字典键' }
-          const r = (tuple ? this.branches[Number(key)] : this.item!).validate(value, checkPath)
+          const r = (tuple ? this.branches[Number(key)] : this.item!).validate(value, checkPath, mode)
           if (!r.ok) return { ok: false, error: key + '：' + r.error }
           entries.push([key, r.value])
         }
@@ -399,6 +405,11 @@ export class SchemaNode<T = unknown> {
       }
       case 'union': {
         if (this.branches.length) {
+          // Prefer an already complete branch over one that only accepts a draft.
+          if (mode === 'draft') {
+            const complete = this.validate(input, checkPath)
+            if (complete.ok) return complete
+          }
           const exact = this.branches.filter(
             (n) =>
               n.kind === typeof input ||
@@ -406,7 +417,7 @@ export class SchemaNode<T = unknown> {
               (n.kind === 'array' && Array.isArray(input)),
           )
           for (const node of [...exact, ...this.branches.filter((n) => !exact.includes(n))]) {
-            const r = node.validate(input, checkPath)
+            const r = node.validate(input, checkPath, mode)
             if (r.ok) return r as ValidateResult<T>
           }
           return { ok: false, error: '不符合任何可选类型' }
@@ -420,7 +431,7 @@ export class SchemaNode<T = unknown> {
         if (!this.item) return { ok: true, value: input as T }
         const out: unknown[] = []
         for (const [i, v] of input.entries()) {
-          const r = this.item.validate(v, checkPath)
+          const r = this.item.validate(v, checkPath, mode)
           if (!r.ok) return { ok: false, error: `第 ${i + 1} 项：${r.error}` }
           out.push(r.value)
         }
@@ -431,7 +442,7 @@ export class SchemaNode<T = unknown> {
         if (!this.shape) return { ok: true, value: input as T }
         const out: Record<string, unknown> = {}
         for (const [key, node] of Object.entries(this.shape)) {
-          const r = node.validate((input as Record<string, unknown>)[key], checkPath)
+          const r = node.validate((input as Record<string, unknown>)[key], checkPath, mode)
           if (!r.ok) return { ok: false, error: `${key}：${r.error}` }
           out[key] = r.value
         }

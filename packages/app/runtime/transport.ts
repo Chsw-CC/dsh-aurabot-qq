@@ -1,4 +1,4 @@
-import { renderComponents } from '../../../src/core/module/context/koishi.ts'
+import { renderComponents } from '../../../src/core/module/context/application.ts'
 import { currentSendSession } from '../../../src/core/bot/send-events.ts'
 import { accountOwners } from '../../../src/core/config/owners.ts'
 import { oneBotAccountId, oneBotModule } from '../../../src/core/config/state/onebot.ts'

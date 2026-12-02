@@ -95,6 +95,8 @@ export function apply(ctx: Ctx) {
 
 ## 开发
 
+Windows 一键开发：双击仓库根目录的 `start-dev.bat`。首次启动会显示检测到的 DeepSeek Harness 版本和入口路径；按回车确认，也可以粘贴安装目录并重新确认。下次双击会沿用已确认的路径，同时启动 Harness、AuraBot 后端热重载和前端编译监听，并打开 8787 的登录页面。若旧实例占用端口，先正常退出再双击。更换安装目录可运行 `start-dev.bat --configure`。
+
 ```bash
 pnpm run dev          # 同时启动 DSH 和面板监听；优先使用 8787
 pnpm run dev:client   # 已经打开 DSH 时，在当前源码仓库单独启动编译监听

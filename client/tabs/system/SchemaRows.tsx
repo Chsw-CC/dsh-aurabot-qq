@@ -1,7 +1,7 @@
 import React, { useState } from '../../core/ui/react.ts'
 import { Row } from '../../core/ui/ui.ts'
 
-export function SchemaRows({ fields, render, sections = [] }) {
+export function SchemaRows({ fields, render, sections = [], requiredLabel = '必填' }) {
   const [query, setQuery] = useState('')
   const searchable = fields.length >= 12
   const needle = searchable ? query.trim().toLocaleLowerCase() : ''
@@ -12,7 +12,7 @@ export function SchemaRows({ fields, render, sections = [] }) {
     : fields
   const row = (field) => {
     const title = field.label || field.key
-    const label = field.required && !title.includes('必填') ? title + '（必填）' : title
+    const label = field.required && !title.includes('必填') ? title + '（' + requiredLabel + '）' : title
     const command = /^(\/[^\s]+) · (.+)$/.exec(label)
     return (
       <Row

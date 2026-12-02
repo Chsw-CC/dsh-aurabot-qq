@@ -457,7 +457,7 @@ function FieldInput({ field, value, onChange, saved, accounts }: Props) {
             : undefined
         }
         aria-label={label}
-        required={field.required}
+        required={scope ? undefined : field.required}
         type={
           number
             ? field.role === 'slider'

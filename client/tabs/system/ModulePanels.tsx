@@ -1054,7 +1054,7 @@ function ExtPage({
         </Row>
         <ConflictNotice mod={runtime} go={go} />
         <SchemaRows
-          sections={m.configSections}
+          requiredLabel="启动时必填" sections={m.configSections}
           fields={(m.settings || []).filter((s) => fieldVisible(s, values))}
           render={(s) => (
             <SchemaField
@@ -1110,7 +1110,7 @@ function ExtPage({
           {!visible.length && !m.panel && !m.description && !m.errors?.length ? (
             <p className="ab-desc">此插件没有可调整的参数。</p>
           ) : null}
-          <SchemaRows sections={m.configSections} fields={visible} render={field} />
+          <SchemaRows requiredLabel="启动时必填" sections={m.configSections} fields={visible} render={field} />
           {m.id === 'asr' && (
             <Btn
               small

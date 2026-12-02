@@ -1,55 +1,60 @@
 import React from '../../../../client/core/ui/react.ts'
-import { useState, useEffect, useRef, useCallback } from '../../../../client/core/ui/react.ts'
-import { get } from '../../../../client/core/api/api.ts'
+import { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts'
+import { panelGet } from '../../../../client/core/api/api.ts'
 import { fmtBytes } from '../../../../client/core/ui/format.ts'
 import { LogLine } from '../../../../client/core/log.ts'
 import { Btn, Empty, Seg, Select, Switch } from '../../../../client/core/ui/ui.ts'
 import styles from './panel.css'
+// Keep the last successful read for this exact URL. Superseded requests must
+// never replace the rows for a newer selection or retry.
+function useLogRows(path: string, field: string, poll = false) {
+  const [state, setState] = useState(null)
+  const [revision, setRevision] = useState(0)
+  useEffect(() => {
+    if (!path) return
+    let active = true
+    let timer
+    const requests = new Set<AbortController>()
+    async function load() {
+      const response = await panelGet(path, { registry: requests })
+      if (!active) return
+      if (response?.ok === false || !Array.isArray(response?.[field])) {
+        setState(previous => ({
+          path, rows: previous?.path === path ? previous.rows : null,
+          at: previous?.path === path ? previous.at : null,
+          error: response?.message || '响应中缺少日志数据',
+        }))
+      } else {
+        setState({ path, rows: response[field], at: new Date().toLocaleTimeString(), error: '' })
+      }
+      if (poll) timer = setTimeout(load, 3000)
+    }
+    void load()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      for (const request of requests) request.abort()
+    }
+  }, [path, field, poll, revision])
+  return { ...(state?.path === path ? state : {}), retry: () => setRevision(n => n + 1) }
+}
+
 function Logs({ st }) {
   const listRef = useRef(null)
-  const [items, setItems] = useState(null)
   const [level, setLevel] = useState('all')
   const [needle, setNeedle] = useState('')
-  const [failure, setFailure] = useState('')
   const [area, setArea] = useState('')
   const [auto, setAuto] = useState(true)
   const [view, setView] = useState('live')
-  const [files, setFiles] = useState([])
-  const [file, setFile] = useState('')
-  const [lines, setLines] = useState([])
-  const load = useCallback(
-    () =>
-      get('/logs?limit=400&level=debug&area=' + encodeURIComponent(area))
-        .then((r) => {
-          setItems(r.entries || [])
-          setFailure('')
-        })
-        .catch(() => setFailure('日志读取失败，请重试。')),
-    [area],
-  )
-  useEffect(() => {
-    load()
-    if (!auto) return
-    const t = setInterval(load, 3000)
-    return () => clearInterval(t)
-  }, [load, auto])
-  const openFile = (name) => {
-    setFile(name)
-    setLines([])
-    get('/logs/tail?name=' + encodeURIComponent(name))
-      .then((r) => setLines(r.lines || []))
-      .catch(() => setLines([]))
-  }
-  useEffect(() => {
-    if (view !== 'files') return
-    get('/logs/files')
-      .then((r) => {
-        const list = r.files || []
-        setFiles(list)
-        if (!file && list[0]) openFile(list[0].name)
-      })
-      .catch(() => setFiles([]))
-  }, [view])
+  const [selection, setSelection] = useState('')
+  const live = useLogRows(view === 'live' ? '/logs?limit=400&level=debug&area=' + encodeURIComponent(area) : '', 'entries', auto)
+  const directory = useLogRows(view === 'files' ? '/logs/files' : '', 'files')
+  const files = directory.rows || []
+  const file = files.some(f => f.name === selection) ? selection : files[0]?.name || ''
+  const tail = useLogRows(view === 'files' && file ? '/logs/tail?name=' + encodeURIComponent(file) : '', 'lines')
+  const items = live.rows
+  const lines = tail.rows
+  const failure = view === 'live' ? live : directory.error ? directory : tail
   const latest = items?.[items.length - 1]
   useEffect(() => {
     if (auto && listRef.current) listRef.current.scrollTop = 0
@@ -113,10 +118,11 @@ function Logs({ st }) {
           <span className="ab-muted ab-small">跟随最新</span>
         </span>
       </div>
-      {failure && (
+      {failure.error && (
         <p role="alert">
-          {failure}
-          <Btn onClick={load}>重试</Btn>
+          {'日志读取失败：' + failure.error}
+          {failure.at && `（上次成功读取 ${failure.at}）`}
+          <Btn onClick={failure.retry}>重试</Btn>
         </p>
       )}
       {view === 'files' ? (
@@ -124,16 +130,18 @@ function Logs({ st }) {
           <div className="ab-flex" style={{ marginBottom: 8 }}>
             <Select
               value={file}
-              onChange={openFile}
+              onChange={setSelection}
               width={260}
               options={files.map((f) => ({ value: f.name, label: f.name + ' · ' + fmtBytes(f.size) }))}
             />
-            <Btn small kind="ghost" onClick={() => file && openFile(file)}>
+            <Btn small kind="ghost" onClick={() => { directory.retry(); if (file) tail.retry() }}>
               刷新
             </Btn>
           </div>
-          {lines.length === 0 ? (
-            <Empty text="没有日志文件，或文件还是空的" />
+          {lines == null && failure.error ? null : !directory.rows || (file && !lines) ? (
+            <Empty icon="⏳" text="加载中…" />
+          ) : !file || !lines?.length ? (
+            <Empty text={file ? '日志文件为空' : '没有日志文件'} />
           ) : (
             <div className="ab-logs ab-log-file-lines">
               {lines.map((line, i) => (
@@ -144,7 +152,7 @@ function Logs({ st }) {
             </div>
           )}
         </div>
-      ) : items === null ? (
+      ) : failure.error && !visible?.length ? null : items == null ? (
         <Empty icon="⏳" text="加载中…" />
       ) : !visible.length ? (
         <Empty text="没有符合条件的日志" />

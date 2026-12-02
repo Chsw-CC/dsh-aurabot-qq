@@ -1,4 +1,4 @@
-import { sessionText } from '../module/context/koishi.ts'
+import { sessionText } from '../module/context/application.ts'
 // Session：一条入站消息一个实例。
 // 群消息、私聊、定时任务、指令回调都走同一个工厂，插件拿到的永远是这一套字段。
 // 所有发送方法都是异步的，调用方一律 await。

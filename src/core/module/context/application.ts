@@ -95,6 +95,6 @@ export function matchResponse(app: Context, session: any, matcher: any) {
   return async () => normalize(typeof matcher.response === 'function' ? await matcher.response(session, captures) : matcher.response)
 }
 
-export function koishiHttp(raw, ctx: Context) {
+export function createScopedHttpClient(raw, ctx: Context) {
   return createHttpClient(raw, (ctx[Context.intercept] as Record<string, any>).http || {}, (event, ...args) => ctx.emit(event, ...args))
 }

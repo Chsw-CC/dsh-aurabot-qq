@@ -68,7 +68,7 @@ test('ctx.bots 数组查询按当前平台与登录号查找，跟随账号替�
   assert.equal(find(matches).id, 'instance-b')
 })
 
-test('ctx.bots resolves scoped indices and Koishi login keys', () => {
+test('ctx.bots resolves scoped indices and platform login keys', () => {
   const registry = new BotRegistry()
   const { ctx } = contextWith(createBotsAccessor(registry))
   const scoped = ctx.platform('nextchat')

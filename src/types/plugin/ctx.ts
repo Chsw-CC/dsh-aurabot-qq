@@ -281,7 +281,7 @@ export interface ScopeFactory {
 }
 
 export interface PluginContextExtras {
-  koishi?: import('../../core/module/context/runtime.ts').Context
+  hostContext?: import('../../core/module/context/runtime.ts').Context
   dispatch?: (mode: 'emit' | 'parallel' | 'serial' | 'bail' | 'waterfall' | 'chain', caller: unknown, event: string, args: unknown[]) => unknown
   bots?: BotsAccessor
   bot?: BotLike

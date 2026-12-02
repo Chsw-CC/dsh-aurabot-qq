@@ -579,7 +579,7 @@ test('配置错误只阻止对应实例，其他实例仍可启动，补齐后�
   assert.ok(status().configError)
 })
 
-test('应用插件可声明 Koishi 内置依赖，并随 ctx.set 提供的必需服务启停', async t => {
+test('应用插件可声明内置服务依赖，并随 ctx.set 提供的必需服务启停', async t => {
   const f = fixture(t)
   const g = gate(t)
   f.write('consumer', `

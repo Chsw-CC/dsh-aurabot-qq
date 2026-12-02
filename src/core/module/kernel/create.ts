@@ -1,6 +1,6 @@
 import { dependencyEntries } from '../dependency-declaration.ts'
-import { applicationServices, bindApplication, linkServices } from '../context/koishi.ts'
-import { Context as KoishiContext } from '../context/runtime.ts'
+import { applicationServices, bindApplication, linkServices } from '../context/application.ts'
+import { Context as RuntimeContext } from '../context/runtime.ts'
 import { RegistrationConflict } from '../conflict.ts'
 import { instanceSettings } from '../../config/plugin-settings.ts'
 import { storageRoot } from '../../store/layout.ts'
@@ -40,7 +40,7 @@ import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader
 
 export * from './util.ts'
 import { createApi } from './api.ts'
-import { normalizePluginEdit, PluginConfigError } from './settings.ts'
+import { canRunWithSettings, normalizePluginEdit, PluginConfigError } from './settings.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import { createDocs } from './docs.ts'
 import { createModuleEvents } from './events.ts'
@@ -80,10 +80,10 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   })
   services.provide('tools', toolService, '@core')
   for (const [name, service] of Object.entries(initialServices)) services.provide(name, service, '@core')
-  const koishi = new KoishiContext()
-  const unbind = core.pipeline && bindApplication(core.pipeline, koishi)
-  void koishi.start().catch(error => log.warn(String(error)))
-  const unlinkServices = linkServices(koishi, services)
+  const hostContext = new RuntimeContext()
+  const unbind = core.pipeline && bindApplication(core.pipeline, hostContext)
+  void hostContext.start().catch(error => log.warn(String(error)))
+  const unlinkServices = linkServices(hostContext, services)
   const events = createModuleEvents(note)
   const {emit, emitAsync, claim, filter, filterSync} = events
   const revisions = new Map() // id → 停止次数，取消在途 import
@@ -100,7 +100,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   let watcher = null
   let pendingSync = null
   let disposed = false
-  const availableServices = applicationServices(koishi)
+  const availableServices = applicationServices(hostContext)
   const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
 
   const coreModules = new Set(['chat-tools', 'image-recovery', 'sandbox'])
@@ -306,7 +306,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       }
       // 插件只写 apply(ctx, config)：ctx 是 v2 能力面，config 是本插件的配置。
       const ctx = createPluginContext(api, {
-        koishi, dispatch: events.dispatch,
+        hostContext, dispatch: events.dispatch,
         bots: core.bots,
         bot: core.bot,
         Schema,
@@ -704,7 +704,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       const previous = beforeExt[id]
       const next = nextExt[id]
       const registrationChanged = (isObj(previous) ? previous.registerCommands : undefined) !== (isObj(next) ? next.registerCommands : undefined)
-      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.invalidConfig && !errors.get(id)?.adapter && live.get(id)?.def?.kind !== 'adapter' && (live.get(id)?.def ?? definitions.get(id) ?? builtinDefs.get(id))?.reloadOnConfig !== true) continue
+      const running = live.get(id)?.def
+      const def = running ?? definitions.get(id) ?? builtinDefs.get(id)
+      if (!force.includes(id) && !registrationChanged && !errors.get(id)?.invalidConfig && !errors.get(id)?.adapter &&
+          running?.kind !== 'adapter' && def?.reloadOnConfig !== true &&
+          (!running || canRunWithSettings(running, isObj(next) ? next : {}))) continue
       await reload(id).catch(() => {})
     }
     probes.refresh()
@@ -723,7 +727,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
     unbind?.()
     unlinkServices()
-    void koishi.stop().catch(error => logger.warn(String(error)))
+    void hostContext.stop().catch(error => logger.warn(String(error)))
     importer.dispose()
     routes.clear()
 

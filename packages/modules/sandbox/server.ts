@@ -144,9 +144,15 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   const port = options.port ?? options.portStart ?? portDefaults.portStart
   const end = options.port ?? options.portEnd ?? portDefaults.portEnd
   if (options.port === undefined && !validPortRange(port, end)) throw new Error('端口范围至少要包含 10 个有效端口')
-  let actualPort = port
   const hostname = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '[::1]' : host.includes(':') ? '[' + host + ']' : host
-  const addressOf = () => 'http://' + hostname + ':' + actualPort
+  const boundPort = () => {
+    const address = server?.address()
+    return !closing && address && typeof address === 'object' ? address.port : 0
+  }
+  const addressOf = () => {
+    const bound = boundPort()
+    return bound ? 'http://' + hostname + ':' + bound : ''
+  }
   const token = String(options.token || '')
   const selfId = String(options.selfId || 'sandbox-bot')
   const selfName = String(options.selfName || '沙盒机器人')
@@ -186,6 +192,8 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
   let sn = 0
   let server: http.Server | null = null
   let closing = false
+  let starting: Promise<{ url: string; port: number }> | undefined
+  let stopping: Promise<void> | undefined
 
   async function browserMessage(message: SandboxMessage) {
     if (message.direction !== 'out' && !message.rich) return message
@@ -520,135 +528,140 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
     json(res, 404, { ok: false, message: 'not found' })
   }
 
+  async function listen() {
+    if (!options.storage) throw Error('聊天沙盒需要启用数据库服务')
+    history = await openHistory(options.storage, options.storeScope || 'sandbox', options.database)
+    for (const user of await history.users()) users.set(user.id, user)
+    await userOf(defaultUserId, defaultUserName)
+    for (const channel of await history.channels()) {
+      channels.set(channel.id, channel)
+      if (channel.directUser) directByUser.set(channel.directUser, channel.id)
+    }
+    if (closing) throw Error('沙盒启动已取消')
+    server = http.createServer((req, res) => {
+      handler(req, res).catch((error) => {
+        log(`沙盒请求出错：${error?.message || error}`)
+        if (!res.headersSent) json(res, error instanceof RequestError ? error.status : 500, { ok: false, message: error instanceof RequestError ? error.message : 'internal error' })
+        else res.end()
+      })
+    })
+    server.on('upgrade', (req, socket: any) => {
+      if (req.url?.split('?')[0] !== '/v1/events' || req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
+        socket.destroy()
+        return
+      }
+      const key = String(req.headers['sec-websocket-key'] || '')
+      if (!key) {
+        socket.destroy()
+        return
+      }
+      const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64')
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n'
+        + 'Upgrade: websocket\r\n'
+        + 'Connection: Upgrade\r\n'
+        + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+      )
+      const conn: SocketConn = { socket, pending: Buffer.alloc(0), authed: !token }
+      sockets.add(conn)
+      socket.on('data', (chunk: Buffer) => {
+        conn.pending = Buffer.concat([conn.pending, chunk])
+        const { frames, rest } = decodeFrames(conn.pending)
+        conn.pending = rest
+        for (const item of frames) {
+          if (item.opcode === 0x8) {
+            sockets.delete(conn)
+            socket.end()
+            continue
+          }
+          let packet: any = null
+          try {
+            packet = JSON.parse(item.text)
+          } catch {
+            continue
+          }
+          if (packet.op === 3) {
+            const given = String(packet.body?.token ?? '')
+            if (token && given !== token) {
+              const reason = Buffer.from('沙盒登录令牌不正确')
+              const header = Buffer.alloc(4)
+              header[0] = 0x88 // WebSocket close frame
+              header[1] = 2 + reason.length
+              header.writeUInt16BE(1008, 2)
+              sockets.delete(conn)
+              socket.end(Buffer.concat([header, reason]))
+              return
+            }
+            conn.authed = true
+            socket.write(frame(JSON.stringify({
+              op: 4,
+              body: { logins: [{ user: { id: selfId, name: selfName, is_bot: true }, platform, status: 1, features: sandboxFeatures }] },
+            })))
+          } else if (packet.op === 1) {
+            socket.write(frame(JSON.stringify({ op: 2 })))
+          }
+        }
+      })
+      socket.on('error', () => sockets.delete(conn))
+      socket.on('close', () => sockets.delete(conn))
+    })
+    const listener = server
+    for (let candidate = port; candidate <= end; candidate++) {
+      try {
+        const ready = once(listener, 'listening')
+        listener.listen(candidate, host)
+        await ready
+        break
+      } catch (error) {
+        if (server !== listener || closing) throw error
+        if (error.code === 'EADDRINUSE' && candidate < end) continue
+        server = null
+        throw error
+      }
+    }
+    if (closing) throw Error('沙盒启动已取消')
+    log(`聊天沙盒已启动：${addressOf()}`)
+    return { url: addressOf(), port: boundPort() }
+  }
+
+  async function stop() {
+    if (starting) await starting.catch(() => {})
+    if (!server) return
+    for (const conn of sockets) {
+      try {
+        conn.socket.destroy()
+      } catch {}
+    }
+    sockets.clear()
+    for (const stream of streams.keys()) {
+      try {
+        stream.end()
+      } catch {}
+    }
+    streams.clear()
+    const current = server
+    server = null
+    current.closeAllConnections?.()
+    await new Promise<void>((resolve) => current.close(() => resolve()))
+  }
+
   return {
     prepareMedia: (content: string) => archiveMedia(content, history.putAsset, addressOf(), true, options.warn),
-    get url() {
-      return addressOf()
-    },
-    get running() {
-      return Boolean(server)
-    },
-    async start() {
-      if (server) return { url: this.url, port: actualPort }
+    get url() { return addressOf() },
+    get running() { return Boolean(boundPort()) },
+    start() {
+      if (stopping) return Promise.reject(new Error('沙盒正在停止'))
+      if (starting) return starting
+      if (boundPort()) return Promise.resolve({ url: addressOf(), port: boundPort() })
       closing = false
-      if (!options.storage) throw Error('聊天沙盒需要启用数据库服务')
-      history = await openHistory(options.storage, options.storeScope || 'sandbox', options.database)
-      for (const user of await history.users()) users.set(user.id, user)
-      await userOf(defaultUserId, defaultUserName)
-      for (const channel of await history.channels()) {
-        channels.set(channel.id, channel)
-        if (channel.directUser) directByUser.set(channel.directUser, channel.id)
-      }
-      server = http.createServer((req, res) => {
-        handler(req, res).catch((error) => {
-          log(`沙盒请求出错：${error?.message || error}`)
-          if (!res.headersSent) json(res, error instanceof RequestError ? error.status : 500, { ok: false, message: error instanceof RequestError ? error.message : 'internal error' })
-          else res.end()
-        })
-      })
-      server.on('upgrade', (req, socket: any) => {
-        if (req.url?.split('?')[0] !== '/v1/events' || req.headers.origin && req.headers.origin !== 'http://' + req.headers.host) {
-          socket.destroy()
-          return
-        }
-        const key = String(req.headers['sec-websocket-key'] || '')
-        if (!key) {
-          socket.destroy()
-          return
-        }
-        const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64')
-        socket.write(
-          'HTTP/1.1 101 Switching Protocols\r\n'
-          + 'Upgrade: websocket\r\n'
-          + 'Connection: Upgrade\r\n'
-          + `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
-        )
-        const conn: SocketConn = { socket, pending: Buffer.alloc(0), authed: !token }
-        sockets.add(conn)
-        socket.on('data', (chunk: Buffer) => {
-          conn.pending = Buffer.concat([conn.pending, chunk])
-          const { frames, rest } = decodeFrames(conn.pending)
-          conn.pending = rest
-          for (const item of frames) {
-            if (item.opcode === 0x8) {
-              sockets.delete(conn)
-              socket.end()
-              continue
-            }
-            let packet: any = null
-            try {
-              packet = JSON.parse(item.text)
-            } catch {
-              continue
-            }
-            if (packet.op === 3) {
-              const given = String(packet.body?.token ?? '')
-              if (token && given !== token) {
-                const reason = Buffer.from('沙盒登录令牌不正确')
-                const header = Buffer.alloc(4)
-                header[0] = 0x88 // WebSocket close frame
-                header[1] = 2 + reason.length
-                header.writeUInt16BE(1008, 2)
-                sockets.delete(conn)
-                socket.end(Buffer.concat([header, reason]))
-                return
-              }
-              conn.authed = true
-              socket.write(frame(JSON.stringify({
-                op: 4,
-                body: { logins: [{ user: { id: selfId, name: selfName, is_bot: true }, platform, status: 1, features: sandboxFeatures }] },
-              })))
-            } else if (packet.op === 1) {
-              socket.write(frame(JSON.stringify({ op: 2 })))
-            }
-          }
-        })
-        socket.on('error', () => sockets.delete(conn))
-        socket.on('close', () => sockets.delete(conn))
-      })
-      const listener = server
-      for (let candidate = port; candidate <= end; candidate++) {
-        try {
-          const ready = once(listener, 'listening')
-          listener.listen(candidate, host)
-          await ready
-          break
-        } catch (error) {
-          if (server !== listener || closing) throw error
-          if (error.code === 'EADDRINUSE' && candidate < end) continue
-          server = null
-          closing = true
-          throw error
-        }
-      }
-      if (closing) {
-        await this.close()
-        return { url: this.url, port }
-      }
-      const address = server!.address()
-      if (address && typeof address === 'object') actualPort = address.port
-      log(`聊天沙盒已启动：${this.url}`)
-      return { url: this.url, port: actualPort }
+      starting = listen().finally(() => { starting = undefined })
+      return starting
     },
-    async close() {
-      if (!server) return
+    close() {
+      if (stopping) return stopping
       closing = true
-      for (const conn of sockets) {
-        try {
-          conn.socket.destroy()
-        } catch {}
-      }
-      sockets.clear()
-      for (const stream of streams.keys()) {
-        try {
-          stream.end()
-        } catch {}
-      }
-      streams.clear()
-      const current = server
-      server = null
-      current.closeAllConnections?.()
-      await new Promise<void>((resolve) => current.close(() => resolve()))
+      stopping = stop().finally(() => { stopping = undefined })
+      return stopping
     },
   }
 }

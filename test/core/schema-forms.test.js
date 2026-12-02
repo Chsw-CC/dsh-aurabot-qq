@@ -41,6 +41,23 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
   assert.equal(s.validate({ path: 'data/files' }).ok, false)
 })
 
+test('草稿允许嵌套必填值留空，保留其他字段的校验及未完成的转换输入', () => {
+  const schema = Schema.object({
+    entries: Schema.array(Schema.object({
+      transcript: Schema.string().required(),
+      count: Schema.number().min(0).required(),
+      code: Schema.transform(Schema.string().required(), s => s.toUpperCase()),
+    })),
+  })
+  const raw = { entries: [{ transcript: '  ', count: '', code: '' }] }
+  assert.deepEqual(schema.validate(raw, undefined, 'draft').value, raw)
+  assert.equal(schema.validate(raw).ok, false)
+  raw.entries[0].count = -1
+  assert.match(schema.validate(raw, undefined, 'draft').error, /count/)
+  Object.assign(raw.entries[0], { transcript: '原话', count: 0, code: 'ok' })
+  assert.deepEqual(schema.validate(raw, undefined, 'draft'), schema.validate(raw))
+})
+
 test('条件分组、联合类型、旧配置转换、按会话求值', () => {
   const config = Schema.intersect([
     Schema.object({ type: Schema.union(['a', 'b']).default('a') }).description('基础'),

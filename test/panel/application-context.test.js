@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Context as CordisContext } from 'cordis'
 import { Context } from '../../src/core/module/context/runtime.ts'
 import { createPluginContext } from '../../src/core/module/context/plugin-context.ts'
-import { bindApplication, linkServices, renderComponents } from '../../src/core/module/context/koishi.ts'
+import { bindApplication, linkServices, renderComponents } from '../../src/core/module/context/application.ts'
 import { createModuleEvents } from '../../src/core/module/kernel/events.ts'
 import { ServiceRegistry } from '../../src/core/service/registry.ts'
 import { botCollection } from '../../src/core/bot/instance/registry.ts'
@@ -27,7 +27,7 @@ function setup(t, bots = []) {
     id: 'demo', signal: controller.signal, config: () => ({}), settings: () => ({}), has: () => false, use: () => null,
     on: (event, fn, options) => track(events.subscribe('demo', event, fn, options)), onDispose: track,
     later: (ms, fn) => { const timer = setTimeout(fn, ms); return track(() => clearTimeout(timer)) },
-  }, { pipeline, services, bots: botCollection(bots), koishi: root, dispatch: events.dispatch })
+  }, { pipeline, services, bots: botCollection(bots), hostContext: root, dispatch: events.dispatch })
   const stop = () => { controller.abort(); for (const fn of [...cleanups].reverse()) fn() }
   t.after(async () => { stop(); unbind(); unlink(); await root.stop() })
   return { root, ctx, pipeline, stop }
@@ -58,7 +58,7 @@ test('debounce coalesces the last arguments and supports manual and instance dis
   assert.deepEqual(calls, [['last', 2]])
 })
 
-test('Koishi selectors, option parsing and message matching run in the host pipeline', async t => {
+test('Session selectors, option parsing and message matching run in the host pipeline', async t => {
   const { root, ctx, pipeline } = setup(t)
   const session = { platform: 'nextchat', selfId: '42', userId: 'a', guildId: 'g', channelId: 'c', type: 'group', authority: 4 }
   const view = ctx.platform('nextchat').self('42').exclude(ctx.user('b'))

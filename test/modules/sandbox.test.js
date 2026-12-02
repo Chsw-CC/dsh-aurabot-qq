@@ -1,6 +1,8 @@
 import { testDatabase } from '../helpers/database.js'
 // 聊天沙盒：服务端 + Satori 适配器 + 网页那一路的收发，全走真实实现。
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -26,6 +28,36 @@ const postJson = (url, body) => fetch(url, {
   method: 'POST',
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
+})
+
+test('沙盒只公布自身已绑定的地址，端口占用或启动取消后可以重试', async t => {
+  const occupied = createServer()
+  occupied.listen(0, '127.0.0.1')
+  await once(occupied, 'listening')
+  const port = occupied.address().port
+  t.after(() => { if (occupied.listening) occupied.close() })
+  const storage = await testDatabase(t)
+  const server = createSandboxServer({ storage, port })
+  t.after(() => server.close())
+  const pending = server.start()
+  assert.equal(server.start(), pending)
+  assert.equal(server.url, '')
+  assert.equal(server.running, false)
+  await assert.rejects(pending, { code: 'EADDRINUSE' })
+  assert.equal(server.url, '')
+  await new Promise(resolve => occupied.close(resolve))
+  const interrupted = server.start()
+  const stopped = server.close()
+  await assert.rejects(interrupted, /取消/)
+  await stopped
+  assert.equal(server.url, '')
+  const ready = await server.start()
+  assert.equal(ready.port, port)
+  assert.equal(server.running, true)
+  assert.equal((await fetch(server.url + '/_sandbox/state')).status, 200)
+  await server.close()
+  assert.equal(server.running, false)
+  assert.equal(server.url, '')
 })
 
 test('聊天沙盒：网页发消息进适配器，机器人回复回到网页', async (t) => {

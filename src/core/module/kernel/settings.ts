@@ -11,10 +11,10 @@ export class PluginConfigError extends TypeError {}
 
 const commandFlag = Schema.boolean().default(false)
 
-function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyFiles = false): RawConfig {
+function normalized(def: ModuleDef, input: RawConfig, instance: string | undefined, purpose: 'read' | 'start' | 'save'): RawConfig {
   const merged = mergePluginSettings(def.defaults ?? {}, input, def.settings ?? [])
   if (!isSchema(def.config)) return merged
-  const checked = def.config.validate(merged, verifyFiles ? (path, options) => {
+  const checked = def.config.validate(merged, purpose !== 'read' ? (path, options) => {
     const home = realpathSync(dataDir('modules-data', def.id, ...(instance ? ['instances',instance] : [])))
     const file = join(home,path.slice('data/'.length))
     if (realpathSync(file) !== file) throw Error('路径包含目录链接')
@@ -24,7 +24,7 @@ function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyF
         filters.length > 0 && !filters.includes('file') && !filters.some(ext=>ext.startsWith('.') && file.toLowerCase().endsWith(ext.toLowerCase()))) {
       throw Error('路径类型与配置项不符')
     }
-  } : undefined)
+  } : undefined, purpose === 'save' ? 'draft' : 'complete')
   if (!checked.ok || !isObj(checked.value)) throw new TypeError(checked.error || '插件配置应为对象')
   const value = checked.value
   if (def.settings?.some(field => field.key === 'registerCommands') && !Object.hasOwn(value, 'registerCommands')) {
@@ -33,6 +33,12 @@ function normalized(def: ModuleDef, input: RawConfig, instance?: string, verifyF
     value.registerCommands = flag.value
   }
   return value
+}
+
+export function canRunWithSettings(def: ModuleDef, input: RawConfig): boolean {
+  if (!isSchema(def.config)) return true
+  const base = instanceSettings(input, def.settings ?? [])
+  return def.config.validate(mergePluginSettings(def.defaults ?? {}, base, def.settings ?? [])).ok
 }
 
 function normalizedOverrides(own: RawConfig, effective: RawConfig): RawConfig {
@@ -48,7 +54,7 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
   const fields = def.settings ?? []
   const base = instanceSettings(next, fields)
   const result = isDeepStrictEqual(base, instanceSettings(previous, fields))
-    ? { ...next } : { ...next, ...normalizedOverrides(base, normalized(def, base, undefined, true)) }
+    ? { ...next } : { ...next, ...normalizedOverrides(base, normalized(def, base, undefined, 'save')) }
   if (Array.isArray(next.instances)) {
     result.instances = next.instances.map(row => {
       if (!isObj(row) || !isObj(row.config)) return row
@@ -57,7 +63,7 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
       const resolved = instanceSettings(result, fields, id)
       const prior = Array.isArray(previous.instances) && previous.instances.some(r => isObj(r) && (r.id ?? r.name) === id)
       if (prior && isDeepStrictEqual(resolved, instanceSettings(previous, fields, id))) return row
-      return { ...row, config: normalizedOverrides(row.config, normalized(def, resolved, id, true)) }
+      return { ...row, config: normalizedOverrides(row.config, normalized(def, resolved, id, 'save')) }
     })
   }
   return result
@@ -68,7 +74,7 @@ export function pluginSettings(def: ModuleDef, instance: string | undefined, rea
   let lastError = ''
   function settings() {
     try {
-      lastValid = normalized(def, instanceSettings(read(), def.settings ?? [], instance), instance, lastValid === undefined)
+      lastValid = normalized(def, instanceSettings(read(), def.settings ?? [], instance), instance, lastValid === undefined ? 'start' : 'read')
       lastError = ''
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -86,7 +92,7 @@ export function pluginSettings(def: ModuleDef, instance: string | undefined, rea
     if (!isObj(patch) || Object.hasOwn(patch, 'instances')) throw new TypeError('请提交当前实例的配置字段')
     const previous = read()
     const candidate = mergePluginSettings(instanceSettings(previous, def.settings ?? [], instance), patch, def.settings ?? [])
-    const value = normalized(def, candidate, instance, true)
+    const value = normalized(def, candidate, instance, 'save')
     if (isSchema(def.config) && Object.keys(patch).some(key => !Object.hasOwn(value, key)))
       throw new TypeError('含有插件未声明的配置项')
     const changes = normalizedOverrides(patch, value)

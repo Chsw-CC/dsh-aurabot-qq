@@ -121,7 +121,7 @@ function About({ st, openLayoutTour }) {
           <code>{copied ? '已复制' : st.version ? 'v' + st.version : '—'}</code>
         </button>
         <p>住在聊天里的 AI 伙伴</p>
-        <small>灵境以太</small>
+        {/* <small>灵境以太</small> */}
       </section>
       <Card title="控制台导览"><Btn onClick={openLayoutTour}>重新查看导览</Btn></Card>
       <Card title="运行信息">

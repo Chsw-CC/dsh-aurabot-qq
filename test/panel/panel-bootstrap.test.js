@@ -44,6 +44,17 @@ before(async () => {
   const broken = join(dataDir, 'modules', 'broken-mod')
   mkdirSync(broken, { recursive: true })
   writeFileSync(join(broken, 'index.mjs'), "export const name = '坏模块'; export function apply() { throw new Error('boom-测试炸') }\n")
+  const voice = join(dataDir, 'modules', 'draft-voice')
+  mkdirSync(voice, { recursive: true })
+  writeFileSync(join(voice, 'package.json'), JSON.stringify({
+    name: 'draft-voice', type: 'module', main: 'index.mjs', aurabot: { api: 3 },
+  }))
+  writeFileSync(join(voice, 'index.mjs'), `import { Schema } from '@aurabot/plugin-api'
+    export const config = Schema.object({
+      audio: Schema.path({ filters: ['.wav'] }).required(),
+      transcript: Schema.string().required().title('录音逐字稿'),
+    })
+    export function apply(ctx) { ctx.server.get('/ready', () => ({ ok: true })) }`)
   const meter = join(dataDir, 'modules', 'metered-service')
   mkdirSync(meter, { recursive: true })
   writeFileSync(join(meter, 'package.json'), JSON.stringify({name:'metered-service', type:'module', main:'index.mjs', aurabot:{api:3, kind:'service'}}))
@@ -227,6 +238,38 @@ test('无探测隔离：三条 GET 期间全局 fetch 0 次调用（不打 OneBo
 })
 
 // ================= 4. 保存回执 =================
+
+test('面板可保存未填逐字稿的配置、从磁盘读回，启动和热更新仍检查必填字段', async () => {
+  const id = 'draft-voice'
+  const save = async patch => (await fake.call('/save', patch)).json()
+  const toggle = enabled => save({ modules: { [id]: { enabled } } })
+  const edit = fields => save({ ext: { [id]: fields } })
+  const status = () => api.modules.status().find(row => row.id === id)
+  const { dataDir: pluginDir } = await import('../../src/core/store/index.ts')
+  const { readSettings } = await import('../../src/core/config/state/files.ts')
+  const files = pluginDir('modules-data', id, 'files')
+  mkdirSync(files, { recursive: true })
+  writeFileSync(join(files, 'xiaohui-40s.wav'), Buffer.alloc(8))
+  await toggle(true)
+  await toggle(false)
+  const audio = 'data/files/xiaohui-40s.wav'
+  const draft = await edit({ audio, transcript: '' })
+  assert.equal(draft.ok, true, draft.message)
+  assert.equal(status().running, null)
+  assert.equal(readSettings().ext[id].audio, audio)
+  assert.equal(readSettings().ext[id].transcript, '')
+  assert.equal((await edit({ audio: 'data/files/missing.wav' })).ok, false)
+  await toggle(true)
+  assert.match(status().configError, /逐字稿/)
+  assert.equal(status().running, null)
+  assert.equal((await jsonOf('/panel/config')).config.ext[id].audio, audio)
+  assert.equal((await edit({ transcript: '听到的原话' })).ok, true)
+  assert.equal(status().running, 'user')
+  assert.equal((await edit({ transcript: '' })).ok, true)
+  assert.equal(status().running, null)
+  assert.match(status().configError, /逐字稿/)
+  await toggle(false)
+})
 
 test('保存回执：正常保存 committedPaths 正确，版本恰好 +1', async () => {
   const revBefore = (await jsonOf('/panel/pulse')).configRevision
