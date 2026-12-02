@@ -71,6 +71,7 @@ export function PluginControls({
         } else options.push({ path, label, value })
       }
       for (const [key, value] of Object.entries(result.sections)) collect([key], value, key)
+      for (const [key, value] of Object.entries(result.shared || {})) collect([key], value, key)
       for (const field of mod.settings.filter((field) => !field.hidden)) {
         const value = result.settings[field.key] ?? field.default
         if (value !== undefined || field.type === 'password')
@@ -109,6 +110,9 @@ export function PluginControls({
       setDraft((current) => {
         const { changed, settings, sections } = result.preview
         const next = { ...current, ...sections, ext: { ...current.ext } }
+        for (const [group, values] of Object.entries<object>(result.preview.shared || {})) {
+          next[group] = { ...current[group], ...values }
+        }
         if (settings === undefined) delete next.ext[mod.id]
         else
           next.ext[mod.id] = {

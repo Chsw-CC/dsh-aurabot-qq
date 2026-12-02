@@ -48,6 +48,20 @@ test('读取插件默认配置不落盘，保存接受后续编辑并保留其�
   for(let i=0;i<2;i++) assert.equal((await fake.call('/modules/default-settings',{id:'voice'})).json().preview.changed,false)
 })
 
+test('恢复视频配置只重置共享超时，保留其他本地脚本及开关', async () => {
+  const { normalize } = await import('../../src/core/config/state/normalize.ts')
+  const { moduleDefaults, resetModuleBase, resetPreview } = await import('../../packages/app/panel/system/module-defaults.ts')
+  const cfg = normalize({ local: { video: true, tts: true, videoTimeoutMin: 77 } })
+  const mod = { builtin: true, id: 'video', defaults: {} }
+  const { shared } = moduleDefaults(mod, cfg)
+  assert.deepEqual(shared, { local: { videoTimeoutMin: 20 } })
+  assert.equal(resetPreview(mod, cfg, new Map()).changed, true)
+  const next = resetModuleBase(cfg, mod)
+  assert.deepEqual(next.local, { ...cfg.local, videoTimeoutMin: 20 })
+  assert.equal(cfg.local.videoTimeoutMin, 77)
+  assert.equal(resetPreview(mod, next, new Map()).changed, false)
+})
+
 test('启用只提交插件开关，配置与并发编辑保持为草稿', async () => {
   const { pluginChange } = await import('../../client/core/ui/plugin-draft.ts')
   const mod = { id: 'author/music', builtin: false }
