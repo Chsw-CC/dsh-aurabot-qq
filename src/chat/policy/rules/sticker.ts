@@ -1,9 +1,9 @@
 import { isOwner } from './access.ts'
 import { listMembership } from '../../inbound/filter/global-access.ts'
 
-export function canCollectSticker(cfg, sender: { kind: string; userId: string; platform: string; botId: string }) {
+export function canCollectSticker(cfg, sender: { kind: string; userId: string; platform: string; botId: string }, manual = false) {
   const settings = cfg.stickers
-  if (!settings?.enabled || !settings.collect || !sender.userId) return false
+  if (!settings?.enabled || (!manual && !settings.collect) || !sender.userId) return false
   if (!(sender.kind === 'group' ? settings.fromGroups : sender.kind === 'private' && settings.fromPrivate)) return false
   if (settings.collectWho === 'all') return true
   if (settings.collectWho === 'privateWhitelist') {

@@ -60,7 +60,7 @@ Saving a TypeScript file in the package reloads the plugin and releases its prev
 
 ## Development
 
-Run `pnpm dev` to launch Harness with backend hot reload and frontend rebuilds. Open the full login URL printed by the launcher.
+With DeepSeek Harness installed, run `pnpm install --frozen-lockfile` and `pnpm dev` from the checkout. The launcher builds the frontend on first use and loads this checkout into the Web UI. Open the full login URL printed in the terminal and select **Aurabot** in the sidebar.
 
 ```bash
 pnpm run check

@@ -1,8 +1,7 @@
-// QQ 系统表情（小黄脸）：名字 ↔ 编号。她在回复里写 <face:捂脸>，发的时候换成 QQ 自带的表情，和文字在同一条消息里。
+// QQ 消息回应和收到的表情共用名字、编号对照表。
 // 目录从协议端现取（扩展动作 fetch_sys_faces，缓存一天）；取不到时用下面这份常用的兜底。
 
 import { FACE_TABLE } from './table.ts'
-export { textToSegments, textToElements, stripFaceTags, speakableText, splitSpeakable } from '../../../../../../src/chat/reply/format/speech.ts'
 
 type CreateFacesOptions = Partial<Record<'bot' | 'log', any>>
 
@@ -17,9 +16,6 @@ export const COMMON_FACES = (() => {
   for (const f of FACE_TABLE) if (out[f.name] === undefined) out[f.name] = Number(f.id)
   return out
 })()
-
-/** 给她看的几个例子（提示词里用，别太长）。 */
-export const FACE_EXAMPLES = ['微笑', '呲牙', '偷笑', '捂脸', '斜眼笑', '笑哭', '吃瓜', '白眼', '委屈', '裂开', '摸鱼', '抱拳', '赞', 'OK']
 
 /**
  * 网关目录（{ packs: [{ pack_name, emojis: [{ q_sid, q_des, emoji_name_alias, is_super }] }] }）→ 名字 / 编号对照。

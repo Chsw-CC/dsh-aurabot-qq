@@ -9,7 +9,6 @@ import { basename, join } from 'node:path'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
 import { fileLimitBytes } from '../../../src/core/message/media/limits.ts'
 import { imageSize, mimeOf, stickerSizeOk } from '../../../src/core/message/media/inspect.ts'
-import { fetchImage } from '../../../src/core/net/index.ts'
 import { askModel, canSeeImages } from '../../../src/core/llm/index.ts'
 
 interface AddOptions { name?: string; tags?: string[]; from?: string; upload?: boolean; element?: Element }
@@ -98,7 +97,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     return account && account.selfId === item.accountId ? account : undefined
   }
   async function syncFavorite(item, account: StickerSource | undefined) {
-    if (!account?.active() || disposed) return
+    if (!account?.add || !account.active() || disposed) return
     try {
       const id = await account.add(stickerPath(item))
       if (!id || !account.active() || disposed) return
@@ -108,7 +107,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
       saved.emojiId = item.emojiId = id
       saved.accountId = item.accountId = account.selfId
       saveLibrary(latest)
-      if (saved.name) await account.rename(id, saved.name)
+      if (saved.name) await account.rename?.(id, saved.name)
     } catch (error) { log.debug('表情已保存到本地，收藏同步失败', error.message) }
   }
 
@@ -203,7 +202,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         it.tags = tags.length ? tags : it.tags
         saveLibrary(l)
         if (it.emojiId && it.name) {
-          try { await accountFor(it)?.rename(it.emojiId, it.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
+          try { await accountFor(it)?.rename?.(it.emojiId, it.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
         }
         log.info(`表情 ${md5.slice(0, 8)} 起名「${it.name}」${it.tags.length ? ' #' + it.tags.join(' #') : ''}`)
       }).catch((error) => log.warn('表情起名收尾出错：', error.message))
@@ -270,7 +269,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     lib.items = lib.items.filter(row => row.md5 !== md5)
     saveLibrary(lib)
     try { unlinkSync(stickerPath(it)) } catch {}
-    try { await account?.remove(it.emojiId) } catch (error) { log.warn('同步删除表情失败', error.message) }
+    try { await account?.remove?.(it.emojiId) } catch (error) { log.warn('同步删除表情失败', error.message) }
     return { ok: true }
   }
 
@@ -288,7 +287,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     for (const item of found) { try { unlinkSync(stickerPath(item)) } catch {} }
     let remoteFailed = 0
     for (const { item, account } of targets) {
-      try { await account?.remove(item.emojiId) } catch (error) { remoteFailed++; log.warn('同步删除表情失败', error.message) }
+      try { await account?.remove?.(item.emojiId) } catch (error) { remoteFailed++; log.warn('同步删除表情失败', error.message) }
     }
     log.info(`批量删掉 ${found.length} 张表情${remote ? '' : '（平台收藏保留）'}`)
     return { ok: true, removed: found.length, remoteFailed, message: `删掉了 ${found.length} 张${remoteFailed ? `（${remoteFailed} 张没从 平台收藏删掉）` : ''}` }
@@ -301,7 +300,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
     if (name !== undefined) it.name = String(name).trim().slice(0, 12)
     if (tags !== undefined) it.tags = [...new Set((Array.isArray(tags) ? tags : []).map((t) => String(t).replace(/^#/, '').trim().slice(0, 8)).filter(Boolean))].slice(0, 5)
     saveLibrary(lib)
-    if (it.emojiId) accountFor(it)?.rename(it.emojiId, it.name).catch(() => {})
+    if (it.emojiId) accountFor(it)?.rename?.(it.emojiId, it.name).catch(() => {})
     return { ok: true, item: it }
   }
 
@@ -327,22 +326,24 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
   async function importFavorites({ limit = getConfig().stickers.maxLibrary } : ImportOptions = {}) {
     if (importing) return importing
     const account = source()
+    const current = () => !disposed && account?.active() && source()?.selfId === account.selfId
     importing = (async () => {
       let urls
       try {
-        if (!account) return { ok: false, message: '当前账号未提供收藏同步' }
+        if (!account?.list || !account.active()) return { ok: false, message: '当前账号未提供收藏同步' }
         urls = await account.list(Math.max(1, Math.min(500, Number(limit) || 300)))
       } catch (error) {
         return { ok: false, message: '读不到机器人号的 平台收藏表情：' + error.message }
       }
+      if (!current()) return { ok: false, message: '接收账号已改变' }
       let added = 0
       let existed = 0
       let failed = 0
       const named = []
       for (const url of urls) {
         let buf
-        try { buf = await fetchImage(url, { maxBytes: fileLimitBytes(getConfig()), allowLocal: false }) } catch (error) { failed++; continue }
-        if (disposed || !account.active()) break
+        try { buf = await readSticker(h.image(url), fileLimitBytes(getConfig()), account) } catch (error) { failed++; continue }
+        if (!current()) return { ok: false, added, existed, failed, message: '接收账号已改变' }
         const md5 = createHash('md5').update(buf).digest('hex')
         if (loadLibrary().items.some((i) => i.md5 === md5)) { existed++; continue }
         const r = await addFromBuffer(buf, { from: 'chat', upload: false })
@@ -356,7 +357,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
             const { name, tags } = await caption(buf, mimeOf(buf), '')
             const l = loadLibrary()
             const it = l.items.find((i) => i.md5 === md5)
-            if (disposed || !account.active()) break
+            if (!current()) break
             if (!it || it.name) continue
             it.name = name || '表情'
             if (tags.length) it.tags = tags
@@ -463,7 +464,7 @@ export function createStickerStore({ dsh, generate = options => askModel(dsh, op
         if (tags.length) cur.tags = tags
         saveLibrary(l)
         if (cur.emojiId) {
-          try { await accountFor(cur)?.rename(cur.emojiId, cur.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
+          try { await accountFor(cur)?.rename?.(cur.emojiId, cur.name) } catch (error) { log.warn('写回平台备注失败：', error.message) }
         }
         job.ok++
         job.last = cur.name

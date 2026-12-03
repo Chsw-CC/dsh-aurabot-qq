@@ -13,7 +13,7 @@ interface Scan {
   stop: AbortController
 }
 
-export function qqScanSessions(connect = startQrConnect) {
+export function qqScanSessions(connect = startQrConnect, failureMessage?: (error: Error) => string | undefined) {
   const scans = new Map<string, Scan>()
   function cancel(id: string) {
     const scan = scans.get(id)
@@ -40,7 +40,11 @@ export function qqScanSessions(connect = startQrConnect) {
           }, fail)
         },
         onQrExpired() { if (active()) { ++version; delete scan.image; scan.phase = 'starting' } },
-        onFailure: fail,
+        onFailure(error) {
+          if (!active()) return
+          fail()
+          scan.message = failureMessage?.(error)
+        },
         onSuccess(credentials) {
           if (!active()) return
           const first = credentials[0]

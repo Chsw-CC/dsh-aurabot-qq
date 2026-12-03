@@ -1,39 +1,3 @@
-const FACE_TAG = /<face:\s*([^>]{1,12}?)\s*>(?:\s*<\/face>)?/g
-
-/**
- * 把文字里的 <face:名字> 换成 QQ 消息段（文字段和表情段交替）；认不出的名字直接去掉，不把标签原样发出去。
- * idOf(name) → 编号或 undefined。
- */
-export function textToSegments(text, idOf) {
-  const out = []
-  const s = String(text ?? '')
-  let last = 0
-  for (const m of s.matchAll(FACE_TAG)) {
-    if (m.index > last) out.push({ type: 'text', data: { text: s.slice(last, m.index) } })
-    const id = idOf(m[1])
-    if (id !== undefined && id !== null) out.push({ type: 'face', data: { id: String(id) } })
-    last = m.index + m[0].length
-  }
-  if (last < s.length) out.push({ type: 'text', data: { text: s.slice(last) } })
-  // 相邻的文字段合并；整条只剩空白的文字段去掉
-  const merged = []
-  for (const seg of out) {
-    const prev = merged[merged.length - 1]
-    if (seg.type === 'text' && prev?.type === 'text') prev.data.text += seg.data.text
-    else merged.push(seg)
-  }
-  return merged.filter((seg) => seg.type !== 'text' || seg.data.text.trim())
-}
-
-export function textToElements(text, idOf) {
-  return textToSegments(text, idOf).map((seg) => seg.type === 'face'
-    ? { type: 'face', attrs: { id: String(seg.data.id) } }
-    : { type: 'text', attrs: { content: seg.data.text } })
-}
-
-/** 去掉文字里的 <face:…> 标签（系统表情关着时用）。 */
-export const stripFaceTags = (text) => String(text ?? '').replace(FACE_TAG, '').replace(/[ \t]{2,}/g, ' ').trim()
-
 /** 语音文本收尾：去掉 <voice> 标签、连续空格、首尾空白。 */
 const tidySpeech = (s) => String(s).replace(/<\/?voice>/g, '').replace(/[ \t]{2,}/g, ' ').trim()
 
@@ -88,8 +52,7 @@ export function speakableText (text) {
 /**
  * 把一条语音拆成「要念的」和「只剩表情/符号的」两半：表情不念出来，但单独补一条文字发出去
  * （用户反馈：发语音时表情直接消失，希望表情和语音分开发）。
- * extras 里保留 <face:名字> 原文，交给 sendText 换成真的 QQ 表情；表情包 / 戳一戳没有「单独发一条」的说法，只从语音里去掉。
- * 例：'<face:呲牙>晚安😁' → { spoken: '晚安', extras: '<face:呲牙>😁' }
+ * extras 保留需要单独发送的 Unicode emoji 和 @ 提及。
  */
 export function splitSpeakable (text) {
   const raw = String(text ?? '')
@@ -97,7 +60,7 @@ export function splitSpeakable (text) {
   // 键帽（1️⃣ 要连前面的数字一起拆走）、连接符 / 变体选择符、肤色修饰符（👋🏽）、标签字符（🏴󠁧󠁢󠁳󠁣󠁴󠁿 的尾巴）。
   // <at:QQ号> 不念（念出来就是一串号码加「大于号小于号」），挪到 extras 里单独发，照样能真 @ 到人；
   // 其他尖括号格式标签（<reply:3>、</poke>、<state> 之类）整个不念（#6）。
-  const re = /<face:[^>]{1,12}?>(?:\s*<\/face>)?|<sticker:[^>]*>(?:\s*<\/sticker>)?|<poke\s*\/?>|<at:\d{5,12}>|<\/?(?!face[:\s>])[A-Za-z][\w-]{0,20}(?:[:\s][^<>\r\n]{0,60})?\s*\/?>|[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\u200D\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu
+  const re = /<sticker:[^>]*>(?:\s*<\/sticker>)?|<poke\s*\/?>|<at:\d{5,12}>|<\/?[A-Za-z][\w-]{0,20}(?:[:\s][^<>\r\n]{0,60})?\s*\/?>|[#*0-9]\uFE0F?\u20E3|[\p{Extended_Pictographic}\p{Regional_Indicator}\u200D\uFE0F\u20E3\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu
   let spoken = ''
   let extras = ''
   let last = 0
@@ -105,7 +68,6 @@ export function splitSpeakable (text) {
   while ((m = re.exec(raw)) !== null) {
     spoken += raw.slice(last, m.index)
     if (!m[0].startsWith('<')) extras += m[0] // 不是标签：emoji / 国旗 / 键帽，要补发
-    else if (m[0].startsWith('<face:')) extras += m[0].replace(/\s*<\/face>\s*$/i, '') // 只留开头标签，</face> 不补发
     else if (m[0].startsWith('<at:')) extras += m[0] // @ 人单独补发
     last = m.index + m[0].length
   }

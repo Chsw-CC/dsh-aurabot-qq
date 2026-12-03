@@ -40,7 +40,7 @@
   margin-left: auto;
   color: var(--ab-dim);
   font-size: 12px;
-  transition: transform 0.15s;
+  transition: transform 75ms;
 }
 .ab-about-sum[open] summary .chev {
   transform: rotate(90deg);

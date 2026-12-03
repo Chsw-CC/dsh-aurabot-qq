@@ -103,13 +103,14 @@ test('旧自动补图仍受心情影响；开启新限制后不再叠加', async
   assert.equal(images(s).length, 1)
 })
 
-test('单独发表情工具、普通图片和 QQ 小黄脸不受回复配图限制', async t => {
+test('单独发表情工具和普通图片不受配图限制，旧黄脸标签不发送', async t => {
   const s = setup(t)
   assert.equal(await s.hub.sendSticker('private:1#qq/adapter-onebot', '开心'), true)
   await s.hub.sendSegments('private:1#qq/adapter-onebot', [{ type: 'image', data: { file: 'base64://ordinary' } }], '[图片]')
   await s.hub.deliver('private:1#qq/adapter-onebot', '你好呀<face:微笑><sticker:开心>')
   assert.equal(images(s).length, 2)
-  assert.ok(s.segments().some(x => x.type === 'face'))
+  assert.ok(!s.segments().some(x => x.type === 'face'))
+  assert.ok(words(s).includes('你好呀'))
   assert.ok(!words(s).includes('<'))
 })
 

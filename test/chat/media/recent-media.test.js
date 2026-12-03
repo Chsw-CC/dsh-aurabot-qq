@@ -19,7 +19,7 @@ const image = (name, sticker = true) => ({ type: 'image', data: { file: name, su
 function setup() {
   process.env.AURABOT_DATA_DIR = tempV2Dir(join(tmpdir(), 'aurabot-media-'))
   const dir = process.env.AURABOT_DATA_DIR
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, stickers: { collect: false, caption: false }, allow: { private: ['10000002'], groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, stickers: { collect: false, caption: false }, inboundAccess: { privateUsers: [{ platform: 'qq', id: '10000002' }], groups: [{ platform: 'qq', id: '123' }] } })
   const hub = (logger = log) => createHub({ dsh: {}, getConfig: () => cfg, log: logger, onebot: {}, stickers: {} })
   const accountDir = join(dir, 'bots', 'qq-adapter-onebot', 'media', BOT)
   mkdirSync(accountDir, { recursive: true })

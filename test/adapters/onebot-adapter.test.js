@@ -62,3 +62,19 @@ test('按网关实现发送原生表情回应，透传请求保持原参数并�
     await assert.rejects(bot._request('get_status'))
   }
 })
+
+test('OneBot 不发送黄脸消息段及 CQ 黄脸串，普通文字和图片仍可发送', async () => {
+  const calls = []
+  const spec = createOneBotV11Spec({ selfId: '123', isConnected: () => true, call: async (action, params) => { calls.push({ action, params }); return {} } })
+  const bot = await spec.connect({}, { platform: 'qq', log() {} })
+  assert.equal(bot.supports('face'), false)
+  assert.equal(bot.supports('reaction'), true)
+  calls.length = 0
+  for (const face of ['[CQ:face,id=14]', '<face id="14"/>', [{ type: 'face', data: { id: '14' } }]]) await bot.sendPrivateMessage('42', face)
+  assert.equal(calls.length, 0)
+  await bot.sendMessage('123', '早[CQ:face,id=14]安')
+  assert.equal(calls.at(-1).params.message, '早安')
+  await bot.sendMessage('123', [{ type: 'face', data: { id: '14' } }, { type: 'image', data: { file: 'pic' } }])
+  assert.deepEqual(calls.at(-1).params.message, [{ type: 'image', data: { file: 'pic' } }])
+  await spec.disconnect(bot)
+})

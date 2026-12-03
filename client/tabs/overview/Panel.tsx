@@ -185,7 +185,7 @@ function Overview({ st, toast, go, accountCards }) {
             </div>
             <div>
               <dt>今天发出</dt>
-              <dd><Counter value={s.sent || 0} delay={80} /></dd>
+              <dd><Counter value={s.sent || 0} delay={40} /></dd>
             </div>
           </dl>
           <dl className="ab-overview-media" aria-label="今天发出的媒体">
@@ -277,7 +277,7 @@ function Counter({ value, delay = 0 }) {
     let frame = 0
     const start = performance.now() + delay
     const tick = (now) => {
-      const t = Math.min(1, Math.max(0, (now - start) / 900))
+      const t = Math.min(1, Math.max(0, (now - start) / 450))
       show(Math.round(value * (t === 1 ? 1 : 1 - 2 ** (-10 * t))))
       if (t < 1) frame = requestAnimationFrame(tick)
     }

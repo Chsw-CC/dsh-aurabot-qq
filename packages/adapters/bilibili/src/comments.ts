@@ -155,14 +155,14 @@ export function commentChannel(options: {
     }
   }
 
-  async function poll(feed: Feed) {
+  async function poll(feed: Feed, active = signal, interval = options.interval) {
     const saved = db.prepare('SELECT * FROM feeds WHERE feed=?').get(feed) as Cursor | undefined
     const cursor: Cursor =
       options.ignoreOffline || !saved
         ? { since: options.ignoreOffline ? started : 0, newest: 0, id: '', time: 0 }
         : saved
     let failures = 0
-    while (!signal.aborted) {
+    while (!active.aborted) {
       let retryAfter = 0
       try {
         const q = new URLSearchParams({ platform: 'web', mobi_app: 'web', build: '0' })
@@ -171,6 +171,7 @@ export function commentChannel(options: {
           q.set(feed + '_time', String(cursor.time))
         }
         const page = await request(api + '/x/msgfeed/' + feed + '?' + q)
+        active.throwIfAborted()
         if (!Array.isArray(page?.items)) throw Error('通知列表无效')
         let newest = cursor.newest
         let older = false
@@ -204,14 +205,14 @@ export function commentChannel(options: {
         if (failures++ === 0) runtime.log?.('哔哩哔哩评论通知读取失败，将退避重试：' + feed)
       }
       await delay(
-        Math.max(retryAfter, Math.min(options.interval * 2 ** Math.min(failures, 6), 300000)),
+        Math.max(retryAfter, Math.min(interval * 2 ** Math.min(failures, 6), 300000)),
         undefined,
-        { signal },
+        { signal: active },
       ).catch(() => {})
     }
   }
 
-  async function send(channel: string, elements: Element[], replyTo?: string) {
+  async function send(channel: string, elements: Element[], replyTo?: string, mentions: { id: string; name: string }[] = []) {
     signal.throwIfAborted()
     const quotes = elements.filter((e) => e.type === 'quote' || e.type === 'reply')
     const target = quotes.length ? id(quotes[0].attrs.id) : id(replyTo)

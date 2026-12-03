@@ -1392,20 +1392,19 @@ test('语音里的表情和语音分开发：表情单独补一条文字气泡�
   try {
     const n = sentTo('private', OWNER).length
     mock.push(priv(OWNER, text('表情语音测试')))
-    await until(() => sentTo('private', OWNER).slice(n).some((c) => (c.params.message || []).some((s) => s.type === 'face')), 20000)
+    await until(() => sentTo('private', OWNER).slice(n).some((c) => (c.params.message || []).some((s) => s.type === 'text' && s.data.text === '😁')), 20000)
     const after = sentTo('private', OWNER).slice(n)
     assert.equal(after.filter((c) => (c.params.message || []).some((s) => s.type === 'record')).length, 1, '语音条还是单独的 1 条')
-    const faceMsg = after.find((c) => (c.params.message || []).some((s) => s.type === 'face'))
-    assert.deepEqual(faceMsg.params.message.map((s) => s.type), ['face', 'text'], '表情要单独一条文字气泡：' + JSON.stringify(faceMsg.params.message))
-    assert.equal(faceMsg.params.message[0].data.id, '13', '呲牙 = 13')
-    assert.equal(faceMsg.params.message[1].data.text, '😁')
+    const emojiMsg = after.find((c) => (c.params.message || []).some((s) => s.type === 'text' && s.data.text === '😁'))
+    assert.deepEqual(emojiMsg.params.message, [{ type: 'text', data: { text: '😁' } }])
+    assert.ok(after.every(c => !(c.params.message || []).some(s => s.type === 'face')))
     // 关掉开关：表情只从语音里去掉，不补发
     await fake.call('/save', { voice: { emojiSeparate: false } })
     const m2 = sentTo('private', OWNER).length
     mock.push(priv(OWNER, text('表情语音测试')))
     await until(() => sentTo('private', OWNER).slice(m2).some((c) => (c.params.message || []).some((s) => s.type === 'record')), 20000)
     await sleep(800)
-    assert.equal(sentTo('private', OWNER).slice(m2).filter((c) => (c.params.message || []).some((s) => s.type === 'face')).length, 0, '关掉补发后不该多出表情消息')
+    assert.equal(sentTo('private', OWNER).slice(m2).filter((c) => (c.params.message || []).some((s) => s.type === 'text' && s.data.text === '😁')).length, 0, '关掉补发后不该多出表情消息')
     // 等这一轮的发消息彻底安静下来，别让残留的发送算进后面用例的统计
     let last = -1
     for (let i = 0; i < 24 && last !== mock.calls.length; i++) { last = mock.calls.length; await sleep(250) }
@@ -1430,15 +1429,15 @@ test('语音发出去、补发表情失败：这一轮不算没发出去（补�
   try {
     const before = bots().length
     const n = sentTo('private', OWNER).length
-    mock.state.failFace = true // 只让带系统表情的那条发失败
+    mock.state.failEmojiText = true // 只让单独补发 emoji 的文字消息失败
     mock.push(priv(OWNER, text('表情补发失败测试')))
     await until(() => sentTo('private', OWNER).slice(n).some((c) => (c.params.message || []).some((s) => s.type === 'record')), 20000)
     await until(() => bots().length > before, 8000) // 记了流水 = 这一轮算说出口了
     assert.ok(bots().slice(before).some((x) => /晚安/.test(x.text)), '语音发出去了就该记成说过：' + JSON.stringify(bots().slice(before)))
-    const tried = mock.calls.filter((c) => [].concat(c.params?.message || []).some((s) => s?.type === 'face'))
+    const tried = mock.calls.filter((c) => [].concat(c.params?.message || []).some((s) => s?.type === 'text' && s.data.text === '😁'))
     assert.ok(tried.length >= 1, '补发那一步确实试过（这次注定失败）')
   } finally {
-    mock.state.failFace = false
+    mock.state.failEmojiText = false
     srv.close()
     await fake.call('/save', { voice: { engine: 'windows', emojiSeparate: true } })
   }

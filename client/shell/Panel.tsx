@@ -234,7 +234,7 @@ function AurabotPage() {
             { clipPath: 'circle(0 at ' + x + 'px ' + y + 'px)' },
             { clipPath: 'circle(' + Math.hypot(innerWidth, innerHeight) + 'px at ' + x + 'px ' + y + 'px)' },
           ],
-          { duration: 450, pseudoElement: '::view-transition-new(root)' },
+          { duration: 225, pseudoElement: '::view-transition-new(root)' },
         ),
       )
       .catch(() => {})
@@ -757,7 +757,7 @@ function AurabotPage() {
   const [savedAt, setSavedAt] = useState(0)
   useEffect(() => {
     if (savedAt) {
-      const timer = setTimeout(() => setSavedAt(0), 800)
+      const timer = setTimeout(() => setSavedAt(0), 400)
       return () => clearTimeout(timer)
     }
   }, [savedAt])

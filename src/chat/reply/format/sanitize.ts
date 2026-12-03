@@ -375,18 +375,28 @@ function visibleContent(text) {
   return isSilence(content) ? '' : content.replace(/^[\s\p{P}]*|[\s\p{P}]*$/gu, '').trim()
 }
 
-const modelElements = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'face', 'sticker', 'quote', 'reply', 'forward', 'message', 'author', 'br',
+const modelElements = new Set(['text', 'at', 'image', 'img', 'voice', 'audio', 'video', 'file', 'sticker', 'quote', 'reply', 'forward', 'message', 'author', 'br',
   'translatevoice', 'sharp', 'emoji', 'a', 'b', 'strong', 'i', 'em', 'u', 'ins', 's', 'del', 'spl', 'code', 'sup', 'sub', 'p', 'button'])
 
 export function acceptsReplyElement(type: string, declared?: ReplyElements): boolean {
   return modelElements.has(type) || Boolean(declared && Object.hasOwn(declared, type))
 }
 
+const retiredFaceTag = /<\/?face(?:[:：\s][^<>]*)?\/?\s*>/gi
+
+export function stripRetiredFaces(text: string): string {
+  if (!/<\/?face/i.test(text)) return text
+  const code = codeRanges(text)
+  return text.replace(retiredFaceTag, (tag, start) => insideCode(code, start, start + tag.length) ? tag : '')
+}
+
 function outboundMarkupRanges(raw: string, toolRanges, replyElements?: ReplyElements) {
   if (!raw.includes('<')) return []
   const protectedRanges = [...codeRanges(raw), ...toolRanges]
+  // Replies strip retired tags per bubble. The combined spans here can cross code fences.
+  for (const m of raw.matchAll(retiredFaceTag)) protectedRanges.push({ start: m.index, end: m.index + m[0].length })
   // QQ 对话的旧模型指令由 parseReply 与 mentions 消费；遮蔽只影响语法检查的那份副本。
-  const controls = /<(?:at|reply|sticker|face)[:：][^<>]+>|<\/sticker\s*>/gi
+  const controls = /<(?:at|reply|sticker)[:：][^<>]+>|<\/sticker\s*>/gi
   for (const m of raw.matchAll(controls)) protectedRanges.push({ start: m.index, end: m.index + m[0].length })
   const ranges = mergeRanges(protectedRanges)
   let cursor = 0, masked = ''

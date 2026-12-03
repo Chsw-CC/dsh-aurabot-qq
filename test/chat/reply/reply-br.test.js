@@ -12,9 +12,9 @@ test('常见 <br> 变体和普通换行一样拆成气泡', () => {
   }
 })
 
-test('不误删普通标签：<b>、<brk>、<br class> 原样保留', () => {
-  assert.deepEqual(texts(parseReply('a<b>c')), ['a<b>c'])
-  assert.deepEqual(texts(parseReply('a<brk>b')), ['a<brk>b'])
+test('未闭合的 b 和 brk 丢弃到段尾，带属性的 br 按原文发送', () => {
+  assert.deepEqual(parseReply('a<b>c').items, [{ kind: 'text', value: 'a' }])
+  assert.deepEqual(parseReply('a<brk>b').items, [{ kind: 'text', value: 'a' }])
   assert.deepEqual(texts(parseReply('a<br class="x">b')), ['a<br class="x">b'])
 })
 

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
 import { accountSessionFile } from './bilibili-session.ts'
 import { writeSession } from '../../../adapters/bilibili/src/session.ts'
-import { startBiliQr } from '../../../adapters/bilibili/src/qr.ts'
+import { biliQrFailureMessage, startBiliQr } from '../../../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../../../adapters/qq/qq-official/src/qr.ts'
 import { redact } from '../../../../src/core/support/log/redact.ts'
 import { sandboxAdapterId } from '../../../../src/core/bot/sandbox.ts'
@@ -34,7 +34,7 @@ function record(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
 }
 const fail = (message: string) => ({ ok: false, message })
-export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions(), biliScans = qqScanSessions(startBiliQr) }: Options) {
+export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions(), biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage) }: Options) {
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {

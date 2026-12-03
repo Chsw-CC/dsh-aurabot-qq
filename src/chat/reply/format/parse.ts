@@ -6,7 +6,7 @@ import { select, toText } from '../../../core/message/element/element.ts'
 import { fencedParts } from './code-fences.ts'
 import { splitReplyMessages } from './messages.ts'
 import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
-import { acceptsReplyElement, SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
+import { stripRetiredFaces, acceptsReplyElement, SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
 
 /** 模型偶尔把协议标签写成中文参数语法（<参数 name="sticker">名字<参数>）；转成可解析标签。 */
 function normalizeParamTags (text) {
@@ -19,7 +19,7 @@ function normalizeParamTags (text) {
 
 /** 解析一轮回复；在拆气泡/语音前清洗，避免协议里的竖线被误作气泡分隔符。 */
 export function parseReply(text, options) {
-  const source = String(text || '')
+  const source = stripRetiredFaces(String(text || ''))
   const forwarded = options?.modelReply ? source : normalizeParamTags(source)
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
   const clean = cleanOutboundText(forwarded, options)
@@ -54,12 +54,12 @@ export function parseReply(text, options) {
         continue
       }
     }
-    // Keep adapter-specific lookups (member IDs, sticker library, platform faces) in the existing delivery path.
+    // Keep adapter-specific lookups (member IDs and the sticker library) in the existing delivery path.
     // Text-only delivery flattens inline styling without introducing another message.
     const inline = framed ? body.replace(/<\/?(?:text|b|strong|i|em|u|ins|s|del|sup|sub|p)\s*>/gi, (tag, offset) =>
       insideCode(protectedCode, offset, offset + tag.length) ? tag : /^<\/p/i.test(tag) ? '\n' : '') : body
     const inlineCode = inline === body ? protectedCode : codeRanges(inline)
-    const part = inline.replace(/<(at|face|sticker)\s+(id|name)\s*=\s*(["'])([^"'<>]+)\3\s*\/>/gi,
+    const part = inline.replace(/<(at|sticker)\s+(id|name)\s*=\s*(["'])([^"'<>]+)\3\s*\/>/gi,
       (tag, type, attribute, _quote, arg, offset) => {
         if (insideCode(inlineCode, offset, offset + tag.length) || attribute !== (type === 'at' ? 'id' : 'name')) return tag
         return '<' + type + ':' + arg + '>'
@@ -131,7 +131,7 @@ export function parseReply(text, options) {
 function parseReplyElements(body: string, ranges: ReturnType<typeof codeRanges>, declared?: ReplyElements) {
   const markup = body.replace(/<[^<>]*>|[<>]/g, (tag, offset) => {
     if (insideCode(ranges, offset, offset + tag.length)) return tag.replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    const legacy = /^<(at|reply|face|sticker):([^<>"]+)>$/i.exec(tag)
+    const legacy = /^<(at|reply|sticker):([^<>"]+)>$/i.exec(tag)
     if (legacy && !(declared && Object.hasOwn(declared, tag.slice(1, -1)))) {
       const attr = ['at', 'reply'].includes(legacy[1]) ? 'id' : 'name'
       return '<' + legacy[1] + ' ' + attr + '="' + legacy[2].trim() + '"/>'

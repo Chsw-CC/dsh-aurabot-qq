@@ -11,11 +11,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ab-guide-step { position: relative; animation: ab-guide-arrive 320ms ease-out; }
+  .ab-guide-step { position: relative; animation: ab-guide-arrive 160ms ease-out; }
   .ab-guide-step::after {
     content: ''; position: absolute; inset: -4px; pointer-events: none;
     border-radius: 10px; box-shadow: 0 0 14px var(--acc);
-    animation: ab-guide-focus 370ms ease-out both;
+    animation: ab-guide-focus 185ms ease-out both;
   }
   @keyframes ab-guide-focus {
     from { opacity: .34; transform: scale(1.05); }

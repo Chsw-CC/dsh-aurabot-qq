@@ -505,7 +505,7 @@ function FaceMapCard({ sources = [] }) {
   }
   return (
     <Card
-      title={'可用映射' + (all.length ? '（' + all.length + ' 条）' : '')}
+      title={'消息回应表情编号' + (all.length ? '（' + all.length + ' 条）' : '')}
       desc={'来自 ' + current.platform + ' · ' + current.label + '。点一行复制表情编号。'}
       right={
         sources.length > 1 ? (

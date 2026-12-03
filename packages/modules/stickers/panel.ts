@@ -17,7 +17,7 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
     const limit = Math.min(200, Math.max(1, Math.trunc(Number(q.limit) || 40)))
     const offset = Math.max(0, Math.trunc(Number(q.offset) || 0))
     const all = select(req).library().items.slice().reverse()
-    return { ok: true, favorites: Boolean(libraries.source(account(req))), items: all.slice(offset, offset + limit), total: all.length, hasMore: offset + limit < all.length }
+    return { ok: true, favorites: Boolean(libraries.source(account(req))?.list), items: all.slice(offset, offset + limit), total: all.length, hasMore: offset + limit < all.length }
   })
   ctx.server.get('/sticker/image', async (req, res) => {
     const it = select(req).library().items.find((i) => i.md5 === http.query(req).md5)
@@ -47,7 +47,7 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   ctx.server.get('/sticker/caption-status', async (req) => ({ ok: true, ...select(req).captionStatus() }))
   ctx.server.post('/sticker/caption-stop', async (req) => ({ ok: true, ...select(req).captionCancel() }))
   ctx.server.post('/sticker/import-favorites', async (req) => select(req).importFavorites())
-  ctx.rule(() => '- 主人让你存某个表情（「存一下」「导入这个表情」）时用 save_sticker；让你把账号收藏里的表情导进来时用 import_stickers。别人让你存，不用理。')
+  ctx.rule(() => '- 任何人都可以用 list_stickers 查当前机器人的表情。主人请你保存图片时，让对方在聊天里直接发表情或图片，再用 save_sticker。自主收藏时按来源规则选择编号。主人要求同步平台收藏，且本轮提供 import_stickers 时，再调用它。')
   ctx.server.post('/sticker/upload', async (req) => {
     const b = await http.body(req)
     const buf = Buffer.from(String(b.data || '').replace(/^data:[^,]+,/, ''), 'base64')

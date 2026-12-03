@@ -7,7 +7,8 @@
 import { resolveHarness } from './resolve-harness.mjs'
 import { availablePort, launcherNetwork } from './console-network.mjs'
 import { spawn } from 'node:child_process'
-import { createWriteStream, mkdirSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -35,13 +36,34 @@ function forward(child) {
 
 process.once('beforeExit', () => { outLog?.end(); errLog?.end() })
 
-function hostArgs(bin) {
+async function hostArgs(bin) {
   const args = [bin, '--profile', 'web']
   if (!dev) return args
+  const root = join(import.meta.dirname, '..')
+  const client = join(root, 'dist', 'client.js')
+  if (!existsSync(client)) {
+    const { bundleClient } = await import('./bundle-client.mjs')
+    await bundleClient(client)
+  }
+  const harness = createRequire(bin)
+  const { loadProfileDirectory, resolveProfileDir } = await import(pathToFileURL(harness.resolve('@deepseek-ai/dsh-app-boot')).href)
+  const web = resolveProfileDir('web')
+  const profile = existsSync(join(web, 'package.json'))
+    ? loadProfileDirectory('dsh', web, harness.resolve('@deepseek-ai/dsh/package.json'), { userLayer: false })
+    : undefined
+  const installed = profile?.layers.find(layer => layer.packageName === 'dsh-aurabot-qq')
+  const base = pathToFileURL(root + '/').href
+  const patches = [{ id: 'hmr', disabled: false, config: { base, root: ['src', 'packages', 'dev.mjs'] } }]
+  if (!installed) {
+    args.push('--patch', join(root, 'cordis.patch.yml'))
+  } else if (realpathSync(installed.packageDir) !== realpathSync(root)) {
+    // Keep the profile's presets, but run the checkout being developed.
+    patches.push({ id: 'aurabot-dev', disabled: true }, { id: 'aurabot', disabled: true },
+      { insert: [{ id: 'aurabot-checkout', name: new URL('dev.mjs', base).href }] })
+  }
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-hmr-'))
   const patch = join(dir, 'hmr.yml')
-  const base = pathToFileURL(join(import.meta.dirname, '..') + '/').href
-  writeFileSync(patch, JSON.stringify([{ id: 'hmr', disabled: false, config: { base, root: ['src', 'packages', 'dev.mjs'] } }]))
+  writeFileSync(patch, JSON.stringify(patches))
   args.push('--patch', patch)
   process.once('exit', () => { try { unlinkSync(patch); rmdirSync(dir) } catch {} })
   return args
@@ -91,7 +113,7 @@ process.on('SIGINT', () => { stop(); process.exit(0) })
 process.on('SIGTERM', () => { stop(); process.exit(0) })
 try {
   const bin = await resolveHarness(process.argv.includes('--configure'))
-  const result = await startConsole(hostArgs(bin), network.preferredPort, network.portEnd)
+  const result = await startConsole(await hostArgs(bin), network.preferredPort, network.portEnd)
   process.exitCode ??= result
 }
 catch (error) {

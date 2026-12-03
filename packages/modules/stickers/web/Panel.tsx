@@ -108,14 +108,6 @@ function Stickers({ st, draft, setDraft, toast }) {
             })}
           </Row>
         ) : null}
-        {st?.faceMaps?.length > 0 && (
-          <Row
-            label="夹平台小黄脸"
-            hint="回复里能夹 平台自带的系统表情（/捂脸 /斜眼笑 这种），和文字在同一条消息里"
-          >
-            {f.sw('stickers.faces')}
-          </Row>
-        )}
         <Row label="偷表情" hint="别人发的表情包会被收藏（普通照片不收）。">
           {f.sw('stickers.collect')}
         </Row>

@@ -38,7 +38,7 @@ export interface OneBotBotInit {
   log?: { warn: (...args: any[]) => void }
 }
 
-const CAPABILITIES: Capability[] = ['text', 'at', 'face', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'onebot:poke']
+const CAPABILITIES: Capability[] = ['text', 'at', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'onebot:poke']
 
 const pokeAttributes = {
   id: '可选。填写目标成员的 QQ 号。私聊只能戳当前对方。群聊省略时戳本条消息的发言人，没有发言人时需指定目标。',

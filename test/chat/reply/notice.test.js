@@ -18,9 +18,9 @@ test('normalizeWorkspace：大小写、斜杠、末尾分隔符都抹平', () =>
   assert.equal(normalizeWorkspace(''), '')
 })
 
-test('总开关 / 试运行 / 没配主人号时一律不报', () => {
+test('宿主和通知开关都开启且配置了主人时才上报', () => {
   assert.equal(createNoticeRelay({ getConfig: () => cfg({ enabled: false }) }).enabled('approval', 's'), false)
-  assert.equal(createNoticeRelay({ getConfig: () => cfg({}) }).enabled('approval', 's'), false)
+  assert.equal(createNoticeRelay({ getConfig: () => cfg({ notice: { enabled: false, approval: true } }) }).enabled('approval', 's'), false)
   assert.equal(createNoticeRelay({ getConfig: () => cfg({ owners: [{ platform: 'qq', userId: '' }] }) }).enabled('approval', 's'), false)
   assert.equal(createNoticeRelay({ getConfig: () => cfg() }).enabled('approval', 's'), true)
 })

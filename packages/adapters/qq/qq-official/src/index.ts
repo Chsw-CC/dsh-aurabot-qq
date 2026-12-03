@@ -39,7 +39,7 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
     platform: 'qq',
     events: ['message-created', 'guild-member-added', 'guild-member-updated', 'guild-member-removed'],
     name: defaults.name || 'QQ 官方机器人',
-    capabilities: ['text', 'markdown', 'quote', 'voice'],
+    capabilities: ['text', 'markdown', 'quote', 'voice', 'image'],
 
     async connect(rawConfig, runtime: AdapterRuntime): Promise<BotLike> {
       const config = { ...defaults, ...((rawConfig ?? {}) as QQOfficialBotSpecOptions) }

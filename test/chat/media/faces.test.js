@@ -1,24 +1,19 @@
-// QQ 系统表情（小黄脸）：<face:名字> 换成消息段、认不出的去掉；网关目录只要数字编号、同名优先普通表情；收到的按名字给她看；提示词按开关教她。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { textToSegments, stripFaceTags, buildFaceIndex, createFaces, COMMON_FACES, splitSpeakable, speakableText } from '../../../packages/adapters/qq/onebot-v11/src/face/index.ts'
+import { buildFaceIndex, createFaces } from '../../../packages/adapters/qq/onebot-v11/src/face/index.ts'
+import { splitSpeakable, speakableText } from '../../../src/chat/reply/format/speech.ts'
+import { parseReply } from '../../../src/chat/reply/index.ts'
 import { parseMessageEvent } from '../../../packages/adapters/qq/onebot-v11/src/message/parse.ts'
 import { rulesText } from '../../../src/persona/personas.ts'
 import { normalize } from '../../../src/core/config/index.ts'
 
-const idOf = (n) => COMMON_FACES[n]
-
-test('文字里的 <face:名字> 换成系统表情段，和文字在同一条消息里；认不出的名字去掉', () => {
-  assert.deepEqual(textToSegments('哈哈<face:捂脸> 你又来了', idOf), [
-    { type: 'text', data: { text: '哈哈' } },
-    { type: 'face', data: { id: '264' } },
-    { type: 'text', data: { text: ' 你又来了' } },
-  ])
-  assert.deepEqual(textToSegments('<face:斜眼笑>', idOf), [{ type: 'face', data: { id: '178' } }])
-  assert.deepEqual(textToSegments('好<face:不存在的表情>呀', idOf), [{ type: 'text', data: { text: '好呀' } }])
-  assert.deepEqual(textToSegments('<face:不存在>', idOf), [])
-  assert.deepEqual(textToSegments('普通的话', idOf), [{ type: 'text', data: { text: '普通的话' } }])
-  assert.equal(stripFaceTags('好<face:捂脸> 呀'), '好 呀')
+test('黄脸新旧写法和单独气泡被移除，保留周围正文', () => {
+  for (const tag of ['<face:捂脸>', '<face id="264"/>', '<face name="微笑"/>']) {
+    for (const modelReply of [true, false]) {
+      assert.deepEqual(parseReply('<message>好' + tag + '呀</message>', { modelReply }).items, [{ kind: 'text', value: '好呀' }])
+      assert.equal(parseReply('<message>' + tag + '</message>', { modelReply }).items.length, 0)
+    }
+  }
 })
 
 test('网关目录：只认数字编号（emoji 分组不算），同名优先普通表情，别名也认', () => {
@@ -35,13 +30,13 @@ test('网关目录：只认数字编号（emoji 分组不算），同名优先�
 })
 
 test('对照表：先用内置常用的；拉到网关目录后合并；网关取不到也照常能用', async () => {
-  const f = createFaces({ onebot: { call: async () => ({ packs: [{ pack_name: 'x', emojis: [{ q_sid: '424', q_des: '/续标识' }] }] }) } })
+  const f = createFaces({ bot: () => ({ platform: 'qq', internal: async () => ({ packs: [{ pack_name: 'x', emojis: [{ q_sid: '424', q_des: '/续标识' }] }] }) }) })
   assert.equal(f.idOf('捂脸'), 264)
   await f.refresh()
   assert.equal(f.idOf('/续标识'), 424)
   assert.equal(f.nameOf(424), '续标识')
   assert.equal(f.idOf('微笑'), 14, '内置的还在')
-  const broken = createFaces({ onebot: { call: async () => { throw new Error('不支持') } }, log: { debug() {} } })
+  const broken = createFaces({ bot: () => ({ platform: 'qq', internal: async () => { throw new Error('不支持') } }), log: { debug() {} } })
   await broken.refresh()
   assert.equal(broken.idOf('斜眼笑'), 178)
 })
@@ -53,21 +48,23 @@ test('收到的系统表情按名字给她看，认不出才写 [表情]', () =>
   assert.match(parseMessageEvent(e, '9').text, /\[表情\]\[表情\]/, '不给对照也不出错')
 })
 
-test('提示词：开着就教她写 <face:名字>，关了就不提', () => {
-  assert.match(rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '1' }] })), /<face:名字>/)
-  assert.doesNotMatch(rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '1' }], stickers: { faces: false } })), /<face:/)
+test('旧的黄脸开关不再生效，消息回应设置保留', () => {
+  const cfg = normalize({ stickers: { faces: true, react: true } })
+  assert.equal(Object.hasOwn(cfg.stickers, 'faces'), false)
+  assert.equal(cfg.stickers.react, true)
+  assert.doesNotMatch(rulesText('private', cfg), /<face\b/)
 })
-test('语音文本拆分：表情不念出来，但要留着补发（<face:名字> 原文保留）', () => {
-  assert.deepEqual(splitSpeakable('<face:呲牙>晚安😁'), { spoken: '晚安', extras: '<face:呲牙>😁' })
-  assert.deepEqual(splitSpeakable('晚安啦<face:捂脸></face>'), { spoken: '晚安啦', extras: '<face:捂脸>' })
+test('语音去掉黄脸标签，Unicode emoji 仍单独补发', () => {
+  assert.deepEqual(splitSpeakable('<face:呲牙>晚安😁'), { spoken: '晚安', extras: '😁' })
+  assert.deepEqual(splitSpeakable('晚安啦<face:捂脸></face>'), { spoken: '晚安啦', extras: '' })
   assert.deepEqual(splitSpeakable('晚安 👨‍👩‍👧 做个好梦'), { spoken: '晚安 做个好梦', extras: '👨‍👩‍👧' })
   assert.deepEqual(splitSpeakable('晚安🇨🇳'), { spoken: '晚安', extras: '🇨🇳' }, '国旗是区域指示符，不在 Extended_Pictographic 里，不能留在要念的字里')
   assert.deepEqual(splitSpeakable('第1️⃣名'), { spoken: '第名', extras: '1️⃣' }, '键帽连前面的数字一起拆走')
   assert.deepEqual(splitSpeakable('苏格兰🏴󠁧󠁢󠁳󠁣󠁴󠁿好'), { spoken: '苏格兰好', extras: '🏴󠁧󠁢󠁳󠁣󠁴󠁿' }, '标签字符序列也要拆干净')
   assert.deepEqual(splitSpeakable('你好 👋🏽'), { spoken: '你好', extras: '👋🏽' }, '肤色修饰符不能留在要念的字里')
-  assert.deepEqual(splitSpeakable('😭<face:大哭>'), { spoken: '', extras: '😭<face:大哭>' })
+  assert.deepEqual(splitSpeakable('😭<face:大哭>'), { spoken: '', extras: '😭' })
   assert.deepEqual(splitSpeakable('<sticker:委屈><poke>晚安'), { spoken: '晚安', extras: '' }, '表情包/戳一戳没有单独补发的说法')
-  assert.deepEqual(splitSpeakable('好<face:这是一个特别特别长的表情名字>呀'), { spoken: '好<face:这是一个特别特别长的表情名字>呀', extras: '' }, '超长名字不算 face 标签，和以前一样留在要念的字里')
+  assert.deepEqual(splitSpeakable('好<face:这是一个特别特别长的表情名字>呀'), { spoken: '好呀', extras: '' }, '长名字也不念')
   assert.deepEqual(splitSpeakable('普通的话'), { spoken: '普通的话', extras: '' })
   assert.equal(speakableText('<face:呲牙>晚安😁'), '晚安', '老接口行为不变')
 })
@@ -83,7 +80,7 @@ test('语音文本拆分：颜文字和连着堆的符号不念（TTS 会把它�
   assert.deepEqual(splitSpeakable('3.5 寸的盘'), { spoken: '3.5 寸的盘', extras: '' }, '小数点是单个符号，留着')
   assert.deepEqual(splitSpeakable('32G 现在一千二三 到一千五，三千那价'), { spoken: '32G 现在一千二三 到一千五，三千那价', extras: '' }, '中文逗号句号都是单个，不动')
   assert.deepEqual(splitSpeakable('Ciallo～吃饭啦'), { spoken: 'Ciallo～吃饭啦', extras: '' }, '单个波浪号念得出来，留着')
-  assert.deepEqual(splitSpeakable('<face:捂脸>……'), { spoken: '', extras: '<face:捂脸>' }, '表情照常补发')
+  assert.deepEqual(splitSpeakable('<face:捂脸>……'), { spoken: '', extras: '' }, '黄脸不补发')
   assert.equal(speakableText('等等……我还没说完'), '等等 我还没说完', 'speakableText 是 splitSpeakable 的薄封装，清洗对它一样生效')
 })
 

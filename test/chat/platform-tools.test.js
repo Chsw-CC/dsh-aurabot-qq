@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { roomMemory } from '../../packages/modules/memory/rooms.ts'
 import { createDialogue, sessionOwner } from '../../src/core/llm/session-turn.ts'
 import { runToolTurn } from '../../src/core/llm/tool-turn.ts'
+import { createSessionBindings } from '../../packages/modules/chat/session/bindings.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
 test('平台记忆重启后保留，读取和遗忘均按会话、人格和发言人隔离', async (t) => {
@@ -40,8 +41,32 @@ test('平台记忆重启后保留，读取和遗忘均按会话、人格和发�
   assert.equal((await tool(w, 'forget').execute({ id })).removed, true)
 })
 
+test('DSH 长会话在请求冻结前注册工具，仅续用历史请求头中的旧名称', async () => {
+  const current = { name: 'save_sticker', legacyTools: [{ name: 'collect_sticker', execute: () => 'ok' }] }
+  for (const history of [undefined, { tools: [{ name: 'collect_sticker' }] }]) {
+    const registry = new Map(), listeners = new Map()
+    const bindings = createSessionBindings({
+      log: console, assertActive() {}, botSelfId: () => 'sandbox-bot', buildTools: () => [current],
+      turnGuard: {}, outbound: {}, turnState: new Map(),
+    })
+    const agent = { session: { id: 'sandbox', requestHeader: () => history }, ctx: {
+      tools: { register(tool) { registry.set(tool.name, tool); return () => registry.delete(tool.name) } },
+      on(name, fn) { listeners.set(name, fn); return () => listeners.delete(name) },
+      systemPrompt: { context: () => () => {} },
+    } }
+    bindings.mount(agent, { chatId: 'private:admin', kind: 'private' }, 'full')
+    const request = Object.freeze({ sessionId: 'sandbox', tools: Object.freeze([...registry.values()]) })
+    const stream = listeners.get('llm/stream')
+    if (stream) await stream(request, () => Promise.resolve())
+    assert.deepEqual(request.tools.map(tool => tool.name), history ? ['save_sticker', 'collect_sticker'] : ['save_sticker'])
+    if (history) assert.equal(await registry.get('collect_sticker').execute({}), 'ok')
+    bindings.dispose()
+    assert.equal(registry.size, 0)
+  }
+})
+
 test('模型请求在执行前重验主人与可用工具，重复编号只执行一次', async () => {
-  for (const revoke of [false, true]) {
+  for (const requestName of ['change', 'old_change']) for (const revoke of [false, true]) {
     let owner = true,
       calls = 0,
       claims = 0
@@ -62,6 +87,7 @@ test('模型请求在执行前重验主人与可用工具，重复编号只执�
         return { ok: true }
       },
     }
+    tool.legacyTools = [{ ...tool, name: 'old_change' }]
     const model = {
       async *stream(request) {
         if (request.messages.length === 0) {
@@ -70,7 +96,7 @@ test('模型请求在执行前重验主人与可用工具，重复编号只执�
             ['change'],
           )
           if (revoke) owner = false
-          const block = { type: 'tool-call', id: 'c', name: 'change', arguments: '{}' }
+          const block = { type: 'tool-call', id: 'c', name: requestName, arguments: '{}' }
           yield { type: 'block-end', index: 0, block }
           yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { test: true } }
         } else if (request.messages.length === 2 && !revoke) {

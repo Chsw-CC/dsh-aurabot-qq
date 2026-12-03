@@ -14,7 +14,7 @@ import { registerBackups } from './panel/system/backups.ts'
 import { registerLocalRoutes } from './panel/system/local.ts'
 import { registerConnectionRoutes } from './panel/platform/connect.ts'
 import { migrateBilibiliSessions } from './panel/platform/bilibili-session.ts'
-import { startBiliQr } from '../adapters/bilibili/src/qr.ts'
+import { biliQrFailureMessage, startBiliQr } from '../adapters/bilibili/src/qr.ts'
 import { qqScanSessions } from '../adapters/qq/qq-official/src/qr.ts'
 import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
@@ -370,7 +370,7 @@ export function apply(ctx) {
   core.bridge = bridge
   core.modules = mods
   const qqScans = qqScanSessions()
-  const biliScans = qqScanSessions(startBiliQr)
+  const biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage)
   const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, biliScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。

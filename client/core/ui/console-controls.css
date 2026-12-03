@@ -5,6 +5,15 @@
 .ab-dialog p{white-space:pre-line;overflow-wrap:anywhere;color:var(--ab-sub);line-height:1.6}
 .ab-dialog label,.ab-dialog-actions{display:flex;align-items:center;gap:8px}
 .ab-dialog-actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.ab-market-updates{width:min(94vw,680px)}
+.ab-market-updates table{width:100%;border-collapse:collapse;font-size:14px}
+.ab-market-updates th,.ab-market-updates td{text-align:left;border-bottom:1px solid var(--ab-hair);padding:9px 4px;overflow-wrap:anywhere}
+.ab-market-updates thead,.ab-market-updates small{font-size:12px;color:var(--ab-sub)}
+.ab-market-updates small{display:block;font-weight:400}
+.ab-market-updates td{font-variant-numeric:tabular-nums}
+.ab-market-updates td:nth-child(3){color:var(--ab-sub);text-align:center}
+.ab-market-updates .ab-update-error{color:var(--ab-danger,var(--ab-ink))}
+.ab-market-updates [role=status]:not(:empty){margin-top:14px}
 .ab-palettes{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px;max-width:780px}
 .ab-palettes button{border:1px solid var(--ab-hair);border-radius:12px;background:var(--ab-card);color:var(--ab-ink);padding:8px;font:inherit;cursor:pointer}
 .ab-palettes button[aria-pressed=true]{outline:2px solid var(--ab-sea);outline-offset:-2px}

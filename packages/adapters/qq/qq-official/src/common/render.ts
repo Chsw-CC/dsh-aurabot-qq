@@ -1,9 +1,4 @@
-/**
- * 元素树 → QQ 平台能吃的纯文本。
- *
- * QQ 频道和官方机器人都只收文本（图片要先上传换 media id，另走上传接口），
- * 所以这里按能力表降级：发不出去的元素变成 `[图片]` 这类占位符，正文照发。
- */
+/** 编码器单独上传富媒体；其余元素按平台能力渲染成文字。 */
 
 import { degrade, normalize, type Element } from '../../../../../../src/core/message/element/element.ts'
 import type { Capability } from '../../../../../../src/types/adapter/bot.ts'

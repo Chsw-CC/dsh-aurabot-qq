@@ -16,6 +16,8 @@ export interface FetchOptions {
   timeoutMs?: number
   /** 允许读本地路径（QQ 网关和插件同机时给的可能是本地缓存），默认允许。 */
   allowLocal?: boolean
+  /** 允许访问管理员配置的内网文件目录。 */
+  allowLanFile?: boolean
   /** 注入 fetch（测试用 / 复用调用方的出口）。 */
   fetchImpl?: typeof fetch
 }
@@ -248,7 +250,7 @@ export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<B
     return buf
   }
   if (/^https?:\/\//i.test(s)) {
-    const lan = currentSsrpMode() === 'loose' && isLanFile(new URL(s), fileDirectory())
+    const lan = o.allowLanFile !== false && currentSsrpMode() === 'loose' && isLanFile(new URL(s), fileDirectory())
     const timeout = AbortSignal.timeout(o.timeoutMs ?? 20000)
     const r = lan ? await (o.fetchImpl || fetch)(s, {
       redirect: 'error', credentials: 'omit', signal: o.signal ? AbortSignal.any([o.signal, timeout]) : timeout,

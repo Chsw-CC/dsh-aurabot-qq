@@ -32,15 +32,17 @@ test('社区编码器收到自定义元素，递归渲染子节点，每条消�
   assert.deepEqual(await Promise.all([bot.sendMessage('1', items[0].value), bot.sendMessage('2', '单独')]), ['左[蓝]右', '单独'])
 })
 
-test('纯文本适配器保留图片两侧的文字，只有图片时跳过发送', async () => {
+test('Telegram 图文保留顺序，单图通过 sendPhoto 发送', async () => {
   const calls = []
-  const bot = new TelegramBot('test', { id: 1, first_name: 't' }, async (_method, payload) => {
-    calls.push(payload)
+  const bot = new TelegramBot('test', { id: 1, first_name: 't' }, async (method, payload) => {
+    calls.push([method, payload instanceof FormData ? Object.fromEntries(payload) : payload])
     return { message_id: 1, chat: { id: 1 } }
   })
   await bot.sendMessage('1', '前<img src="https://example.org/a"/>后')
-  assert.equal((await bot.sendMessage('1', '<img src="https://example.org/a"/>')).skipped, true)
-  assert.deepEqual(calls.map(call => call.text), ['前后'])
+  assert.equal((await bot.sendMessage('1', '<img src="https://example.org/a"/>')).id, '1')
+  assert.deepEqual(calls.map(([method, p]) => [method, p.caption || p.text, p.photo]), [
+    ['sendPhoto', '前', 'https://example.org/a'], ['sendMessage', '后', undefined], ['sendPhoto', undefined, 'https://example.org/a'],
+  ])
 })
 
 test('OneBot 图文、文件、视频合并为原生消息，戳一戳在两个气泡之间执行', async () => {

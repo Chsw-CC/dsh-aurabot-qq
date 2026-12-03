@@ -3,9 +3,14 @@ import type { LlmParams } from './index.ts'
 
 export interface TurnTool {
   name: string
+  legacyTools?: TurnTool[]
   description: string
   parameters: { type: 'object'; properties?: Record<string, unknown>; required?: string[] }
   execute(args: Record<string, unknown>): unknown
+}
+/** Resolve a historical name only when its owning tool is available in this turn. */
+export function resolveTurnTool<T extends { name: string; legacyTools?: T[] }>(tools: T[], name: string): T | undefined {
+  return tools.find(tool => tool.name === name) ?? tools.flatMap(tool => tool.legacyTools ?? []).find(tool => tool.name === name)
 }
 export interface ToolTurn {
   available(): TurnTool[]
@@ -107,9 +112,7 @@ export async function runToolTurn(
       const key = JSON.stringify([call.name, call.arguments]),
         previous = completed.get(call.id)
       if (previous && previous.key !== key) throw Error('模型重复使用了不同请求的工具调用编号')
-      const tool = tools.some((t) => t.name === call.name)
-        ? turn.available().find((t) => t.name === call.name)
-        : undefined
+      const tool = resolveTurnTool(offered, call.name) && resolveTurnTool(turn.available(), call.name)
       if (tool && !previous && turn.beforeTool && !turn.beforeTool()) throw Error('消息已由另一回合处理')
       const result = previous?.result ?? (await execute(call, tool))
       completed.set(call.id, { key, result })

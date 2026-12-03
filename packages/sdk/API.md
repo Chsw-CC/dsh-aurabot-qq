@@ -352,7 +352,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | --- | --- |
 | `text` / `at` / `quote` | `text` / `at` / `quote` |
 | `image` / `voice` / `video` / `file` | 同名 |
-| `face` | `face`（平台表情，ID 由适配器的表情表解释） |
+| `face` | `face`（平台表情，按适配器能力决定；QQ OneBot 的独立消息使用图片表情包，给原消息贴表情使用 `bot.createReaction`） |
 | `forward` / `reaction` | 同名 |
 
 内核把图片、文件等元素交给适配器。适配器可以发送原始媒体、转换成文字或跳过该元素。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。

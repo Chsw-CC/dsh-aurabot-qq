@@ -42,7 +42,7 @@ class FakeGatewaySocket {
   }
 }
 
-function createHarness() {
+function createHarness(uploadResult = { file_info: 'image-ticket' }) {
   const requests = []
   const messages = []
   let socket = null
@@ -54,6 +54,7 @@ function createHarness() {
     if (path === '/app/getAppAccessToken') return jsonResponse({ access_token: 'tok-2', expires_in: 7200 })
     if (path === '/users/@me') return jsonResponse({ id: 'bot-openid', username: '机器人资料昵称' })
     if (path === '/gateway') return jsonResponse({ url: 'wss://gateway.test/events' })
+    if (path.endsWith('/files')) return jsonResponse(uploadResult)
     if (path.endsWith('/messages')) return jsonResponse({ id: 'm-out', timestamp: '2026-11-26T08:00:00Z' })
     return jsonResponse({ message: 'not found' }, 404)
   }
@@ -176,6 +177,44 @@ test('官方机器人：断开后 socket 关闭，发送抛错', async () => {
   await harness.spec.disconnect(bot, {})
   assert.equal(harness.socket.closed, true)
   await assert.rejects(() => bot.sendMessage('group-openid-1', 'hi'))
+})
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+
+test('生图内容在单聊和群聊先上传再发送，保留图文顺序和回复序号', async t => {
+  const { spec, runtime, requests } = createHarness()
+  const bot = await spec.connect({}, runtime)
+  t.after(() => spec.disconnect(bot, {}))
+  assert.ok(bot.supports('image'))
+  for (const [dest, send, prefix] of [
+    ['users', 'sendPrivateMessage', 'base64://'], ['groups', 'sendMessage', 'data:image/png;base64,'],
+  ]) {
+    requests.length = 0
+    await bot[send]('target', [{ type: 'message', attrs: {}, children: [
+      { type: 'text', attrs: { content: '图来了' } },
+      { type: 'image', attrs: { url: prefix + png } },
+      { type: 'text', attrs: { content: '画好了' } },
+    ] }], { replyTo: dest })
+    assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['messages', 'files', 'messages', 'messages'].map(
+      endpoint => '/v2/' + dest + '/target/' + endpoint))
+    assert.deepEqual(requests.map(r => r.body), [
+      { msg_type: 0, content: '图来了', msg_id: dest, msg_seq: 1 },
+      { file_type: 1, file_data: png, srv_send_msg: false },
+      { msg_type: 7, media: { file_info: 'image-ticket' }, msg_id: dest, msg_seq: 2 },
+      { msg_type: 0, content: '画好了', msg_id: dest, msg_seq: 3 },
+    ])
+  }
+})
+
+test('图片上传缺少凭据时，先前文字的成功回执不能使图片投递成功', async t => {
+  const { spec, runtime, requests } = createHarness({})
+  const bot = await spec.connect({}, runtime)
+  t.after(() => spec.disconnect(bot, {}))
+  await assert.rejects(bot.sendPrivateMessage('target', [
+    { type: 'text', attrs: { content: '正在画' } },
+    { type: 'image', attrs: { url: 'base64://' + png } },
+  ]), /file_info/)
+  assert.equal(requests.filter(r => r.url.endsWith('/messages')).length, 1)
 })
 
 test('网关掉线、恢复与迟到的旧连接事件只影响原实例', async t => {

@@ -4,7 +4,8 @@ import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { cleanOutboundText, cleanOutboundSegments, capOutboundSegments, stripAcpLeak } from '../../../../src/chat/reply/index.ts'
 import { fencedParts } from '../../../../src/chat/reply/format/code-fences.ts'
-import { textToElements, stripFaceTags, splitSpeakable } from '../../../../src/chat/reply/format/speech.ts'
+import { stripRetiredFaces } from '../../../../src/chat/reply/format/sanitize.ts'
+import { splitSpeakable } from '../../../../src/chat/reply/format/speech.ts'
 import { expandMentions, hasMention } from '../format/mentions.ts'
 import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
 import type { OutputScope } from '../context/context.ts'
@@ -29,7 +30,7 @@ export function createOutbound(deps: OutboundDeps) {
   const {
     getConfig, log, bot: botOf, outbox, stickers, tts, hooks, isDisposed, bump, pnow, sentIds,
     outputScope, outputSources, currentPromptSources, groupEngaged, groupEngagedRun, groupInterjects,
-    groupChatAllowed, cleaningFor, membersOf, faces, wantsOutbound, passOutbound, settleOutbound,
+    groupChatAllowed, cleaningFor, membersOf, wantsOutbound, passOutbound, settleOutbound,
     noteProactive, pause,
   } = deps
 
@@ -203,16 +204,14 @@ export function createOutbound(deps: OutboundDeps) {
       }
       opts = { ...opts, sourceModule: undefined, enginePolicy: undefined, cause: undefined, itemId: undefined, outboundVerdict: undefined }
     }
-    body = cleanOutboundText(body, cleaningFor(chatId))
+    body = cleanOutboundText(opts.literal ? body : stripRetiredFaces(body), cleaningFor(chatId))
     if (!body.trim()) return settleOutboundFailed(verdict)
-    const useFaces = getConfig().stickers.faces && botOf()?.supports('face') !== false
     const chunks = opts.literal ? [{ value: body, code: true }] : fencedParts(body)
     const members = isSharedRoom(chatId) && chunks.some(({ value, code }) => !code && hasMention(value))
       ? await membersOf(sharedRoomId(chatId)) : null
     const parts = chunks.flatMap(({ value, code }) => {
       if (code || !value.trim()) return [text(value)]
-      const segments = useFaces ? textToElements(value, faces.idOf)
-        : [text(value.replace(/\S[\s\S]*\S|\S/, stripFaceTags))]
+      const segments = [text(value)]
       return members && hasMention(value) ? expandMentions(segments, members, missed) : segments
     })
     if (!parts.length || (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())) return settleOutboundFailed(verdict)

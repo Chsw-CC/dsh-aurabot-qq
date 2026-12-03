@@ -754,7 +754,7 @@ function StarMap({ toast, onChanged }) {
                   cursor: dragRef.current ? 'grabbing' : hover ? 'pointer' : 'grab',
                   touchAction: 'none',
                   opacity: data ? 1 : 0,
-                  transition: 'opacity .22s ease-out',
+                  transition: 'opacity 110ms ease-out',
                 }}
                 onMouseDown={onDown}
                 onMouseMove={onMove}

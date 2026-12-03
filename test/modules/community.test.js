@@ -117,6 +117,44 @@ test('发行包安装、启动回滚和卸载保留原文件', async () => {
   assert.equal(readFileSync(join(root,removed.archive,'local.txt'),'utf8'),'保留')
 })
 
+test('批量更新仅执行已确认的升级，单项失败回滚后继续', async () => {
+  const cards = ['batch-fails', 'batch-stale', 'batch-ok', 'batch-absent'].map(fixture)
+  const [broken, stale, good, absent] = cards
+  const from = '1.0.0'
+  for (const { market, id, target } of [broken, stale, good]) {
+    assert.equal((await market.install(id)).ok, true)
+    const file = join(target, '.aurabot-source.json')
+    writeFileSync(file, JSON.stringify({ ...market.source(id), version: from }))
+    writeFileSync(join(target, 'local.txt'), '原文件')
+  }
+  let reads = 0
+  const market = createCommunity({ ...good.deps,
+    mods: { ...good.deps.mods, status: () => cards.flatMap(card => card.deps.mods.status()) },
+    fetcher: async url => {
+      const card = cards.find(card => card.entry.artifact.url === url)
+      if (card) return new Response(card.bytes)
+      reads++
+      return Response.json({ schema: 2, entries: cards.map(card => card.entry) })
+    },
+  })
+  broken.fail('启动失败')
+  const items = [broken, stale, absent, good].map(card => ({ id: card.id, from, to: card.entry.version }))
+  items[1].to = '1.1.0'
+  const updating = market.updateMany(items)
+  assert.equal((await market.updateMany(items)).ok, false)
+  const result = await updating
+  assert.equal(result.ok, false)
+  assert.deepEqual(result.results.map(row => row.ok), [false, false, false, true])
+  assert.match(result.results[0].message, /启动失败/)
+  assert.equal(reads, 1)
+  assert.equal(readFileSync(join(broken.target, 'local.txt'), 'utf8'), '原文件')
+  assert.equal(market.source(broken.id).version, from)
+  assert.equal(market.source(stale.id).version, from)
+  assert.equal(market.source(absent.id), undefined)
+  assert.equal(market.source(good.id).version, good.entry.version)
+  assert.equal((await market.updateMany([items.at(-1)])).ok, false)
+})
+
 test('保留本地同名插件，网络错误可以重试', async () => {
   const { id, market, deps, target } = fixture('local')
   mkdirSync(target,{recursive:true})

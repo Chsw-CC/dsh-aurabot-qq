@@ -5,6 +5,9 @@ import { h } from '../../../../src/core/message/element/element.ts'
 import { MessagingBot, fallback, mediaBlob } from '../../messaging.ts'
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 
+import type { Message, MessageQuery } from '../../../../src/types/adapter/bot.ts'
+import { unreadDirectMessages } from './dm.ts'
+import { biliNative } from './native.ts'
 import { commentChannel, parseResponse, videoChannel } from './comments.ts'
 import { readSession, sessionFile } from './session.ts'
 
@@ -40,11 +43,49 @@ function privateUid(target: string) {
   return id
 }
 
+function directMessage(row, partner: string): Message | undefined {
+  let body
+  try { body = typeof row.content === 'string' ? parseResponse(row.content) : row.content } catch { return }
+  const type = Number(row.msg_type)
+  if (!body || type === 5 || row.msg_status === 1) return
+  const text = typeof body === 'string' ? body : body.content ?? body.title ?? body.text
+  if (type === 2 && !body.url) return
+  const content = typeof text === 'string' ? text : type === 2 ? '' : '[哔哩哔哩消息类型 ' + type + ']'
+  return { channelId: partner, id: String(row.msg_key), userId: String(row.sender_uid), content,
+    elements: type === 2 ? [h.image(body.url)] : [h.text(content)], createdAt: row.timestamp * 1000 }
+}
+
 class BilibiliBot extends MessagingBot {
+  history: (id: string, query: MessageQuery) => Promise<Message[]>
+  async getMessageList(channel: string, query: MessageQuery = {}) {
+    if (videoChannel(channel)) return super.getMessageList(channel, query)
+    return this.history(privateUid(channel), query)
+  }
+  native: ReturnType<typeof biliNative>
+  recall: (id: string, messageId: string) => Promise<unknown>
+  dm = new Map<string, import('../../../../src/types/adapter/bot.ts').Message>()
+  async internal<T>(action: string, params = {}): Promise<T> { return this.native(action, params) }
+  async getUser(id: string) {
+    const uid = privateUid(id)
+    const info = await this.internal<any>('getUserInfo', { uid })
+    if (!info) throw Error('未找到哔哩哔哩用户')
+    return { id: uid, name: info.name ?? info.uname, avatar: info.face }
+  }
+  async createDirectChannel(id: string) { return { id: privateUid(id), type: 'direct' as const } }
+  async deleteMessage(channel: string, messageId: string | readonly string[]) {
+    const id = privateUid(channel)
+    for (const mid of Array.isArray(messageId) ? messageId : [messageId]) await this.recall(id, mid)
+  }
   commentMessage?: ReturnType<typeof commentChannel>['message']
   async getMessage(channel: string, rpid: string) {
-    const message = this.commentMessage?.(channel, rpid)
-    return message ?? super.getMessage(channel, rpid)
+    const message = this.commentMessage?.(channel, rpid) || this.dm.get(channel.replace(/^private:/, '') + '/' + rpid)
+    if (message) return message
+    if (!videoChannel(channel)) {
+      const found = (await this.getMessageList(channel, { limit: 100 })).find(row => row.id === rpid)
+      if (found) return found
+      throw Error('最近一页私信中没有此消息')
+    }
+    return super.getMessage(channel, rpid)
   }
   async getChannel(channel: string) {
     if (videoChannel(channel)) return { id: channel, type: 'text' as const }
@@ -94,7 +135,7 @@ export async function apply(ctx: PluginContext, cfg) {
         const device = randomUUID().toUpperCase()
         const csrf = /(?:^|;\s*)bili_jct=([^;]+)/.exec(cookie)?.[1]
         if (!csrf) throw Error('扫码凭据缺少 CSRF，请重新扫码')
-        async function send(id: string, type: string, content: object) {
+        async function sign(values: Record<string, any>) {
           if (Date.now() - keyTime > 3600000) {
             info = await nav()
             keyTime = Date.now()
@@ -102,19 +143,19 @@ export async function apply(ctx: PluginContext, cfg) {
           const keys = [info.wbi_img.img_url, info.wbi_img.sub_url]
             .map((url) => new URL(url).pathname.split('/').pop()!.split('.')[0])
             .join('')
-          const params = new URLSearchParams({
-            w_sender_uid: uid,
-            w_receiver_id: id,
-            w_dev_id: device,
-            wts: String(Math.floor(Date.now() / 1000)),
-          })
+          const params = new URLSearchParams({ ...values, wts: String(Math.floor(Date.now() / 1000)) })
           params.sort()
           params.set(
             'w_rid',
             createHash('md5')
-              .update(params.toString() + mix.map((i) => keys[i]).join(''))
+              .update(Array.from(params, ([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v.replace(/[!'()*]/g, ''))).join('&') + mix.map((i) => keys[i]).join(''))
               .digest('hex'),
           )
+          return { wts: params.get('wts'), w_rid: params.get('w_rid') }
+        }
+        async function send(id: string, type: string, content: object | string) {
+          const base = { w_sender_uid: uid, w_receiver_id: id, w_dev_id: device }
+          const params = new URLSearchParams({ ...base, ...await sign(base) })
           const body = new URLSearchParams({ build: '0', mobi_app: 'web', csrf: csrf!, csrf_token: csrf! })
           for (const [k, v] of Object.entries({
             sender_uid: uid,
@@ -122,7 +163,7 @@ export async function apply(ctx: PluginContext, cfg) {
             receiver_type: '1',
             msg_type: type,
             msg_status: '0',
-            content: JSON.stringify(content),
+            content: typeof content === 'string' ? content : JSON.stringify(content),
             timestamp: params.get('wts')!,
             dev_id: device,
             new_face_version: '1',
@@ -176,10 +217,39 @@ export async function apply(ctx: PluginContext, cfg) {
             return { id: last }
           },
         )
+        bot.history = async (id, query) => {
+          const limit = Math.min(100, Math.max(1, query.limit ?? 20))
+          const params = new URLSearchParams({ talker_id: id, session_type: '1', size: String(limit), mobi_app: 'web', build: '0' })
+          if (query.next) params.set(query.direction === 'after' ? 'begin_seqno' : 'end_seqno', query.next)
+          const page = await request(im + '/svr_sync/v1/svr_sync/fetch_session_msgs?' + params)
+          const rows: Message[] = []
+          for (const row of page.messages || []) {
+            const sender = String(row.sender_uid), receiver = String(row.receiver_id)
+            if (!(sender === id && receiver === uid || sender === uid && receiver === id)) continue
+            const msg = directMessage(row, id)
+            if (msg) rows.push(msg)
+          }
+          return rows.sort((a, b) => query.order === 'asc' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt)
+        }
         bot.commentMessage = comments.message
+        bot.recall = (id, mid) => send(id, '5', mid)
+        let feeds: AbortController
+        const control = {
+          startPolling(interval = (cfg.commentPollInterval || 30) * 1000) {
+            if (feeds && !feeds.signal.aborted || signal.aborted) return
+            feeds = new AbortController()
+            const active = AbortSignal.any([feeds.signal, signal])
+            for (const feed of ['at', 'reply'] as const) void comments.poll(feed, active, Math.max(1000, interval))
+          },
+          stopPolling() { feeds?.abort() }, isPollingActive() { return !!feeds && !feeds.signal.aborted && !signal.aborted },
+          async sendComment(channel, content, target, mentions = []) {
+            return (await comments.send(channel, [h.text(content)], String(target?.rpid || target?.parent || ''), mentions)).id
+          },
+        }
+        bot.native = biliNative({ uid, csrf, cookie, signal, deadline, sign, runtime, comments: control, dataDir: ctx.dataDir('adapter', name) })
         const started = Date.now()
         let since = cfg.ignoreOfflineMessages ? started * 1000 : 0
-        const readThrough = new Map<string, number>()
+        const readThrough = new Map<string, bigint>()
         const seen = new Set<string>()
         const blocked = new Set((cfg.nestedblocked?.blockedUids || []).map((row) => String(row.uid)))
         async function poll() {
@@ -210,62 +280,54 @@ export async function apply(ctx: PluginContext, cfg) {
               let next = since
               for (const s of rows.reverse()) {
                 next = Math.max(next, Number(s.session_ts) || 0)
-                if (
-                  s.session_type !== 1 ||
-                  !s.unread_count ||
-                  blocked.has('*') ||
-                  blocked.has(String(s.talker_id))
-                )
-                  continue
                 const partner = String(s.talker_id)
-                let cursor = Math.max(readThrough.get(partner) || 0, Number(s.ack_seqno) || 0)
-                while (cursor < s.max_seqno) {
-                  const end = Math.min(cursor + 20, Number(s.max_seqno))
+                if (s.session_type !== 1 || blocked.has('*') || blocked.has(partner)) continue
+                const newest = BigInt(s.max_seqno || 0)
+                const cursor = readThrough.get(partner) ?? 0n
+                if (newest <= cursor) continue
+                const pending = await unreadDirectMessages(s, cursor, Math.floor(started / 1000), cfg.ignoreOfflineMessages, before => {
                   const params = new URLSearchParams({
-                    talker_id: String(s.talker_id),
-                    session_type: '1',
-                    begin_seqno: String(cursor),
-                    end_seqno: String(end + 1),
-                    size: '20',
-                    build: '0',
-                    mobi_app: 'web',
+                    talker_id: partner, session_type: '1', end_seqno: String(before),
+                    size: '20', build: '0', mobi_app: 'web',
                   })
-                  const page = await request(im + '/svr_sync/v1/svr_sync/fetch_session_msgs?' + params)
-                  for (const m of (page.messages || []).sort((a, b) => a.msg_seqno - b.msg_seqno)) {
-                    const key = String(m.msg_key),
-                      time = m.timestamp * 1000
-                    if (
-                      seen.has(key) ||
-                      String(m.sender_uid) !== String(s.talker_id) ||
-                      String(m.receiver_id) !== uid ||
-                      m.msg_status === 1 ||
-                      (cfg.ignoreOfflineMessages && time < Math.floor(started / 1000) * 1000)
-                    )
-                      continue
-                    let content
-                    try {
-                      content = JSON.parse(m.content)
-                    } catch {
-                      continue
-                    }
-                    if (m.msg_type !== 1 && m.msg_type !== 2) continue
-                    runtime.emitMessage({
-                      type: 'private',
-                      channelId: String(s.talker_id),
-                      userId: String(m.sender_uid),
-                      messageId: key,
-                      timestamp: time,
-                      elements:
-                        m.msg_type === 2 ? [h.image(content.url)] : [h.text(String(content.content ?? ''))],
-                    })
-                    seen.add(key)
-                    if (seen.size > cfg.maxCacheSize) seen.delete(seen.values().next().value!)
+                  return request(im + '/svr_sync/v1/svr_sync/fetch_session_msgs?' + params)
+                })
+                signal.throwIfAborted()
+                for (const m of pending) {
+                  const key = String(m.msg_key),
+                    time = m.timestamp * 1000
+                  if (
+                    seen.has(key) ||
+                    String(m.sender_uid) !== String(s.talker_id) ||
+                    String(m.receiver_id) !== uid ||
+                    (m.msg_status === 1 && Number(m.msg_type) !== 5)
+                  )
+                    continue
+                  seen.add(key)
+                  if (seen.size > cfg.maxCacheSize) seen.delete(seen.values().next().value!)
+                  if (Number(m.msg_type) === 5) {
+                    const removed = String(m.content).replace(/^"|"$/g, '')
+                    bot.dm.delete(partner + '/' + removed)
+                    runtime.emitEvent?.('message-deleted', { channel: { id: partner }, message: { id: removed }, raw: m })
+                    continue
                   }
-                  cursor = end
-                  readThrough.delete(partner)
-                  readThrough.set(partner, cursor)
-                  if (readThrough.size > cfg.maxCacheSize) readThrough.delete(readThrough.keys().next().value!)
+                  const message = directMessage(m, partner)
+                  if (!message) continue
+                  const { elements } = message
+                  bot.dm.set(partner + '/' + key, message)
+                  if (bot.dm.size > cfg.maxCacheSize) bot.dm.delete(bot.dm.keys().next().value!)
+                  runtime.emitMessage({
+                    type: 'private',
+                    channelId: String(s.talker_id),
+                    userId: String(m.sender_uid),
+                    messageId: key,
+                    timestamp: time,
+                    elements, raw: m,
+                  })
                 }
+                readThrough.delete(partner)
+                readThrough.set(partner, newest)
+                if (readThrough.size > cfg.maxCacheSize) readThrough.delete(readThrough.keys().next().value!)
               }
               since = next
               failures = 0
@@ -285,8 +347,7 @@ export async function apply(ctx: PluginContext, cfg) {
             }).catch(() => {})
           }
         }
-        void comments.poll('at')
-        void comments.poll('reply')
+        control.startPolling()
         void poll()
         return bot
       },

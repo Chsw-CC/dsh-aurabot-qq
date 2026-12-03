@@ -1,3 +1,4 @@
+import { resolveTurnTool } from '../../src/core/llm/tool-turn.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { stickerTools } from '../../packages/modules/stickers/tools.ts'
@@ -19,17 +20,17 @@ function image(width, height, options = {}) {
     element: { type: 'image', attrs: { src: 'data:image/png;base64,' + png.toString('base64') } }, ...options }
 }
 
-function fixture(images) {
+function fixture(images, { isOwner = true, platformSource, items = [] } = {}) {
   const saved = []
   const config = normalize({ owners: [{ platform: bot.platform, botId: bot.id, userId: owner }],
     stickers: { enabled: true, collect: true, fromPrivate: true, collectWho: 'owner' } })
-  const store = { addFromBuffer: async (buf, item) => { saved.push(buf); return { ok: true, item } } }
+  const store = { library: () => ({ items }), addFromBuffer: async (buf, item) => { saved.push(buf); return { ok: true, item } } }
   let build
   stickerTools({ root: { config }, chat: { recentImages: () => images }, bots: { get: () => bot },
-    tool: factory => { build = factory }, get: () => null },
-  { of: () => store, live: () => true, source: () => undefined })
-  const collect = build({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 's' }).find(t => t.name === 'collect_sticker')
-  return { run: args => collect.execute(args), saved }
+    turnFromOwner: () => isOwner, services: { get: () => undefined }, tool: factory => { build = factory }, get: () => null },
+  { pick: () => bot, of: () => store, live: () => true, source: () => platformSource })
+  const tools = build({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 's' })
+  return { tools, run: (args, name = 'save_sticker') => resolveTurnTool(tools, name).execute(args), saved }
 }
 
 test('表情按最后一条消息的编号选择，不跨到旧消息或其他发送人的表情', async () => {
@@ -48,4 +49,31 @@ test('普通图片须显式选择，过滤过宽和过大的图像', async () =>
     assert.equal((await f.run({ latest_image: true })).ok, expected)
     assert.equal(f.saved.length, Number(expected))
   }
+})
+
+test('访客可按标签查询当前库，工具清单仅公开一个收藏入口', async () => {
+  const items = [{ name: '猫猫', tags: ['开心'] }, { name: '兔子', tags: [] }]
+  const f = fixture([], { isOwner: false, items })
+  assert.deepEqual(f.tools.map(t => t.name), ['send_sticker', 'list_stickers', 'save_sticker'])
+  const result = await f.run({ query: '开心' }, 'list_stickers')
+  assert.deepEqual(result.items, [items[0]])
+  assert.equal(result.count, 2)
+  assert.deepEqual((await f.run({ query: '兔' }, 'list_stickers')).items, [items[1]])
+})
+
+test('旧收藏名保留默认选表情，新入口按同一编号可得到相同的图片', async () => {
+  const f = fixture([image(300, 300), image(600, 400, { sticker: false })])
+  assert.equal((await f.run({}, 'collect_sticker')).ok, true)
+  assert.equal((await f.run({ index: 1 })).ok, true)
+  assert.equal((await f.run({})).ok, true)
+  assert.deepEqual(f.saved.map(b => b.readUInt32BE(16)), [300, 300, 600])
+})
+
+test('主人传入网址或文件路径时不会读取地址，也不会改存最近的图', async () => {
+  const f = fixture([image(300, 300)])
+  for (const tool of ['save_sticker', 'collect_sticker']) {
+    for (const args of [{ source: 'https://example.test/image.png' }, { url: 'http://127.0.0.1/a' }, { path: 'local.png' }, { painting: '../local.png' }])
+      assert.equal((await f.run(args, tool)).ok, false)
+  }
+  assert.equal(f.saved.length, 0)
 })

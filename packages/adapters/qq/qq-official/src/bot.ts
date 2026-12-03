@@ -11,6 +11,8 @@ import type { BotStatus, Capability, SendOptions } from '../../../../../src/type
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { MessageEncoder } from '../../../../../src/core/message/element/encoder.ts'
+import { fetchImage } from '../../../../../src/core/net/index.ts'
+import { mimeOf } from '../../../../../src/core/message/media/inspect.ts'
 import { renderQQText } from './common/render.ts'
 import { select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
 
@@ -37,8 +39,7 @@ export interface QQOfficialBotInit {
   log?: { warn: (...args: any[]) => void }
 }
 
-/** 官方机器人能稳定表达的：文本、markdown、引用回复。图片要先走富媒体上传。 */
-const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote']
+const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote', 'image']
 
 export class QQOfficialBot extends Bot {
   readonly platform = 'qq'
@@ -128,15 +129,23 @@ export class QQOfficialBot extends Bot {
       this.assertOnline('sendMessage')
       return this.api.request('POST', path + '/messages', { ...body, ...this.replyFields(type, id, options) })
     }
-    const uploadVoice = this.voiceData && (async (source: string) => {
-      const data = await this.voiceData!(source)
-      const upload = await this.api.request<{ file_info?: string }>('POST', path + '/files', {
-        file_type: 3, file_data: data, srv_send_msg: false,
+    const upload = async (type: 'image' | 'voice', source: string) => {
+      let data: string
+      if (type === 'image') {
+        const bytes = await fetchImage(source.replace(/^data:image\/[\w.+-]+;base64,/i, 'base64://'), { allowLocal: false })
+        if (!mimeOf(bytes).startsWith('image/')) throw Error('QQ 图片内容无效')
+        data = bytes.toString('base64')
+      } else {
+        data = await this.voiceData!(source)
+      }
+      const result = await this.api.request<{ file_info?: string }>('POST', path + '/files', {
+        file_type: type === 'image' ? 1 : 3, file_data: data, srv_send_msg: false,
       })
-      if (!upload.file_info) throw Error('QQ 语音上传未返回 file_info')
-      return upload.file_info
-    })
-    return new QQOfficialMessageEncoder(send, element => renderQQText(element, { supports: cap => this.supports(cap) }), uploadVoice, this.log)
+      if (!result.file_info) throw Error('QQ 富媒体上传未返回 file_info')
+      return result.file_info
+    }
+    return new QQOfficialMessageEncoder(send, element => renderQQText(element, { supports: cap => this.supports(cap) }),
+      upload, Boolean(this.voiceData), this.log)
   }
 
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
@@ -172,32 +181,41 @@ class QQOfficialMessageEncoder extends MessageEncoder {
   private readonly log?: QQOfficialBotInit['log']
   private readonly submit: (body: QQOfficialMessageParams) => Promise<unknown>
   private readonly renderText: (element: Element) => string
-  private readonly uploadVoice?: (source: string) => Promise<string>
+  private readonly upload: (type: 'image' | 'voice', source: string) => Promise<string>
+  private readonly voiceEnabled: boolean
 
   constructor(submit: (body: QQOfficialMessageParams) => Promise<unknown>, renderText: (element: Element) => string,
-    uploadVoice?: (source: string) => Promise<string>, log?: QQOfficialBotInit['log']) {
+    upload: (type: 'image' | 'voice', source: string) => Promise<string>, voiceEnabled: boolean, log?: QQOfficialBotInit['log']) {
     super()
     this.submit = submit
     this.renderText = renderText
-    this.uploadVoice = uploadVoice
+    this.upload = upload
+    this.voiceEnabled = voiceEnabled
     this.log = log
   }
 
+  private mediaType(element: Element) {
+    if (element.type === 'image' || element.type === 'img') return 'image'
+    if (element.type === 'voice' && this.voiceEnabled) return 'voice'
+  }
+
   protected async visit(element: Element) {
-    if (this.uploadVoice && element.type === 'voice') {
+    const type = this.mediaType(element)
+    if (type) {
       const source = String(element.attrs.url || element.attrs.file || element.attrs.src || '')
       await this.flushText()
       let file_info: string
       try {
-        if (!source) throw Error('QQ 语音元素缺少音频文件')
-        file_info = await this.uploadVoice(source)
+        if (!source) throw Error('QQ 富媒体元素缺少文件地址')
+        file_info = await this.upload(type, source)
       } catch (error) {
+        if (type === 'image') throw error
         this.attachmentError = error
         this.log?.warn('官方 QQ 语音上传失败：' + error.message)
         return
       }
       this.receipts.push(await this.submit({ msg_type: 7, media: { file_info } }))
-    } else if (this.uploadVoice && element.children && select(element.children, 'voice').length) {
+    } else if (element.children && select(element.children, child => Boolean(this.mediaType(child))).length) {
       await this.render(element.children)
     } else this.text += this.renderText(element)
   }

@@ -36,6 +36,9 @@ export async function bundleAdapters(root, output) {
     })
     await writeFile(join(target, 'package.json'), JSON.stringify({ ...manifest, main: './index.js' }, null, 2) + '\n')
     await copyFile(join(root, 'LICENSE'), join(target, 'LICENSE'))
+    if (['iirose', 'yunhu', 'bilibili'].includes(folder)) {
+      await copyFile(join(source, 'src/protocol/LICENSE.txt'), join(target, 'LICENSE.upstream.txt'))
+    }
     if (folder === 'sandbox') await bundleSandboxWeb(root, source, target)
   }
 }

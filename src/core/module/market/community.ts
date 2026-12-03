@@ -142,11 +142,15 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     if (!ID_RE.test(scoped ? id.slice(1) : id) || !id.includes('/')) throw new Error('请输入市场插件的 @scope/name')
     progress = { id, name: id, stage: 'index', received: 0, total: 0 }
     const catalogUrl = registry()
-    const index = await loadIndex(true)
+    const index = await loadIndex(true, catalogUrl)
     const entry = index.entries.find(e => scoped ? (e.packageName || pluginPackage(e.id)) === id : e.id === id)
     if (!entry) throw new Error('社区库里没有「' + id + '」')
-    id = entry.id
-    progress.id = id
+    return installEntry(index, entry, catalogUrl)
+  })
+
+  async function installEntry(index: CommunityIndex, entry: CommunityModuleEntry, catalogUrl: string) {
+    const id = entry.id
+    progress = { id, name: entry.displayName || entry.name, stage: 'index', received: 0, total: 0 }
     const why = blocked(index, entry)
     if (why) throw new Error(why)
     const target = idDir(id)
@@ -203,6 +207,31 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     } finally { rmSync(stage, { force: true, recursive: true }) }
     log.info('已安装 ' + id + '@' + entry.version)
     return { ok: true, message: '已安装 ' + id + '@' + entry.version }
+  }
+
+  const updateMany = (items: { id: string; from: string; to: string }[]) => exclusive(async () => {
+    if (!Array.isArray(items) || !items.length || items.some(row => !row || typeof row.id !== 'string'
+      || typeof row.from !== 'string' || !row.from || typeof row.to !== 'string' || !row.to)
+      || new Set(items.map(row => row.id)).size !== items.length) throw Error('更新列表无效，请刷新市场')
+    const catalogUrl = registry()
+    const index = await loadIndex(true, catalogUrl)
+    const entries = new Map(index.entries.map(entry => [entry.id, entry]))
+    const results = []
+    for (const { id, from, to } of items) {
+      try {
+        const entry = entries.get(id)
+        if (!entry || entry.version !== to || readSource(id)?.version !== from || compareVersions(to, from) <= 0)
+          throw Error('版本已变化，请刷新市场后重新确认')
+        await installEntry(index, entry, catalogUrl)
+        results.push({ id, ok: true })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log.warn('更新 ' + id + ' 失败：', message)
+        results.push({ id, ok: false, message })
+      }
+    }
+    const count = results.filter(row => row.ok).length
+    return { ok: count === items.length, message: '已更新 ' + count + ' / ' + items.length + ' 个插件', results }
   })
 
   const remove = (id: string, { purge = false } = {}) => exclusive(async () => {
@@ -258,6 +287,6 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     return { card, raw: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
   }
 
-  return { progress: () => progress, registryUrl: registry, list, install, remove, source: readSource,
+  return { progress: () => progress, registryUrl: registry, list, install, updateMany, remove, source: readSource,
     personaFile, listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [] }
 }

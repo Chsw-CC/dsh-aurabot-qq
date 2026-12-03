@@ -4,11 +4,11 @@ import { fetchImage } from '../../net/index.ts'
 export interface StickerSource {
   selfId: string
   active(): boolean
-  read(el: Element, maxBytes: number): Promise<Buffer>
-  add(path: string): Promise<string>
-  rename(id: string, name: string): Promise<void>
-  remove(id: string): Promise<void>
-  list(limit: number): Promise<string[]>
+  read?(el: Element, maxBytes: number): Promise<Buffer>
+  add?(path: string): Promise<string>
+  rename?(id: string, name: string): Promise<void>
+  remove?(id: string): Promise<void>
+  list?(limit: number): Promise<string[]>
   attributes?(item: Record<string, unknown>): Record<string, unknown>
 }
 
@@ -26,7 +26,7 @@ export function stickerService(platform: string, botId: string) {
 }
 
 export function readSticker(el: Element, maxBytes: number, source?: StickerSource) {
-  if (source) return source.read(el, maxBytes)
+  if (source?.read) return source.read(el, maxBytes)
   const url = String(el.attrs.url || el.attrs.src || '').replace(/^data:image\/[\w.+-]+;base64,/i, 'base64://')
-  return fetchImage(url, { maxBytes, allowLocal: false, timeoutMs: 5000 })
+  return fetchImage(url, { maxBytes, allowLocal: false, allowLanFile: false, timeoutMs: 5000 })
 }

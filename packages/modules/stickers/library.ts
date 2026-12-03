@@ -12,7 +12,12 @@ export const libraryDir = (platform: string, botId: string, selfId: string) =>
 
 export function stickerLibraries(ctx: PluginContext) {
   const entries = new Map<string, Entry>()
-  const source = (bot: BotLike) => ctx.get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))?.capture()
+  function source(bot: BotLike) {
+    if (!live(bot, bot.selfId)) return
+    const account = ctx.get<{ capture(): StickerSource | undefined }>(stickerService(bot.platform, bot.id))?.capture()
+    if (!account || account.selfId !== bot.selfId || !account.active()) return
+    return account
+  }
   const live = (bot: BotLike, self: string) => ctx.scope.isActive && bot.status === 'online' && bot.selfId === self && ctx.bots.get(bot.id, bot.platform) === bot
 
   function drop(key: string) {

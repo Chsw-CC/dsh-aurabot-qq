@@ -120,10 +120,7 @@ function About({ st, openLayoutTour }) {
         >
           <code>{copied ? '已复制' : st.version ? 'v' + st.version : '—'}</code>
         </button>
-        <p>住在聊天里的 AI 伙伴</p>
-        {/* <small>灵境以太</small> */}
       </section>
-      <Card title="控制台导览"><Btn onClick={openLayoutTour}>重新查看导览</Btn></Card>
       <Card title="运行信息">
         {kv([
           [
@@ -135,6 +132,7 @@ function About({ st, openLayoutTour }) {
           ['存储位置', storage],
         ])}
       </Card>
+      <Card title="控制台导览"><Btn onClick={openLayoutTour}>重新查看导览</Btn></Card>
       <Card className="ab-about-lead" title="加入我们" desc="交流、报 bug、提代码都在这儿。">
         <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 12 }}>
           <span key="qq" className="ab-about-chip">

@@ -243,7 +243,6 @@ export function createHub({
     groupChatAllowed,
     cleaningFor,
     membersOf,
-    faces,
     wantsOutbound,
     passOutbound,
     settleOutbound,

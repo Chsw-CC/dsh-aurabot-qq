@@ -18,10 +18,11 @@ test('成对的 state 标签连内部内容一起删，前后正文保留', () =
   assert.equal(cleanOutboundText('前文</state>后文'), '前文后文')
 })
 
-test('不误伤正常文字：<statement>、<stateful> 和正文里的 state 单词都保留', () => {
+test('未声明的 statement 和 stateful 整段过滤，标签外的 state 文字保留', () => {
   const normal = '这是<statement>正常</statement>和<stateful>文本</stateful>，state 是英文单词'
-  assert.deepEqual(texts(parseReply(normal)), [normal])
-  assert.equal(cleanOutboundText(normal), normal)
+  const expected = '这是和，state 是英文单词'
+  assert.deepEqual(parseReply(normal).items, [{ kind: 'text', value: expected }])
+  assert.equal(cleanOutboundText(normal), expected)
 })
 
 test('代码示例里的 <state> 字面量保留', () => {

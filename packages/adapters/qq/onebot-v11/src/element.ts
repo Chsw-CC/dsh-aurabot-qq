@@ -26,7 +26,6 @@ const TYPE_TO_ONEBOT: Record<string, string> = {
   voice: 'record',
   video: 'video',
   file: 'file',
-  face: 'face',
   quote: 'reply',
   poke: 'poke',
   'onebot:poke': 'poke',

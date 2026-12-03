@@ -34,7 +34,7 @@ export class OneBotMessageEncoder extends MessageEncoder {
 
   // Native segments and plain strings are also accepted by the existing OneBot bot API.
   override async send(content: ElementSource): Promise<unknown> {
-    if (typeof content === 'string' && !/[<&]/.test(content)) return this.submit(content)
+    if (typeof content === 'string' && !/[<&]/.test(content)) return this.submit(content.replace(/\[CQ:face(?:,[^\[\]]*)?\]/g, ''))
     if (Array.isArray(content) && content.length && content.every(segment => !isElement(segment))) {
       for (const segment of content as unknown as OneBotSegment[]) await this.append(segment)
       return this.submit(this.segments)
@@ -54,6 +54,7 @@ export class OneBotMessageEncoder extends MessageEncoder {
   }
 
   private async append(segment: OneBotSegment) {
+    if (segment.type === 'face') return
     if (segment.type === 'record' && this.recordFile && typeof segment.data.file === 'string') {
       segment = { ...segment, data: { ...segment.data, file: await this.recordFile(segment.data.file) } }
     }

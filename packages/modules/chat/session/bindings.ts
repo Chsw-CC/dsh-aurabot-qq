@@ -162,6 +162,13 @@ export function createSessionBindings({
     const sid = sessionKey(agent.session?.id ?? agent.id)
     const tools =
       level !== 'chat' && typeof buildTools === 'function' ? buildTools({ chat, level, sessionId: sid }) : []
+    const names = new Set(tools.map(tool => tool.name))
+    // 已记录过旧工具的长会话仍可续用；新会话只向宿主注册当前工具。
+    const aliases = tools.flatMap(tool => tool.legacyTools ?? [])
+    const historicalNames = aliases.length && typeof agent.session?.requestHeader === 'function'
+      ? new Set(agent.session.requestHeader()?.tools?.map(tool => tool.name))
+      : null
+    const legacy = aliases.filter(tool => !names.has(tool.name) && (!historicalNames || historicalNames.has(tool.name)))
     const denied = (() => {
       try {
         return hooks?.deniedTools?.() || []
@@ -177,7 +184,7 @@ export function createSessionBindings({
       gen = 0
     }
     const toolsKey =
-      tools
+      [...tools, ...legacy]
         .map((t) => t.name)
         .sort()
         .join(',') +
@@ -201,7 +208,7 @@ export function createSessionBindings({
       }
     }
     {
-      for (const tool of tools) {
+      for (const tool of [...tools, ...legacy]) {
         try {
           let reg = tool
           if (tool.slow) {

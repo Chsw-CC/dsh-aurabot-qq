@@ -1,3 +1,5 @@
+import type { ToolDefinition } from '../../../../src/tools/index.ts'
+import { resolveTurnTool } from '../../../../src/core/llm/tool-turn.ts'
 import { registerSchemaFiles } from './schema-files.ts'
 import { randomUUID } from 'node:crypto'
 import { instanceSettings } from '../../../../src/core/config/plugin-settings.ts'
@@ -104,6 +106,10 @@ export function registerModuleRoutes({
     }
   })
   route('/modules/community/progress', async () => ({ ok: true, progress: community.progress() }))
+  route('/modules/community/update-many', async req => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    return community.updateMany((await readBody(req)).items)
+  })
   route('/modules/community/install', async (req) => {
     const b = await readBody(req)
     return {
@@ -282,7 +288,7 @@ export function registerModuleRoutes({
   route('/modules/tool', async (req) => {
     const b = await readBody(req)
     const { tools, sessionId, fromOwner } = simulatedTools(b)
-    const tool = tools.find(t => t.name === b.name)
+    const tool = resolveTurnTool<ToolDefinition>(tools, b.name)
     if (!tool) return { ok: false, message: `这个场合没有 ${b.name} 这个工具` }
     const { result, sent } = await hub.capture(
       () => withSessionOwner(sessionId, fromOwner, () => tool.execute(b.args && typeof b.args === 'object' ? b.args : {}, {})),

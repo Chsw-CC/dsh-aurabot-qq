@@ -7,8 +7,8 @@
   background: rgb(32 34 38 / 65%); touch-action: none;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .ab-tour-mask { transition: clip-path 260ms ease-in-out; }
-  .ab-tour-highlight { transition: left 260ms ease-in-out, top 260ms ease-in-out, width 260ms ease-in-out, height 260ms ease-in-out; }
+  .ab-tour-mask { transition: clip-path 130ms ease-in-out; }
+  .ab-tour-highlight { transition: left 130ms ease-in-out, top 130ms ease-in-out, width 130ms ease-in-out, height 130ms ease-in-out; }
 }
 .ab-tour-highlight {
   position: absolute; border-radius: 4px; outline: 2px solid white; pointer-events: none;

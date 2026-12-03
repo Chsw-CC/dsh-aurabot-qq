@@ -44,7 +44,7 @@ button.ab-orbit-avatar { cursor: pointer; }
 .ab-avatar-gaze {
   fill: currentColor;
   transform: translate(var(--x, 0px), var(--y, 0px));
-  transition: transform 120ms ease-out;
+  transition: transform 60ms ease-out;
 }
 .ab-avatar-lids rect {
   transform-box: fill-box;

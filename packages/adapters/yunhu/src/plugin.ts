@@ -2,7 +2,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { Schema } from '../../../../src/core/config/shape/schema.ts'
 import { h } from '../../../../src/core/message/element/element.ts'
-import { MessagingBot, fallback, mediaBlob, subscribe } from '../../messaging.ts'
+import { YunhuBot, defaultMediaProxy, nativeClient, yunhuElements } from './bot.ts'
+import { fallback, mediaBlob, subscribe } from '../../messaging.ts'
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 
 export const name = 'adapter-yunhu'
@@ -24,17 +25,20 @@ export const config = Schema.object({
   enableStream: Schema.boolean().default(false).description('流式发送文本'),
   streamDuration: Schema.number().min(1).max(10).default(2).description('流式发送时长（秒）'),
   maxRetries: Schema.natural().min(1).max(10).default(3).description('读取机器人资料的最大尝试次数'),
+  endpointweb: Schema.string().default('https://chat-web-go.jwzhd.com/v1').description('云湖 Web API 地址'),
   resourceEndpoint: Schema.string().default('https://chat-img.jwznb.com/'),
   resourceVideoEndpoint: Schema.string().default('https://chat-video1.jwznb.com/'),
   resourceAudioEndpoint: Schema.string().default('https://chat-audio1.jwznb.com/'),
   resourceFileEndpoint: Schema.string().default('https://chat-file.jwznb.com/'),
   externalMediaProxyBaseUrl: Schema.string()
-    .default('https://yunhu.zhyxulei.top/')
+    .default(defaultMediaProxy)
     .description('A2UI 音频资源代理'),
+  audioBackgroundColor: Schema.string().role('color').default('#800080').description('原生音频转视频上传时的背景色'),
   uploadTimeout: Schema.number().default(120),
 })
 export async function apply(ctx: PluginContext, cfg) {
   if (!cfg.token) return
+  cfg = { ...cfg, externalMediaProxyBaseUrl: cfg.externalMediaProxyBaseUrl ?? defaultMediaProxy }
   const controller = new AbortController()
   ctx.on('dispose', () => controller.abort())
   let signal = controller.signal
@@ -71,18 +75,20 @@ export async function apply(ctx: PluginContext, cfg) {
           }
         }
         if (!self?.botId) throw Error('云湖未返回机器人 ID')
-        const bot = new MessagingBot(
+        const bot = new YunhuBot(
           'yunhu',
           ctx.instanceId,
           String(self.botId),
           self.nickname,
-          ['text', 'image', 'voice'],
-          async (id, direct, elements) => {
+          ['text', 'at', 'image', 'voice', 'file', 'video'],
+          async (id, direct, elements, options) => {
             direct ||= id.startsWith('private:')
             const recvId = id.replace(direct ? /^private:/ : /^group:/, '')
+            let parentId = options?.replyTo
             let last
             async function send(contentType: string, content: object) {
-              last = await api('bot/send', { recvId, recvType: direct ? 'user' : 'group', contentType, content })
+              last = await api('bot/send', { recvId, recvType: direct ? 'user' : 'group', contentType, content, ...(parentId && { parentId }) })
+              parentId = undefined
             }
             const mixed =
               elements.some((e) => e.type === 'image' || e.type === 'img') &&
@@ -101,41 +107,57 @@ export async function apply(ctx: PluginContext, cfg) {
               if (mixed) await send(markdown ? 'markdown' : 'html', { text })
               else if (!cfg.enableStream) await send('text', { text })
               else {
-                const url = new URL(cfg.endpoint.replace(/\/$/, '') + '/bot/send-stream')
-                url.search = new URLSearchParams({
-                  token: cfg.token,
-                  recvId,
-                  recvType: direct ? 'user' : 'group',
-                  contentType: 'text',
-                }).toString()
-                const chars = Array.from(text)
-                const chunkSize = Math.ceil(chars.length / 40)
-                const lifetime = deadline()
-                async function* chunks() {
-                  for (let i = 0; i < chars.length; i += chunkSize) {
-                    if (i)
-                      await delay((cfg.streamDuration * 1000 * chunkSize) / chars.length, undefined, {
-                        signal: lifetime,
-                      })
-                    yield Buffer.from(chars.slice(i, i + chunkSize).join(''))
-                  }
-                }
-                const response = await fetch(url, {
-                  method: 'POST',
-                  headers: { 'content-type': 'text/plain' },
-                  redirect: 'error',
-                  body: chunks(),
-                  duplex: 'half',
-                  signal: lifetime,
+                const result = await client.native.sendStreamMessage({
+                  recvId, recvType: direct ? 'user' : 'group', contentType: 'text', content: { text }, parentId,
                 })
-                const result = (await response.json()) as { code: number; data: unknown }
-                if (!response.ok || result.code !== 1) throw Error('云湖流式发送失败')
+                if (result.code !== 1) throw Error('云湖流式发送失败')
                 last = result.data
+                parentId = undefined
               }
               text = ''
             }
             for (const e of elements) {
+              if (['yunhu:markdown', 'yunhu:html', 'yunhu:a2ui'].includes(e.type)) {
+                await flush()
+                const body = fallback(e)
+                if (e.type === 'yunhu:a2ui') {
+                  for (const line of body.trim().split(/\r?\n/)) {
+                    const frame = JSON.parse(line)
+                    if (!frame || typeof frame !== 'object' || Array.isArray(frame)) throw Error('云湖 A2UI 需要逐行 JSON 对象')
+                  }
+                }
+                await send(e.type.slice(6), { text: body })
+                continue
+              }
+              if (e.type === 'button') {
+                const actions = { action: 3, link: 1, input: 2 }
+                const kind = String(e.attrs.type)
+                if (!Object.hasOwn(actions, kind)) throw Error('未知的云湖按钮类型')
+                const label = e.children?.map(fallback).join('') || String(e.attrs.text || '确认')
+                const button = { text: label, actionType: actions[kind], ...(kind === 'link' ? { url: e.attrs.href } : { value: e.attrs.text || label }) }
+                await send('text', { text: text || label, buttons: [[button]] })
+                text = ''
+                continue
+              }
+              if (e.type === 'quote') { parentId = String(e.attrs.id); continue }
+              if (e.type === 'at') {
+                await flush()
+                const at = String(e.attrs.id || 'all')
+                await send('text', { text: '@' + (e.attrs.name || at), at: [at] })
+                continue
+              }
+              if (e.type === 'file' || e.type === 'video') {
+                await flush()
+                const file = await client.uploader(e.type).uploadGetKey(e.attrs.url || e.attrs.src || e.attrs.file, e.attrs.name)
+                await send(e.type, { [e.type + 'Key']: file.key, ...(e.type === 'file' && { fileName: file.fileName }) })
+                continue
+              }
               const image = e.type === 'image' || e.type === 'img'
+              if (image && e.attrs.yunhuImageKey && (!mixed || !e.attrs.url)) {
+                await flush()
+                await send('image', { imageKey: e.attrs.yunhuImageKey })
+                continue
+              }
               if (!image && !['audio', 'voice'].includes(e.type)) {
                 text += mixed && !markdown ? escapeHtml(fallback(e)).replaceAll('\n', '<br>') : fallback(e)
                 continue
@@ -208,30 +230,41 @@ export async function apply(ctx: PluginContext, cfg) {
             return { id: last?.messageInfo?.msgId }
           },
         )
+        const client = nativeClient(bot, cfg, deadline, runtime)
+        bot.native = client.native
         function dispatch(event) {
-          if (!['message.receive.normal', 'message.receive.instruction'].includes(event.header?.eventType)) return
-          const { sender, message, chat } = event.event
-          if (String(sender.senderId) === bot.selfId) return
-          const direct = message.chatType === 'bot'
-          const content = message.content
-          const elements = []
-          if (message.commandName) elements.push(h.text('/' + message.commandName + ' '))
-          if (content.text) elements.push(h.text(content.text))
-          const proxied = (value: string, base: string) => {
-            const url = new URL(value, base)
-            if (!['http:', 'https:'].includes(url.protocol)) throw Error('无效的资源地址')
-            const proxy = new URL(cfg.externalMediaProxyBaseUrl)
-            proxy.searchParams.set('url', url.href)
-            return proxy.href
+          const type = event.header?.eventType
+          if (!['message.receive.normal', 'message.receive.instruction'].includes(type)) {
+            const kinds = { 'bot.followed': 'friend-added', 'bot.unfollowed': 'friend-deleted', 'group.join': 'guild-member-added',
+              'group.leave': 'guild-member-removed', 'bot.shortcut.menu': 'interaction/button', 'button.report.inline': 'interaction/button' }
+            const data = event.event
+            if (kinds[type] && data) {
+              const channel = String(data.chatId || data.groupId || data.userId || data.senderId || '')
+              runtime.emitEvent?.(kinds[type], { user: { id: String(data.userId || data.senderId || ''), name: data.nickname, avatar: data.avatarUrl },
+                channel: { id: channel }, ...(data.chatType === 'group' && { guild: { id: channel } }),
+                ...(kinds[type] === 'interaction/button' && { button: { id: String(data.buttonId ?? data.menuId) } }),
+                ...(data.msgId && { message: { id: String(data.msgId) } }), raw: data })
+            }
+            return
           }
-          if (content.imageUrl || content.imageName)
-            elements.push(h.image(proxied(content.imageUrl || content.imageName, cfg.resourceEndpoint)))
-          if (content.audioUrl) elements.push(h.voice(proxied(content.audioUrl, cfg.resourceAudioEndpoint)))
-          if (content.videoUrl) elements.push(h.video(proxied(content.videoUrl, cfg.resourceVideoEndpoint)))
-          if (content.fileUrl || content.fileKey)
-            elements.push(
-              h.file(proxied(content.fileUrl || content.fileKey, cfg.resourceFileEndpoint), content.fileName),
-            )
+          const { sender, message, chat } = event.event || {}
+          if (!message?.content || !sender?.senderId || String(sender.senderId) === bot.selfId) return
+          const direct = message.chatType === 'bot'
+          if (!direct && !chat?.chatId) return
+          const channelId = String(direct ? sender.senderId : chat.chatId)
+          const notice = { raw: event.event, user: { id: String(sender.senderId), name: sender.senderNickname },
+            channel: { id: channelId }, guild: direct ? undefined : { id: channelId }, message: { id: String(message.msgId) } }
+          if (message.contentType === 'tip' && message.content.text?.includes('添加为群管理员')) {
+            runtime.emitEvent?.('guild-role-updated', notice)
+            return
+          }
+          const elements = yunhuElements(message, client.proxy)
+          if (message.commandName) {
+            const name = '/' + message.commandName
+            if (!elements[0]?.attrs.content?.startsWith(name)) elements.unshift(h.text(name + ' '))
+            runtime.emitEvent?.('interaction/command', { ...notice, command: { name: message.commandName, form: message.content.formJson } })
+          }
+          if (message.parentId) elements.unshift(h.quote(message.parentId))
           if (!elements.length) return
           runtime.emitMessage({
             type: direct ? 'private' : 'group',
@@ -240,6 +273,7 @@ export async function apply(ctx: PluginContext, cfg) {
             userName: sender.senderNickname,
             messageId: message.msgId,
             timestamp: message.sendTime,
+            raw: event,
             elements,
           })
         }

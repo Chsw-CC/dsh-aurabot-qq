@@ -1,5 +1,6 @@
 import { SchemaRows } from './SchemaRows.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
+import { MarketUpdates } from './MarketUpdates.tsx'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
@@ -298,6 +299,7 @@ function Market(props) {
 
 function PluginMarket({ st, toast, reload, go }) {
   const [data, setData] = useState(null)
+  const [updateList, setUpdateList] = useState(null)
   const [busy, setBusy] = useState('')
   const [prog, setProg] = useState(null)
   const [q, setQ] = useState('')
@@ -437,7 +439,7 @@ function PluginMarket({ st, toast, reload, go }) {
             height: '100%',
             width: (STAGE_BAR[prog.stage] || Math.max(12, 10 + percent * 0.8)) + '%',
             background: 'var(--ab-sea)',
-            transition: 'width .3s',
+            transition: 'width 150ms',
           }}
         />
       </div>
@@ -503,6 +505,7 @@ function PluginMarket({ st, toast, reload, go }) {
     }
   }
   const community = data?.list || []
+  const updates = community.filter(m => m.installed && m.update && !m.blocked && !m.foreign)
   const list =
     cat === 'builtin'
       ? builtins
@@ -654,6 +657,8 @@ function PluginMarket({ st, toast, reload, go }) {
   return (
     <div className="ab-grid">
       {progBar}
+      {updateList && <MarketUpdates items={updateList} progress={prog} onClose={() => setUpdateList(null)}
+        onUpdated={() => Promise.all([load(), reload()])} />}
       <Card
         title="模块市场地址"
         collapsible
@@ -710,9 +715,15 @@ function PluginMarket({ st, toast, reload, go }) {
       <Card
         title="搜索与筛选"
         right={
+          <div className="ab-flex">
           <Btn small kind="ghost" disabled={loading} onClick={() => load(true)}>
             {loading ? '刷新中…' : '刷新'}
           </Btn>
+          <Btn small kind="primary" disabled={Boolean(loading || busy || prog || !updates.length)}
+            onClick={() => setUpdateList(updates)}>
+            {updates.length ? '一键更新（' + updates.length + '）' : '一键更新'}
+          </Btn>
+          </div>
         }
       >
         <div className="ab-flex">

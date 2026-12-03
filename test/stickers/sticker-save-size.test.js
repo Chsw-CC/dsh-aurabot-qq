@@ -1,3 +1,4 @@
+import { resolveTurnTool } from '../../src/core/llm/tool-turn.ts'
 // 收表情的体积口径（#332）：5MB 硬上限让「看得见的表情存不进去」，而且失败只回三个字「太大了」。
 // 这里守住三件事：各入口共用同一个上限、超限错误带真实大小、面板上传有自己的一档且说清楚。
 import { test, before } from 'node:test'
@@ -36,7 +37,7 @@ function pngOf(bytes, salt = 0) {
 const segOf = (buf) => ({ type: 'image', attrs: { src: 'data:image/png;base64,' + buf.toString('base64') } })
 
 /** 只搭表情模块要用的那点 api：工具、路由、配置、日志。 */
-function fixture({ recent = [], uploadBytes = 0, bots, source } = {}) {
+function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {}) {
   const cfg = {
     owners: [{ platform: 'qq', userId: String(OWNER) }],
     stickers: { enabled: true, collect: true, collectWho: 'owner', fromPrivate: true, fromGroups: true, caption: false, autoChance: 0, maxPerHour: 20, maxLibrary: 300 },
@@ -61,6 +62,7 @@ function fixture({ recent = [], uploadBytes = 0, bots, source } = {}) {
       },
     }),
     ...(source && { get: () => ({ capture: () => source }) }),
+    ...(providers && { get: key => providers.get(key) }),
     root: { config: cfg, read: () => cfg },
     logger: { info() {}, warn() {}, debug() {} },
     harness: {},
@@ -72,9 +74,9 @@ function fixture({ recent = [], uploadBytes = 0, bots, source } = {}) {
     rule: () => {},
   }
   const store = stickersModule.apply(api)
-  const tool = (name) => builders
-    .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }; return b({ chat, target: stickerTarget(chat), level: 'full', sessionId: 'test' }) })
-    .find((t) => t.name === name)
+  const available = (bot = api.bots.list()[0]) => builders
+    .flatMap((b) => { const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }; return b({ chat, target: stickerTarget(chat, bot), level: 'full', sessionId: 'test' }) })
+  const tool = (name, bot) => resolveTurnTool(available(bot), name)
   return { cfg, store: store.of(api.bots.list()[0]), routes, tool, libraryOf: store.of }
 }
 
@@ -103,7 +105,7 @@ test('下载表情途中切换账号，收藏工具不能写入任何一个账�
   const download = Promise.withResolvers()
   const image = pngOf(256, 12)
   const f = fixture({ bots: { get: () => registered, list: () => [registered] },
-    recent: [{ userId: OWNER, seg: segOf(image) }], source: { read: () => download.promise, active: () => true } })
+    recent: [{ userId: OWNER, seg: segOf(image) }], source: { selfId: bot.selfId, read: () => download.promise, active: () => true } })
   const pending = f.tool('collect_sticker').execute({ name: '换号测试' })
   registered = { ...bot, selfId: 'after' }
   download.resolve(image)
@@ -159,4 +161,28 @@ test('formatBytes 说人话', () => {
   assert.equal(formatBytes(10348072), '9.9MB')
   assert.equal(formatBytes(5 * 1024 * 1024), '5.0MB')
   assert.equal(formatBytes(900), '900B')
+})
+
+test('按当前实例导入平台收藏，只读接口可用，其他 bot 保有独立本地库', async () => {
+  const bot = id => ({ platform: 'qq', id, selfId: id + '-login', status: 'online', supports: () => true })
+  const first = bot('one'), second = bot('two'), tg = { ...bot('three'), platform: 'telegram' }
+  const accounts = [first, second, tg]
+  const called = []
+  const { stickerService } = await import('../../src/core/message/media/sticker.ts')
+  const providers = new Map([first, second].map((b, i) => [stickerService(b.platform, b.id), {
+    capture: () => ({ selfId: b.selfId, active: () => true, async list() {
+      called.push(b.id)
+      return ['base64://' + pngOf(256, i + 1).toString('base64')]
+    } }),
+  }]))
+  const f = fixture({ bots: { list: () => accounts, get: (id, platform) => accounts.find(b => b.id === id && b.platform === platform) }, providers })
+  assert.equal(f.tool('import_stickers', tg), undefined)
+  assert.ok(f.tool('save_sticker', tg))
+  assert.equal((await f.tool('import_stickers', second).execute({})).added, 1)
+  assert.deepEqual(called, ['two'])
+  assert.equal(f.libraryOf(second).library().items.length, 1)
+  assert.equal(f.libraryOf(first).library().items.length, 0)
+  assert.equal(f.libraryOf(tg).library().items.length, 0)
+  providers.set(stickerService(first.platform, first.id), providers.get(stickerService(second.platform, second.id)))
+  assert.equal(f.tool('import_stickers', first), undefined)
 })

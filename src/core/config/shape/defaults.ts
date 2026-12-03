@@ -175,7 +175,6 @@ export const DEFAULTS = {
   },
   stickers: {
     enabled: true,
-    faces: false, // 回复里能夹 QQ 自带的小黄脸（<face:名字>）
     autoChance: 0, // 自动配表情的概率；limitTagged 开启时也限制回复自带的表情
     limitTagged: false, // 升级保持原行为；开启后按 autoChance 限制回复中的表情，不再叠加心情倍率
     keywordExemption: false, // 实验性：正文命中配图关键词时保留已有表情，只在 limitTagged 开启时生效
