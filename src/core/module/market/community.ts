@@ -68,8 +68,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   const registry = () => registryUrl || String(getConfig().ext?.market?.registryUrl || process.env.AURABOT_REGISTRY_URL || REGISTRY_URL).trim()
 
   const transport = () => httpTransport?.() ?? { fetcher, mirrors: proxyOptions(getConfig().github) }
-  async function loadIndex(force: boolean) {
-    const url = registry()
+  async function loadIndex(force: boolean, url = registry()) {
     const { fetcher: request, mirrors: options } = transport()
     const key = JSON.stringify([url, options])
     if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
@@ -234,5 +233,21 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     log.info(`已卸载插件「${id}」，源码归档到 ${archive}，${purge ? '已清除数据和设置' : '已保留数据和设置'}`)
     return { ok: true, archive, message: '已卸载，源码已归档到 ' + archive }
   })
-  return { progress: () => progress, registryUrl: registry, list, install, remove, source: readSource }
+  async function personaFile(id: string, digest: string) {
+    const url = registry()
+    const card = (await loadIndex(false, url)).personas?.find(row => row.id === id && row.sha256 === digest)
+    if (!card) throw Error('人格市场条目已变化，请刷新市场')
+    const path = 'artifacts/' + card.sha256 + '.md'
+    function verify(bytes: Buffer) {
+      if (bytes.length !== card.size || createHash('sha256').update(bytes).digest('hex') !== card.sha256) throw Error('人格文件校验失败')
+    }
+    const { fetcher: request, mirrors } = transport()
+    const bytes = url === LOCAL_REGISTRY ? await readLocalMarketFile(path, card.size)
+      : await fetchMarketBytes(request, [new URL(path, url).href], mirrors, 'archive', 20000, card.size, verify)
+    verify(bytes)
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  }
+
+  return { progress: () => progress, registryUrl: registry, list, install, remove, source: readSource,
+    personaFile, listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [] }
 }

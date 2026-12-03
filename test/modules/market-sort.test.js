@@ -6,13 +6,14 @@ import { Script } from 'node:vm'
 import { readClientSource } from '../helpers/client-source.js'
 
 async function loadMarketTest(marketData) {
-  const source = injectExports(await clientBundleText(), '{ marketTest: { Market, sortMarketModules, marketTimeOf } }')
+  const source = injectExports(await clientBundleText(), '{ marketTest: { Market: PluginMarket, sortMarketModules, marketTimeOf } }')
   let loader
   new Script(source).runInNewContext({
     window: { innerWidth: 1200, __ModuleLoader__: { load: (value) => { loader = value } } },
   })
   const React = {
     Component: class {},
+    createContext: () => ({}),
     Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => {
@@ -77,8 +78,8 @@ test('模块市场首屏挂载完整的筛选结果，一次可以滚动浏览�
 
 test('市场面板源码契约：提供最新发布/最近更新两个排序入口和缺时间提示', async () => {
   const source = readClientSource()
-  assert.ok(source.includes("'最新发布'"), '缺「最新发布」排序按钮')
-  assert.ok(source.includes("'最近更新'"), '缺「最近更新」排序按钮')
+  assert.match(source, />\s*最新发布\s*<\/button>/)
+  assert.match(source, />\s*最近更新\s*<\/button>/)
   assert.ok(source.includes('const sortMarketModules = '), '排序逻辑没有抽成纯函数')
   assert.ok(source.includes('个模块没有发布时间/更新时间，按原顺序排在最后'), '缺时间字段退化为原顺序的提示')
   assert.ok(!source.includes('if (hot && canHot) shown.sort(byHot)'), '旧的热度排序内联逻辑没清掉')

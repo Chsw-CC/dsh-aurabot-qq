@@ -1,4 +1,5 @@
 import { SchemaRows } from './SchemaRows.tsx'
+import { PersonaMarket } from './PersonaMarket.tsx'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
@@ -287,7 +288,15 @@ const marketName = (m) =>
     ? 'adapter-' + String(m.id.split('/').pop()).replace(/^adapter[-\s·]*/i, '')
     : m.name
 
-function Market({ st, toast, reload, go }) {
+function Market(props) {
+  const [section, setSection] = useState('modules')
+  return <div className="ab-grid">
+    <Seg value={section} onChange={setSection} options={[{ value: 'modules', label: '插件市场' }, { value: 'personas', label: '人格市场' }]} />
+    {section === 'personas' ? <PersonaMarket toast={props.toast} reload={props.reload} /> : <PluginMarket {...props} />}
+  </div>
+}
+
+function PluginMarket({ st, toast, reload, go }) {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState('')
   const [prog, setProg] = useState(null)

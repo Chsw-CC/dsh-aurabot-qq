@@ -620,7 +620,7 @@ export function apply(ctx) {
   registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({ http, getConfig, connections: () => adapterRegistry.connections(), mods, hub })
-  registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log })
+  registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community })
 
   route('/permissions/groups', async () => {
     const groups = await Promise.all(cfg.allow.groups.map(async groupId => ({ groupId, name: await hub.groupName(groupId) })))

@@ -20,6 +20,7 @@ export interface CommunityModuleEntry {
 }
 
 export interface CommunityIndex {
+  personas?: { id: string; name: string; size: number; sha256: string }[]
   schema: 2
   generatedAt: string
   entries: CommunityModuleEntry[]
@@ -30,6 +31,17 @@ export function parseCatalog(value: unknown): CommunityIndex {
   const index = value as CommunityIndex
   if (index?.schema !== 2 || !Array.isArray(index.entries)) throw new Error('请选择 schema 2 的 V2 插件市场索引')
   const ids = new Set<string>()
+  if (index.personas !== undefined && !Array.isArray(index.personas)) throw Error('人格市场索引格式错误')
+  const personaIds = new Set<string>()
+  for (const card of index.personas ?? []) {
+    if (!card || typeof card.id !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(card.id)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(card.id) || personaIds.has(card.id)
+      || typeof card.name !== 'string' || !card.name.trim() || typeof card.sha256 !== 'string'
+      || !/^[a-f0-9]{64}$/.test(card.sha256) || !Number.isSafeInteger(card.size) || card.size < 1 || card.size > 262144) {
+      throw Error('人格市场条目无效或 ID 重复')
+    }
+    personaIds.add(card.id)
+  }
   for (const entry of index.entries) {
     if (!entry || !ID_RE.test(entry.id) || !entry.id.startsWith(entry.owner + '/') || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(entry.name)
       || typeof entry.version !== 'string' || typeof entry.minPluginVersion !== 'string' || !Number.isInteger(entry.api)

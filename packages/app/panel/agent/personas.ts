@@ -12,6 +12,7 @@ import {
 import {
   readPersona,
   listPersonas,
+  parsePersona,
   dataOwner,
   claimPending,
   savePersona,
@@ -21,9 +22,11 @@ import {
 } from '../../../../src/persona/personas.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { rmSync } from 'node:fs'
+import { linkSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 
-export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log }) {
+export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community }) {
   const { send, route, query, readRaw, readBody } = http
 
   // 人格：新增写操作显式限制 POST，避免 GET 绕过 CSRF 方法检查。
@@ -88,6 +91,36 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     // 在途解析不覆盖换图后的状态；描述仍由面板确认保存。
     if (!readPersona(id) || readLook(id).imageHash !== imageHash) throw new Error('人设图已变化，请重新解析')
     return { ok: true, text, imageHash }
+  })
+  route('/persona/market', async req => {
+    const cards = await community.listMarketPersonas(query(req).force === '1')
+    const local = new Set(listPersonas().map(p => p.id))
+    return { ok: true, current: getConfig().persona.current, cards: cards.map(card => ({ ...card, installed: local.has(card.id) })) }
+  })
+  route('/persona/market/preview', async req => {
+    const { id, sha256 } = query(req)
+    return { ok: true, raw: await community.personaFile(id, sha256) }
+  })
+  route('/persona/market/install', async (req, res) => {
+    if (!personaPost(req, res)) return
+    const { id, sha256, localId = id } = await readBody(req)
+    if (typeof localId !== 'string' || !/^[a-z0-9_-]{1,40}$/.test(localId)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)) return { ok: false, message: '请输入有效的本机人格 ID' }
+    const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
+    if (readPersona(localId)) return conflict
+    const raw = await community.personaFile(id, sha256)
+    if (!parsePersona(localId, raw).body) throw Error('人格正文为空')
+    const dir = dataDir('personas')
+    const tmp = join(dir, '.' + randomUUID() + '.tmp')
+    try {
+      writeFileSync(tmp, raw, { flag: 'wx' })
+      linkSync(tmp, join(dir, localId + '.md'))
+    } catch (error) {
+      if (error.code === 'EEXIST') return conflict
+      throw error
+    } finally { rmSync(tmp, { force: true }) }
+    bridge.refresh()
+    return { ok: true, id: localId }
   })
   route('/personas', async () => ({
     ok: true,
