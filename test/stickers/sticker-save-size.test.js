@@ -80,6 +80,14 @@ function fixture({ recent = [], uploadBytes = 0, bots, source, providers } = {})
   return { cfg, store: store.of(api.bots.list()[0]), routes, tool, libraryOf: store.of }
 }
 
+test('不支持发图的会话仍可查找和收藏表情', async () => {
+  const bot = { platform: 'qq', id: 'adapter-onebot', selfId: 'text-bot', status: 'online', supports: cap => cap === 'text' }
+  const f = fixture({ bots: { get: () => bot, list: () => [bot] }, recent: [{ userId: OWNER, seg: segOf(pngOf(256, 8)) }] })
+  assert.ok(!f.tool('send_sticker'))
+  assert.ok(f.tool('list_stickers'))
+  assert.equal((await f.tool('save_sticker').execute({ name: '收藏图片' })).ok, true)
+})
+
 test('同一账号经过聊天层和插件视图后，已挂载的收藏工具仍可使用', async () => {
   const bot = { platform: 'qq', id: 'adapter-onebot', selfId: '123', status: 'online', supports: () => true }
   let registered = new Proxy(bot, {})

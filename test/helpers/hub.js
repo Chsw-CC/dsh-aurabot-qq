@@ -17,6 +17,7 @@ export function qqBot(onebot = {}, selfId = '') {
     id: BOT_ID,
     selfId: String(selfId || ''),
     expandForwards: false,
+    imageByPath: onebot.imageByPath,
     isConnected: () => onebot.connected !== false,
     call: (action, params, options) => onebot.call
       ? onebot.call(action, params, options)

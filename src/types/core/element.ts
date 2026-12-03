@@ -10,7 +10,7 @@ export interface Element {
   type: string
   /**
    * 属性表。文本用 `content`，媒体统一用 `url`（转 Satori 时映射成 `src`）。
-   * 不认识的属性照样能带，能不能发出去由适配器能力表决定。
+   * 平台扩展属性会随元素交给当前适配器的编码器处理。
    */
   attrs: Record<string, any>
   children?: Element[]

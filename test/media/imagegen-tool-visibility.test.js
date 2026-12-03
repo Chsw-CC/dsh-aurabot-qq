@@ -7,7 +7,7 @@ import { hostCtx } from '../helpers/chat-facade.js'
 
 const log = { info() {}, warn() {}, debug() {} }
 
-function buildTool ({ config, localActive = false, external = null } = {}) {
+function buildTool ({ config, localActive = false, external = null, bots } = {}) {
   let build = null
   apply({
     root: { read: () => config, config },
@@ -16,7 +16,7 @@ function buildTool ({ config, localActive = false, external = null } = {}) {
     lazy: (id) => id === 'dsh-image' ? external : { addEvent () {} },
     server: { get() {}, post() {} }, effect() {}, prompt() {}, provide() {},
     tool: (fn) => { build = fn },
-    ...hostCtx({ hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
+    ...hostCtx({ bots, hub: {}, local: { active: (slot) => slot === 'image' && localActive } }),
   })
   return (kind = 'private') => build({ target: { platform: 'qq', botId: 'adapter-onebot', type: kind, id: kind === 'group' ? '1' : '10001' }, chat: { kind, chatId: 'private:10001#qq/adapter-onebot', userId: '10001' }, sessionId: 'visibility-test' })
 }
@@ -30,6 +30,13 @@ const userConfig = () => normalize({
     model: 'Kwai-Kolors/Kolors',
     size: '1024x1024',
   },
+})
+
+test('同一机器人私信能发图、评论只支持文字时，只有私信提供绘图工具', () => {
+  const bots = { get: () => ({ supports: (cap, type) => cap === 'image' && type === 'private' }) }
+  const tools = buildTool({ config: userConfig(), bots })
+  assert.equal(tools('private').name, 'draw_image')
+  assert.deepEqual(tools('channel'), [])
 })
 
 test('工单环境（OpenAI 格式 + 开关开 + 地址/Key/模型齐全）工具必须注册', () => {

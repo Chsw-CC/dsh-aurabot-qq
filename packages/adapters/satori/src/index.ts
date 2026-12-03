@@ -27,7 +27,9 @@ import { MessageEncoder } from '../../../../src/core/message/element/encoder.ts'
 import type { Element } from '../../../../src/types/core/element.ts'
 import { Bot } from '../../../../src/core/bot/index.ts'
 import { normalize, toText } from '../../../../src/core/message/element/element.ts'
-import { fromSatori, toSatoriBody } from '../../../../src/core/message/satori/satori.ts'
+import { fromSatori, standardMessageElements, toSatoriBody } from '../../../../src/core/message/satori/satori.ts'
+import { isAbsolute } from 'node:path'
+import { mediaBlob } from '../../messaging.ts'
 import { UnsupportedApiError } from '../../../../src/core/bot/index.ts'
 import { SatoriClient, SatoriHttpError, type SatoriEvent, type SatoriLogin } from './client.ts'
 
@@ -46,8 +48,6 @@ export interface SatoriAdapterConfig {
 
 /** Satori 的频道类型：0 文本 / 1 私聊 / 2 分类 / 3 语音。 */
 const CHANNEL_DIRECT = 1
-
-const CAPABILITIES: Capability[] = ['text', 'at', 'image', 'voice', 'video', 'file', 'forward', 'quote']
 
 const routes: Record<string, string> = {
   getFriendPage: 'friend.list',
@@ -115,13 +115,16 @@ class SatoriBot extends Bot {
   private state: BotStatus = 'registered'
   private reason = ''
 
-  private readonly prepareContent: (body: string) => string | Promise<string>
+  private readonly prepareContent?: (body: string) => string | Promise<string>
+  private readonly messageCapabilities: ReadonlySet<Capability>
   private readonly onlineElements?: ReplyElements
 
-  constructor(platform: string, client: SatoriClient, log: (message: string) => void, prepareContent: (body: string) => string | Promise<string>, replyElements?: ReplyElements) {
+  constructor(platform: string, client: SatoriClient, log: (message: string) => void,
+    capabilities: ReadonlySet<Capability>, prepareContent?: (body: string) => string | Promise<string>, replyElements?: ReplyElements) {
     super()
     this.prepareContent = prepareContent
     this.onlineElements = replyElements
+    this.messageCapabilities = capabilities
     this.platform = platform
     this.client = client
     this.log = log
@@ -152,18 +155,27 @@ class SatoriBot extends Bot {
     }
     this.self = next
     this.loginInfo = login
+    this.updateReplyElements()
   }
 
   markOnline(): void {
     this.state = 'online'
     this.reason = ''
-    this.replyElements = this.onlineElements
+    this.updateReplyElements()
   }
 
   markOffline(reason: string): void {
     this.state = 'offline'
     this.reason = reason
-    this.replyElements = undefined
+    this.updateReplyElements()
+  }
+
+  private get canCreateMessage() {
+    return this.state === 'online' && (!this.features || this.features.has('message.create'))
+  }
+
+  private updateReplyElements() {
+    this.replyElements = this.canCreateMessage ? this.onlineElements : undefined
   }
 
   rememberDirect(userId: string, channelId: string): void {
@@ -171,13 +183,16 @@ class SatoriBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
-    return CAPABILITIES.includes(capability)
+    if (capability === 'reaction') return this.state === 'online' && this.features?.has('reaction.create') === true
+    if (!this.canCreateMessage) return false
+    return this.messageCapabilities.has(capability) || Object.hasOwn(this.replyElements ?? {}, capability)
   }
 
   protected createMessageEncoder(channelId: string) {
     this.assertOnline('sendMessage')
+    if (!this.canCreateMessage) throw new UnsupportedApiError(this, 'sendMessage')
     return new SatoriMessageEncoder(async elements => {
-      const body = await this.prepareContent(render(elements))
+      const body = await render(elements, this.prepareContent, this.replyElements)
       if (!body.trim()) return { ok: false, skipped: true }
       return this.client.call('message.create', { channel_id: String(channelId), content: body })
     })
@@ -304,7 +319,7 @@ class SatoriBot extends Bot {
     const raw = await this.api('message.update', {
       channel_id: String(channelId),
       message_id: String(messageId),
-      content: await this.prepareContent(render(content)),
+      content: await render(content, this.prepareContent, this.replyElements),
     })
     return mapMessage(raw, channelId)
   }
@@ -380,16 +395,32 @@ class SatoriBot extends Bot {
 }
 
 /** 元素树 → Satori content；已经是字符串就原样当消息体（含标签时按元素解析）。 */
-function render(content: unknown): string {
-  function supported(elements: Element[]): Element[] {
-    return elements.flatMap(element => {
-      if (element.type === 'poke' || element.type === 'onebot:poke') return []
-      if (!element.children?.length) return [element]
-      const children = supported(element.children)
-      return children.length ? [{ ...element, children }] : []
-    })
+async function render(content: unknown, prepare?: (body: string) => string | Promise<string>, declared?: ReplyElements): Promise<string> {
+  async function visit(elements: Element[]): Promise<Element[]> {
+    const nodes: Element[] = []
+    for (let element of elements) {
+      if ((element.type === 'poke' || element.type.includes(':')) && !Object.hasOwn(declared ?? {}, element.type)) continue
+      if (element.children?.length) {
+        const children = await visit(element.children)
+        if (!children.length) continue
+        element = { ...element, children }
+      }
+      if (!prepare && ['image', 'img', 'file', 'voice', 'audio', 'video'].includes(element.type)) {
+        const src = String(element.attrs.url ?? element.attrs.src ?? '')
+        if (isAbsolute(src) || /^(?:file:|base64:\/\/)/i.test(src)) {
+          const kind = ['image', 'img'].includes(element.type) ? 'image' : ['voice', 'audio'].includes(element.type) ? 'audio' : 'other'
+          const blob = await mediaBlob(src, undefined, kind)
+          const source = 'data:' + blob.type + ';base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64')
+          const { src: _, ...attrs } = element.attrs
+          element = { ...element, attrs: { ...attrs, url: source } }
+        }
+      }
+      nodes.push(element)
+    }
+    return nodes
   }
-  return toSatoriBody(supported(normalize(content as Parameters<typeof normalize>[0])))
+  const body = toSatoriBody(await visit(normalize(content as Parameters<typeof normalize>[0])))
+  return prepare ? prepare(body) : body
 }
 
 /** 事件 → InboundMessage。认不出来的事件返回 null。 */
@@ -421,13 +452,14 @@ export function inboundOf(event: SatoriEvent, bot: { rememberDirect(userId: stri
   }
 }
 
-export function satoriAdapter(prepareContent: (body: string) => string | Promise<string> = body => body, webSocketImpl?: typeof WebSocket, replyElements?: ReplyElements): AdapterSpec {
+export function satoriAdapter(prepareContent?: (body: string) => string | Promise<string>, webSocketImpl?: typeof WebSocket,
+  replyElements?: ReplyElements, capabilities: readonly Capability[] = standardMessageElements.map(([cap]) => cap)): AdapterSpec {
+  const messageCapabilities = new Set(capabilities)
   return {
     platform: 'satori',
     // 真正的平台名在配置里（discord / telegram / qq……）；没写才退回协议名
     resolvePlatform: (config) => String((config as SatoriAdapterConfig | undefined)?.platform || 'satori'),
     name: 'Satori 协议',
-    capabilities: CAPABILITIES,
 
     async connect(config, runtime: AdapterRuntime): Promise<BotLike> {
       const cfg = (config ?? {}) as SatoriAdapterConfig
@@ -508,7 +540,7 @@ export function satoriAdapter(prepareContent: (body: string) => string | Promise
         },
       })
 
-      bot = new SatoriBot(platform, client, runtime.log, prepareContent, replyElements)
+      bot = new SatoriBot(platform, client, runtime.log, messageCapabilities, prepareContent, replyElements)
       const cancel = () => client.close()
       runtime.signal?.throwIfAborted()
       runtime.signal?.addEventListener('abort', cancel, { once: true })

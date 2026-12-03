@@ -67,6 +67,17 @@ test('群消息回群、私聊回私聊', async () => {
   assert.deepEqual(sent[1], { to: 'private', userId: 'u1', content: '私聊回' })
 })
 
+test('适配器可给单条入站消息指定回复路由，子指令继承，显式路由优先', async () => {
+  const routes = []
+  const { bot } = fakeBot({ sendMessage: async (_, __, options) => { routes.push(options.replyTo); return ['ok'] } })
+  const input = { bot, type: 'channel', channelId: 'topic', userId: 'u', messageId: 'event-1', content: '' }
+  const threaded = new Session({ ...input, replyTo: 'thread-2' })
+  await threaded.withContent('/check').send('第一段')
+  await threaded.send('第二段', { replyTo: 'thread-3' })
+  await new Session(input).send('普通消息')
+  assert.deepEqual(routes, ['thread-2', 'thread-3', undefined])
+})
+
 test('主动私聊与主动发群不看当前会话位置', async () => {
   const { bot, sent } = fakeBot()
   const session = new Session({ bot, type: 'group', channelId: 'g1', userId: 'u1', content: '' })
@@ -127,12 +138,12 @@ test('元素树发出前会被序列化成 OneBot 消息段', async () => {
   bot.markOnline()
 
   const { h } = await import('../../src/core/message/element/element.ts')
-  await bot.sendMessage('123', [h.at('456'), h.text(' 你好'), h.image('http://x/y.png')])
+  await bot.sendMessage('123', [h.at('456'), h.text(' 你好'), h.image('base64://dGVzdA==')])
 
   assert.deepEqual(calls[0].params.message, [
     { type: 'at', data: { qq: '456' } },
     { type: 'text', data: { text: ' 你好' } },
-    { type: 'image', data: { file: 'http://x/y.png' } },
+    { type: 'image', data: { file: 'base64://dGVzdA==' } },
   ])
 })
 

@@ -9,6 +9,7 @@ export function hostCtx(core = {}, get) {
   const audit = autotelicAudit || (autotelicAuditOn ? {} : undefined)
   const services = { ...(local ? { 'local-scripts': local } : {}), ...(audit ? { 'autotelic-audit': audit } : {}) }
   return {
+    schema: { set() {} },
     scope: createPluginScope(new AbortController().signal),
     chat: createChatFacade({ ...rest, mutes: () => rest.mutes }),
     bots: bots ?? { get: (id, platform) => { const b = bot(); return b.id === id && (!platform || b.platform === platform) ? b : undefined }, list: () => [bot()] },

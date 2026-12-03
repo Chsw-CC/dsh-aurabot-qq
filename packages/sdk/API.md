@@ -258,7 +258,7 @@ Bot 承载平台 API，方法面对齐 Satori：
 - 消息：`sendMessage`、`sendPrivateMessage`、`getMessage`、`getMessageList`、`editMessage`、`deleteMessage`
 - 资源：`getSelf`、`getUser`、`getFriendList`、`getGuild`、`getGuildList`、`getUserList`、`getChannel`、`getChannelList`
 - 表态：`createReaction`、`deleteReaction`
-- 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability)`
+- 状态：`id`、`platform`、`selfId`、`status`（`registered / connecting / online / offline / error`）、`supports(capability, type?)`
 
 订阅 `login-added`、`login-updated` 和 `login-removed` 可取得当前实例和 Login 资源。订阅 `message-created` 可处理入站消息。从 `session.event` 读取事件、来源和消息资源，从 `session.messageId` 读取消息 ID。`session.sendQueued(content, delay)` 与下一条排队发送间隔指定毫秒数（默认 0），`cancelQueued()` 取消同一机器人、同一会话仍在等待的消息。
 
@@ -289,9 +289,9 @@ OneBot 的戳一戳是适配器扩展。使用 `h("onebot:poke", { id: userId })
 
 ### 声明模型可用的专属标签
 
-模型回复和工具代发的 XML 使用完整的 `<message>` 外壳。宿主从目标机器人实例的 `replyElements` 生成提示，并按同一对象的自有键校验平台标签。只使用标准元素的实例可以省略该字段。连接能力会变化时，实例可用 getter 返回当前声明。
+模型回复和工具代发的 XML 使用完整的 `<message>` 外壳。宿主根据目标机器人实例的 `bot.supports(capability, target.type)` 提示缺少哪些标准元素，并从该实例的 `replyElements` 读取专属标签的用法和示例。模型写 `<img>`、`<audio>` 时，插件分别用 `supports('image')`、`supports('voice')` 查询。只支持文字的实例可对 `text` 返回 true。连接状态、配置或会话类型影响支持情况时，查询应反映当前值。
 
-每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 SDK 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。
+每个键对应一种编码器能够处理的标签，推荐小写命名空间，如 `onebot:poke`。每个值符合 SDK 导出的 `ReplyElementSpec`，整个对象可用 `satisfies ReplyElements` 检查。若标准元素对输入有额外限制，可通过可选的 `readonly replyConstraints: string` 告诉模型可用的写法，例如图片必须使用公开链接。
 
 | 字段 | 作用 |
 | --- | --- |
@@ -334,7 +334,7 @@ export class BadgeBot extends Bot {
   } satisfies ReplyElements
 
   constructor(readonly id: string, readonly selfId: string, private post: PostText) { super() }
-  supports(cap: string) { return cap === 'text' || cap === 'demo:badge' }
+  supports(cap: string) { return cap === 'text' || Object.hasOwn(this.replyElements, cap) }
   protected createMessageEncoder(channelId: string) { return new BadgeEncoder(channelId, this.post) }
   sendPrivateMessage(userId: string, content: unknown) { return this.sendMessage(userId, content) }
 }
@@ -353,9 +353,12 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | `text` / `at` / `quote` | `text` / `at` / `quote` |
 | `image` / `voice` / `video` / `file` | 同名 |
 | `face` | `face`（平台表情，按适配器能力决定；QQ OneBot 的独立消息使用图片表情包，给原消息贴表情使用 `bot.createReaction`） |
-| `forward` / `reaction` | 同名 |
+| `<message forward>` | `forward` |
+| `<button>` / `<sharp>` / `<emoji>` / `<a>` | `button` / `sharp` / `emoji` / `a` |
 
-内核把图片、文件等元素交给适配器。适配器可以发送原始媒体、转换成文字或跳过该元素。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。
+通用 Satori 连接查询的是网关可以接收的元素。网关声明缺少 `message.create` 时，标准发送能力和模型扩展都会撤下。实际呈现效果取决于网关下游平台。
+
+`reaction` 对应给现有消息添加回应的 API。图片、文件等消息元素由适配器编码发送。模型输出中的未知或未闭合标签整块丢弃。`<voice>要念的话</voice>` 出站时交给 TTS 服务。原消息带引用时可读 `session.quote`，至少含消息 ID 与频道 ID。
 
 ## 服务
 
@@ -400,7 +403,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 
 在 `package.json` 的 `aurabot` 字段中填写 `{"kind":"adapter","platforms":["qq","sandbox"]}`。添加机器人时只展示该适配器逐项声明的平台。
 
-适配器插件导出 `kind = 'adapter'`，在 `apply` 里调用 `ctx.adapter(spec, config)`。
+适配器插件导出 `kind = 'adapter'`，在 `apply` 里调用 `ctx.adapter(spec, config)`。发送能力由 `connect` 返回的机器人实例提供。适配器负责本地媒体读取、平台所需的转码和上传，发送成功时返回平台回执。
 
 ```ts
 export const name = 'Example'
@@ -410,7 +413,6 @@ export const config = Schema.object({ token: Schema.string().role('secret').requ
 export async function apply(ctx, config) {
   await ctx.adapter({
     platform: 'example',
-    capabilities: ['text', 'image', 'at', 'quote'],
     async connect(cfg, runtime) {
       const bot = new ExampleBot(cfg, runtime)
       await bot.login()
@@ -426,9 +428,9 @@ export async function apply(ctx, config) {
 生命周期：
 
 1. 宿主调用 `connect(config, runtime)`；适配器建立连接，返回一个继承 `Bot` 的实例，此时 `status` 为 `online`。
-2. 收到消息时调用 `runtime.emitMessage({ type, channelId, userId, content 或 elements, messageId, guildId? })`；平台事件用 `runtime.emitEvent(name, payload)`。
+2. 收到消息时调用 `runtime.emitMessage({ type, channelId, userId, content 或 elements, messageId, guildId? })`。平台要求回复固定父消息时，通过入站字段 `replyTo` 提供路由 ID。`session.send()` 和聊天分段回复沿用这个 ID。`session.quote` 描述用户引用的内容。平台事件用 `runtime.emitEvent(name, payload)`。
 3. 掉线或恢复时先改 `bot.status`，再调 `runtime.statusChanged(reason?)`。重连期间保持同一个 `bot.id`。
-4. 插件卸载、配置变化或 `runtime.signal` 中止时，宿主调用 `disconnect(bot, config)`，适配器释放连接和定时器。
+4. 插件卸载、配置变化或 `runtime.signal` 中止时，宿主调用 `disconnect(bot, config)`，适配器释放连接和定时器。分段发送和重试前检查单次发送的 `options.signal`，以响应已取消的回复。
 
 一个适配器插件可以有多份配置，每份是一个独立 Bot。平台专属服务（表情表、表情包源）在 `apply` 里用 `ctx.provide(faceService(platform, ctx.instanceId), table)` 提供。
 

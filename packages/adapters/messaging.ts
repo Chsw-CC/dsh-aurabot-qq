@@ -1,7 +1,7 @@
 import { setInterval as interval } from 'node:timers/promises'
 import { isAbsolute, extname } from 'node:path'
-import { readAudio } from '../../src/core/message/media/audio-input.ts'
-import { dataDir } from '../../src/core/store/index.ts'
+import { realpath, stat } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import { fetchImage } from '../../src/core/net/index.ts'
 import { mimeOf } from '../../src/core/message/media/inspect.ts'
 import { Bot } from '../../src/core/bot/index.ts'
@@ -9,21 +9,36 @@ import { normalize } from '../../src/core/message/element/element.ts'
 import type { Element, ElementSource } from '../../src/types/core/element.ts'
 import type { BotStatus, Capability, SendOptions } from '../../src/types/adapter/bot.ts'
 
-export async function mediaBlob(src: string, signal: AbortSignal, audio = false) {
-  if (audio && (isAbsolute(src) || src.startsWith('file:'))) {
-    const data = await readAudio(src, dataDir('media'))
-    const extension = extname(src).slice(1).toLowerCase()
-    const mime = { mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac' }[
-      extension
-    ]
-    return new Blob([Uint8Array.from(data)], { type: mime || 'application/octet-stream' })
+const localSource = (src: string) => isAbsolute(src) || /^file:/i.test(src)
+
+// Chat validates model-selected local sources against its allowed roots before delivery.
+async function readMediaSource(src: string, options: { signal?: AbortSignal; maxBytes?: number }) {
+  const local = localSource(src)
+  let source = src.replace(/^data:[\w.+/-]+;base64,/i, 'base64://')
+  if (local) {
+    const path = /^file:/i.test(src) ? fileURLToPath(src) : src
+    if (/^(?:\\\\|\/\/)/.test(path)) throw Error('仅支持本机媒体文件')
+    source = await realpath(path)
+    if (/^(?:\\\\|\/\/)/.test(source) || !(await stat(source)).isFile()) throw Error('媒体路径必须是本机常规文件')
   }
-  const inline = /^data:([\w./+-]+);base64,/i.exec(src)
-  const bytes = await fetchImage(inline ? 'base64://' + src.slice(inline[0].length) : src, {
-    signal,
-    allowLocal: false,
-  })
-  return new Blob([Uint8Array.from(bytes)], { type: inline?.[1] || mimeOf(bytes) || 'application/octet-stream' })
+  return fetchImage(source, { maxBytes: 50 * 1024 * 1024, ...options, allowLocal: local })
+}
+
+export async function readImageSource(src: string, options: { signal?: AbortSignal; maxBytes?: number } = {}) {
+  const bytes = await readMediaSource(src, options)
+  if (localSource(src) && !mimeOf(bytes).startsWith('image/')) throw Error('无法识别本机图片格式')
+  return bytes
+}
+
+export async function mediaBlob(src: string, signal?: AbortSignal, kind: 'image' | 'audio' | 'other' = 'image') {
+  const bytes = kind === 'image' ? await readImageSource(src, { signal }) : await readMediaSource(src, { signal })
+  const extension = extname(src).slice(1).toLowerCase()
+  const localType = localSource(src) && {
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', flac: 'audio/flac',
+    mp4: 'video/mp4', webm: kind === 'audio' ? 'audio/webm' : 'video/webm',
+  }[extension]
+  const hint = /^data:([\w./+-]+);base64,/i.exec(src)?.[1]
+  return new Blob([Uint8Array.from(bytes)], { type: hint || localType || mimeOf(bytes) })
 }
 
 export function fallback(e: Element): string {
@@ -74,7 +89,7 @@ export class MessagingBot extends Bot {
     return this.user
   }
   supports(cap: Capability) {
-    return this.capabilities.includes(cap)
+    return this.capabilities.includes(cap) || Object.hasOwn(this.replyElements ?? {}, cap)
   }
   sendMessage(channel: string, content: ElementSource, options?: SendOptions) {
     return this.transmit(channel, false, normalize(content), options)

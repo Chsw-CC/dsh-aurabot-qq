@@ -176,7 +176,9 @@ export function apply(ctx, config) {
         return { ok:true, path, message:'工作区副本：' + path }
       },
     }))
-    if ((level === 'full' || chat.kind === 'group') && ctx.root.config.files?.enabled) tools.push(defineTool({
+    // The tool also accepts an explicit private or group destination on this account.
+    if ((level === 'full' || chat.kind === 'group') && ctx.root.config.files?.enabled &&
+      [target.type, 'private', 'group'].some(type => bot.supports?.('file', type) || bot.supports?.('image', type))) tools.push(defineTool({
       name: 'send_file',
       description: '把本机上的文件发到聊天：图片（png/jpg/jpeg/gif/webp/bmp）会直接显示成图，其它当文件发。默认发到当前聊天；主人让你发给别的私聊或群时，target 写 private:用户ID 或 group:群ID（同一个机器人账号，只能发白名单里的人和群）。file 要写这台电脑上的绝对路径，而且必须在允许发送的目录里（工作区，或主人在面板里加的目录）；name 可选，是对方看到的文件名。',
       properties: {
@@ -196,7 +198,12 @@ export function apply(ctx, config) {
         }
         const abs = String(file || '')
         const label = String(name || '').trim() || abs.split(/[\\/]/).pop()
-        if (/\.(png|jpe?g|gif|webp|bmp)$/i.test(abs)) {
+        const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(abs)
+        const type = parseRoom(chatId)?.kind ?? target.type
+        const account = ctx.bots.get(target.botId, target.platform)
+        if (!account || account.status !== 'online') return { ok: false, message: '接收账号未连接。' }
+        if (!account.supports(image ? 'image' : 'file', type)) return { ok: false, message: image ? '目标会话不支持发送图片。' : '目标会话不支持发送文件。' }
+        if (image) {
           try {
             hub.checkSendableFile(cfg, abs)
           } catch (error) {

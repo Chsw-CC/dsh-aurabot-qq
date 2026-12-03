@@ -381,7 +381,6 @@ export interface PluginContext extends ScopeFactory {
   /** 定时器随模块卸载自动回收（Cordis 的 effect 语义），不要用裸 setInterval。 */
   setInterval: (fn: () => unknown, ms: number, label?: string) => () => void
   setTimeout: (fn: () => unknown, ms: number) => () => void
-  readonly i18n: import('./runtime-api.ts').RuntimeServices['i18n']
   readonly schema: import('./runtime-api.ts').RuntimeServices['schema']
   readonly permissions: import('./runtime-api.ts').RuntimeServices['permissions']
   sleep(delay: number): Promise<void>

@@ -205,7 +205,7 @@ export function createTurnQueue({
     delete p.following
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
     let content
-    const turnToken = { signature: turnSignature(chatId), replyTo: p.chat.replyTo, replySenders: p.senders, superseded: false }
+    const turnToken = { signature: turnSignature(chatId), replyTo: p.chat.replyTo, replySenders: p.senders, superseded: false, delivery: new AbortController() }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
     clearRunning(chatId)

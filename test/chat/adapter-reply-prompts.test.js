@@ -6,6 +6,7 @@ import { OneBotBot } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 import { QQOfficialBot } from '../../packages/adapters/qq/qq-official/src/bot.ts'
 import { satoriAdapter } from '../../packages/adapters/satori/src/index.ts'
 import { createHub } from '../../packages/modules/chat/hub.ts'
+import { describeReplyDifferences } from '../../src/chat/reply/format/platform.ts'
 import { createSandboxServer } from '../../packages/adapters/sandbox/server.ts'
 import { sandboxAdapter } from '../../packages/adapters/sandbox/index.ts'
 import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
@@ -88,13 +89,30 @@ test('四个在线实例各自向模型声明扩展，已挂载的会话随连�
   }
   assert.ok(pokePrompt().includes(onebot.replyElements['onebot:poke'].attributes.id))
   assert.ok(sandboxPrompt().includes(markdown.body))
-  assert.equal(officialPrompt(), satoriPrompt())
+  assert.match(officialPrompt(), /当前会话不支持[^\n]+<file>/)
+  assert.doesNotMatch(officialPrompt(), /<img>|local-base64/)
 
   qqConnection = onebot
-  assert.equal(officialPrompt(), satoriPrompt(), '其他 QQ 实例的能力不能进入原会话')
+  assert.doesNotMatch(officialPrompt(), /当前会话不支持|onebot:poke/, '其他 QQ 实例的能力不能进入原会话')
   const online = sandboxPrompt()
   await sandbox.disconnect()
-  assert.equal(sandboxPrompt(), satoriPrompt())
+  assert.doesNotMatch(sandboxPrompt(), /当前会话不支持|sandbox:markdown/)
   await sandbox.reconnect()
   assert.equal(sandboxPrompt(), online, '原先注册给模型的回调在重连后读取新连接')
+})
+
+test('标准消息无差异时不注入提示，缺失元素按收件会话类型使用 Satori 名称', () => {
+  const bot = {
+    status: 'online',
+    supports: (cap, type) => type === 'group' || cap === 'text',
+  }
+  assert.equal(describeReplyDifferences(bot, 'group'), '')
+  assert.match(describeReplyDifferences(bot, 'private'), /仅支持纯文本/)
+  bot.supports = cap => !['image', 'voice', 'forward'].includes(cap)
+  const hint = describeReplyDifferences(bot, 'channel')
+  assert.match(hint, /<img>、<audio>、<message forward>/)
+  assert.doesNotMatch(hint, /<text>|<voice>|<image>|<file>|base64|reaction/)
+  bot.supports = () => true
+  bot.replyConstraints = '图片仅接受 HTTPS 链接。'
+  assert.equal(describeReplyDifferences(bot, 'group'), bot.replyConstraints)
 })

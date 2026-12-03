@@ -67,7 +67,7 @@ export function apply(ctx) {
   }
 
   ctx.tool(({ target, chat, actors, delegated }) => {
-    if (!target || !settings().enabled || !ctx.bots.get(target.botId, target.platform)?.supports('voice')) return []
+    if (!target || !settings().enabled || !ctx.bots.get(target.botId, target.platform)?.supports('voice', target.type)) return []
     return ctx.defineTool({
       name: 'song_cover',
       description: '仅在对方点歌或邀唱时制作翻唱，做好后发到当前会话。歌名可带指定的歌手，清唱可选 acapella。指定片段时填写起点和时长。成功排队后才能答应已开始制作。',

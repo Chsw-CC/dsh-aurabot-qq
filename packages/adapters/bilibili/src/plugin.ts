@@ -5,7 +5,7 @@ import { h } from '../../../../src/core/message/element/element.ts'
 import { MessagingBot, fallback, mediaBlob } from '../../messaging.ts'
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 
-import type { Message, MessageQuery } from '../../../../src/types/adapter/bot.ts'
+import type { Capability, Message, MessageQuery } from '../../../../src/types/adapter/bot.ts'
 import { unreadDirectMessages } from './dm.ts'
 import { biliNative } from './native.ts'
 import { commentChannel, parseResponse, videoChannel } from './comments.ts'
@@ -56,6 +56,10 @@ function directMessage(row, partner: string): Message | undefined {
 }
 
 class BilibiliBot extends MessagingBot {
+  supports(cap: Capability, type?: 'private' | 'group' | 'channel') {
+    if (type === 'channel') return cap === 'text' || cap === 'quote'
+    return super.supports(cap)
+  }
   history: (id: string, query: MessageQuery) => Promise<Message[]>
   async getMessageList(channel: string, query: MessageQuery = {}) {
     if (videoChannel(channel)) return super.getMessageList(channel, query)
@@ -180,7 +184,7 @@ export async function apply(ctx: PluginContext, cfg) {
           ctx.instanceId,
           uid,
           info.uname,
-          ['text', 'image', 'channel:reply-required'],
+          ['text', 'image'],
           async (target, direct, elements, options) => {
             if (!direct && videoChannel(target)) return comments.send(target, elements, options?.replyTo)
             const id = privateUid(target)

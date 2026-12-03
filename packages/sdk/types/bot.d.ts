@@ -1,4 +1,4 @@
-import type { Element, ElementSource, ConnectedBot } from './platform.js'
+import type { Element, ElementSource, ConnectedBot, Target } from './platform.js'
 import type { BotStatus, Capability, ReplyElements, SendOptions, User, Guild, Channel, GuildMember, Message, MessageQuery, MessagePage, FileRef } from './platform.js'
 
 export declare abstract class MessageEncoder<Result = unknown> {
@@ -18,12 +18,13 @@ export interface ModuleSendOptions extends SendOptions {
 export declare abstract class Bot {
   /** 当前连接允许模型使用的专属标签及其写法。 */
   readonly replyElements?: ReplyElements
+  readonly replyConstraints?: string
   readonly nativeActions?: readonly string[]
   abstract readonly id: string
   abstract readonly platform: string
   abstract readonly selfId: string
   abstract readonly status: BotStatus
-  abstract supports(capability: Capability): boolean
+  abstract supports(capability: Capability, type?: Target['type']): boolean
 
   protected createMessageEncoder(channelId: string, options?: SendOptions): MessageEncoder
   sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>

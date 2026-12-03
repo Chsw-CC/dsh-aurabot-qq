@@ -152,7 +152,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   }
   value('logger', logger)
   value('schema', host.dynamicSchemas.forPlugin(ctx, (cleanup) => api.onDispose(cleanup)))
-  for (const key of ['permissions', 'i18n'] as const) getter(key, () => native[key])
+  getter('permissions', () => native.permissions)
   value('component', (name, component, options) => native.component(name,
     component))
   for (const key of ['sleep', 'throttle'] as const) value(key, native[key].bind(native))
@@ -377,19 +377,16 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     const registrations = new Map<string, () => void>()
     const extras: (() => void)[] = []
     const invoke = async (session, raw: string, alias: string) => {
-      const input = typeof session.text === 'function' ? session : Object.assign(Object.create(session), {
-        text: (path: string, params: object) => native.i18n.text([], [path], params),
-      })
       const defaults = command._aliases[alias]
-      const parsed = command.parse({ ...Argv.parse(raw), session: input, args: [...defaults?.args ?? []], options: { ...defaults?.options } })
+      const parsed = command.parse({ ...Argv.parse(raw), session, args: [...defaults?.args ?? []], options: { ...defaults?.options } })
       if (parsed.error) return parsed.error
       for (const key of Object.keys(parsed.options)) {
         const option = command._options[key]
         if (!option) continue
-        if ((session.authority ?? 1) < (option.authority ?? 0)) return input.text('internal.low-authority')
-        if (option.permissions?.length && !await native.permissions.test(option.permissions, input)) return input.text('internal.low-authority')
+        if ((session.authority ?? 1) < (option.authority ?? 0)) return '权限不足，无法使用该选项。'
+        if (option.permissions?.length && !await native.permissions.test(option.permissions, session)) return '权限不足，无法使用该选项。'
       }
-      const argv = { ...parsed, session: input, command, rawArgs: raw }
+      const argv = { ...parsed, command, rawArgs: raw }
       return command.execute(argv)
     }
     let active = false
@@ -413,7 +410,6 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
       },
       description(text: string) {
         meta.description = String(text || '')
-        selected.i18n.define('', { [`commands.${name}.description`]: meta.description })
         unregister(); register()
         return builder
       },

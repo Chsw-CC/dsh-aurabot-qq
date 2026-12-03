@@ -1,4 +1,3 @@
-import { sessionText } from '../module/context/application.ts'
 // Session：一条入站消息一个实例。
 // 群消息、私聊、定时任务、指令回调都走同一个工厂，插件拿到的永远是这一套字段。
 // 所有发送方法都是异步的，调用方一律 await。
@@ -60,6 +59,7 @@ export class Session implements SessionLike {
   reparsed = false
   readonly sn?: number
   readonly messageId?: string
+  readonly replyTo?: string
   get id() { return this.messageId }
   readonly guildId?: string
   readonly elements: Element[]
@@ -99,6 +99,7 @@ export class Session implements SessionLike {
     this.userName = init.userName ?? ''
     this.content = init.content
     this.messageId = init.messageId
+    this.replyTo = init.replyTo
     this.sn = init.sn
     this.guildId = init.guildId
     this.elements = init.elements ?? (init.content ? [h.text(init.content)] : [])
@@ -126,7 +127,6 @@ export class Session implements SessionLike {
     return this.bot.platform
   }
 
-  text(path: string, params?: object) { return sessionText(this.pipeline, path, params) }
 
   get isDirect(): boolean { return this.type === 'private' }
 
@@ -139,7 +139,7 @@ export class Session implements SessionLike {
     assertCommandActive()
     this.sentCount += 1
     const replyOptions = {
-      ...(this.type === 'channel' && this.bot.supports('channel:reply-required') && { replyTo: this.messageId }),
+      ...(this.replyTo && { replyTo: this.replyTo }),
       ...options, sourceUserId: this.userId,
     }
     const result = await withSendSession(this, () => this.type === 'private'
@@ -224,6 +224,7 @@ export class Session implements SessionLike {
       channelId: this.channelId,
       userId: this.userId,
       userName: this.userName,
+      replyTo: this.replyTo,
       content,
       guildId: this.guildId,
       pipeline: this.pipeline,

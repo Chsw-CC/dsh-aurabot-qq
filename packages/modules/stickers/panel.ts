@@ -47,7 +47,6 @@ export function stickerPanel(ctx, libraries: ReturnType<typeof stickerLibraries>
   ctx.server.get('/sticker/caption-status', async (req) => ({ ok: true, ...select(req).captionStatus() }))
   ctx.server.post('/sticker/caption-stop', async (req) => ({ ok: true, ...select(req).captionCancel() }))
   ctx.server.post('/sticker/import-favorites', async (req) => select(req).importFavorites())
-  ctx.rule(() => '- 任何人都可以用 list_stickers 查当前机器人的表情。主人请你保存图片时，让对方在聊天里直接发表情或图片，再用 save_sticker。自主收藏时按来源规则选择编号。主人要求同步平台收藏，且本轮提供 import_stickers 时，再调用它。')
   ctx.server.post('/sticker/upload', async (req) => {
     const b = await http.body(req)
     const buf = Buffer.from(String(b.data || '').replace(/^data:[^,]+,/, ''), 'base64')

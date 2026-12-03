@@ -64,7 +64,7 @@ export const DEFAULTS = {
   workspaceDir: '', // 聊天会话所在的 DSH 工作区目录；留空 = 用户目录下 Aurabot\\chats
   // 发文件：默认开但限制很多——她只能把 QQ 工作区（workspaceDir）和 dirs 里列的目录中的文件当文件发出去；
   // 单个文件有大小上限；主人私聊里能触发，群里只在主人开口那一轮能触发（可以发给白名单里的人和群）。日志里会记下发了什么。
-  // imageByPath：本地图片先按路径直发，被网关明确拒绝才改用 base64；网关和 NapCat 没共享挂载时会自动回退。
+  // 旧配置中的 imageByPath 为尚未单独设置投递方式的 OneBot 实例提供默认值。
   media: { ...defaultMediaLimits },
   files: { enabled: true, maxMB: 50, imageByPath: true, dirs: [] as string[] },
   // 危险命令确认（默认开）：她在私聊里执行删根目录/格式化/关机/下载后直接执行等

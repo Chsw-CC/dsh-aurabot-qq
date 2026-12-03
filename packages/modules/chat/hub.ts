@@ -17,6 +17,7 @@ import { createSessionManager } from './session/manager.ts'
 import { createDeliverySources } from './delivery/sources.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { isSharedRoom, targetForAccount } from '../../../src/core/bot/room.ts'
+import { describeReplyDifferences } from '../../../src/chat/reply/format/platform.ts'
 import { parseReply, bubbleDelay, itemsToLine, cleanOutboundText, cleanOutboundSegments,
   tidyPunctuation, hasSuspectTagShape } from '../../../src/chat/reply/index.ts'
 import { checkAllowed, groupResponseMode, isOwner, privateCapabilityAllowed } from '../../../src/chat/policy/rules/access.ts'
@@ -149,17 +150,17 @@ export function createHub({
   const noticesFor = new Map() // chatId → [一句话]  下次交给她时带上的群事件（撤回、禁言、进群……）
   const saidElsewhere = new Map() // chatId → [{ at, text }]  别处安排她在这里发的话，下次这个聊天交给她时补进去
   const proactiveLogAt = new Map() // chatId → 已从流水补进过一次的最大时间戳（重启后回捞用，避免同一批重复注入）
-  const replyElementsFor = (chatId: string) => {
-    const bot = botOf()
-    return targetForAccount(chatId, bot) ? bot.replyElements : undefined
-  }
   const { outputSources, outputScope, sourcesFor, cleaningFor } = createDeliverySources(
     (chatId) => isOwnerRoom(getConfig(), chatId),
     (chatId) => hooks?.secrets?.({ chatId }) ?? [],
     (message) => log.warn(message),
-    replyElementsFor,
+    chatId => {
+      const bot = botOf()
+      return bot?.status === 'online' && targetForAccount(chatId, bot) ? bot.replyElements : undefined
+    },
   )
 
+  const deliveryLifetime = new AbortController()
   let disposed = false
   const isDisposed = () => disposed
   const disposedError = () => Object.assign(new Error('Aurabot 插件已卸载'), { code: 'AURABOT_DISPOSED' })
@@ -223,6 +224,7 @@ export function createHub({
   const lastSpeaker = new Map()
 
   const outbound = createOutbound({
+    signal: deliveryLifetime.signal,
     getConfig,
     log,
     bot: botOf,
@@ -298,7 +300,11 @@ export function createHub({
     buildTools: typeof buildTools === 'function' ? (where) => buildTools(turnContext(where)) : buildTools,
     hooks: turnHooks,
     botSelfId: () => botOf()?.selfId,
-    replyElementsFor,
+    replyDifferencesFor(chatId) {
+      const bot = botOf()
+      const target = targetForAccount(chatId, bot)
+      return target ? describeReplyDifferences(bot, target.type) : ''
+    },
     toolsGeneration,
     turnState,
     turnGuard,
@@ -639,6 +645,7 @@ export function createHub({
   function dispose() {
     if (disposed) return
     disposed = true
+    deliveryLifetime.abort(disposedError())
 
     stats.save(true)
 

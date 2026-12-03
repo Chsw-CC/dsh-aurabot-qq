@@ -47,6 +47,7 @@ export interface SessionInit {
   userName?: string
   content: string
   messageId?: string
+  replyTo?: string
   sn?: number
   guildId?: string
   /** 入站元素树；取不到就留空，`content` 是它的纯文本投影。 */
@@ -74,7 +75,6 @@ export interface SessionLike {
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote
-  text(path: string, params?: object): string
   readonly bot: BotLike
   readonly type: TargetType
   readonly channelId: string
@@ -82,6 +82,7 @@ export interface SessionLike {
   readonly userName: string
   readonly content: string
   readonly messageId?: string
+  readonly replyTo?: string
   readonly sn?: number
   readonly id?: string
   readonly guildId?: string

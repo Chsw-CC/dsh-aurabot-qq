@@ -60,10 +60,6 @@ export function bindApplication(pipeline: object, app: Context) {
   return () => { if (applications.get(pipeline) === app) applications.delete(pipeline) }
 }
 
-export function sessionText(pipeline: object | undefined, path: string, params: object = {}, locales: string[] = []) {
-  return applications.get(pipeline)?.i18n.text(locales, [path], params) ?? path
-}
-
 export async function renderComponents(pipeline: object, elements: Element[], session: any) {
   const app = applications.get(pipeline)
   if (!app) return elements

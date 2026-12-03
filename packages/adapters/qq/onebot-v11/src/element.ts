@@ -32,6 +32,10 @@ const TYPE_TO_ONEBOT: Record<string, string> = {
   forward: 'forward',
 }
 
+export function supportsOneBotElement(type: string) {
+  return type === 'br' || Object.hasOwn(TYPE_TO_ONEBOT, type)
+}
+
 export function fromOneBot(segments: unknown): Element[] {
   const out: Element[] = []
   for (const raw of oneBotSegments(segments)) {

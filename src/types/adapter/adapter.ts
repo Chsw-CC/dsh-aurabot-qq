@@ -5,7 +5,6 @@
  * 宿主负责把它挂进 `ctx.bots`、发上线/下线事件、模块卸载时断开。
  */
 
-import type { Capability } from './bot.ts'
 import type { AdapterBot } from './protocol.ts'
 import type { Element } from '../core/element.ts'
 import type { TargetType } from '../core/target.ts'
@@ -30,6 +29,8 @@ export interface InboundMessage {
   content?: string
   elements?: Element[]
   messageId?: string
+  /** 此入站消息要求回包发往的父消息或线程 ID。 */
+  replyTo?: string
   sn?: number
   guildId?: string
   timestamp?: number
@@ -52,8 +53,6 @@ export interface AdapterRuntime {
   emitEvent?(event: string, payload: unknown): void
   /** 把 `<voice>` 里的文字合成音频；宿主没接 TTS 时返回空串。 */
   speak?(text: string): Promise<string>
-  /** 宿主给这个平台的能力表：适配器可以用它回答 `bot.supports()`。 */
-  supports?(capability: Capability): boolean
 }
 
 /** 面板「机器人列表」里一行的只读快照。 */
@@ -78,12 +77,6 @@ export interface AdapterSpec {
   resolvePlatform?(config: unknown): string | undefined
   /** 面板里展示的名字。 */
   name?: string
-  /**
-   * 这个适配器能渲染哪些元素。
-   *
-   * 适配器按平台能力渲染发送元素；插件可以用 `bot.supports()` 查询。
-   */
-  capabilities?: Capability[]
   /**
    * 连接并返回**已经上线**的 bot。失败就抛错，宿主不会把它注册进 bots。
    * 顺序固定：连接成功 → 进注册表 → 发 online；连接失败什么都不留下。

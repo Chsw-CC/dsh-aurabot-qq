@@ -114,7 +114,6 @@ export class AdapterRegistry {
       platform,
       log: this.deps.log,
       speak: this.deps.speak,
-      supports: capability => entry?.bot.supports(capability) ?? false,
       emitMessage: message => deliver(bot => this.deps.onMessage?.(bot, message)),
       emitEvent: (event, payload) => {
         const lifecycle = event === 'login-added' || event === 'login-updated' || event === 'login-removed'

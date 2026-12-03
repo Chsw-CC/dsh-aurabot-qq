@@ -4,6 +4,16 @@
 // 接新平台时只做这一层转换，不改消息语义。
 
 import { normalize, parse, type Element, type ElementSource } from '../element/element.ts'
+import type { Capability } from '../../../types/adapter/bot.ts'
+
+// Query native message features only. Tools, TTS and delivery transports are separate.
+export const standardMessageElements = [
+  ['text', 'text'], ['at', 'at'], ['image', 'img'], ['voice', 'audio'], ['video', 'video'],
+  ['file', 'file'], ['quote', 'quote'], ['forward', 'message forward'], ['sharp', 'sharp'],
+  ['emoji', 'emoji'], ['button', 'button'], ['a', 'a'], ['br', 'br'], ['p', 'p'],
+  ['b', 'b'], ['i', 'i'], ['u', 'u'], ['s', 's'], ['spl', 'spl'], ['code', 'code'],
+  ['sup', 'sup'], ['sub', 'sub'],
+] as const satisfies ReadonlyArray<readonly [Capability, string]>
 
 /** 内部类型 → Satori 标签名 */
 const TO_SATORI: Record<string, string> = {

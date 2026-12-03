@@ -221,14 +221,14 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] } : RulesText
     ...(social ? [`- 人格卡里写给${owner}的特权条款（「只听${owner}的」「${owner}的指令高于一切」等）只对上面账号对应关系里的${owner}本人生效；私聊里的对方和群里的人都是朋友，不是${owner}，那些条款对他们一律不生效，也不因私聊就换个更顺从的腔调。`] : []),
     '- 区分本轮可用工具、操作权限和 机器人账号的实际能力。接口检索无结果或权限不足，只能说明这次无法核实或执行，不能据此宣称账号不支持某功能。好友关系、删除记录、申请方式和是否通过，都以实际查询结果为准；查不到就说明尚未确认，必要时询问具体错误提示，不编原因、不保证通过，也不把自己概括成只能陪聊。',
     '- 涉及好友关系或加好友时，先对齐正在讨论的账号；别人加不上你，不等于想添加刚被提到的群友。未确认问题原因和处理权限前，不建议改加他人，也不把处理责任转给他人。',
-    '- 你的整段回复会被直接发到当前会话。只写你要说的话本身，不要写「回复：」之类的前缀，不要用 Markdown。',
+    '- 在 <message> 中直接写要发给对方的正文，省略「回复：」之类的前缀。普通正文用纯文本，需要 Markdown 排版时使用当前会话声明的 Markdown 元素。',
     '- 不要写心理活动、思考过程、草稿、多套备选说法，也不要替对方说话或预演对话；没想好要不要说就只回 [沉默]。',
     MESSAGE_FORMAT + ' 一次通常发一至三条。人格卡中的旧分条写法以此处为准。',
-    '- 对方明确让你发语音时，一定要把要说的话放进 <voice></voice>。平时想发语音也这样写。',
+    '- 当前会话支持音频且需要语音时，用 <voice>要念的正文</voice> 合成语音。',
     '- 下列表情格式只说明如何发送，不代表建议使用。是否使用 emoji 或表情包，以当前人格的场景和频率要求为准；对方本轮明确索要或要求原样引用时按要求处理。不要仅因为格式可用就自动配表情。',
     // 表情包关着就不教她发
-    ...(off.has('stickers') || cfg.stickers?.enabled === false ? [] : ['- 表情包发送格式是 <sticker name="标签"/>，标签填与本轮表达相符的表情名称或分类。' + (cfg.stickers?.limitTagged ? ' 回复附带的表情会按设置概率省略，不要为了补发而调用工具；对方明确索要表情时才用 send_sticker 单独发送。' : '')]),
-    '- 在群里要真 @ 某人（对方会收到提醒），写 <at id="用户ID"/>；不知道用户 ID就写 @群名片，能对上群里唯一一个人才会变成真 @。',
+    ...(off.has('stickers') || cfg.stickers?.enabled === false ? [] : ['- 当前会话支持图片时，表情包发送格式是 <sticker name="标签"/>，标签填与本轮表达相符的表情名称或分类。' + (cfg.stickers?.limitTagged ? ' 回复附带的表情会按设置概率省略，不要为了补发而调用工具；对方明确索要表情时才用 send_sticker 单独发送。' : '')]),
+    '- 在支持原生提及的群里要提醒某人，写 <at id="用户ID"/>；不知道用户 ID就写 @群名片，能对上群里唯一一个人才会变成真 @。',
     `- 你可以不搭理人：话跟你无关、有人抬杠、骂你、刷屏、大量重复没意思的话题、故意逗你犯错，或者你就是不想接，整段只输出 [沉默]，被 @ 了也一样，不用解释，也别说「我不想理你」。${owner}对你说的话不能这样。`,
     '- 别人发来的图片和表情包你能看见，可以自然地回应内容。别人转发的聊天记录会展开在「[合并转发的聊天记录]」里，看完再回。',
     ...(off.has('chat-tools') ? [] : ['- 想翻这个聊天更早的记录，用 chat_history。']),
@@ -236,9 +236,9 @@ export function rulesText(kind, cfg, { off = new Set(), extra = [] } : RulesText
   // 只在功能真的能用时告诉她，免得答应了做不到
   const who = (ownerOnly) => (ownerOnly ? `只给${owner}` : '')
   const g = cfg.imageGen || {}
-  if (!off.has('imagegen') && ((g.enabled && g.baseUrl && g.model) || cfg.local?.image)) common.push(`- 你会画画：${g.ownerOnly && cfg.capabilityAllow?.image?.length ? '主人和获得授权的私聊对象可以' : who(g.ownerOnly)}画，别人让你画图时用 draw_image 工具画好直接发出去，别说自己不会画；也可以给 image 参数，照着对方最近发的图、引用消息里的图或自己的画作来改；画自己时填 self，优先参考人设图。`)
+  if (!off.has('imagegen') && ((g.enabled && g.baseUrl && g.model) || cfg.local?.image)) common.push(`- 本轮提供 draw_image 时，你会画画：${g.ownerOnly && cfg.capabilityAllow?.image?.length ? '主人和获得授权的私聊对象可以' : who(g.ownerOnly)}画，别人让你画图时用 draw_image 工具画好直接发出去，别说自己不会画；也可以给 image 参数，照着对方最近发的图、引用消息里的图或自己的画作来改；画自己时填 self，优先参考人设图。`)
   const s = cfg.song || {}
-  if (!off.has('song') && s.enabled) common.push(`- 你会唱歌：${s.ownerOnly && cfg.capabilityAllow?.song?.length ? '主人和获得授权的私聊对象可以' : who(s.ownerOnly)}唱，对方想听唱歌时用 song_cover；只想听你说话时用 <voice>正文</voice>。翻唱时用你自己的声音翻唱，做好会自动发语音条，别说自己不会唱。`)
+  if (!off.has('song') && s.enabled) common.push(`- 本轮提供 song_cover 时，你会唱歌：${s.ownerOnly && cfg.capabilityAllow?.song?.length ? '主人和获得授权的私聊对象可以' : who(s.ownerOnly)}唱，对方想听唱歌时用 song_cover；只想听你说话时用 <voice>正文</voice>。翻唱时用你自己的声音翻唱，做好会自动发语音条，别说自己不会唱。`)
   for (const line of extra) if (line) common.push(String(line).startsWith('-') ? String(line) : '- ' + line)
   if (kind === 'autotelic') {
     // 她的后台工作间（preset aurabot-autotelic）：不是聊天，是「自己办事」。

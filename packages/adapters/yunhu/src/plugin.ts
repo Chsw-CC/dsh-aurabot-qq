@@ -80,7 +80,7 @@ export async function apply(ctx: PluginContext, cfg) {
           ctx.instanceId,
           String(self.botId),
           self.nickname,
-          ['text', 'at', 'image', 'voice', 'file', 'video'],
+          ['text', 'at', 'image', 'voice', 'file', 'video', 'button', 'quote'],
           async (id, direct, elements, options) => {
             direct ||= id.startsWith('private:')
             const recvId = id.replace(direct ? /^private:/ : /^group:/, '')
@@ -117,7 +117,7 @@ export async function apply(ctx: PluginContext, cfg) {
               text = ''
             }
             for (const e of elements) {
-              if (['yunhu:markdown', 'yunhu:html', 'yunhu:a2ui'].includes(e.type)) {
+              if (Object.hasOwn(bot.replyElements, e.type)) {
                 await flush()
                 const body = fallback(e)
                 if (e.type === 'yunhu:a2ui') {
@@ -170,7 +170,7 @@ export async function apply(ctx: PluginContext, cfg) {
               if (!mixed) await flush()
               let media = src
               if (image || !/^https?:\/\//i.test(src)) {
-                const blob = await mediaBlob(src, deadline(), !image)
+                const blob = await mediaBlob(src, deadline(), image ? 'image' : 'audio')
                 const ext =
                   { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'image/jpeg': 'jpg' }[blob.type] ||
                   blob.type.split('/')[1]?.replace(/[^a-z0-9]/gi, '') ||

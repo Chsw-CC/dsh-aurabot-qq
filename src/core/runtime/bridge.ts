@@ -1,4 +1,6 @@
 import { MESSAGE_FORMAT } from '../../chat/reply/format/messages.ts'
+import { describeReplyDifferences } from '../../chat/reply/format/platform.ts'
+import type { BotLike } from '../../types/adapter/bot.ts'
 import { isOwnerRoom, mainRoom, ownerRoom } from '../config/owners.ts'
 import { roomOf } from '../bot/room.ts'
 // 联动：让 DSH 里别的插件、别的会话，还有电脑上别的程序也能用她。
@@ -52,6 +54,7 @@ interface BridgeOverview {
 
 /** createBridge 的入参。 */
 export interface BridgeDeps {
+  resolveBot: (id: string, platform: string) => BotLike | undefined
   ctx: BridgeContext
   getConfig: () => AurabotConfig
   setConfig: (cfg: AurabotConfig) => void
@@ -91,7 +94,7 @@ const optText = (v: unknown): string | undefined => (v === undefined || v === nu
 /** 把 unknown 转成字符串。 */
 const text = (v: unknown): string => (v === undefined || v === null ? '' : String(v))
 
-export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, version, apiVersion, overview }: BridgeDeps) {
+export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, version, apiVersion, overview, resolveBot }: BridgeDeps) {
   const events: BridgeEvent[] = [] // 最近发生的事（收到的消息、她发出去的话、模块发的事件），别的程序轮询用
   let seq = 0
   let disposed = false
@@ -147,7 +150,9 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
       if (!String(prompt || '').trim()) return { ok: false, message: 'prompt 不能空' }
       const dest = to ? resolveTarget(to) : ''
       if (to) { const why = canSend(dest); if (why) return { ok: false, message: why } }
-      const reply = await hub.runSystemTurn('bridge', '联动', `【系统提醒·来自联动接口】${prompt}\n（${dest ? MESSAGE_FORMAT : '只写你要说的话。'}不想说就输出 [沉默]）`)
+      const room = roomOf(dest)
+      const format = room ? [MESSAGE_FORMAT, describeReplyDifferences(resolveBot(room.botId, room.platform), room.kind)].filter(Boolean).join('\n') : '只写你要说的话。'
+      const reply = await hub.runSystemTurn('bridge', '联动', `【系统提醒·来自联动接口】${prompt}\n${format}\n不想说就输出 [沉默]。`)
       const text = String(reply || '').trim()
       if (dest && text && text !== '[沉默]') await hub.deliver(dest, text, { modelReply: true })
       return { ok: true, reply: text }

@@ -366,7 +366,7 @@ export function apply(ctx) {
   }
   ctx.effect(() => local.watch(refreshLocalServices), 'aurabot: 自定义脚本目录')
   refreshLocalServices()
-  bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview() })
+  bridge = createBridge({ ctx, getConfig, setConfig, hub, mods, log: logger.child('bridge'), version: String(VERSION), apiVersion: API_VERSION, overview: () => overview(), resolveBot: (id, platform) => botRegistry.get(id, platform) })
   core.bridge = bridge
   core.modules = mods
   const qqScans = qqScanSessions()

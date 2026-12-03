@@ -91,10 +91,8 @@ test('injected command follows provider removal and later reactivation', async t
   assert.deepEqual(seen, [1, 'off', 2])
 })
 
-test('component rendering and i18n use the same application as plugin registration', async t => {
+test('component rendering uses the same application as plugin registration', async t => {
   const { ctx, pipeline } = setup(t)
-  ctx.i18n.define('zh-CN', { hello: '你好，{name}' })
-  assert.equal(ctx.i18n.text(['zh-CN'], ['hello'], { name: '甲' }), '你好，甲')
   const off = ctx.component('demo-greet', attrs => 'Hello ' + attrs.name)
   const nodes = [{ type: 'demo-greet', attrs: { name: 'A' }, children: [] }]
   assert.equal((await renderComponents(pipeline, nodes, { type: 'send' }))[0].attrs.content, 'Hello A')

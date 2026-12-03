@@ -17,6 +17,8 @@ export type { QQOfficialMessageParams } from './bot.ts'
 
 export interface QQOfficialBotSpecOptions {
   voiceData?: (source: string) => Promise<string>
+  markdownEnabled?: boolean
+  voiceAvailable?: () => boolean
   appId?: string
   clientSecret?: string
   /** 默认 GROUP_AND_C2C_EVENT（1 << 25）。 */
@@ -39,7 +41,6 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
     platform: 'qq',
     events: ['message-created', 'guild-member-added', 'guild-member-updated', 'guild-member-removed'],
     name: defaults.name || 'QQ 官方机器人',
-    capabilities: ['text', 'markdown', 'quote', 'voice', 'image', 'image:local-base64'],
 
     async connect(rawConfig, runtime: AdapterRuntime): Promise<BotLike> {
       const config = { ...defaults, ...((rawConfig ?? {}) as QQOfficialBotSpecOptions) }
@@ -62,6 +63,8 @@ export function createQQOfficialBotSpec(defaults: QQOfficialBotSpecOptions = {})
       const bot = new QQOfficialBot({
         api,
         voiceData: defaults.voiceData,
+        voiceAvailable: defaults.voiceAvailable,
+        markdownEnabled: config.markdownEnabled,
         log: { warn: (...args) => runtime.log(args.map(String).join(' ')) },
       })
 

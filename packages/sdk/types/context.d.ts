@@ -52,7 +52,6 @@ interface AuraContext {
   /** 定时器随插件卸载自动清。 */
   setInterval(fn: () => unknown, ms: number, label?: string): () => void
   setTimeout(fn: () => unknown, ms: number): () => void
-  readonly i18n: import('./platform.js').RuntimeServices['i18n']
   readonly schema: import('./schema.js').SchemaFactory & {
     set(name: string, provider: import('./schema.js').SchemaField<any> | ((draft: Record<string, unknown>) =>
       import('./schema.js').SchemaField<any> | Promise<import('./schema.js').SchemaField<any>>)): void

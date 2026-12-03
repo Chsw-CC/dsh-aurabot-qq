@@ -271,6 +271,10 @@ test('Satori 适配器：真连服务端、收事件、发消息、断开', asyn
   assert.deepEqual(server.state.directs, ['nobody', 'fresh'])
   assert.deepEqual(server.state.posts.slice(2).map(p => p.body.channel_id), ['opaque-7', 'opaque-7'])
 
+  assert.equal(handle.bot.supports('button'), true)
+  await handle.bot.sendMessage('chan-1', '<img src="base64://iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"/>')
+  assert.equal(server.state.posts.at(-1).body.content, '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"/>')
+
   await handle.dispose()
   await waitFor(() => server.state.closed)
   assert.equal(registry.get('42'), undefined)
@@ -341,13 +345,16 @@ test('旧 Satori 配置迁移后可以用原账号连接网关', async t => {
 })
 
 test('Satori READY and live capability updates govern real HTTP calls per login', async t => {
-  const server = await startSatoriServer('discord', 1, ['message.update', 'friend.list', 'guild.role.update'])
+  const server = await startSatoriServer('discord', 1, ['message.create', 'message.update', 'friend.list', 'guild.role.update'])
   const errors = []
   let handle
   t.after(async () => { await handle?.dispose(); await server.close() })
-  handle = await startAdapter(new BotRegistry(), satoriAdapter(), { endpoint: server.endpoint, platform: 'discord' },
+  const extensions = { 'gateway:card': { description: '卡片', example: '<message><gateway:card/></message>' } }
+  handle = await startAdapter(new BotRegistry(), satoriAdapter(undefined, undefined, extensions), { endpoint: server.endpoint, platform: 'discord' },
     { platform: 'discord', emitMessage() {}, log: msg => errors.push(msg) })
   const bot = handle.bot
+  assert.equal(bot.supports('gateway:card'), true)
+  assert.deepEqual(bot.replyElements, extensions)
   await bot.editMessage('c', 'm', 'new')
   assert.deepEqual(server.state.requests.at(-1), { url: '/v1/message.update', account: '42',
     body: { channel_id: 'c', message_id: 'm', content: 'new' } })
@@ -364,6 +371,12 @@ test('Satori READY and live capability updates govern real HTTP calls per login'
   server.pushEvent({ type: 'login-updated', login: { platform: 'discord', user: { id: '42', name: 'changed' }, features: [] } })
   await waitFor(() => !bot.supportsApi('editMessage'))
   assert.equal((await bot.getLogin()).user.name, 'changed')
+  assert.equal(bot.supports('gateway:card'), false)
+  assert.equal(bot.replyElements, undefined)
+  await assert.rejects(bot.sendMessage('c', 'disabled'), { code: 'UNSUPPORTED_API' })
   await assert.rejects(bot.editMessage('c', 'm', 'blocked'), { code: 'UNSUPPORTED_API' })
   assert.match(errors.at(-1), /未实现 editMessage/)
+  server.pushEvent({ type: 'login-updated', login: { platform: 'discord', user: { id: '42' }, features: ['message.create'] } })
+  await waitFor(() => bot.supports('gateway:card'))
+  assert.deepEqual(bot.replyElements, extensions)
 })

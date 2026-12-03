@@ -115,7 +115,8 @@ test('官方 QQ 和 Telegram 忽略 OneBot 扩展，仍投递相邻文本', asyn
     return { message_id: 1, chat: { id: 1 } }
   })
   for (const bot of [qq, tg]) {
-    assert.equal(bot.replyElements, undefined)
+    assert.equal(bot.replyElements?.['onebot:poke'], undefined)
+    assert.equal(bot.replyElements?.poke, undefined)
     const { items } = parseReply('<message>前<onebot:poke id="67"/><poke/>后</message>',
       { modelReply: true, replyElements: bot.replyElements })
     assert.deepEqual(items, [{ kind: 'text', value: '前后' }])

@@ -1,4 +1,4 @@
-import type { Element, Capability, Target } from './platform.js'
+import type { Element, Target } from './platform.js'
 import type { ConnectedBot as Bot, AdapterBot } from './platform.js'
 
 export interface InboundMessage {
@@ -13,6 +13,8 @@ export interface InboundMessage {
   content?: string
   elements?: Element[]
   messageId?: string
+  /** 此入站消息要求回包发往的父消息或线程 ID。 */
+  replyTo?: string
   sn?: number
   guildId?: string
   timestamp?: number
@@ -27,7 +29,6 @@ export interface AdapterRuntime {
   statusChanged?(reason?: string): void
   emitEvent?(event: string, payload: unknown): void
   speak?(text: string): Promise<string>
-  supports?(capability: Capability): boolean
 }
 
 export interface AdapterSpec {
@@ -36,7 +37,6 @@ export interface AdapterSpec {
   name?: string
   platform: string
   resolvePlatform?(config: unknown): string | undefined
-  capabilities?: Capability[]
   connect(config: any, runtime: AdapterRuntime): Promise<AdapterBot>
   disconnect?(bot: AdapterBot, config: any): Promise<void>
 }

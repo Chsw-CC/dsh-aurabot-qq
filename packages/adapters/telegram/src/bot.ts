@@ -5,7 +5,19 @@ import { h } from '../../../../src/core/message/element/element.ts'
 import type { BotStatus, Capability, Message, SendOptions } from '../../../../src/types/adapter/bot.ts'
 import type { Api } from './api.ts'
 import { commandShortcuts, type MenuCommand } from './commands.ts'
-import { displayName, TelegramMessageEncoder, type Chat, type Person, type WireMessage } from './message.ts'
+import { displayName, TelegramMessageEncoder, textEntities, type Chat, type Person, type WireMessage } from './message.ts'
+
+const mediaTypes = { image: ['sendPhoto', 'photo'], img: ['sendPhoto', 'photo'], voice: ['sendVoice', 'voice'],
+  audio: ['sendAudio', 'audio'], video: ['sendVideo', 'video'], file: ['sendDocument', 'document'],
+  animation: ['sendAnimation', 'animation'], sticker: ['sendSticker', 'sticker'], video_note: ['sendVideoNote', 'video_note'] }
+const nativeMedia = {
+  'telegram:animation': '动图', 'telegram:sticker': '贴纸', 'telegram:video_note': '圆形视频',
+}
+const telegramElements = Object.fromEntries(Object.entries(nativeMedia).map(([tag, label]) => [tag, {
+  description: '使用已有的 Telegram file_id 发送' + label,
+  attributes: { id: '该机器人收到的 Telegram file_id' },
+  example: '<message><' + tag + ' id="FILE_ID"/></message>',
+}]))
 
 export class TelegramBot extends Bot {
   readonly platform = 'telegram'
@@ -23,7 +35,11 @@ export class TelegramBot extends Bot {
     this.api = api
     this.selfId = String(self.id)
   }
-  supports(capability: Capability) { return ['text', 'at', 'quote', 'reaction', 'image', 'voice', 'video', 'file'].includes(capability) }
+  readonly replyElements = telegramElements
+  supports(capability: Capability) {
+    return Object.hasOwn(mediaTypes, capability) || Object.hasOwn(this.replyElements, capability) ||
+      Object.hasOwn(textEntities, capability) || ['text', 'at', 'quote', 'reaction', 'button', 'br'].includes(capability)
+  }
   get user() { return { id: this.selfId, isBot: true, name: displayName(this.self), nick: this.self.username } }
   async getSelf() { return this.user }
   async getUser(id: string) {
@@ -104,14 +120,11 @@ export class TelegramBot extends Bot {
   }
   async getFileUrl(_channel: string, file: { id?: string; name?: string }) { return this.api.download(String(file.id)) }
   async sendMessage(channelId: string, content: Parameters<typeof h.normalize>[0], options?: SendOptions) {
-    const mediaTypes = { image: ['sendPhoto', 'photo'], img: ['sendPhoto', 'photo'], voice: ['sendVoice', 'voice'],
-      audio: ['sendAudio', 'audio'], video: ['sendVideo', 'video'], file: ['sendDocument', 'document'],
-      animation: ['sendAnimation', 'animation'], sticker: ['sendSticker', 'sticker'], video_note: ['sendVideoNote', 'video_note'] }
     function flatten(element: Element): Element[] {
       return ['message', 'fragment'].includes(element.type) && element.children ? element.children.flatMap(flatten) : [element]
     }
     const elements = h.normalize(content).flatMap(flatten)
-    if (!elements.some(e => Object.hasOwn(mediaTypes, e.type))) return super.sendMessage(channelId, content, options)
+    if (!elements.some(e => Object.hasOwn(mediaTypes, typeOf(e)))) return super.sendMessage(channelId, content, options)
     let pending: Element[] = [], last
     let replyTo = options?.replyTo
     const flush = async () => {
@@ -123,17 +136,24 @@ export class TelegramBot extends Bot {
     }
     async function media(element: Element, field: string, body: FormData, key: string) {
       const attrs = element.attrs
+      if (Object.hasOwn(nativeMedia, element.type)) {
+        const id = String(attrs.id ?? '')
+        if (!/^[\w-]+$/.test(id)) throw Error(element.type + ' 需要有效的 Telegram file_id')
+        return id
+      }
       const src = String(attrs.url || attrs.src || attrs.file || '')
       if (attrs.fileId) return String(attrs.fileId)
       if (/^https?:\/\//i.test(src)) return src
       if (!src) throw Error('Telegram 媒体缺少地址或 fileId')
-      const blob = await mediaBlob(src, AbortSignal.timeout(options?.timeoutMs || 30000), field === 'voice' || field === 'audio')
+      const kind = field === 'photo' ? 'image' : field === 'voice' || field === 'audio' ? 'audio' : 'other'
+      const blob = await mediaBlob(src, AbortSignal.timeout(options?.timeoutMs || 30000), kind)
       body.set(key, blob, String(attrs.name || (field + '.' + (blob.type.split('/')[1] || 'bin'))))
       return 'attach://' + key
     }
     function typeOf(element: Element) {
+      if (Object.hasOwn(nativeMedia, element.type)) return element.type.slice('telegram:'.length)
       const native = String(element.attrs.telegramType || '')
-      return ['sticker', 'video_note', 'animation'].includes(native) ? native : element.type
+      return Object.hasOwn(mediaTypes, element.type) && ['sticker', 'video_note', 'animation'].includes(native) ? native : element.type
     }
     const albumTypes = ['image', 'img', 'video']
     for (let i = 0; i < elements.length; i++) {

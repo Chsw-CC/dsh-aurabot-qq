@@ -7,36 +7,11 @@ export { Argv } from './runtime-command.ts'
 // Cordis rc.3 ships extensionless declarations which NodeNext cannot follow.
 const CordisContext = (Cordis as any).Context
 
-class Messages {
-  private locales = new Map<string, Map<string, string>>()
-  define(locale: string, tree: object) {
-    const dict = this.locales.get(locale) ?? new Map<string,string>()
-    this.locales.set(locale, dict)
-    const walk = (prefix: string, obj: object) => {
-      for (const [key, value] of Object.entries(obj)) {
-        const path = prefix ? prefix + '.' + key : key
-        if (typeof value === 'string') dict.set(path, value)
-        else if (value && typeof value === 'object') walk(path, value)
-      }
-    }
-    walk('', tree)
-  }
-  text(locales: string[], paths: string[], params: object = {}) {
-    for (const locale of [...locales, '', 'zh-CN']) for (const path of paths) {
-      const value = this.locales.get(locale)?.get(path)
-      if (value != null) return value.replace(/\{([^}]+)\}/g, (match, key) => params[key] ?? match)
-    }
-    return paths[0]
-  }
-}
-
-
 export class Context extends CordisContext {
   static expose = Symbol.for('aurabot.expose')
   baseDir = process.cwd()
   options = {}
   filter = (_session: any) => true
-  i18n = new Messages()
   dynamicSchemas = new DynamicSchemas()
   schema: typeof Schema = Schema
   permissions = { test: async (names: string[], session: any) => names.every(name => {
@@ -61,7 +36,7 @@ export class Context extends CordisContext {
   } }
   constructor() {
     super()
-    for (const name of ['schema', 'permissions', 'i18n', 'model', 'satori', 'timer']) {
+    for (const name of ['schema', 'permissions', 'model', 'satori', 'timer']) {
       this.reflect.provide(name, this[name])
     }
   }

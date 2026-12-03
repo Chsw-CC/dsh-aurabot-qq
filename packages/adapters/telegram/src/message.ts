@@ -97,6 +97,8 @@ interface TextPayload {
   reply_parameters?: { message_id: number }
 }
 
+export const textEntities = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline', s: 'strikethrough', code: 'code', pre: 'pre', spl: 'spoiler', a: 'text_link' }
+
 export class TelegramMessageEncoder<Result> extends MessageEncoder<Result> {
   private readonly buttons: Record<string, string>[] = []
   private text = ''
@@ -127,12 +129,11 @@ export class TelegramMessageEncoder<Result> extends MessageEncoder<Result> {
       })
       this.text += label
     } else if (children) {
-      const types = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline', s: 'strikethrough', code: 'code', pre: 'pre', spl: 'spoiler', a: 'text_link' }
       const offset = this.text.length
       await this.render(children)
       const length = this.text.length - offset
-      if (length && Object.hasOwn(types, type) && (type !== 'a' || attrs.href)) {
-        this.entities.push({ type: types[type], offset, length, ...(type === 'a' && { url: String(attrs.href) }) })
+      if (length && Object.hasOwn(textEntities, type) && (type !== 'a' || attrs.href)) {
+        this.entities.push({ type: textEntities[type], offset, length, ...(type === 'a' && { url: String(attrs.href) }) })
       }
     }
   }

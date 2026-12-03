@@ -18,7 +18,7 @@ import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { createForwardExpansion, forwardBudget } from './message/project.ts'
 import { messageSource } from './message/source.ts'
 import { OneBotMessageEncoder } from './message/encoder.ts'
-import { fromOneBot } from './element.ts'
+import { fromOneBot, supportsOneBotElement } from './element.ts'
 import { toText, type ElementSource } from '../../../../../src/core/message/element/element.ts'
 import { type VoiceResolver } from '../../../../../src/core/message/element/voice-element.ts'
 
@@ -28,6 +28,7 @@ export interface OneBotCall {
 
 export interface OneBotBotInit {
   expandForwards?: boolean
+  imageByPath?: boolean
   call: OneBotCall
   isConnected: () => boolean
   selfId?: string
@@ -38,14 +39,13 @@ export interface OneBotBotInit {
   log?: { warn: (...args: any[]) => void }
 }
 
-const CAPABILITIES: Capability[] = ['text', 'at', 'image', 'voice', 'video', 'file', 'forward', 'quote', 'reaction', 'onebot:poke']
-
 const pokeAttributes = {
   id: '可选。填写目标成员的 QQ 号。私聊只能戳当前对方。群聊省略时戳本条消息的发言人，没有发言人时需指定目标。',
 }
 
 export class OneBotBot extends Bot {
   readonly platform = 'qq'
+  readonly replyConstraints = '合并转发请使用已有的转发 ID，例如 <message><message id="转发ID" forward/></message>。自行拼接的子消息只会按普通内容发送。'
   readonly replyElements = {
     'onebot:poke': {
       description: '想轻轻提醒对方或回应对方的戳一戳时，在 QQ 会话中戳一下对方。',
@@ -64,6 +64,7 @@ export class OneBotBot extends Bot {
   private nickname?: string
   private self: string
   private readonly key: string
+  private readonly imageByPath: boolean
   private readonly speak?: VoiceResolver
   private readonly recordFile?: VoiceResolver
   private readonly log?: { warn: (...args: any[]) => void }
@@ -84,6 +85,7 @@ export class OneBotBot extends Bot {
     this.connected = init.isConnected
     this.self = init.selfId ?? ''
     this.key = init.id || init.selfId || 'onebot'
+    this.imageByPath = init.imageByPath !== false
     this.speak = init.speak
     this.recordFile = init.recordFile
     this.log = init.log
@@ -153,17 +155,18 @@ export class OneBotBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
-    return CAPABILITIES.includes(capability)
+    return capability === 'reaction' || supportsOneBotElement(capability)
   }
 
   protected createMessageEncoder(id: string, options?: SendOptions, direct = false) {
     const self = this.selfId
     const call = (method: string, params: Record<string, unknown>, retries?: number) => {
+      options?.signal?.throwIfAborted()
       if (this.status !== 'online' || this.selfId !== self) throw new BotStateError(this, method)
       return this.call(method, params, { timeoutMs: options?.timeoutMs, retries })
     }
     return new OneBotMessageEncoder(direct ? { user_id: id } : { group_id: id }, call, options?.sourceUserId,
-      this.speak, this.recordFile, this.log)
+      this.speak, this.recordFile, this.log, this.imageByPath, options?.signal)
   }
 
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {

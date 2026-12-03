@@ -1,4 +1,3 @@
-import type { ReplyElements } from '../../../../src/types/adapter/bot.ts'
 import { readFileSync } from 'node:fs'
 import { type MountedRec, sessionKey } from '../context/context.ts'
 import { parseReply } from '../../../../src/chat/reply/index.ts'
@@ -10,16 +9,6 @@ import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
 
 const groupReadingGuide = readFileSync(new URL('../context/group-reading.md', import.meta.url), 'utf8').trim()
 
-function describeReplyElements(elements?: ReplyElements): string {
-  return Object.entries(elements ?? {}).map(([tag, spec]) => {
-    const lines = [`<${tag}> ${spec.description}`]
-    for (const [name, detail] of Object.entries(spec.attributes ?? {})) lines.push(`  ${name} — ${detail}`)
-    if (spec.body) lines.push(spec.body)
-    lines.push(spec.example)
-    return lines.join('\n')
-  }).join('\n\n')
-}
-
 export function createSessionBindings({
   log,
   getConfig,
@@ -30,7 +19,7 @@ export function createSessionBindings({
   buildTools,
   hooks,
   botSelfId,
-  replyElementsFor,
+  replyDifferencesFor,
   toolsGeneration,
   turnState,
   turnGuard,
@@ -302,7 +291,7 @@ export function createSessionBindings({
               if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())
 
               if (getConfig().chat?.thinkingGuard?.enabled !== false) parts.push(codeFenceInstruction())
-              const hint = describeReplyElements(replyElementsFor(chat.chatId))
+              const hint = replyDifferencesFor(chat.chatId)
               if (hint) parts.push(hint)
             } catch (error) {}
             for (const p of contextProviders || []) {

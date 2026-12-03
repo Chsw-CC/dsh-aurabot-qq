@@ -3,6 +3,11 @@ import { isElement, type Element, type ElementSource } from '../../../../../../s
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../../../../../src/core/message/element/voice-element.ts'
 import { toOneBot, type OneBotSegment } from '../element.ts'
 import { OneBotError } from '../client.ts'
+import { isAbsolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { fetchImage } from '../../../../../../src/core/net/index.ts'
+import { readImageSource } from '../../../../messaging.ts'
+import { isDefiniteFailure } from '../../../../../../src/core/bot/delivery.ts'
 import { planPokes, sendPoke } from './poke.ts'
 
 type Target = { group_id?: string; user_id?: string }
@@ -10,6 +15,8 @@ type Call = (action: string, params: Record<string, unknown>, retries?: number) 
 
 export class OneBotMessageEncoder extends MessageEncoder {
   private readonly segments: OneBotSegment[] = []
+  private readonly imageByPath: boolean
+  private readonly signal?: AbortSignal
   private readonly action: string
   private attachmentError?: Error
 
@@ -21,9 +28,11 @@ export class OneBotMessageEncoder extends MessageEncoder {
   private readonly log?: { warn(...args: any[]): void }
 
   constructor(target: Target, call: Call, sender?: string, speak?: VoiceResolver, recordFile?: VoiceResolver,
-    log?: { warn(...args: any[]): void }) {
+    log?: { warn(...args: any[]): void }, imageByPath = true, signal?: AbortSignal) {
     super()
     this.target = target
+    this.imageByPath = imageByPath
+    this.signal = signal
     this.call = call
     this.sender = sender
     this.speak = speak
@@ -37,7 +46,7 @@ export class OneBotMessageEncoder extends MessageEncoder {
     if (typeof content === 'string' && !/[<&]/.test(content)) return this.submit(content.replace(/\[CQ:face(?:,[^\[\]]*)?\]/g, ''))
     if (Array.isArray(content) && content.length && content.every(segment => !isElement(segment))) {
       for (const segment of content as unknown as OneBotSegment[]) await this.append(segment)
-      return this.submit(this.segments)
+      return this.flush()
     }
     return super.send(content)
   }
@@ -58,6 +67,11 @@ export class OneBotMessageEncoder extends MessageEncoder {
     if (segment.type === 'record' && this.recordFile && typeof segment.data.file === 'string') {
       segment = { ...segment, data: { ...segment.data, file: await this.recordFile(segment.data.file) } }
     }
+    const remote = typeof segment.data.file === 'string' && /^https?:\/\//i.test(segment.data.file)
+    if ((remote && ['image', 'file', 'video', 'record'].includes(segment.type)) ||
+        (segment.type === 'image' && !this.imageByPath && localAttachment(segment))) {
+      segment = await inlineAttachment(segment, this.signal)
+    }
     this.segments.push(segment)
   }
 
@@ -71,7 +85,22 @@ export class OneBotMessageEncoder extends MessageEncoder {
   }
 
   private async sendBatch(message: OneBotSegment[], retries?: number): Promise<unknown> {
-    const submit = (parts: OneBotSegment[]) => this.call(this.action, { ...this.target, message: parts }, retries)
+    const submit = async (parts: OneBotSegment[]) => {
+      const send = (message: OneBotSegment[]) => this.call(this.action, { ...this.target, message }, retries)
+      try { return await send(parts) }
+      catch (error) {
+        this.signal?.throwIfAborted()
+        if (!isDefiniteFailure(error) || !parts.some(localAttachment)) throw error
+        let inline: OneBotSegment[]
+        try { inline = await Promise.all(parts.map(part => localAttachment(part) ? inlineAttachment(part, this.signal) : part)) }
+        catch (cause) {
+          // Keep a gateway upload rejection so the outer handler can still deliver adjacent text.
+          if (parts.length > 1 || uploadRejected(error)) throw error
+          throw cause
+        }
+        return send(inline)
+      }
+    }
     try {
       return await submit(message)
     } catch (error) {
@@ -106,6 +135,22 @@ export class OneBotMessageEncoder extends MessageEncoder {
     }
     return receipts.length === 1 ? receipts[0] : receipts
   }
+}
+
+function localAttachment(segment: OneBotSegment) {
+  const file = segment.data.file
+  return (segment.type === 'image' || segment.type === 'file') && typeof file === 'string' && (/^file:/i.test(file) || isAbsolute(file))
+}
+
+async function inlineAttachment(segment: OneBotSegment, signal?: AbortSignal): Promise<OneBotSegment> {
+  const source = String(segment.data.file)
+  const path = source.startsWith('file:') ? fileURLToPath(source) : source
+  if (/^(?:\\\\|\/\/)/.test(path)) throw Error('仅支持本机媒体文件')
+  const bytes = segment.type === 'image' ? await readImageSource(source, { signal }) : await fetchImage(path, {
+    signal,
+    maxBytes: (localAttachment(segment) ? 30 : 50) * 1024 * 1024,
+  })
+  return { ...segment, data: { ...segment.data, file: 'base64://' + bytes.toString('base64') } }
 }
 
 function uploadRejected(cause: unknown): boolean {

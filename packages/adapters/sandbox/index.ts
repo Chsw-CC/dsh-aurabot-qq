@@ -30,7 +30,8 @@ const replyElements = {
 
 export function sandboxAdapter(prepareMedia: (content: string) => Promise<string>) {
   return {
-    ...satoriAdapter(prepareMedia, LocalWebSocket as unknown as typeof WebSocket, replyElements),
+    ...satoriAdapter(prepareMedia, LocalWebSocket as unknown as typeof WebSocket, replyElements,
+      ['text', 'at', 'br', 'image', 'voice', 'video', 'file', 'quote']),
     name: '聊天沙盒', platform: 'sandbox', resolvePlatform: () => 'sandbox',
   }
 }

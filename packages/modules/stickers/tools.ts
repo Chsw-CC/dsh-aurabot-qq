@@ -12,7 +12,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
   ctx.tool(({ chat, sessionId, target }) => {
     if (!target || chat.kind === 'system') return []
     const bot = ctx.bots.get(target.botId, target.platform)
-    if (!bot?.selfId || !libraries.live(bot, bot.selfId) || !bot.supports('image')) return []
+    if (!bot?.selfId || !libraries.live(bot, bot.selfId)) return []
     const self = bot.selfId
     // A mounted Harness tool can outlive a transport connection. Capture the current
     // connection for this invocation and keep checking it across asynchronous reads.
@@ -23,7 +23,7 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
       const connection = libraries.source(account)
       const currentAccount = () => libraries.live(account, self)
         && libraries.of(account) === store && (!connection || connection.active())
-      return { store, connection, currentAccount }
+      return { account, store, connection, currentAccount }
     }
     function accountTool(spec: Omit<DefineToolOptions, 'execute'> & {
       execute(args: ToolArgs, account: NonNullable<ReturnType<typeof accountForCall>>): unknown
@@ -39,12 +39,13 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     const current = chat.chatId
     const canCollect = (userId: string, manual = false) => canCollectSticker(ctx.root.config, { kind: chat.kind, userId, platform: bot.platform, botId: bot.id }, manual)
     const tools = [
-      ...(ctx.root.config.stickers.enabled ? [accountTool({
+      ...(ctx.root.config.stickers.enabled && bot.supports('image', target.type) ? [accountTool({
         name: 'send_sticker',
         description: '在当前聊天里发一张表情包。name 写表情的名字或情绪（如「委屈」「开心」「早晚安」），会在表情库里模糊匹配。一般直接在回复里写 <sticker name="名字"/> 就行，这个工具用于回复之外单独补发。',
         properties: { name: str('表情名字或情绪关键词') },
         required: ['name'],
-        execute: async ({ name }) => {
+        execute: async ({ name }, { account }) => {
+          if (!account.supports('image', target.type)) return { ok: false, message: '目标会话不支持发送表情图片。' }
           const ok = await hub.sendSticker(current, String(name || ''))
           return ok ? { ok: true, message: '发了' } : { ok: false, message: '表情库里没找到合适的' }
         },

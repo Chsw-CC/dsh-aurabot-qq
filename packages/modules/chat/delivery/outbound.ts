@@ -10,7 +10,8 @@ import { expandMentions, hasMention } from '../format/mentions.ts'
 import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
 import type { OutputScope } from '../context/context.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { fetchImage } from '../../../../src/core/net/index.ts'
+import { assertPublicUrl, fetchImage } from '../../../../src/core/net/index.ts'
+import { isLanFile } from '../../../../src/core/net/lan-file.ts'
 import { sharedRoomId, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
 import { reallySent } from '../../../../src/core/message/receipt.ts'
 import { isDefiniteFailure } from '../../../../src/core/bot/delivery.ts'
@@ -45,7 +46,10 @@ export function createOutbound(deps: OutboundDeps) {
   function transmit(tgt, message, timeoutMs, sourceUserId?: string, replyTo?: string) {
     const bot = botOf()
     if (!bot) throw Object.assign(new Error('机器人不在线'), { code: 'AURABOT_DELIVERY', outcome: 'rejected' })
-    const options = timeoutMs || sourceUserId || replyTo ? { timeoutMs, sourceUserId, ...(replyTo && { replyTo }) } : undefined
+    const turnSignal = outputScope?.getStore()?.replyToken?.delivery?.signal
+    const signal = turnSignal && deps.signal ? AbortSignal.any([turnSignal, deps.signal]) : (turnSignal || deps.signal)
+    signal?.throwIfAborted()
+    const options = { timeoutMs, sourceUserId, ...(replyTo && { replyTo }), signal }
     return tgt.kind === 'private' ? bot.sendPrivateMessage(tgt.id, message, options) : bot.sendMessage(tgt.id, message, options)
   }
 
@@ -189,7 +193,7 @@ export function createOutbound(deps: OutboundDeps) {
     return null
   }
 
-  const quote = (replyId) => (replyId && (outputScope.getStore()?.replyToken?.replyTo || botOf()?.supports('quote') !== false)
+  const quote = (chatId, replyId) => (replyId && botOf()?.supports('quote', roomOf(chatId)?.kind) !== false
     ? [{ type: 'quote', attrs: { id: String(replyId) } }] : [])
 
   const mention = (userId, parts = []) => (userId && !parts.some((part) => part.type === 'at' && String(part.attrs?.id) === String(userId)) ? [{ type: 'at', attrs: { id: String(userId) } }, text(' ')] : [])
@@ -215,13 +219,13 @@ export function createOutbound(deps: OutboundDeps) {
       return members && hasMention(value) ? expandMentions(segments, members, missed) : segments
     })
     if (!parts.length || (parts.length === 1 && parts[0].type === 'text' && !partText(parts[0]).trim())) return settleOutboundFailed(verdict)
-    return sendSegments(chatId, [...quote(replyId), ...mention(userId, parts), ...parts], (replyId ? '[引用] ' : '') + body.slice(0, 60), verdict ? { ...opts, outboundVerdict: verdict } : opts)
+    return sendSegments(chatId, [...quote(chatId, replyId), ...mention(userId, parts), ...parts], (replyId ? '[引用] ' : '') + body.slice(0, 60), verdict ? { ...opts, outboundVerdict: verdict } : opts)
   }
 
   async function sendVoice(chatId, body, replyId, userId, opts : SendVoiceOptions = {}) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
-    if (botOf()?.supports('voice') === false) return Boolean(await sendText(chatId, body, replyId, undefined, userId))
+    if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false) return Boolean(await sendText(chatId, body, replyId, undefined, userId))
     let b64, engine, extras
     try {
       const split = splitSpeakable(body)
@@ -276,7 +280,6 @@ export function createOutbound(deps: OutboundDeps) {
 
   const voicePart = (b64) => ({ type: 'voice', attrs: { url: 'base64://' + b64 } })
   const FILE_TIMEOUT_MS = 120_000
-  const FILE_BASE64_MAX = 30 * 1024 * 1024
   const isExternalFile = (s) => /^(?:https?:\/\/|base64:\/\/|data:[\w.+/-]+;base64,)/i.test(s)
   const fileLabel = (name, src) => String(name || '').trim() || basename(src.split(/[?#]/)[0]) || '文件'
   const fileRootsOf = (cfg) => [workspaceDirOf(cfg), ...(Array.isArray(cfg?.files?.dirs) ? cfg.files.dirs : [])]
@@ -292,7 +295,7 @@ export function createOutbound(deps: OutboundDeps) {
     })
   }
 
-  function checkSendableFile(cfg, file) {
+  function checkSendableFile(cfg, file, restrictRoots = true) {
     const input = String(file ?? '').trim()
     const src = /^file:/i.test(input) ? fileURLToPath(input) : input
     if (!src) throw new Error('要发哪个文件？')
@@ -309,10 +312,21 @@ export function createOutbound(deps: OutboundDeps) {
       if (!st.isFile()) throw new Error(`这不是文件：${src}`)
       size = st.size
       const roots = fileRootsOf(cfg)
-      if (roots.length && !insideRoots(realpathSync(src), roots.filter(existsSync).map(root => realpathSync(root)))) throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
+      if (restrictRoots && roots.length && !insideRoots(realpathSync(src), roots.filter(existsSync).map(root => realpathSync(root)))) throw new Error('这个文件不在允许发送的目录里（面板「聊天」页 → 发文件 可以加目录）')
       if (size > maxBytes) throw new Error(`文件太大（${(size / 1024 / 1024).toFixed(1)} MB），上限 ${Math.round(maxBytes / 1024 / 1024)} MB`)
     }
     return { src, external, size, maxBytes }
+  }
+
+  async function mediaSource(cfg, file: ReturnType<typeof checkSendableFile>) {
+    if (!file.external) return pathToFileURL(file.src).href
+    if (!/^https?:\/\//i.test(file.src)) return file.src
+    if (cfg.security?.ssrfMode === 'loose' && isLanFile(new URL(file.src), cfg.security.lanFileDirectory)) {
+      const bytes = await fetchImage(file.src, { maxBytes: file.maxBytes })
+      return 'base64://' + bytes.toString('base64')
+    }
+    await assertPublicUrl(file.src)
+    return file.src
   }
 
   // Content and element order belong to the adapter. Local reads still obey the
@@ -323,19 +337,15 @@ export function createOutbound(deps: OutboundDeps) {
       const prepared = []
       for (const node of nodes) {
         try {
+          let current = node
           if (['image', 'file', 'video', 'voice'].includes(node.type)) {
             if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
-            const { src, external, maxBytes } = checkSendableFile(cfg, node.attrs.url)
-            const attrs = { ...node.attrs, url: external ? src : pathToFileURL(src).href }
-            if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, src)
-            // Use the same guarded download and byte limit as the other chat media paths.
-            const inlineLocal = !external && node.type === 'image' && botOf()?.supports('image:local-base64')
-            if (inlineLocal || (/^https?:\/\//i.test(src) && botOf()?.supports(node.type) !== false)) {
-              const data = await fetchImage(src, { maxBytes })
-              attrs.url = 'base64://' + data.toString('base64')
-            }
-            prepared.push({ ...node, attrs })
-          } else prepared.push(node.children ? { ...node, children: await prepare(node.children) } : node)
+            const file = checkSendableFile(cfg, node.attrs.url)
+            const attrs = { ...node.attrs, url: await mediaSource(cfg, file) }
+            if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, file.src)
+            current = { ...node, attrs }
+          }
+          prepared.push(node.children ? { ...current, children: await prepare(node.children) } : current)
         } catch (error) {
           log.warn(`附件未发送（${node.type}）：${error.message}`)
           failStore.getStore()?.push(error.message)
@@ -345,7 +355,7 @@ export function createOutbound(deps: OutboundDeps) {
     }
     const nodes = await prepare(elements)
     if (!nodes.length) return []
-    const head = [...quote(replyId), ...mention(userId, nodes)]
+    const head = [...quote(chatId, replyId), ...mention(userId, nodes)]
     const options = { queue: false, throwOnError: true, sourceUserId }
     try {
       return await sendSegments(chatId, [...head, ...nodes], '[结构化消息]', options) ? nodes : []
@@ -362,8 +372,9 @@ export function createOutbound(deps: OutboundDeps) {
     const tgt = targetOf(chatId)
     if (!tgt) return null
     if (!cfg.files?.enabled) throw new Error('发文件没打开（面板「聊天」页 → 发文件），打开后才能发')
-    if (botOf()?.supports('file') === false) throw new Error('这个平台不支持发文件')
-    const { src, external, size, maxBytes } = checkSendableFile(cfg, file)
+    if (botOf()?.supports('file', tgt.kind) === false) throw new Error('这个平台不支持发文件')
+    const checked = checkSendableFile(cfg, file)
+    const { src, external, size } = checked
     const label = cleanOutboundText(fileLabel(name, src), cleaningFor(chatId)).trim() || '文件'
     const cap = activeCapture()
     if (cap) {
@@ -372,10 +383,9 @@ export function createOutbound(deps: OutboundDeps) {
     }
     if (!cfg.enabled) { log.info(`总开关关着，没发 → ${chatId}：[文件] ${label}`); return null }
     const srcLabel = external ? (src.startsWith('base64://') ? 'base64' : '外部地址') : size < 1024 ? size + ' B' : Math.round(size / 1024) + ' KB'
-    const url = external ? src : pathToFileURL(src).href
-    const upload = (target) => transmit(tgt, [{ type: 'file', attrs: { url: target, name: label } }], FILE_TIMEOUT_MS)
+    const url = await mediaSource(cfg, checked)
     try {
-      const r = await upload(url)
+      const r = await transmit(tgt, [{ type: 'file', attrs: { url, name: label } }], FILE_TIMEOUT_MS)
       if (isDisposed()) return null
       bump('sent')
       log.info(`${chatId}：发文件「${label}」（${srcLabel}）`)
@@ -383,24 +393,9 @@ export function createOutbound(deps: OutboundDeps) {
     } catch (error) {
       if (isDisposed()) return null
       if (outputScope.getStore()?.replyToken?.superseded) return null
-      const canRetryBase64 = isDefiniteFailure(error) && !external && size <= Math.min(FILE_BASE64_MAX, maxBytes)
-      if (!canRetryBase64) {
-        bump('errors')
-        log.warn(`${chatId}：发文件「${label}」失败${isDefiniteFailure(error) ? '' : '，发送结果不确定，不再重发'}：`, error.message)
-        throw new Error(`发文件失败：${error.message}`)
-      }
-      try {
-        const r = await upload('base64://' + readFileSync(src).toString('base64'))
-        if (isDisposed()) return null
-        bump('sent')
-        log.info(`${chatId}：发文件「${label}」（对端读不到本机路径，改走 base64）`)
-        return r
-      } catch (error2) {
-        if (isDisposed()) return null
-        bump('errors')
-        log.warn(`${chatId}：发文件「${label}」失败：`, error2.message || error.message)
-        throw new Error(`发文件失败：${error2.message || error.message}`)
-      }
+      bump('errors')
+      log.warn(`${chatId}：发文件「${label}」失败${isDefiniteFailure(error) ? '' : '，发送结果不确定，不再重发'}：`, error.message)
+      throw new Error(`发文件失败：${error.message}`)
     }
   }
 
@@ -418,7 +413,7 @@ export function createOutbound(deps: OutboundDeps) {
     if (!element) return false
     const sender = botOf(), self = sender?.selfId
     const isCurrent = () => !isDisposed() && sender === botOf() && self === sender?.selfId
-    const receipt = await sendSegments(chatId, [...quote(replyId), ...mention(userId), element], `[表情] ${item.name || item.md5.slice(0, 8)}`, { isCurrent })
+    const receipt = await sendSegments(chatId, [...quote(chatId, replyId), ...mention(userId), element], `[表情] ${item.name || item.md5.slice(0, 8)}`, { isCurrent })
     if (!isCurrent() || !reallySent(receipt)) return false
     stickers.markUsed?.(item.md5)
     if (!activeCapture()) bump('stickers')
@@ -431,43 +426,41 @@ export function createOutbound(deps: OutboundDeps) {
     const s = String(src ?? '').trim()
     if (!isAbsolute(s) && !/^file:/i.test(s)) return false
     try {
-      return !insideRoots(/^file:/i.test(s) ? fileURLToPath(s) : s, [...fileRootsOf(cfg), dataDir()])
+      const path = /^file:/i.test(s) ? fileURLToPath(s) : s
+      if (/^(?:\\\\|\/\/)/.test(path)) return true
+      const file = realpathSync(path)
+      return !insideRoots(file, [...fileRootsOf(cfg), dataDir()].filter(existsSync).map(root => realpathSync(root)))
     } catch (error) { return true }
   }
 
   async function sendImage(chatId, src, replyId, userId, opts : SendImageOptions = {}) {
     if (isDisposed()) return null
-    const s = String(src ?? '').trim()
-    const head = [...quote(replyId), ...mention(userId)]
-    const local = isAbsolute(s) ? s : /^file:\/\//i.test(s) ? s : ''
-    if (local && getConfig().files?.imageByPath !== false && !botOf()?.supports('image:local-base64')) {
-      const file = local.startsWith('file://') ? local : pathToFileURL(local).href
-      try {
-        const r = await sendSegments(chatId, [...head, { type: 'image', attrs: { url: file } }], `[图片·路径] ${local.slice(-40)}`, { throwOnError: true, ...opts })
-        if (r) {
-          log.debug(`${chatId}：按路径发图「${local.slice(-40)}」`)
-          return r
-        }
-        return null
-      } catch (error) {
-        if (!isDefiniteFailure(error)) {
-          log.warn(`${chatId}：按路径发图失败，发送结果不确定，不再重发：`, error.message)
-          if (opts.strict) throw new Error(`图片可能已经发出去了，但网关没确认：${error.message}`)
-          return null
-        }
-        log.debug(`${chatId}：按路径发不出去，改用 base64：`, error.message)
-      }
-    }
-    let buf: Buffer
-    try {
-      buf = await fetchImage(s, { maxBytes: (getConfig().files?.maxMB ?? 50) * 1048576 })
-    } catch (error) {
-      log.warn('图片发不出去：', error.message)
-      if (opts.strict) throw new Error('读取图片失败：' + error.message)
+    if (botOf()?.supports('image', roomOf(chatId)?.kind) === false) {
+      if (opts.strict) throw new Error('这个平台不支持在当前会话发图片')
       return null
     }
-    return sendSegments(chatId, [...head, { type: 'image', attrs: { url: 'base64://' + buf.toString('base64') } }], `[图片] ${s.slice(-40)}`,
-      opts.strict ? { ...opts, throwOnError: true, queue: false } : opts)
+    let url: string
+    try {
+      const cfg = getConfig()
+      url = await mediaSource(cfg, checkSendableFile(cfg, src, false))
+    } catch (error) {
+      log.warn('图片发不出去：', error.message)
+      if (opts.strict) throw error
+      return null
+    }
+    const head = [...quote(chatId, replyId), ...mention(userId)]
+    try {
+      return await sendSegments(chatId, [...head, { type: 'image', attrs: { url } }], '[图片]', {
+        ...opts, throwOnError: true, ...(opts.strict && { queue: false }),
+      })
+    } catch (error) {
+      if (!isDefiniteFailure(error)) {
+        log.warn(`${chatId}：图片发送结果不确定，不再重发：`, error.message)
+        if (opts.strict) throw new Error('图片可能已经发出去了，但网关没确认：' + error.message)
+      }
+      if (opts.strict) throw error
+      return null
+    }
   }
 
   function silenceTurn(chatId, reason = '她选择不说话') {

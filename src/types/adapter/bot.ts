@@ -7,12 +7,27 @@
  */
 
 import type { Element } from '../core/element.ts'
+import type { TargetType } from '../core/target.ts'
 
 export type BotStatus = 'registered' | 'connecting' | 'online' | 'offline' | 'error'
 
 export type Capability =
   | 'text'
   | 'at'
+  | 'sharp'
+  | 'emoji'
+  | 'button'
+  | 'a'
+  | 'br'
+  | 'p'
+  | 'b'
+  | 'i'
+  | 'u'
+  | 's'
+  | 'spl'
+  | 'code'
+  | 'sup'
+  | 'sub'
   | 'face'
   | 'image'
   | 'voice'
@@ -29,6 +44,8 @@ export type Capability =
 export interface SendOptions {
   /** Author of the incoming message when sending a reply. */
   sourceUserId?: string
+  /** Stop pending uploads and subsequent sends when the caller is disposed or a reply is superseded. */
+  signal?: AbortSignal
   proactive?: boolean
   proactiveCause?: string
   replyTo?: string
@@ -119,13 +136,16 @@ export type ReplyElements = Readonly<Record<string, ReplyElementSpec>>
 export interface BotLike {
   /** Platform XML elements accepted from model replies on this connection. */
   readonly replyElements?: ReplyElements
+  /** 模型选择消息元素时需要知道的额外限制，例如只支持公开图片链接。 */
+  readonly replyConstraints?: string
   /** Native actions explicitly supported by the current adapter connection. */
   readonly nativeActions?: readonly string[]
   readonly id: string
   readonly platform: string
   readonly selfId: string
   readonly status: BotStatus
-  supports(capability: Capability): boolean
+  /** 当前实例能原生发送的元素或动作。已知会话类型时可进一步查询。 */
+  supports(capability: Capability, type?: TargetType): boolean
 
   sendMessage(channelId: string, content: unknown, options?: SendOptions): Promise<unknown>
   sendPrivateMessage(userId: string, content: unknown, options?: SendOptions): Promise<unknown>

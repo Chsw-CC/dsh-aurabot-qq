@@ -2,6 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { apply } from '../../packages/adapters/telegram/src/plugin.ts'
 import { inbound } from '../../packages/adapters/telegram/src/message.ts'
 import { h } from '../../src/core/message/element/element.ts'
@@ -28,7 +33,7 @@ test('Telegram polling downloads captioned photos and uploads binary replies thr
         chat: { id: -2, type: 'channel' }, caption: '图片说明', photo: [{ file_id: 'small' }, { file_id: 'big' }] } }]
     } else if (action === 'getFile') result = { file_path: 'photos/photo.jpg' }
     else if (action === 'sendMediaGroup') result = [{message_id: 14, chat: {id: -2}}, {message_id: 15, chat: {id: -2}}]
-    else if (['sendPhoto', 'sendSticker', 'sendAnimation', 'sendVideoNote'].includes(action)) result = { message_id: 12, chat: { id: -2 } }
+    else if (['sendPhoto', 'sendDocument', 'sendSticker', 'sendAnimation', 'sendVideoNote'].includes(action)) result = { message_id: 12, chat: { id: -2 } }
     else result = true
     res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ ok: true, result }))
   })
@@ -41,12 +46,31 @@ test('Telegram polling downloads captioned photos and uploads binary replies thr
     return { bot }
   } }, { token: '1:test', slash: false, endpoint: 'http://127.0.0.1:' + server.address().port })
   const message = await incoming.promise
+  assert.equal(bot.supports('button'), true)
+  assert.equal(bot.supports('forward'), false)
+  assert.equal(bot.supports('telegram:animation'), true)
+  await bot.sendMessage('-2', h('telegram:animation', { id: 'native-file' }))
+  assert.equal(calls.at(-1).action, 'sendAnimation')
+  assert.match(calls.at(-1).body, /native-file/)
+  const dir = tempV2Dir(join(tmpdir(), 'telegram-upload-'))
+  const image = join(dir, 'local.png')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB', 'base64')
+  writeFileSync(image, png)
+  await bot.sendMessage('-2', h.image(pathToFileURL(image).href))
+  assert.equal(calls.at(-1).action, 'sendPhoto')
+  assert.match(calls.at(-1).body, /image\/png/)
+  const file = join(dir, 'report.txt')
+  writeFileSync(file, 'local attachment content')
+  await bot.sendMessage('-2', h.file(pathToFileURL(file).href, 'report.txt'))
+  assert.match(calls.at(-1).body, /local attachment content/)
+  await assert.rejects(bot.sendMessage('-2', h.image(pathToFileURL(file).href)), /无法识别本机图片格式/)
   assert.equal(message.channelId, '-2')
   assert.equal(message.elements[0].attrs.content, '图片说明')
   assert.equal(message.elements[1].attrs.url, 'data:image/jpeg;base64,aW1hZ2UtYnl0ZXM=')
   assert.deepEqual(JSON.parse(calls.find(call => call.action === 'getFile').body), { file_id: 'big' })
   await bot.sendMessage('-2', [h.text('说明'), h.image(message.elements[1].attrs.url)], { replyTo: '10' })
-  const upload = calls.find(call => call.action === 'sendPhoto')
+  const upload = calls.at(-1)
+  assert.equal(upload.action, 'sendPhoto')
   assert.match(upload.body, /image-bytes/)
   assert.match(upload.body, /说明/)
   assert.match(upload.body, /"message_id":10/)

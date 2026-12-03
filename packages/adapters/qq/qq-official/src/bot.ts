@@ -7,11 +7,11 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { InboundMessage } from '../../../../../src/types/adapter/adapter.ts'
-import type { BotStatus, Capability, SendOptions } from '../../../../../src/types/adapter/bot.ts'
+import type { BotStatus, Capability, ReplyElements, SendOptions } from '../../../../../src/types/adapter/bot.ts'
 import type { QQOpenApi } from './common/openapi.ts'
 import { Bot, BotStateError } from '../../../../../src/core/bot/index.ts'
 import { MessageEncoder } from '../../../../../src/core/message/element/encoder.ts'
-import { fetchImage } from '../../../../../src/core/net/index.ts'
+import { readImageSource } from '../../../messaging.ts'
 import { mimeOf } from '../../../../../src/core/message/media/inspect.ts'
 import { renderQQText } from './common/render.ts'
 import { select, type Element, type ElementSource } from '../../../../../src/core/message/element/element.ts'
@@ -34,17 +34,32 @@ export interface QQOfficialMessageParams {
 export interface QQOfficialBotInit {
   api: QQOpenApi
   voiceData?: (source: string) => Promise<string>
+  markdownEnabled?: boolean
+  voiceAvailable?: () => boolean
   selfId?: string
   id?: string
   log?: { warn: (...args: any[]) => void }
 }
 
-const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote', 'image', 'image:local-base64']
+const markdownElement = {
+  'qq:markdown': {
+    description: '用 QQ 原生 Markdown 发送排版消息。',
+    body: 'Markdown 正文。',
+    example: '<message><qq:markdown>**当前进度**</qq:markdown></message>',
+  },
+} as const satisfies ReplyElements
+
+function mediaType(type: string, voiceEnabled: boolean) {
+  if (type === 'image' || type === 'img') return 'image'
+  if (type === 'voice' && voiceEnabled) return 'voice'
+}
 
 export class QQOfficialBot extends Bot {
   readonly platform = 'qq'
+  declare readonly replyElements?: ReplyElements
   private readonly api: QQOpenApi
   private readonly voiceData?: QQOfficialBotInit['voiceData']
+  private readonly voiceAvailable?: () => boolean
   private readonly key: string
   private readonly log?: { warn: (...args: any[]) => void }
   private readonly incoming = new AsyncLocalStorage<Pick<InboundMessage, 'type' | 'channelId' | 'messageId'>>()
@@ -57,7 +72,9 @@ export class QQOfficialBot extends Bot {
   constructor(init: QQOfficialBotInit) {
     super()
     this.api = init.api
+    if (init.markdownEnabled) this.replyElements = markdownElement
     this.voiceData = init.voiceData
+    this.voiceAvailable = init.voiceAvailable
     this.self = init.selfId ?? ''
     this.key = init.id ?? 'qq-official-bot'
     this.log = init.log
@@ -113,8 +130,12 @@ export class QQOfficialBot extends Bot {
   }
 
   supports(capability: Capability): boolean {
-    if (capability === 'voice') return Boolean(this.voiceData)
-    return CAPABILITIES.includes(capability)
+    return capability === 'text' || capability === 'br' || Boolean(mediaType(capability, this.canSendVoice)) ||
+      Boolean(this.replyElements && Object.hasOwn(this.replyElements, capability))
+  }
+
+  private get canSendVoice() {
+    return Boolean(this.voiceData) && (this.voiceAvailable?.() ?? true)
   }
 
   dispatch(message: InboundMessage, deliver: () => void): void {
@@ -126,18 +147,20 @@ export class QQOfficialBot extends Bot {
     const type = direct ? 'private' : 'group'
     const path = '/v2/' + (direct ? 'users' : 'groups') + '/' + encodeURIComponent(id)
     const send = (body: QQOfficialMessageParams) => {
+      options?.signal?.throwIfAborted()
       this.assertOnline('sendMessage')
       return this.api.request('POST', path + '/messages', { ...body, ...this.replyFields(type, id, options) })
     }
     const upload = async (type: 'image' | 'voice', source: string) => {
       let data: string
       if (type === 'image') {
-        const bytes = await fetchImage(source.replace(/^data:image\/[\w.+-]+;base64,/i, 'base64://'), { allowLocal: false })
+        const bytes = await readImageSource(source, { signal: options?.signal })
         if (!mimeOf(bytes).startsWith('image/')) throw Error('QQ 图片内容无效')
         data = bytes.toString('base64')
       } else {
         data = await this.voiceData!(source)
       }
+      options?.signal?.throwIfAborted()
       const result = await this.api.request<{ file_info?: string }>('POST', path + '/files', {
         file_type: type === 'image' ? 1 : 3, file_data: data, srv_send_msg: false,
       })
@@ -145,7 +168,7 @@ export class QQOfficialBot extends Bot {
       return result.file_info
     }
     return new QQOfficialMessageEncoder(send, element => renderQQText(element, { supports: cap => this.supports(cap) }),
-      upload, Boolean(this.voiceData), this.log)
+      upload, this.canSendVoice, this.supports('qq:markdown'), this.log)
   }
 
   async sendPrivateMessage(userId: string, content: unknown, options?: SendOptions) {
@@ -183,24 +206,28 @@ class QQOfficialMessageEncoder extends MessageEncoder {
   private readonly renderText: (element: Element) => string
   private readonly upload: (type: 'image' | 'voice', source: string) => Promise<string>
   private readonly voiceEnabled: boolean
+  private readonly markdownEnabled: boolean
 
   constructor(submit: (body: QQOfficialMessageParams) => Promise<unknown>, renderText: (element: Element) => string,
-    upload: (type: 'image' | 'voice', source: string) => Promise<string>, voiceEnabled: boolean, log?: QQOfficialBotInit['log']) {
+    upload: (type: 'image' | 'voice', source: string) => Promise<string>, voiceEnabled: boolean, markdownEnabled: boolean, log?: QQOfficialBotInit['log']) {
     super()
     this.submit = submit
     this.renderText = renderText
     this.upload = upload
     this.voiceEnabled = voiceEnabled
+    this.markdownEnabled = markdownEnabled
     this.log = log
   }
 
-  private mediaType(element: Element) {
-    if (element.type === 'image' || element.type === 'img') return 'image'
-    if (element.type === 'voice' && this.voiceEnabled) return 'voice'
-  }
 
   protected async visit(element: Element) {
-    const type = this.mediaType(element)
+    if (element.type === 'qq:markdown' && this.markdownEnabled) {
+      await this.flushText()
+      const content = this.renderText(element)
+      if (content.trim()) this.receipts.push(await this.submit({ msg_type: 2, markdown: { content } }))
+      return
+    }
+    const type = mediaType(element.type, this.voiceEnabled)
     if (type) {
       const source = String(element.attrs.url || element.attrs.file || element.attrs.src || '')
       await this.flushText()
@@ -215,7 +242,7 @@ class QQOfficialMessageEncoder extends MessageEncoder {
         return
       }
       this.receipts.push(await this.submit({ msg_type: 7, media: { file_info } }))
-    } else if (element.children && select(element.children, child => Boolean(this.mediaType(child))).length) {
+    } else if (element.children && select(element.children, child => mediaType(child.type, this.voiceEnabled) != null || (this.markdownEnabled && child.type === 'qq:markdown')).length) {
       await this.render(element.children)
     } else this.text += this.renderText(element)
   }

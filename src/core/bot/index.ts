@@ -72,12 +72,13 @@ export class UnsupportedApiError extends Error {
  */
 export abstract class Bot implements BotLike {
   declare readonly replyElements?: ReplyElements
+  declare readonly replyConstraints?: string
   abstract readonly id: string
   abstract readonly platform: string
   abstract readonly selfId: string
   abstract readonly status: BotStatus
 
-  abstract supports(capability: Capability): boolean
+  abstract supports(capability: Capability, type?: Target['type']): boolean
   protected createMessageEncoder(channelId: string, options?: SendOptions): MessageEncoder {
     throw new UnsupportedApiError(this, 'sendMessage')
   }

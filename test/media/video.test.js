@@ -191,8 +191,9 @@ test('只有主人能生成，后台会话和没配好时没有工具，规则�
   assert.deepEqual(s.get({ chatId: 'system:x', kind: 'system' }), [])
   const off = setup({ active: false })
   assert.deepEqual(off.get(), [])
-  assert.deepEqual(off.rules[0](), [])
-  assert.match(setup().rules[0]()[0], /很慢/)
+  assert.match(s.get().description, /等待生成/)
+  s.bot.supports = (_cap, type) => type === 'group'
+  assert.deepEqual(s.get(), [])
 })
 
 test('一次只跑一段', async () => {

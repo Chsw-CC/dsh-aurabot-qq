@@ -66,9 +66,17 @@ function render(element: Element) {
   return fallback(element)
 }
 
+const roseElements = {
+  'iirose:markdown': { description: '发送蔷薇花园 Markdown 消息', body: 'Markdown 正文', example: '<message><iirose:markdown>**你好**</iirose:markdown></message>' },
+}
+
 class RoseBot extends MessagingBot {
-  readonly replyElements = {
-    'iirose:markdown': { description: '发送蔷薇花园 Markdown 消息', body: 'Markdown 正文', example: '<message><iirose:markdown>**你好**</iirose:markdown></message>' },
+  declare readonly replyElements?: typeof roseElements
+  declare readonly replyConstraints: string
+  constructor(id: string, uid: string, nickname: string, receiveOnly: boolean, send: ConstructorParameters<typeof MessagingBot>[5]) {
+    super('iirose', id, uid, nickname, receiveOnly ? [] : ['text', 'br', 'at', 'a', 'sharp', 'image', 'video', 'voice', 'quote', 'markdown'], send)
+    this.replyElements = receiveOnly ? undefined : roseElements
+    this.replyConstraints = receiveOnly ? '此账号处于仅挂机模式，无法发送消息。' : '图片、视频和语音均需使用对方客户端可以访问的 HTTP(S) 链接。'
   }
   get user() { return { ...super.user, ...this.connection?.user } }
   connection: ReturnType<typeof roseConnection>
@@ -165,11 +173,10 @@ export async function apply(ctx: PluginContext, cfg) {
           .trim()
           .replace(/^\[\*([\s\S]+)\*\]$/, '$1')
         const bot = new RoseBot(
-          'iirose',
           ctx.instanceId,
           uid,
           username,
-          ['text', 'at', 'image', 'video', 'voice', 'quote'],
+          Boolean(cfg.onlyHangUpMode),
           async (id, direct, elements) => {
             if (cfg.onlyHangUpMode) return { skipped: true }
             if (!direct && !id.startsWith('private:') && id.replace(/^group:/, '') !== profile.roomId)

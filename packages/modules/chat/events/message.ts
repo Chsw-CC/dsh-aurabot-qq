@@ -322,9 +322,11 @@ export function createIncomingMessages({
 
     // Invalidate only a conversational reply to this sender, after trigger and access checks.
     const previous = turnGuard.busyTurns.get(msg.chatId)
-    const threaded = session.type === 'channel' && session.bot.supports('channel:reply-required')
-    if (!threaded) {
-      if (previous?.replySenders?.has(msg.userId)) previous.superseded = true
+    if (!session.replyTo) {
+      if (previous?.replySenders?.has(msg.userId)) {
+        previous.superseded = true
+        previous.delivery?.abort()
+      }
       conversation.outbox?.discardReplies?.(msg.chatId, msg.userId)
     }
 
@@ -400,7 +402,7 @@ export function createIncomingMessages({
         userId: msg.userId,
         groupId: msg.groupId,
         nickname: msg.nickname,
-        ...(threaded && { replyTo: msg.messageId }),
+        ...(session.replyTo && { replyTo: session.replyTo }),
       },
       content,
       msg.userId,

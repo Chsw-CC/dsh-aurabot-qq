@@ -18,6 +18,7 @@ import { Schema } from '../../../../../src/core/config/shape/schema.ts'
 
 export interface Config {
   expandForwards?: boolean
+  imageTransport?: 'auto' | 'path' | 'upload'
   wsUrl: string
   httpEnabled?: boolean
   httpUrl: string
@@ -39,6 +40,9 @@ export const config = Schema.object({
   httpUrl: Schema.string().default('http://127.0.0.1:3000').visibleWhen('httpEnabled').description('HTTP 接口地址（可选）'),
   httpToken: Schema.string().visibleWhen('httpEnabled').role('secret').description('HTTP 访问令牌'),
   expandForwards: Schema.boolean().default(true).description('展开接收到的合并转发'),
+  imageTransport: Schema.union([
+    Schema.const('auto').title('自动'), Schema.const('path').title('优先发送路径'), Schema.const('upload').title('直接上传'),
+  ]).default('auto').title('本机图片投递方式').description('自动沿用已有设置，默认先发送路径。网关无法读取本机目录时可选择直接上传。'),
 })
 
 export function apply(ctx: PluginContext, config: Config) {
@@ -59,6 +63,7 @@ export function apply(ctx: PluginContext, config: Config) {
       const conn = createOneBotConnection({
         id: botId,
         expandForwards: config.expandForwards,
+        imageByPath: config.imageTransport === 'upload' ? false : config.imageTransport === 'path' || ctx.root.config.files?.imageByPath !== false,
         recordFile: async source => ctx.silk && (isAbsolute(source) || /^(?:file:|https?:\/\/|base64:\/\/|data:)/i.test(source))
           ? 'base64://' + await qqVoiceData(ctx, source) : source,
         endpoint: () => config,

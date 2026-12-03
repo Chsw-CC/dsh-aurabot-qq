@@ -12,7 +12,6 @@ export interface Session {
   readonly authority: number
   authorize(userId: string, level: number): Promise<void>
   readonly quote?: MessageQuote
-  text(path: string, params?: object): string
   readonly bot: Bot
   readonly type: Target['type']
   readonly channelId: string
@@ -20,6 +19,7 @@ export interface Session {
   readonly userName: string
   readonly content: string
   readonly messageId?: string
+  readonly replyTo?: string
   readonly sn?: number
   readonly id?: string
   readonly guildId?: string

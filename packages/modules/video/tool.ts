@@ -62,7 +62,6 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
     }
   }
 
-  ctx.rule(() => service.ready() ? ['- 使用 generate_video 生成视频。提交后很慢，结果会发到当前聊天。'] : [])
   ctx.prompt(({ target }) => {
     if (!target) return ''
     const bot = ctx.bots.get(target.botId, target.platform)
@@ -73,16 +72,17 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
   ctx.tool(({ target, chat, sessionId, images, actors: turnActors, delegated }) => {
     if (!target || chat.kind === 'system' || !service.ready()) return []
     const bot = ctx.bots.get(target.botId, target.platform)
-    if (!bot || (!bot.supports('video') && !bot.supports('file'))) return []
+    if (!bot || (!bot.supports('video', target.type) && !bot.supports('file', target.type))) return []
     const self = bot.selfId
     const key = room(target, self)
     return defineTool({
-      name: 'generate_video', description: '生成视频并发回当前会话。设置要求确认时，等待发起人回复。',
+      name: 'generate_video', description: '生成视频并发回当前会话。需要等待生成，设置要求确认时，先等待发起人确认。',
       properties: { prompt: str('画面和镜头描述'), seconds: int('时长，4 至 15 秒'), image: int('本次消息中作为首帧的图片序号，从 1 开始') },
       required: ['prompt'],
       async execute({ prompt, seconds, image }) {
         const text = String(prompt || '').trim()
         if (!text) return { ok: false, message: '缺少画面描述' }
+        if (!bot.supports('video', target.type) && !bot.supports('file', target.type)) return { ok: false, message: '目标会话不支持发送视频或文件。' }
         const senders = turnActors?.() || []
         const actors: string[] = senders.length ? senders.map(String) : [String(chat.userId || '')]
         const allowed = () => actors.length && actors.every(id => (ctx.services.get('identity-directory')?.level({kind:'user', id:id, platform:target.platform, botId:target.botId}) >= 4)) ||
@@ -101,7 +101,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
               image === 1 && ctx.chat.available ? await ctx.chat.referenceImage(chat, 'last') : undefined
             if (!frame) return { ok: false, message: '找不到这张首帧图片' }
           }
-          const request: Request = { target, current, actors, frame, supportsVideo: bot.supports('video'), supportsFile: bot.supports('file'),
+          const request: Request = { target, current, actors, frame, supportsVideo: bot.supports('video', target.type), supportsFile: bot.supports('file', target.type),
             prompt: await review.enhance(text), seconds: Math.max(4, Math.min(15, Math.round(Number(seconds) || 5))) }
           if (!current()) return { ok: false, message: '接收账号或权限已变更' }
           if (service.busy()) return { ok: false, message: '上一段视频仍在处理' }

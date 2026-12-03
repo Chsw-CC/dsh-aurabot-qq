@@ -116,7 +116,7 @@ export function nativeClient(bot: YunhuBot, cfg, deadline, runtime) {
   function uploader(kind: string) {
     async function uploadGetKey(src, filename?) {
       if (kind === 'audio' && typeof src === 'string' && /^https?:\/\//i.test(src)) return { key: '', url: src, fileName: filename }
-      let blob = Buffer.isBuffer(src) ? new Blob([Uint8Array.from(src)]) : src instanceof Blob ? src : await mediaBlob(src, deadline(), kind === 'audio')
+      let blob = Buffer.isBuffer(src) ? new Blob([Uint8Array.from(src)]) : src instanceof Blob ? src : await mediaBlob(src, deadline(), kind === 'image' || kind === 'audio' ? kind : 'other')
       if (kind === 'audio') blob = await audioVideo(blob, cfg.audioBackgroundColor, deadline())
       const field = kind === 'audio' ? 'video' : kind
       const ext = blob.type.split('/')[1]?.replace(/[^\w]/g, '') || 'bin'

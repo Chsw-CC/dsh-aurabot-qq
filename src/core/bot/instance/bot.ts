@@ -1,4 +1,4 @@
-import type { BotLike, Capability, SendOptions } from '../../../types/adapter/bot.ts'
+import type { BotLike, SendOptions } from '../../../types/adapter/bot.ts'
 import type { createSendEvents } from '../send-events.ts'
 import { isElement, normalize } from '../../message/element/element.ts'
 import { needsVoiceResolve, resolveVoice, type VoiceResolver } from '../../message/element/voice-element.ts'
@@ -18,7 +18,7 @@ export interface WrapAdapterBotOptions {
 }
 
 export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions): ConnectedBot {
-  const supports = (capability: Capability) => bot.supports(capability)
+  const supports: BotLike['supports'] = (capability, type) => bot.supports(capability, type)
 
   const prepare = async (content: unknown): Promise<unknown> => {
     if (typeof content === 'string' && !/[<&]/.test(content)) return content

@@ -583,7 +583,7 @@ test('应用插件可声明内置服务依赖，并随 ctx.set 提供的必需�
   const f = fixture(t)
   const g = gate(t)
   f.write('consumer', `
-    export const inject = { required: ['i18n', 'dynamic'], optional: ['absent'] }
+    export const inject = { required: ['permissions', 'dynamic'], optional: ['absent'] }
     export function apply(ctx) {
       ${g.source}.setups++
       ctx.on('dispose', () => ${g.source}.disposed++)

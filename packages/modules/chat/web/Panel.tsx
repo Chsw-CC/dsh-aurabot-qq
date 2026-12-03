@@ -481,13 +481,6 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
         >
           {f.list('files.dirs', { placeholder: 'D:\\Aurabot\\要发的文件' })}
         </Row>,
-        <Row
-          key="p"
-          label="图片按路径直发"
-          hint="网关和 NapCat 在同一台机器或共享挂载时，直接把路径交给网关，省掉读盘和 base64 膨胀；网关读不到会自动改用 base64。默认开。"
-        >
-          {f.sw('files.imageByPath')}
-        </Row>,
       ].filter(Boolean))}
     </div>
   )

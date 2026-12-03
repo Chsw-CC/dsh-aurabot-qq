@@ -74,6 +74,9 @@ test('Yunhu webhook dispatches private and group messages and encodes A2UI audio
       ['group', 'group-id'],
     ],
   )
+  assert.equal(bot.supports('quote'), true)
+  assert.equal(bot.supports('button'), true)
+  assert.equal(bot.supports('yunhu:markdown'), true)
   await bot.sendPrivateMessage('user', h.voice('https://example.com/voice.mp3'))
   assert.equal(outgoing[0].recvType, 'user')
   assert.equal(outgoing[0].contentType, 'a2ui')
@@ -187,6 +190,9 @@ test('IIROSE native room and private messages map to separate targets', async (t
   await new Promise(setImmediate)
   assert.deepEqual(incoming.slice(3).map(m => m.content), ['first', 'live'])
   sent.length = 0
+  assert.equal(bot.supports('iirose:markdown'), true)
+  assert.equal(bot.supports('sharp'), true)
+  assert.equal(bot.supports('file'), false)
   await bot.sendMessage('room', 'hello')
   await bot.sendPrivateMessage('bob', 'hi')
   assert.deepEqual(

@@ -5,6 +5,7 @@ import type { VoiceResolver } from '../../../../../src/core/message/element/voic
 interface ConnectionOptions {
   id?: string
   expandForwards?: boolean
+  imageByPath?: boolean
   endpoint(): { httpUrl: string; wsUrl: string; httpToken: string; wsToken: string }
   expectedAccount(): string | undefined
   enabled(): boolean
@@ -53,6 +54,7 @@ export function createOneBotConnection(options: ConnectionOptions) {
   const bot = new OneBotBot({
     id: options.id,
     expandForwards: options.expandForwards,
+    imageByPath: options.imageByPath,
     isConnected: () => client.isConnected(),
     speak: options.speak,
     recordFile: options.recordFile,

@@ -143,6 +143,7 @@ export function commentChannel(options: {
         type: 'channel',
         channelId: channel,
         messageId: rpid,
+        replyTo: rpid,
         userId: id(source.mid),
         userName: source.member?.uname,
         content: text,

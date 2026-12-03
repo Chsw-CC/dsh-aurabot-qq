@@ -14,12 +14,12 @@ function setup(t, failure, { ttsFailure = false, files = { enabled: true } } = {
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const file = join(dir, 'test.txt')
-  writeFileSync(file, '音频或文件')
+  writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
   const calls = [], logs = []
   const cfg = normalize({ enabled: true, workspaceDir: dir, files, voice: { enabled: true }, stickers: { enabled: false } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, (...v) => logs.push(v.join(' '))])),
-    onebot: { async call(action, params, opts) { calls.push({ action, params, opts }); if (calls.length === 1 && failure) throw failure; return { message_id: 42 } } },
+    onebot: { imageByPath: files.imageByPath, async call(action, params, opts) { calls.push({ action, params, opts }); if (calls.length === 1 && failure) throw failure; return { message_id: 42 } } },
     tts: { async speak() { if (ttsFailure) throw new Error('合成失败'); return { file, engine: 'test' } } },
   })
   t.after(() => {
@@ -112,6 +112,18 @@ test('群里回复写本机图片：允许目录外的不发，数据目录里�
   assert.ok(s.logs.some((line) => line.includes('不在允许的目录里')))
   await s.hub.deliver('group:9#qq/adapter-onebot', `![图](${s.file})`)
   assert.equal(s.calls.length, 1)
+})
+
+test('结构化回复中的嵌套附件也必须位于允许目录内', async t => {
+  const s = setup(t, null)
+  const parent = pathToFileURL(s.file).href
+  const outside = pathToFileURL(join(tmpdir(), 'aurabot-nested-' + Date.now() + '.png'))
+  writeFileSync(outside, 'outside workspace')
+  t.after(() => rmSync(outside, { force: true }))
+  await s.hub.deliver('group:9#qq/adapter-onebot',
+    '<message><file src="' + parent + '"><img src="' + outside.href + '"/></file></message>', { modelReply: true })
+  assert.ok(s.logs.some(line => line.includes('不在允许发送的目录里')))
+  assert.ok(s.calls.some(call => call.params.message.some(part => part.type === 'file' && part.data.file === parent)))
 })
 
 // —— 发图：本地路径优先直发，只有网关明确拒绝才转 base64（#169）——

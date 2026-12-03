@@ -20,7 +20,7 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
   const bot = ctx.bots.get(target.botId, target.platform)
   const self = bot?.selfId
   const current = () => Boolean(self && bot.status === 'online' && bot.selfId === self &&
-    ctx.bots.get(target.botId, target.platform) === bot && bot.supports('voice') &&
+    ctx.bots.get(target.botId, target.platform) === bot && bot.supports('voice', target.type) &&
     (ctx.root.config.enabled || isSandboxAccount(target.platform, target.botId)) && permitted())
   if (!current()) return null
   const send = (content) => target.type === 'private' ? bot.sendPrivateMessage(target.id, content) : bot.sendMessage(target.id, content)
@@ -46,7 +46,7 @@ export function destination(ctx, target: Target, permitted: () => boolean): Song
 export function ownerTargets(ctx): Target[] {
   const targets = new Map<string, Target>()
   for (const bot of ctx.bots.list()) {
-    if (bot.status !== 'online' || !bot.supports('voice')) continue
+    if (bot.status !== 'online' || !bot.supports('voice', 'private')) continue
     for (const owner of ctx.root.config.owners || []) {
       if (owner.platform !== bot.platform || (owner.botId && owner.botId !== bot.id)) continue
       const target: Target = { platform: bot.platform, botId: bot.id, type: 'private', id: owner.userId }

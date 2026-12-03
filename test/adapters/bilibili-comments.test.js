@@ -101,6 +101,10 @@ async function connect(t, p) {
 test('01–04 视频频道、真实提及、直接父作者、私信与账号名单', async (t) => {
   const p = platform()
   const { bot, events } = await connect(t, p)
+  assert.equal(bot.supports('image', 'private'), true)
+  assert.equal(bot.supports('image', 'channel'), false)
+  assert.equal(bot.supports('quote', 'private'), false)
+  assert.equal(bot.supports('quote', 'channel'), true)
   assert.deepEqual(events.map((e) => e.messageId).sort(), ['101', '205', '206', largeId].sort())
   for (const e of events) {
     assert.equal(e.channelId, e.messageId === largeId ? videoB : videoA)
@@ -229,7 +233,7 @@ test('05 命令延迟、同一人连发、聊天分段和显式引用保留各�
       for (const text of ['第一段', '第二段'])
         await outbound.sendSegments(chatId, [h.text(text)], text, { throwOnError: true })
       if (!i)
-        await outbound.sendSegments(chatId, [...outbound.quote('101'), h.text('显式指定')], '', {
+        await outbound.sendSegments(chatId, [...outbound.quote(chatId, '101'), h.text('显式指定')], '', {
           throwOnError: true,
         })
     })

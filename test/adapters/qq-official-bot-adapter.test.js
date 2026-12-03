@@ -49,7 +49,7 @@ class FakeGatewaySocket {
   }
 }
 
-function createHarness(uploadResult = { file_info: 'image-ticket' }) {
+function createHarness(uploadResult = { file_info: 'image-ticket' }, options = {}) {
   const requests = []
   const messages = []
   let socket = null
@@ -67,6 +67,7 @@ function createHarness(uploadResult = { file_info: 'image-ticket' }) {
   }
 
   const spec = createQQOfficialBotSpec({
+    ...options,
     appId: 'app-2',
     clientSecret: 'secret-2',
     fetchImpl,
@@ -237,6 +238,40 @@ test('生图内容在单聊和群聊先上传再发送，保留图文顺序和�
       { msg_type: 7, media: { file_info: 'image-ticket' }, msg_id: dest, msg_seq: 2 },
       { msg_type: 0, content: '画好了', msg_id: dest, msg_seq: 3 },
     ])
+  }
+})
+
+test('QQ 语音能力与编码器随 Silk 服务热启停', async t => {
+  let ready = false
+  const { spec, runtime, requests } = createHarness(undefined, {
+    voiceData: async () => 'ABCD', voiceAvailable: () => ready,
+  })
+  const bot = await spec.connect({}, runtime)
+  t.after(() => spec.disconnect(bot, {}))
+  for (ready of [false, true, false]) {
+    assert.equal(bot.supports('voice'), ready)
+    requests.length = 0
+    await bot.sendPrivateMessage('u', [{ type: 'voice', attrs: { url: 'base64://ABCD' } }])
+    assert.equal(requests.some(r => r.url.endsWith('/files') && r.body.file_type === 3), ready)
+  }
+})
+
+test('QQ 原生 Markdown 按账号启用，模型声明与编码器投递一致', async t => {
+  for (const enabled of [false, true]) {
+    const { spec, runtime, requests } = createHarness(undefined, { markdownEnabled: enabled })
+    const bot = await spec.connect({}, runtime)
+    t.after(() => spec.disconnect(bot, {}))
+    assert.equal(bot.supports('qq:markdown'), enabled)
+    assert.equal(Boolean(bot.replyElements?.['qq:markdown']), enabled)
+    assert.equal(bot.supports('markdown'), false)
+    assert.equal(bot.supports('quote'), false)
+    assert.equal(bot.supports('voice'), false)
+    await bot.sendPrivateMessage('target', '<message>开头<qq:markdown>**正文**</qq:markdown>结尾</message>', { replyTo: 'incoming' })
+    const sends = requests.filter(r => r.url.endsWith('/messages')).map(r => r.body)
+    if (enabled) {
+      assert.deepEqual(sends.map(r => r.msg_type), [0, 2, 0])
+      assert.deepEqual(sends[1], { markdown: { content: '**正文**' }, msg_type: 2, msg_id: 'incoming', msg_seq: 2 })
+    } else assert.deepEqual(sends, [{ content: '开头**正文**结尾', msg_type: 0, msg_id: 'incoming', msg_seq: 1 }])
   }
 })
 
