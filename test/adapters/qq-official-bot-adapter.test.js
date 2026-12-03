@@ -1,6 +1,13 @@
 // QQ 官方机器人适配器：群 @ 事件 → 群消息 API；单聊事件 → 用户消息 API。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { tempV2Dir } from '../helpers/v2-data.js'
+import { createHub } from '../helpers/hub.js'
+import { chatToolsFor } from '../helpers/chat-tools.js'
+import { normalize } from '../../src/core/config/index.ts'
 import { createQQOfficialBotSpec } from '../../packages/adapters/qq/qq-official/src/index.ts'
 
 function jsonResponse(body, status = 200) {
@@ -180,6 +187,33 @@ test('官方机器人：断开后 socket 关闭，发送抛错', async () => {
 })
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+
+test('send_file 将工作区图片按字节交给官方 QQ，并向工具返回上传结果', async t => {
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-qq-resend-'))
+  const file = join(dir, '原图.png')
+  writeFileSync(file, Buffer.from(png, 'base64'))
+  const cfg = normalize({ enabled: true, workspaceDir: dir, files: { enabled: true, imageByPath: true } })
+  const ticket = { file_info: 'image-ticket' }
+  const { spec, runtime, requests } = createHarness(ticket)
+  const bot = await spec.connect({}, runtime)
+  t.after(() => spec.disconnect(bot, {}))
+  const scope = { platform: 'qq', botId: 'adapter-qq-official' }
+  const hub = createHub({ scope, dsh: {}, getConfig: () => cfg, bot: () => bot, log: { info() {}, warn() {}, debug() {}, error() {} } })
+  t.after(() => hub.dispose())
+  const chat = { kind: 'private', userId: 'target', chatId: 'private:target#qq/adapter-qq-official' }
+  const tool = chatToolsFor({ config: cfg, hub, where: { chat } }).find(tool => tool.name === 'send_file')
+  requests.length = 0
+  assert.equal((await tool.execute({ file })).ok, true)
+  assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/v2/users/target/files', '/v2/users/target/messages'])
+  assert.equal(requests[0].body.file_data, png)
+  assert.equal(requests[1].body.msg_type, 7)
+  ticket.file_info = ''
+  requests.length = 0
+  const failed = await tool.execute({ file })
+  assert.equal(failed.ok, false)
+  assert.match(failed.message, /file_info/)
+  assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/v2/users/target/files'])
+})
 
 test('生图内容在单聊和群聊先上传再发送，保留图文顺序和回复序号', async t => {
   const { spec, runtime, requests } = createHarness()

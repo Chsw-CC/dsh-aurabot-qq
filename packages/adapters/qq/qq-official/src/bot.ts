@@ -39,7 +39,7 @@ export interface QQOfficialBotInit {
   log?: { warn: (...args: any[]) => void }
 }
 
-const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote', 'image']
+const CAPABILITIES: Capability[] = ['text', 'markdown', 'quote', 'image', 'image:local-base64']
 
 export class QQOfficialBot extends Bot {
   readonly platform = 'qq'

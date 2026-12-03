@@ -329,7 +329,8 @@ export function createOutbound(deps: OutboundDeps) {
             const attrs = { ...node.attrs, url: external ? src : pathToFileURL(src).href }
             if (node.type === 'file' && !attrs.name) attrs.name = fileLabel(attrs.title, src)
             // Use the same guarded download and byte limit as the other chat media paths.
-            if (/^https?:\/\//i.test(src) && botOf()?.supports(node.type) !== false) {
+            const inlineLocal = !external && node.type === 'image' && botOf()?.supports('image:local-base64')
+            if (inlineLocal || (/^https?:\/\//i.test(src) && botOf()?.supports(node.type) !== false)) {
               const data = await fetchImage(src, { maxBytes })
               attrs.url = 'base64://' + data.toString('base64')
             }
@@ -439,7 +440,7 @@ export function createOutbound(deps: OutboundDeps) {
     const s = String(src ?? '').trim()
     const head = [...quote(replyId), ...mention(userId)]
     const local = isAbsolute(s) ? s : /^file:\/\//i.test(s) ? s : ''
-    if (local && getConfig().files?.imageByPath !== false) {
+    if (local && getConfig().files?.imageByPath !== false && !botOf()?.supports('image:local-base64')) {
       const file = local.startsWith('file://') ? local : pathToFileURL(local).href
       try {
         const r = await sendSegments(chatId, [...head, { type: 'image', attrs: { url: file } }], `[图片·路径] ${local.slice(-40)}`, { throwOnError: true, ...opts })
@@ -457,13 +458,16 @@ export function createOutbound(deps: OutboundDeps) {
         log.debug(`${chatId}：按路径发不出去，改用 base64：`, error.message)
       }
     }
+    let buf: Buffer
     try {
-      const buf = await fetchImage(s, { maxBytes: (getConfig().files?.maxMB ?? 50) * 1048576 })
-      return sendSegments(chatId, [...head, { type: 'image', attrs: { url: 'base64://' + buf.toString('base64') } }], `[图片] ${s.slice(-40)}`, opts)
+      buf = await fetchImage(s, { maxBytes: (getConfig().files?.maxMB ?? 50) * 1048576 })
     } catch (error) {
       log.warn('图片发不出去：', error.message)
+      if (opts.strict) throw new Error('读取图片失败：' + error.message)
       return null
     }
+    return sendSegments(chatId, [...head, { type: 'image', attrs: { url: 'base64://' + buf.toString('base64') } }], `[图片] ${s.slice(-40)}`,
+      opts.strict ? { ...opts, throwOnError: true, queue: false } : opts)
   }
 
   function silenceTurn(chatId, reason = '她选择不说话') {
