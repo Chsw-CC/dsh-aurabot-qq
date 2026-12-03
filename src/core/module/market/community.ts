@@ -243,7 +243,9 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     }
     const { fetcher: request, mirrors } = transport()
     let bytes: Buffer
-    if (url === LOCAL_REGISTRY) {
+    if (card.rawUrl) {
+      bytes = await fetchMarketBytes(request, [card.rawUrl], mirrors, 'archive', 20000, card.size, verify)
+    } else if (url === LOCAL_REGISTRY) {
       bytes = await readLocalMarketFile(path, card.size)
     } else {
       const fetchFile = (source: string) => fetchMarketBytes(request, [source], mirrors, 'archive', 20000, card.size, verify)
@@ -253,7 +255,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
         : await fetchFile(staticUrl)
     }
     verify(bytes)
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+    return { card, raw: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
   }
 
   return { progress: () => progress, registryUrl: registry, list, install, remove, source: readSource,

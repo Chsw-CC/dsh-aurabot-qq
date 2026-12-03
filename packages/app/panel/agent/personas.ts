@@ -99,7 +99,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
   })
   route('/persona/market/preview', async req => {
     const { id, sha256 } = query(req)
-    return { ok: true, raw: await community.personaFile(id, sha256) }
+    return { ok: true, raw: (await community.personaFile(id, sha256)).raw }
   })
   route('/persona/market/install', async (req, res) => {
     if (!personaPost(req, res)) return
@@ -108,12 +108,22 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
       || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)) return { ok: false, message: '请输入有效的本机人格 ID' }
     const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
     if (readPersona(localId)) return conflict
-    const raw = await community.personaFile(id, sha256, 'install')
-    if (!parsePersona(localId, raw).body) throw Error('人格正文为空')
+    const { card, raw } = await community.personaFile(id, sha256, 'install')
+    const parsed = parsePersona('', raw)
+    if (!parsed.body) throw Error('人格正文为空')
+    let installed = raw
+    if (!parsed.name && card.name !== localId) {
+      const name = card.name.replace(/[\r\n]+/g, ' ')
+      const text = raw.replace(/^\uFEFF/, '')
+      const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)
+      installed = header
+        ? '---\n' + header[1] + '\nname: ' + name + '\n---\n' + text.slice(header[0].length)
+        : '---\nname: ' + name + '\n---\n\n' + text
+    }
     const dir = dataDir('personas')
     const tmp = join(dir, '.' + randomUUID() + '.tmp')
     try {
-      writeFileSync(tmp, raw, { flag: 'wx' })
+      writeFileSync(tmp, installed, { flag: 'wx' })
       linkSync(tmp, join(dir, localId + '.md'))
     } catch (error) {
       if (error.code === 'EEXIST') return conflict

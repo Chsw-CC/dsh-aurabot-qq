@@ -18,11 +18,15 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
     else process.env.AURABOT_DATA_DIR = previous
     cleanupDir(root)
   })
-  const raw = '---\nname: 海风\ntags: [海边]\n---\n\n你喜欢看海。\n'
+  const raw = '---\nname: 海风\ndescription: 沿海旅行者\ntags: [海边]\n---\n\n你喜欢看海。\n'
   const id = 'seabreeze'
   const sha256 = createHash('sha256').update(raw).digest('hex')
-  const downloadUrl = 'https://github.com/tester/market/releases/download/market-latest/persona-seabreeze.' + sha256 + '.md'
-  const card = { id, name: '海风', sha256, size: Buffer.byteLength(raw), downloads: 3, downloadUrl }
+  const source = 'https://github.com/tester/cards/blob/main/sea.md'
+  const rawUrl = 'https://raw.githubusercontent.com/tester/cards/' + 'a'.repeat(40) + '/sea.md'
+  const card = { id, name: '海风', sha256, size: Buffer.byteLength(raw), source, rawUrl }
+  const plainText = '# 海岸笔记\n现在是 ${weekday}。'
+  const plain = { ...card, id: 'card-123', name: '海岸', rawUrl: rawUrl.replace('sea.md', 'coast.md'),
+    size: Buffer.byteLength(plainText), sha256: createHash('sha256').update(plainText).digest('hex') }
   const requests = []
   const registryUrl = 'https://example.org/market.json'
   let file = raw
@@ -30,9 +34,9 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   let refreshes = 0
   const community = createCommunity({ registryUrl, getConfig: () => cfg,
     httpTransport: () => ({ mirrors: { proxyEnabled: false }, fetcher: async url => {
-      if (String(url) === registryUrl) return Response.json({ schema: 2, entries: [], personas: [card] })
+      if (String(url) === registryUrl) return Response.json({ schema: 2, entries: [], personas: [card, plain] })
       requests.push(String(url))
-      return new Response(file)
+      return new Response(String(url) === plain.rawUrl ? plainText : file)
     } }),
   })
   const routes = new Map()
@@ -43,13 +47,13 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   const call = (path, data = {}) => routes.get(path)({ method: 'POST', ...data })
   assert.equal((await call('/persona/market')).cards[0].installed, false)
   assert.equal((await call('/persona/market/preview', card)).raw, raw)
-  assert.deepEqual(requests, ['https://example.org/artifacts/' + sha256 + '.md'])
+  assert.deepEqual(requests, [rawUrl])
   file = raw.replace('看海', '听风')
   await assert.rejects(call('/persona/market/install', card))
   assert.equal(readPersona(id), null)
   file = raw
   assert.equal((await call('/persona/market/install', card)).ok, true)
-  assert.equal(requests.at(-1), downloadUrl)
+  assert.equal(requests.at(-1), rawUrl)
   assert.equal(refreshes, 1)
   assert.equal(readPersona(id).raw, raw)
   assert.equal((await call('/persona/market')).cards[0].installed, true)
@@ -59,6 +63,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal(currentPersonaText(cfg.persona.current), '你喜欢看海。')
   savePersona(id, { name: '海风', body: '本机修改' })
   assert.equal((await call('/persona/market/install', card)).ok, false)
+  assert.equal(readPersona(id).description, '沿海旅行者')
   assert.equal(currentPersonaText(id), '本机修改')
   for (const localId of ['../other', 'CON', 'nul', '']) {
     assert.equal((await call('/persona/market/install', { ...card, localId })).ok, false)
@@ -68,4 +73,10 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   assert.equal(parallel.filter(result => result.ok).length, 1)
   assert.equal(readPersona(copy.localId).raw, raw)
   assert.equal(currentPersonaText(id), '本机修改')
+  assert.equal((await call('/persona/market/preview', plain)).raw, plainText)
+  assert.equal((await call('/persona/market/install', plain)).ok, true)
+  assert.equal(readPersona(plain.id).name, '海岸')
+  assert.equal(readPersona(plain.id).body, plainText)
+  assert.match(currentPersonaText(plain.id), /现在是 星期[一二三四五六日]。/)
+
 })

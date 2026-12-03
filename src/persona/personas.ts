@@ -40,13 +40,14 @@ export function seedPersonas(refreshDefault = false) {
 
 export function parsePersona(id, raw) {
   let text = String(raw || '').replace(/^﻿/, '')
-  const meta = { id, name: id, tags: [] }
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
+  const meta = { id, name: id, description: '', tags: [] }
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (m) {
     for (const line of m[1].split(/\r?\n/)) {
       const kv = line.match(/^(\w+):\s*(.*)$/)
       if (!kv) continue
-      if (kv[1] === 'name') meta.name = kv[2].trim()
+      if (kv[1] === 'name') meta.name = kv[2].trim() || id
+      if (kv[1] === 'description') meta.description = kv[2].trim()
       if (kv[1] === 'tags') meta.tags = kv[2].replace(/^\[|\]$/g, '').split(/[,，]/).map((s) => s.trim()).filter(Boolean)
     }
     text = text.slice(m[0].length)
@@ -121,12 +122,13 @@ export function readPersona(id) {
   return { ...parsePersona(safeId(id), readFileSync(f, 'utf8')), raw: readFileSync(f, 'utf8') }
 }
 
-export function savePersona(id, { name, tags, body }: { name?: string; tags?: string[]; body?: string } = {}) {
+export function savePersona(id, { name, description, tags, body }: { name?: string; description?: string; tags?: string[]; body?: string } = {}) {
   const sid = safeId(id)
   if (!sid) throw new Error('人格 id 只能用英文字母、数字、- 和 _')
   if (!String(body || '').trim()) throw new Error('人格内容不能是空的')
   mkdirSync(dir(), { recursive: true })
-  const head = `---\nname: ${String(name || sid).replace(/\n/g, ' ')}\ntags: [${(tags || []).join(', ')}]\n---\n\n`
+  const intro = String(description ?? readPersona(sid)?.description ?? '').replace(/[\r\n]+/g, ' ').trim()
+  const head = `---\nname: ${String(name || sid).replace(/\n/g, ' ')}\n${intro ? 'description: ' + intro + '\n' : ''}tags: [${(tags || []).join(', ')}]\n---\n\n`
   writeFileSync(join(dir(), `${sid}.md`), head + String(body).trim() + '\n', 'utf8')
   return readPersona(sid)
 }
@@ -179,11 +181,13 @@ export function resolvePersonaId(currentId) {
 
 /** 角色卡只允许引用以下本地时间字段，编辑器始终保留原文。 */
 export function renderPersonaText(body: string, now = new Date()) {
-  if (!body.includes('[[')) return body
+  if (!body.includes('[[') && !body.includes('${')) return body
   const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-')
   const time = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
-  const values = { date, time, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
-  return body.replace(/\[\[(date|time|timezone)\]\]/gi, (_, key: string) => values[key.toLowerCase()])
+  const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now)
+  const values = { date, time, weekday, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+  return body.replace(/\$\{(date|time|timezone|weekday)\}|\[\[(date|time|timezone|weekday)\]\]/gi,
+    (_, variable, legacy) => values[(variable || legacy).toLowerCase()])
 }
 
 /** 当前人格正文；找不到就退回第一个，再不行给一句兜底，保证提示词变量永远有值。 */

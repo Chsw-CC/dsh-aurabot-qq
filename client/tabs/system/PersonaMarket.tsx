@@ -65,7 +65,7 @@ export function PersonaMarket({ toast, reload }) {
       <div className="ps-ident"><h3><button className="ps-title" disabled={busy} onClick={() => show(card)}>{card.name}</button></h3></div>
       {card.description && <p className="ps-desc">{card.description}</p>}
       <div className="ps-tags">{card.tags?.map(t => <span className="ps-tag" key={t}>{t}</span>)}</div>
-      <div className="ps-foot"><span className="ps-size" title="GitHub Release 附件下载次数，随市场索引更新">{card.downloads === undefined ? '下载量暂无数据' : '下载 ' + card.downloads.toLocaleString('zh-CN') + ' 次'}</span><div className="ps-actions">
+      <div className="ps-foot">{card.source && <a className="ps-link" href={card.source} target="_blank" rel="noopener noreferrer">作者原文件 ↗</a>}<div className="ps-actions">
         <button className="ps-link" disabled={busy} onClick={() => show(card)}>查看原文</button>
         {market.current === card.id && <span className="ps-status active">使用中</span>}
         {market.current !== card.id && <button className="ps-button" disabled={busy} onClick={() => select(card)}>{card.installed ? '使用本机人格' : '下载人格'}</button>}

@@ -607,6 +607,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     const server = {
       id: r.persona.id,
       name: r.persona.name,
+      description: r.persona.description || '',
       tags: (r.persona.tags || []).join('，'),
       secs: splitPersona(r.persona.body),
       appearance: r.look?.appearance || '',
@@ -624,6 +625,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           typeof d.body === 'string' &&
           (d.body !== r.persona.body ||
             d.name !== server.name ||
+            (d.description !== undefined && d.description !== server.description) ||
             d.tags !== server.tags ||
             (typeof d.appearance === 'string' && d.appearance !== server.appearance))
         )
@@ -653,6 +655,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           id: edit.id,
           name: edit.name,
           tags: edit.tags,
+          description: edit.description,
           body: joinPersona(edit.secs),
           appearance: edit.appearance,
           appearanceSource: edit.appearanceSource,
@@ -667,6 +670,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     setEdit({
       ...edit,
       name: restore.name ?? edit.name,
+      description: restore.description ?? edit.description,
       tags: restore.tags ?? edit.tags,
       secs: splitPersona(restore.body),
       appearance: restore.appearance ?? edit.appearance,
@@ -701,6 +705,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     const r = await post('/persona/save', {
       id,
       name: edit.name,
+      description: edit.description,
       tags: edit.tags.split(/[,，\s]+/).filter(Boolean),
       body,
       ...(edit.appearanceDirty
@@ -860,7 +865,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       ) : edit ? (
         <Card
           title="编辑人格"
-          desc="角色卡中的 [[date]]、[[time]] 和 [[timezone]] 会在每轮对话时换成当前日期、时间和时区。编辑后请保存，离开页面会保留草稿。"
+          desc="正文支持 ${date}、${time}、${timezone} 和 ${weekday}，每轮对话按宿主本地时间展开。编辑后请保存，离开页面会保留草稿。"
           right={
             <div className="ab-flex">
               {edit.id !== current ? (
@@ -921,6 +926,9 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           ) : null}
           <Row label="名字">
             <input className="ab-input" value={edit.name} onChange={(e) => patch({ name: e.target.value })} />
+          </Row>
+          <Row label="人格简介">
+            <input className="ab-input" maxLength={240} value={edit.description || ''} onChange={e => patch({ description: e.target.value })} />
           </Row>
           <Row label="标签" hint="用逗号隔开">
             <input className="ab-input" value={edit.tags} onChange={(e) => patch({ tags: e.target.value })} />
