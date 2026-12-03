@@ -1,0 +1,51 @@
+.persona-square {
+  --ps-ink: var(--ab-text, var(--vp-c-text-1, #232528));
+  --ps-paper: var(--ab-card, var(--vp-c-bg, #fff));
+  --ps-muted: var(--ab-sub, var(--vp-c-text-2, #61646a));
+  --ps-line: var(--ab-line-2, var(--vp-c-divider, #dedfe3));
+  --ps-soft: var(--ab-card-2, var(--vp-c-bg-soft, #f5f5f7));
+  color: var(--ps-ink); min-width: 0; font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.persona-square [hidden] { display: none !important; }
+.ps-heading, .ps-head, .ps-foot, .ps-tools, .ps-tags, .ps-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ps-heading { justify-content: space-between; margin: 4px 0 18px; }
+.persona-square .ps-heading h2 { margin: 0; font-size: clamp(22px, 3vw, 30px); letter-spacing: -.035em; color: inherit; }
+.ps-tools { margin-bottom: 20px; }
+.persona-square .ps-search, .persona-square .ps-select {
+  color: var(--ps-ink); background: var(--ps-paper); border: 1px solid var(--ps-line); border-radius: 9px;
+  font: inherit; padding: 9px 12px; min-width: 0; box-sizing: border-box;
+}
+.ps-search { flex: 1 1 210px; }
+.ps-select { max-width: 100%; }
+.ps-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 320px),1fr)); gap: 18px; }
+.persona-square .ps-card {
+  display: flex; flex-direction: column; gap: 14px; padding: clamp(16px, 2vw, 24px); margin: 0;
+  min-width: 0; border: 1px solid var(--ps-line); border-radius: 15px; background: var(--ps-paper); color: var(--ps-ink);
+}
+.ps-head { flex-wrap: nowrap; }
+.ps-ident { min-width: 0; flex: 1; }
+.ps-ident h3, .ps-ident code { overflow-wrap: anywhere; }
+.persona-square .ps-ident h3 { margin: 0; font-size: 19px; letter-spacing: -.025em; line-height: 1.4; }
+.ps-ident code { font: 12px/1.5 ui-monospace, monospace; color: var(--ps-muted); }
+.ps-mark { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
+  color: #344e66; background: #e7eff4; font: 600 21px/1 Georgia, "Songti SC", SimSun, serif; }
+.ps-card:nth-child(3n+2) .ps-mark { color: #66485f; background: #f3eaf0; }
+.ps-card:nth-child(3n) .ps-mark { color: #4d5e46; background: #eaf0e5; }
+.ps-status, .ps-size { font-size: 12px; color: var(--ps-muted); }
+.ps-status.active { font-weight: 600; color: var(--ps-ink); }
+.persona-square .ps-desc { margin: 0; font-size: 14px; line-height: 1.75; color: var(--ps-muted); overflow-wrap: anywhere; }
+.ps-tags { gap: 6px; margin-top: auto; }
+.ps-tag { border: 1px solid var(--ps-line); border-radius: 6px; padding: 1px 7px; font-size: 12px; color: var(--ps-muted); overflow-wrap: anywhere; }
+.ps-foot { justify-content: space-between; border-top: 1px solid var(--ps-line); padding-top: 12px; }
+.ps-actions { gap: 8px; }
+.persona-square .ps-link, .persona-square .ps-button { line-height: 1.6; font-family: inherit; font-size: 13px; font-weight: 550; cursor: pointer; }
+.persona-square .ps-link { border: 0; background: transparent; padding: 6px 0; color: var(--ps-ink); text-decoration: underline; text-decoration-color: var(--ps-line); text-underline-offset: 4px; }
+.persona-square .ps-button { display: inline-block; border: 1px solid var(--ps-line); border-radius: 8px; background: var(--ps-paper); color: var(--ps-ink); padding: 6px 12px; text-decoration: none; }
+.persona-square .ps-button.primary { background: var(--ps-ink); color: var(--ps-paper); border-color: transparent; }
+.persona-square button:disabled { opacity: .55; cursor: default; }
+.persona-square :is(a,button,input,select,summary):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.ps-dialog { box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: 85vh; border: 1px solid var(--ps-line); border-radius: 16px; padding: clamp(18px, 3vw, 30px); margin: auto; color: var(--ps-ink); background: var(--ps-paper); }
+.ps-dialog::backdrop { background: rgb(16 20 28 / .46); }
+.ps-dialog .ps-heading { align-items: start; }
+.persona-square .ps-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 52vh; overflow-y: auto; color: var(--ps-ink); background: var(--ps-soft); border-radius: 9px; padding: 14px; font: 13px/1.8 ui-monospace, monospace; }
+@media(max-width:500px) { .ps-tools { gap: 8px; } .ps-search { flex-basis: 155px; } .ps-select { max-width: 44%; } .ps-grid { gap: 12px; } }
