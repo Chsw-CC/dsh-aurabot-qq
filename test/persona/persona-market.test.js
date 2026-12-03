@@ -21,7 +21,9 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   const raw = '---\nname: 海风\ntags: [海边]\n---\n\n你喜欢看海。\n'
   const id = 'seabreeze'
   const sha256 = createHash('sha256').update(raw).digest('hex')
-  const card = { id, name: '海风', sha256, size: Buffer.byteLength(raw) }
+  const downloadUrl = 'https://github.com/tester/market/releases/download/market-latest/persona-seabreeze.' + sha256 + '.md'
+  const card = { id, name: '海风', sha256, size: Buffer.byteLength(raw), downloads: 3, downloadUrl }
+  const requests = []
   const registryUrl = 'https://example.org/market.json'
   let file = raw
   let cfg = { persona: { current: 'dafeiyu' } }
@@ -29,7 +31,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   const community = createCommunity({ registryUrl, getConfig: () => cfg,
     httpTransport: () => ({ mirrors: { proxyEnabled: false }, fetcher: async url => {
       if (String(url) === registryUrl) return Response.json({ schema: 2, entries: [], personas: [card] })
-      assert.equal(String(url), 'https://example.org/artifacts/' + sha256 + '.md')
+      requests.push(String(url))
       return new Response(file)
     } }),
   })
@@ -41,11 +43,13 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   const call = (path, data = {}) => routes.get(path)({ method: 'POST', ...data })
   assert.equal((await call('/persona/market')).cards[0].installed, false)
   assert.equal((await call('/persona/market/preview', card)).raw, raw)
+  assert.deepEqual(requests, ['https://example.org/artifacts/' + sha256 + '.md'])
   file = raw.replace('看海', '听风')
   await assert.rejects(call('/persona/market/install', card))
   assert.equal(readPersona(id), null)
   file = raw
   assert.equal((await call('/persona/market/install', card)).ok, true)
+  assert.equal(requests.at(-1), downloadUrl)
   assert.equal(refreshes, 1)
   assert.equal(readPersona(id).raw, raw)
   assert.equal((await call('/persona/market')).cards[0].installed, true)

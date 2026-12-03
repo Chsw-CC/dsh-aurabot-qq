@@ -233,7 +233,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     log.info(`已卸载插件「${id}」，源码归档到 ${archive}，${purge ? '已清除数据和设置' : '已保留数据和设置'}`)
     return { ok: true, archive, message: '已卸载，源码已归档到 ' + archive }
   })
-  async function personaFile(id: string, digest: string) {
+  async function personaFile(id: string, digest: string, purpose: 'preview' | 'install' = 'preview') {
     const url = registry()
     const card = (await loadIndex(false, url)).personas?.find(row => row.id === id && row.sha256 === digest)
     if (!card) throw Error('人格市场条目已变化，请刷新市场')
@@ -242,8 +242,16 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       if (bytes.length !== card.size || createHash('sha256').update(bytes).digest('hex') !== card.sha256) throw Error('人格文件校验失败')
     }
     const { fetcher: request, mirrors } = transport()
-    const bytes = url === LOCAL_REGISTRY ? await readLocalMarketFile(path, card.size)
-      : await fetchMarketBytes(request, [new URL(path, url).href], mirrors, 'archive', 20000, card.size, verify)
+    let bytes: Buffer
+    if (url === LOCAL_REGISTRY) {
+      bytes = await readLocalMarketFile(path, card.size)
+    } else {
+      const fetchFile = (source: string) => fetchMarketBytes(request, [source], mirrors, 'archive', 20000, card.size, verify)
+      const staticUrl = new URL(path, url).href
+      bytes = purpose === 'install' && card.downloadUrl
+        ? await fetchFile(card.downloadUrl).catch(() => fetchFile(staticUrl))
+        : await fetchFile(staticUrl)
+    }
     verify(bytes)
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   }

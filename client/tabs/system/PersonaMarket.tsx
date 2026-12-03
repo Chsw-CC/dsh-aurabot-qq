@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from '../../core/ui/react.ts'
+import React, { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 
 export function PersonaMarket({ toast, reload }) {
@@ -7,7 +7,6 @@ export function PersonaMarket({ toast, reload }) {
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
   const [tag, setTag] = useState('')
-  const dialog = useRef(null)
   const [copy, setCopy] = useState(null)
   const [saved, setSaved] = useState(null)
   async function load(force = false) {
@@ -20,10 +19,6 @@ export function PersonaMarket({ toast, reload }) {
     } finally { setBusy(false) }
   }
   useEffect(() => { void load() }, [])
-  useEffect(() => {
-    if (preview && !dialog.current.open) dialog.current.showModal()
-    if (!preview && dialog.current.open) dialog.current.close()
-  }, [preview])
 
   async function show(card) {
     setBusy(true)
@@ -54,7 +49,8 @@ export function PersonaMarket({ toast, reload }) {
   const visible = cards.filter(card => (!tag || card.tags?.includes(tag)) &&
     [card.name, card.id, card.description, ...(card.tags || [])].join(' ').toLowerCase().includes(term))
   return <section className="persona-square">
-    <div className="ps-heading"><h2>人格广场</h2><button className="ps-button" disabled={busy} onClick={() => load(true)}>刷新市场</button></div>
+    <div hidden={Boolean(preview)}>
+    <div className="ps-heading"><h2>人格市场</h2><button className="ps-button" disabled={busy} onClick={() => load(true)}>刷新市场</button></div>
     {!market && <p>正在读取人格市场…</p>}
     {market && !market.ok && <p role="alert">{market.message}</p>}
     {market?.ok && !market.cards.length && <p>当前市场源还没有收录人格。</p>}
@@ -66,22 +62,20 @@ export function PersonaMarket({ toast, reload }) {
     </div>}
     {market?.cards?.length > 0 && !visible.length && <p>没有匹配的人格。</p>}
     <div className="ps-grid">{visible.map(card => <article key={card.id} className="ps-card">
-      <div className="ps-head"><span className="ps-mark" aria-hidden="true">{Array.from(String(card.name))[0]}</span>
-        <div className="ps-ident"><h3>{card.name}</h3><code>{card.id}</code></div>
-        {card.installed && <span className={'ps-status' + (card.id === market.current ? ' active' : '')}>{card.id === market.current ? '● 使用中' : '已下载'}</span>}
-      </div>
+      <div className="ps-ident"><h3><button className="ps-title" disabled={busy} onClick={() => show(card)}>{card.name}</button></h3></div>
       {card.description && <p className="ps-desc">{card.description}</p>}
       <div className="ps-tags">{card.tags?.map(t => <span className="ps-tag" key={t}>{t}</span>)}</div>
-      <div className="ps-foot"><span className="ps-size">Markdown · {(card.size / 1024).toFixed(1)} KB</span><div className="ps-actions">
+      <div className="ps-foot"><span className="ps-size" title="GitHub Release 附件下载次数，随市场索引更新">{card.downloads === undefined ? '下载量暂无数据' : '下载 ' + card.downloads.toLocaleString('zh-CN') + ' 次'}</span><div className="ps-actions">
         <button className="ps-link" disabled={busy} onClick={() => show(card)}>查看原文</button>
+        {market.current === card.id && <span className="ps-status active">使用中</span>}
         {market.current !== card.id && <button className="ps-button" disabled={busy} onClick={() => select(card)}>{card.installed ? '使用本机人格' : '下载人格'}</button>}
       </div></div>
       {saved?.source === card.id && <button className="ps-button" disabled={busy} onClick={() => select({ id: saved.id, installed: true })}>使用副本 {saved.id}</button>}
     </article>)}</div>
-    <dialog className="ps-dialog" ref={dialog} aria-labelledby="persona-preview-title" onClose={() => { setPreview(null); setCopy(null) }}>
-      {preview && <><div className="ps-heading"><div className="ps-ident"><h3 id="persona-preview-title">{preview.name}</h3><code>{preview.id}.md</code></div>
-        <button className="ps-button" autoFocus onClick={() => dialog.current.close()}>关闭</button></div>
-        <pre className="ps-raw">{preview.raw}</pre>
+    </div>
+    {preview && <section className="ps-detail" aria-labelledby="persona-preview-title">
+      <button className="ps-link" autoFocus onClick={() => { setPreview(null); setCopy(null) }}>← 返回人格市场</button>
+      <div className="ps-heading"><div className="ps-ident"><h2 id="persona-preview-title">{preview.name}</h2><code>{preview.id}.md</code></div>
         {copy ? <div className="ps-actions">
           <label>本机人格 ID <input className="ps-search" maxLength={40} value={copy.id} onChange={e => setCopy({ id: e.target.value })} /></label>
           <button className="ps-button primary" disabled={busy || !copy.id.trim()} onClick={() => select(preview, copy.id.trim())}>保存副本</button>
@@ -90,7 +84,7 @@ export function PersonaMarket({ toast, reload }) {
           {market?.current !== preview.id && <button className="ps-button primary" disabled={busy} onClick={() => select(preview)}>{preview.installed ? '使用本机人格' : '下载人格'}</button>}
           {preview.installed && <button className="ps-button" disabled={busy} onClick={() => setCopy({ id: preview.id.slice(0, 35) + '-copy' })}>另存为新人格</button>}
         </div>}
-      </>}
-    </dialog>
+      </div><pre className="ps-raw">{preview.raw}</pre>
+    </section>}
   </section>
 }

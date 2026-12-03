@@ -27,10 +27,8 @@
 .ps-ident h3, .ps-ident code { overflow-wrap: anywhere; }
 .persona-square .ps-ident h3 { margin: 0; font-size: 19px; letter-spacing: -.025em; line-height: 1.4; }
 .ps-ident code { font: 12px/1.5 ui-monospace, monospace; color: var(--ps-muted); }
-.ps-mark { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
-  color: #344e66; background: #e7eff4; font: 600 21px/1 Georgia, "Songti SC", SimSun, serif; }
-.ps-card:nth-child(3n+2) .ps-mark { color: #66485f; background: #f3eaf0; }
-.ps-card:nth-child(3n) .ps-mark { color: #4d5e46; background: #eaf0e5; }
+.persona-square .ps-title { font: inherit; color: inherit; text-align: left; background: transparent; padding: 0; border: 0; text-decoration: none; cursor: pointer; }
+.persona-square .ps-title:hover { text-decoration: underline; text-underline-offset: 4px; }
 .ps-status, .ps-size { font-size: 12px; color: var(--ps-muted); }
 .ps-status.active { font-weight: 600; color: var(--ps-ink); }
 .persona-square .ps-desc { margin: 0; font-size: 14px; line-height: 1.75; color: var(--ps-muted); overflow-wrap: anywhere; }
@@ -44,8 +42,7 @@
 .persona-square .ps-button.primary { background: var(--ps-ink); color: var(--ps-paper); border-color: transparent; }
 .persona-square button:disabled { opacity: .55; cursor: default; }
 .persona-square :is(a,button,input,select,summary):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-.ps-dialog { box-sizing: border-box; width: min(720px, calc(100vw - 32px)); max-height: 85vh; border: 1px solid var(--ps-line); border-radius: 16px; padding: clamp(18px, 3vw, 30px); margin: auto; color: var(--ps-ink); background: var(--ps-paper); }
-.ps-dialog::backdrop { background: rgb(16 20 28 / .46); }
-.ps-dialog .ps-heading { align-items: start; }
-.persona-square .ps-raw { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 52vh; overflow-y: auto; color: var(--ps-ink); background: var(--ps-soft); border-radius: 9px; padding: 14px; font: 13px/1.8 ui-monospace, monospace; }
+.ps-detail { max-width: 80ch; margin: 0 auto; }
+.ps-detail .ps-heading { margin-top: 18px; align-items: start; }
+.persona-square .ps-raw { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ps-ink); background: var(--ps-soft); border-radius: 9px; padding: clamp(14px, 3vw, 26px); font: 14px/1.8 ui-monospace, monospace; }
 @media(max-width:500px) { .ps-tools { gap: 8px; } .ps-search { flex-basis: 155px; } .ps-select { max-width: 44%; } .ps-grid { gap: 12px; } }

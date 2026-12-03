@@ -108,7 +108,7 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
       || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(localId)) return { ok: false, message: '请输入有效的本机人格 ID' }
     const conflict = { ok: false, message: '本机已有这个 ID 的人格，请换一个 ID' }
     if (readPersona(localId)) return conflict
-    const raw = await community.personaFile(id, sha256)
+    const raw = await community.personaFile(id, sha256, 'install')
     if (!parsePersona(localId, raw).body) throw Error('人格正文为空')
     const dir = dataDir('personas')
     const tmp = join(dir, '.' + randomUUID() + '.tmp')
