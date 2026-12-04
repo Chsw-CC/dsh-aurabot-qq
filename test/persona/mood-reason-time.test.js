@@ -105,7 +105,7 @@ test('心情衰减回基线、平常状态、关闭模块时都不注入理由�
 test('普通聊天和主动搭话共用有时效的心情提示，只放本轮消息，不注册上下文快照', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
-  const mood = moodModule.apply({ root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
+  const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
     effect: () => {}, services: { has: () => false }, server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
     route: () => {},

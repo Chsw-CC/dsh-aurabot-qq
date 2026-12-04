@@ -344,7 +344,7 @@ test('旧梗概压成感受与结论，印象到期后清除；失败时保留�
 
 test('触发式自动回忆不影响常驻画像和主动查记忆', (t) => {
   const s = setup(t, () => '[]', { recallMode: 'trigger', recallTriggers: ['上次', '以前'] })
-  s.cfg.allow.private = [A]
+  s.cfg.inboundAccess.privateUsers = [{ platform: 'qq', botId: 'adapter-onebot', id: A }]
   const mem = s.make()
   mem.setProfile(A, '朋友喜欢画画')
   mem.add({ text: '朋友喜欢喝红茶', about: A, chatId: `private:${A}#qq/adapter-onebot`, source: 'tool' })

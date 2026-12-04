@@ -22,7 +22,7 @@ test('表情匹配：按名字和标签', () => {
 })
 
 test('WAV 转 16kHz 单声道（给 DSH 语音识别）', async () => {
-  const { buildWav, parseWav, toMono16k } = await import('../../src/voice/audio/wav.ts')
+  const { buildWav, parseWav, toMono16k } = await import('../../src/core/message/media/wav.ts')
   // 48kHz 立体声 0.5 秒
   const frames = 24000
   const pcm = Buffer.alloc(frames * 4)

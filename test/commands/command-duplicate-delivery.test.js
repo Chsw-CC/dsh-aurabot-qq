@@ -1,9 +1,9 @@
-import { installOwnerCommands } from '../helpers/community-commands.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
 // #14：同一条 QQ 消息被重复投递（重连后网关重放 / 两条 WS 同时在线）时，命令只能执行一次。
 // 用真实 host + 假 OneBot：同 message_id 推两遍，/help 只能回一条。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -23,9 +23,8 @@ let fake
 const seen = {}
 
 before(async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-dup-command-'))
+  const dataDir = tempV2Dir(join(tmpdir(), 'aurabot-dup-command-'))
   process.env.AURABOT_DATA_DIR = dataDir
-  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
   mkdirSync(dataDir, { recursive: true })
@@ -34,19 +33,18 @@ before(async () => {
     setupDone: true,
     gateway: 'onebot',
     owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: [] },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    inboundAccess: { privateUsers: [{ platform: 'qq', id: OWNER }] },
+    ext: { 'owner-commands': { help: true }, 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { enabled: false },
     stickers: { autoChance: 0, collect: false },
     merge: { enabled: false },
     // 内置命令表默认关；这里要测「同一条 /help 只执行一次」，显式打开
-    modules: { commands: { enabled: true } },
+    modules: { 'adapter-onebot': { enabled: true }, 'owner-commands': { enabled: true } },
   }))
   fake = createFakeDsh({ brain: async () => '收到啦' })
   const host = await import('../../packages/app/index.ts')
-  host.apply(fake.ctx)
-  await until(() => fake.logs.some((line) => String(line).includes('Aurabot v')), 5000)
-  const reconnect = await fake.call('/bots/reconnect', {})
+  await host.apply(fake.ctx).ready
+  const reconnect = await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   assert.equal(reconnect.json().ok, true, '应该连上假网关')
 })
 

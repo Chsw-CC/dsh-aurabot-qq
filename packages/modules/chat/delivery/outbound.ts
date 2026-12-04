@@ -135,7 +135,7 @@ export function createOutbound(deps: OutboundDeps) {
       recordDeliveryTypes(chatId, message)
       if (outputScope.getStore()?.chatId === chatId) outputScope.getStore().sent++
       settleOutbound(verdict, 'sent')
-      return { message_id: 'sim-' + cap.length }
+      return { message_id: 'sim-' + cap.length, simulated: true }
     }
     if (!force && !cfg.enabled) {
       log.info(`总开关关着，没发 → ${chatId}：${note}`)
@@ -379,7 +379,7 @@ export function createOutbound(deps: OutboundDeps) {
     const cap = activeCapture()
     if (cap) {
       cap.push({ chatId, note: `[文件] ${label}`, message: [{ type: 'file', attrs: { url: src, name: label } }] })
-      return { message_id: 'sim-' + cap.length }
+      return { message_id: 'sim-' + cap.length, simulated: true }
     }
     if (!cfg.enabled) { log.info(`总开关关着，没发 → ${chatId}：[文件] ${label}`); return null }
     const srcLabel = external ? (src.startsWith('base64://') ? 'base64' : '外部地址') : size < 1024 ? size + ' B' : Math.round(size / 1024) + ' KB'
@@ -478,7 +478,7 @@ export function createOutbound(deps: OutboundDeps) {
     return outbox.flush((item) => {
       const tgt = targetOf(item.chatId)
       if (!tgt) throw Object.assign(new Error('补发目标无效'), { uncertain: true })
-      return transmit(tgt, item.message, 0)
+      return transmit(tgt, item.message, undefined)
     }, maySend, onFlushed)
   }
 

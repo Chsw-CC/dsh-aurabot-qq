@@ -17,6 +17,7 @@ export function createMessageMedia({
   sentIds,
   assertActive,
   asr,
+  quoteSource,
 }) {
   const { isBeforeMemoryReset, historyVisible } = store
   const { groupNames, groupBuf, groupRefs, groupEngagedRun } = groups
@@ -43,6 +44,7 @@ export function createMessageMedia({
     faceName: faces.nameOf,
     historyVisible,
     imagesOf,
+    quoteSource,
   })
 
   const { info: quotedInfo, images: quoteImages } = quotes

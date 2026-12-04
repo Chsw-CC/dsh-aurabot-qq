@@ -28,11 +28,11 @@ const log = { info() {}, warn() {}, debug() {} }
 
 test('#31 关掉表情包：提示词里不再教她写 <sticker:…>', () => {
   const on = rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '10001' }] }))
-  assert.match(on, /<sticker:标签>/)
+  assert.match(on, /<sticker name="标签"\/>/)
   const off = rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '10001' }], stickers: { enabled: false } }))
-  assert.doesNotMatch(off, /<sticker:/)
+  assert.doesNotMatch(off, /<sticker\b/)
   const moduleOff = rulesText('private', normalize({ owners: [{ platform: 'qq', userId: '10001' }] }), { off: new Set(['stickers']) })
-  assert.doesNotMatch(moduleOff, /<sticker:/)
+  assert.doesNotMatch(moduleOff, /<sticker\b/)
 })
 
 test('#31 商城表情：收进来记住 emoji_id / 包 id / key，发出去按商城表情原样发；普通表情照旧按图片发', async () => {

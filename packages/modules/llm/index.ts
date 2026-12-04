@@ -15,7 +15,7 @@ export function apply(ctx: PluginContext) {
     config: { model: modelPreferences(ctx.dataDir('chat-models.json'), () => listHostModels(ctx.harness), () => ctx.scope.isActive,
       (target, choice, effort) => {
         if (!effortId(effort)) throw Error('思考强度无效')
-        saveEffort(ctx.root.config, roomKey(target), choice, effort, next => ctx.root.update({ chatEfforts: next.chatEfforts }))
+        saveEffort(ctx.root.config, roomKey(target), choice, effort, next => ctx.root.update(current => ({ ...current, chatEfforts: next.chatEfforts })))
       }) },
     ask: options => askModel(ctx.harness, { cfg: ctx.root.config, ...options }),
     log: ctx.logger,

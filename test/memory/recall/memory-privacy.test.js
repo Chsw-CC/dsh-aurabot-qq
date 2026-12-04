@@ -30,9 +30,9 @@ function freshStore (tag, memory = {}) {
   const dir = join(ROOT, tag)
   mkdirSync(dir, { recursive: true })
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', memory: { enabled: true, recallCount: 20, ...memory } })
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER), botId: 'adapter-onebot' }], persona: { current: 'dafeiyu' }, inboundAccess: { groups: [{ platform: 'qq', botId: 'adapter-onebot', id: G555 }] }, ownerName: '主人', memory: { enabled: true, recallCount: 20, ...memory } })
   const hub = { chatLogOf: () => [], chatLogDays: () => [], deleteChatLog: () => {}, speakersOf: () => [] }
-  return { dir, cfg, hub, store: createMemoryStore({ dsh: null, getConfig: () => cfg, hub, log }) }
+  return { dir, cfg, hub, store: createMemoryStore({ accountSelfId: () => '20000002', dsh: null, getConfig: () => cfg, hub, log }) }
 }
 
 // ---------- F1：检索层的来源可见性 ----------
@@ -42,10 +42,10 @@ test('F1：群聊 / 非主人私聊只看当前聊天来源的记忆，主人私
   // 主人私聊里产生的记忆（含关于主人本人、关于群友的）
   store.add({ text: 'OWNER_OWN_CANARY 主人的银行卡密码是 123456', about: OWNER, aboutName: '主人', source: 'tool', chatId: OWNER_CHAT, importance: 0.9 })
   store.add({ text: 'OWNER_ABOUT_GUEST_CANARY 主人私下说小七篮球打得差还欠他500块', about: GUEST, aboutName: '群友小七', source: 'auto', chatId: OWNER_CHAT, importance: 0.9 })
-  store.add({ text: 'OWNER_DIARY_CANARY 主人今天一个人吃外卖', source: 'diary', importance: 0.8 })
+  store.add({ text: 'OWNER_DIARY_CANARY 主人今天一个人吃外卖', source: 'diary', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.8 })
   // 群 555 里产生的记忆（普通条目 + 群公共记忆）
   store.add({ text: 'GROUP_555_ABOUT_GUEST 小七在群里约过周六打球', about: GUEST, aboutName: '群友小七', source: 'auto', chatId: G555_CHAT, importance: 0.6 })
-  store.add({ text: 'GROUP_555_PUBLIC 群555周六篮球局', scope: 'group', chatId: G555_CHAT, source: 'auto', importance: 0.6 })
+  store.add({ text: 'GROUP_555_PUBLIC 群555周六篮球局', scope: 'group', selfId: '20000002', personaId: 'dafeiyu', chatId: G555_CHAT, source: 'auto', importance: 0.6 })
   // 群 556 的记忆
   store.add({ text: 'GROUP_556_CANARY 群556的篮球私事', about: GUEST, aboutName: '群友小七', source: 'auto', chatId: G556_CHAT, importance: 0.9 })
   // 小七自己的私聊里产生的记忆（同一聊天，社交场景应该能想起来）
@@ -146,7 +146,7 @@ test('F5：mergeGroups 不跨聊天合并（模型混入跨来源 id 会被拒�
   mkdirSync(dir, { recursive: true })
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({
-    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', model: { provider: 'fake', model: 'fake-1' },
+    enabled: true, owners: [{ platform: 'qq', userId: String(OWNER), botId: 'adapter-onebot' }], persona: { current: 'dafeiyu' }, inboundAccess: { groups: [{ platform: 'qq', botId: 'adapter-onebot', id: G555 }] }, ownerName: '主人', model: { provider: 'fake', model: 'fake-1' },
     memory: { enabled: true, recallCount: 20, mergeGroups: true },
   })
   const hub = { chatLogOf: () => [], chatLogDays: () => [], deleteChatLog: () => {}, groupNames: new Map(), speakersOf: () => [] }

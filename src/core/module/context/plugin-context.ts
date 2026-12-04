@@ -1,3 +1,4 @@
+import { PERSONA_MEMORY_MODULE } from '../privileged.ts'
 import { hostPage } from './page.ts'
 import { availability, serviceKey, childLifetime, dependencyKeys, createScopedHttpClient, linkServices, matchResponse } from './application.ts'
 import { Argv, Context as RuntimeContext } from './runtime.ts'
@@ -332,6 +333,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   if (extras.Schema) value('Schema', extras.Schema)
   if (extras.h) value('h', extras.h)
   if (extras.tts) value('tts', extras.tts)
+  if (api.id === PERSONA_MEMORY_MODULE) getter('personaMemoryBridge', () => api.core.personaMemoryBridge)
   if (extras.nativePreview) value('nativePreview', extras.nativePreview)
 
   value('adapter', async (spec: AdapterSpec, config?: unknown) => {

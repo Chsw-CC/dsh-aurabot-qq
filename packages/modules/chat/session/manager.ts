@@ -242,11 +242,11 @@ export function createSessionManager({
     }
     const sid = String(r.sessionId)
     recordHarnessSession(sid)
+    assertActive()
     const created = map()
     created.bindings ??= {}
     created.bindings[sessionKey(sid)] = { ...account, sessionId: sid, chatId: chat.chatId }
     saveMap(created)
-    assertActive()
     try {
       await controller().rename({ sessionId: sid, title })
     } catch (error) {

@@ -1,3 +1,4 @@
+import { normalize } from '../../src/core/config/index.ts'
 import { roomKey } from '../../src/core/bot/room.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -19,14 +20,14 @@ test('同一位主人并发发来私聊和群聊，各自的提示词取对应�
     rmSync(dir, { recursive: true, force: true })
   })
   const bot = { platform: 'test-platform', id: 'agent-A', selfId: 'self' }
-  const cfg = { enabled: true, owners: [{ platform: bot.platform, botId: bot.id, userId: 'owner' }],
+  const cfg = normalize({ enabled: true, inboundAccess: { allBots: [{platform:bot.platform,botId:bot.id}] }, owners: [{ platform: bot.platform, botId: bot.id, userId: 'owner' }],
     persona: { dataOwner: 'dafeiyu', current: 'dafeiyu', bindings: [
       { platform: bot.platform, botId: bot.id, type: 'user', id: 'owner', persona: 'xiaohui' },
       { platform: bot.platform, type: 'group', id: 'lobby', persona: 'dafeiyu' },
-    ] }, memory: { enabled: true } }
+    ] }, memory: { enabled: true } })
   const seen = []
   const transport = createTransport({ getConfig: () => cfg, directory: { observe: () => 5 },
-    log: { info() {}, warn() {}, error(message, reason) { throw Error(message + reason) } },
+    log: { info() {}, warn() {}, error(message, reason) { throw reason instanceof Error ? reason : Error(message + reason) } },
     emit() {}, hasListeners: () => false, beforeMessage() {},
     async respond(session) {
       await new Promise(resolve => setImmediate(resolve))

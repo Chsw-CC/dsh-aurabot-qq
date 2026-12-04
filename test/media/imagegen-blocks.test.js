@@ -27,6 +27,7 @@ test('drawResultBlocks：有图时文字 + image 块，没图时只有文字', (
 
 test('drawToolMessage：给看了 / 开关关着 / 看不了图，这三种说清楚；不带路径', () => {
   assert.equal(drawToolMessage({ visual: true, seeOwn: true }), '画好发出去了')
+  assert.match(drawToolMessage({ visual: true, delivery: 'queued' }), /已加入待发送队列/)
   const off = drawToolMessage({ visual: true, seeOwn: false })
   assert.match(off, /没把图给你看/, '「让她画完自己看一眼」关着时如实说')
   const blind = drawToolMessage({ visual: false })
@@ -121,10 +122,10 @@ const makeGen = (dsh, cfg) => createImageGen({
 })
 const baseCfg = { model: { provider: 'p', model: 'm', vision: 'auto' }, imageGen: { enabled: true, provider: 'openai', baseUrl: 'http://x', model: 'm', seeOwn: true } }
 
-test('canSee：按「视觉能力」开关 + 模型元数据判定，拿不准当不能', async () => {
+test('canSee：按宿主模型元数据判定，拿不准当不能', async () => {
   const withModel = (model, vision = 'auto') => ({ ...baseCfg, model: { provider: 'p', model, vision } })
-  assert.equal(await makeGen(stubDsh(['text']), withModel('m-on', 'on')).canSee(), true, '手动声明支持 → 能看')
-  assert.equal(await makeGen(stubDsh(['text', 'image']), withModel('m-off', 'off')).canSee(), false, '手动声明不支持 → 不能看')
+  assert.equal(await makeGen(stubDsh(['text']), withModel('m-on', 'on')).canSee(), false, '旧设置不能赋予模型视觉能力')
+  assert.equal(await makeGen(stubDsh(['text', 'image']), withModel('m-off', 'off')).canSee(), true, '旧设置不覆盖模型元数据')
   assert.equal(await makeGen(stubDsh(['text', 'image']), withModel('m-see')).canSee(), true)
   assert.equal(await makeGen(stubDsh(['text']), withModel('m-blind')).canSee(), false)
   assert.equal(await makeGen(stubDsh(undefined), withModel('m-unknown')).canSee(), false, '宿主没说清楚 → 当不能看')

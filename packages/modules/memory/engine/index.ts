@@ -134,7 +134,7 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
   }
   function isAcquainted(qq) {
     const id = String(qq || '')
-    return Boolean(id && (isOwner(id) || (getConfig().allow?.private || []).map(String).includes(id) || (getConfig().speakUp?.allow || []).map(String).includes(id) || hub?.isFriend?.(id) || socialHistory().get(id)?.interactions))
+    return Boolean(id && (isOwner(id) || getConfig().inboundAccess?.privateUsers?.some(rule => rule.id === id) || (getConfig().speakUp?.allow || []).map(String).includes(id) || hub?.isFriend?.(id) || socialHistory().get(id)?.interactions))
   }
   function canProfile(qq) {
     return remembers(qq) && (getConfig().memory.profileOnlyAcquainted === false || isAcquainted(qq))

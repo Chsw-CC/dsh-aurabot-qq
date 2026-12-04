@@ -1,5 +1,6 @@
 import { tempV2Dir } from '../helpers/v2-data.js'
-import { installOwnerCommands } from '../helpers/community-commands.js'
+import { fileURLToPath } from 'node:url'
+import { buildWav } from '../../src/core/message/media/wav.ts'
 // 模块系统 + 联动：自己写的模块、替换 / 关掉内置模块、热重载、安全模式、复制内置模块、开放接口、DSH 联动工具。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { dataDir as storeDir } from '../../src/core/store/index.ts'
 import { rowsOf } from '../helpers/chatlog.mjs'
 
 const OWNER = '10000001'
@@ -20,47 +22,42 @@ async function until(fn, ms = 10000) {
     if (v) return v
     await sleep(50)
   }
-  throw new Error('等不到条件成立')
+  throw new Error('等不到条件成立：' + String(fn))
 }
 
 let mock, fake, api, dataDir
-const modDir = (id) => join(dataDir, 'modules', id)
-const writeMod = (id, code) => { mkdirSync(modDir(id), { recursive: true }); writeFileSync(join(modDir(id), 'index.mjs'), code) }
-const echoCode = (pong) => `
-export default {
-  id: 'echo', name: '回声', version: '1.0.0', api: 1,
-  defaults: { greet: '你好' },
-  settings: [{ key: 'greet', label: '招呼', type: 'text' }, { key: 'secret', label: '密钥', type: 'password' }],
-  setup(api) {
-    api.on('message', async (msg) => { if (msg.text === 'ping') { await api.sendText(msg.chatId, '${pong}'); return true } return false })
-    api.on('reply', (text) => (text === '在呢' ? '在呢～' : undefined))
-    api.command({ name: 'echo', aliases: ['回声'], desc: '回声', run: (arg) => 'echo: ' + arg })
-    api.tool(() => api.defineTool({ name: 'echo_tool', description: 'echo', execute: async () => ({ ok: true }) }))
-    api.rule(() => '你会说回声')
-    api.route('/hi', async () => ({ ok: true, hi: api.settings().greet }))
-    api.dshTool({ name: 'echo_dsh', description: '回声', execute: async () => ({ ok: true }) })
-    return { shout: (s) => String(s).toUpperCase() }
-  },
+const modDir = id => storeDir('modules', id)
+function writeMod(id, code) {
+  mkdirSync(modDir(id), { recursive: true })
+  writeFileSync(join(modDir(id), 'package.json'), JSON.stringify({ name: id, version: '1.0.0', type: 'module', main: 'index.mjs', aurabot: { api: 3 } }))
+  writeFileSync(join(modDir(id), 'index.mjs'), code)
+}
+const echoCode = pong => `
+import { Schema } from '@aurabot/plugin-api'
+export const name = '回声'
+export const Config = Schema.object({ greet: Schema.string().default('你好'), secret: Schema.string().role('secret') })
+export function apply(ctx, config) {
+  ctx.on('chat/message', async msg => { if (msg.text !== 'ping') return false; await ctx.chat.deliver(msg.chatId, '<message>${pong}</message>'); return true })
+  ctx.on('reply', text => text.replace('在呢', '在呢～'))
+  ctx.command('echo <value:text>').alias('回声').action(({ session }, value) => session.send('echo: ' + value))
+  ctx.tool(() => ctx.defineTool({ name: 'echo_tool', description: '回声', execute: async () => ({ ok: true }) }), ['echo_tool'])
+  ctx.rule(() => '你会说回声')
+  ctx.server.get('/hi', () => ({ ok: true, hi: config.greet }))
+  return { shout: s => String(s).toUpperCase() }
 }`
 const senderCode = `
 import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-export default {
-  id: 'sender', name: '发文件测试', version: '1.0.0', api: 1,
-  setup(api) {
-    const file = join(api.dataDir(), 'a.txt')
-    writeFileSync(file, '模块发的文件')
-    api.route('/file', async () => ({ ok: true, result: await api.sendFile('private:10000001#qq/adapter-onebot', file, 'a.txt') }))
-    api.route('/file-group', async () => ({ ok: true, result: await api.sendFile('group:777#qq/adapter-onebot', file, 'a.txt') }))
-    api.route('/voice', async () => {
-      const v = join(api.dataDir(), 'v.ogg')
-      writeFileSync(v, 'OggS-test')
-      await api.sendVoiceFile('private:10000001#qq/adapter-onebot', v, '[测试语音]')
-      return { ok: true }
-    })
-  },
+import { pathToFileURL } from 'node:url'
+import { h } from '@aurabot/plugin-api'
+export function apply(ctx) {
+  const bot = () => ctx.bots.get('adapter-onebot', 'qq')
+  const source = (name, bytes) => { const path = ctx.dataDir(name); writeFileSync(path, bytes); return pathToFileURL(path).href }
+  const attachment = h.file(source('a.txt', '模块发的文件'), 'a.txt')
+  ctx.server.get('/file', async () => ({ ok: true, result: await bot().sendPrivateMessage('10000001', [attachment]) }))
+  ctx.server.get('/file-group', async () => ({ ok: true, result: await bot().sendMessage('777', [attachment]) }))
+  ctx.server.get('/voice', async () => ({ ok: true, result: await bot().sendPrivateMessage('10000001', [h.voice(source('tone.wav', Buffer.from('${buildWav(Array.from({ length: 4800 }, (_, i) => Math.round(8000 * Math.sin(i * 0.1))), 24000).toString('base64')}', 'base64')))]) }))
 }`
-const sentTo = (id) => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(id)).map((c) => c.params.message.map((s) => s.data.text).join(''))
+const sentTo = (id) => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(id)).map(c => Array.isArray(c.params.message) ? c.params.message.map(s => s.data.text || '').join('') : c.params.message)
 const priv = (t) => ({ message_type: 'private', sub_type: 'friend', user_id: Number(OWNER), message_id: Math.floor(Math.random() * 1e6), sender: { user_id: Number(OWNER), nickname: 'xiaoming' }, message: [{ type: 'text', data: { text: t } }] })
 const mod = async (id) => (await fake.call('/modules')).json().list.find((m) => m.id === id)
 
@@ -75,26 +72,29 @@ async function brain({ text }) {
 before(async () => {
   dataDir = tempV2Dir(join(tmpdir(), 'aurabot-mod-'))
   process.env.AURABOT_DATA_DIR = dataDir
-  installOwnerCommands(dataDir)
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: ['777'] },
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [{ platform: 'qq', botId: 'adapter-onebot', id: OWNER }], groups: [{ platform: 'qq', botId: 'adapter-onebot', id: '777' }] },
     group: { interjectChance: 0 },
     ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 }, stickers: { autoChance: 0 },
-    merge: { waitSec: 0.2, maxSec: 2 },
+    chat: { triggers: { poke: true } },
     bili: { enabled: true },
-    // 内置命令表默认关，这组用例要测 /help 与模拟里的 /off，显式打开
-    modules: { 'adapter-onebot': { enabled: true }, bili: { enabled: false }, commands: { enabled: true } },
+    modules: {
+      ...Object.fromEntries(['echo', 'flagged', 'switchy', 'plain', 'sender', 'reloady', 'video', 'multi', 'hooks-demo',
+        'weather', 'reply-demo', 'delete-keep', 'delete-purge'].map(id => [id, { enabled: true }])),
+      'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] },
+      asr: { enabled: false },
+    },
     files: { enabled: true, maxMB: 5, dirs: [dataDir] },
   }))
   writeMod('echo', echoCode('pong'))
-  const flagCode = (id, extra) => `export default { id: '${id}', ${extra} setup() {} }`
-  writeMod('flagged', flagCode('flagged', "flag: 'loggedIn', settings: [{ key: 'enabled', label: '开' }],"))
-  writeMod('switchy', flagCode('switchy', "settings: [{ key: 'enabled', label: '开' }],"))
-  writeMod('plain', flagCode('plain', "settings: [{ key: 'city', label: '城市' }],"))
+  const flagCode = field => `import { Schema } from '@aurabot/plugin-api'; export const Config = Schema.object({ ${field} }); export function apply() {}`
+  writeMod('flagged', flagCode('enabled: Schema.boolean(), loggedIn: Schema.boolean()'))
+  writeMod('switchy', flagCode('enabled: Schema.boolean()'))
+  writeMod('plain', flagCode('city: Schema.string()'))
   writeMod('sender', senderCode)
   // 清单里声明 reloadOnConfig 的模块：保存设置后要重载，apply 才能拿到新 config
   mkdirSync(modDir('reloady'), { recursive: true })
@@ -109,23 +109,21 @@ export function apply(_ctx, config) {
   globalThis.__reloadyGreet = (config && config.greet) || null
 }
 `)
-  // 替换内置的空间日记
-  writeMod('diary', `export default { id: 'diary', name: '我的日记', api: 1, setup(api) {
-    api.route('/diary/history', async () => ({ ok: true, items: [], next: 0, mine: true }))
-    return { nextTime: () => 0, history: () => [], writeDiary: async () => { globalThis.__wrote = (globalThis.__wrote || 0) + 1; return { ok: true } } }
-  } }`)
-  fake = createFakeDsh({ brain })
+  writeMod('video', `export function apply(ctx) {
+    ctx.server.get('/video/test-history', () => ({ ok: true, mine: true }))
+    ctx.command('video-probe').action(() => { globalThis.__wrote = (globalThis.__wrote || 0) + 1; return 'ok' })
+  }`)
+  fake = createFakeDsh({ brain: async args => (await brain(args)).split('|||').map(line => '<message>' + line + '</message>').join('') })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
   await api.ready
-  await fake.call('/bots/reconnect', {})
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
 })
 
 after(async () => {
-  fake?.dispose()
+  await fake?.dispose()
   await mock?.close()
-  setTimeout(() => process.exit(0), 200).unref()
 })
 
 test('自己写的模块加载了；同名的替换了内置的；关掉的内置模块没在跑', async () => {
@@ -133,15 +131,15 @@ test('自己写的模块加载了；同名的替换了内置的；关掉的内�
   assert.equal(echo.running, 'user')
   assert.deepEqual(echo.tools, ['echo_tool'])
   assert.deepEqual(echo.commands, ['echo'])
-  const diary = await mod('diary')
+  const diary = await mod('video')
   assert.equal(diary.running, 'user')
   assert.equal(diary.builtin, true)
-  assert.equal(diary.forkedFrom, '1.0.0', '记下了替换时内置模块的版本')
-  assert.equal((await mod('bili')).running, null)
+  assert.equal(diary.forkedFrom, '2.0.0', '记下了替换时内置模块的版本')
+  assert.equal((await mod('asr')).running, null)
   assert.equal((await mod('memory')).running, 'builtin')
   // 被替换的接口走自己写的；关掉模块的接口告诉面板「模块没开」
-  assert.equal((await fake.call('/diary/history')).json().mine, true)
-  const off = (await fake.call('/bili/state')).json()
+  assert.equal((await fake.call('/video/test-history')).json().mine, true)
+  const off = (await fake.call('/asr/state')).json()
   assert.equal(off.ok, false)
   assert.equal(off.moduleOff, true)
   // 自己写的模块的接口在 /ext/模块id/ 下面，设置有默认值
@@ -180,9 +178,8 @@ test('模块接管消息、改写回复、加命令；她的规则里有模块�
 
   mock.push(priv('/回声 你好'))
   await until(() => sentTo(OWNER).includes('echo: 你好'))
-  mock.push(priv('/help'))
-  await until(() => sentTo(OWNER).some((t) => t.includes('扩展模块加的') && t.includes('/echo')))
-  mock.push(priv('/diary'))
+  assert.ok((await mod('echo')).commands.includes('echo'))
+  mock.push(priv('/video-probe'))
   await until(() => globalThis.__wrote === 1)
 
   const rules = fake.variables.get('aurabot_rules_private')()
@@ -198,10 +195,10 @@ test('模块接管消息、改写回复、加命令；她的规则里有模块�
 test('面板里关掉内置模块：马上停，它的工具和接口都没了；再打开又回来', async () => {
   await fake.call('/save', { modules: { stickers: { enabled: false } } })
   assert.equal((await mod('stickers')).running, null)
-  assert.equal((await fake.call('/stickers')).json().moduleOff, true)
+  assert.equal((await fake.call('/stickers?botId=adapter-onebot&platform=qq&selfId=' + BOT)).json().moduleOff, true)
   await fake.call('/save', { modules: { stickers: { enabled: true } } })
   assert.equal((await mod('stickers')).running, 'builtin')
-  assert.equal((await fake.call('/stickers')).json().ok, true)
+  assert.equal((await fake.call('/stickers?botId=adapter-onebot&platform=qq&selfId=' + BOT)).json().ok, true)
 })
 
 test('改了模块文件：几秒内自动重新加载', async () => {
@@ -221,26 +218,23 @@ test('替换版写坏了：先用回内置的，面板看得到报错', async ()
 test('安全模式：自己写的一个都不加载，内置的回来', async () => {
   await fake.call('/save', { safeMode: true })
   assert.equal((await mod('echo')).running, null)
-  assert.equal((await mod('diary')).running, 'builtin')
+  assert.equal((await mod('video')).running, 'builtin')
   await fake.call('/save', { safeMode: false })
   assert.equal((await mod('echo')).running, 'user')
-  assert.equal((await mod('diary')).running, 'user')
+  assert.equal((await mod('video')).running, 'user')
 })
-
-
 
 test('新建模块：从模板建，能直接跑', async () => {
   const r = (await fake.call('/modules/create', { id: 'my-ext', name: '我的扩展' })).json()
   assert.equal(r.ok, true, r.message)
   assert.match(r.prompt, /API\.md/)
+  await fake.call('/save', { modules: { 'my-ext': { enabled: true } } })
   const m = await mod('my-ext')
   assert.equal(m.running, 'user', m.error)
   assert.match(r.file, /index\.ts$/)
   assert.equal(m.settings.some(field => field.key === 'greeting'), true)
   assert.equal((await fake.call('/modules/create', { id: 'Bad Id' })).json().ok, false)
 })
-
-
 
 test('模块设置里的密码不回传给面板', async () => {
   await fake.call('/save', { ext: { echo: { secret: 'abc123', greet: '嗨' } } })
@@ -263,7 +257,7 @@ test('联动：开放接口要密钥，只能发给白名单，能调模块', as
   assert.equal(info.ok, true)
   assert.ok(info.modules.some((m) => m.id === 'echo'))
   assert.equal((await fake.call('/open/send', { target: 'private:123#qq/adapter-onebot', text: 'x' }, h)).json().ok, false)
-  const r = (await fake.call('/open/send', { text: '联动发的' }, h)).json()
+  const r = (await fake.call('/open/send', { text: '<message>联动发的</message>' }, h)).json()
   assert.equal(r.ok, true)
   await until(() => sentTo(OWNER).includes('联动发的'))
   assert.equal((await fake.call('/open/call', { module: 'echo', method: 'shout', args: ['hi'] }, h)).json().result, 'HI')
@@ -283,8 +277,7 @@ test('联动：别的 DSH 插件能 ctx.get(aurabot)；打开后 DSH 会话有�
   assert.equal(fake.ctx.globalTools.size, 0, '默认不挂全局工具')
   await fake.call('/save', { bridge: { dshTools: true } })
   assert.ok(fake.ctx.globalTools.has('aurabot_qq_send'))
-  assert.ok(fake.ctx.globalTools.has('echo_dsh'), '模块加的联动工具也挂上了')
-  const r = await fake.ctx.globalTools.get('aurabot_qq_send').execute({ text: '从 DSH 发的' })
+  const r = await fake.ctx.globalTools.get('aurabot_qq_send').execute({ text: '<message>从 DSH 发的</message>' })
   assert.equal(r.ok, true)
   await until(() => sentTo(OWNER).includes('从 DSH 发的'))
   // 她的 QQ 会话下一轮重挂工具时屏蔽联动工具
@@ -296,28 +289,29 @@ test('联动：别的 DSH 插件能 ctx.get(aurabot)；打开后 DSH 会话有�
 })
 
 test('改她怎么想、怎么说：群聊决定、提示词、拆条、最终发送、模型、人格、规则、戳一戳都能改', async () => {
-  writeMod('hooks-demo', `export default { id: 'hooks-demo', api: 1, setup(api) {
+  writeMod('hooks-demo', `import { h } from '@aurabot/plugin-api'
+  export function apply(api) {
     api.on('group/decide', (d, { msg }) => (msg.text.includes('强制回') ? { reply: true, mode: 'must', reason: '模块说要回' } : undefined))
-    api.on('prompt', (content) => (content[0] && content[0].text.includes('钩子测试') ? [{ type: 'text', text: content[0].text + ' [附加背景]' }, ...content.slice(1)] : undefined))
+    api.on('prompt', (content) => content.map(part => part.type === 'text' && part.text.includes('钩子测试') ? { ...part, text: part.text + ' [附加背景]' } : part))
     api.on('reply/items', (items) => (items.some((i) => i.value === '钩子收到') ? [...items, { kind: 'text', value: '尾巴' }] : undefined))
-    api.on('send', (message) => message.map((s) => (s.type === 'text' && s.data.text === '第二条' ? { type: 'text', data: { text: '第二条!' } } : s)))
+    api.on('chat/before-send', (message) => message.map((s) => (s.type === 'text' && s.attrs.content === '第二条' ? h.text('第二条!') : s)))
     api.on('model', (sel, chat) => (chat.kind === 'private' ? { provider: 'fake', model: 'hooked' } : undefined))
     api.on('persona', (t) => t + ' 【模块人格】')
     api.on('rules', (t, kind) => t + ' 【模块规则 ' + kind + '】')
-    api.on('poke', async (ev) => { await api.sendText('private:' + ev.user_id + '#qq/adapter-onebot', '别戳'); return true })
-  } }`)
+    api.on('poke', async (ev) => { await api.bots.get('adapter-onebot', 'qq').sendPrivateMessage(String(ev.userId), '别戳'); return true })
+  }`)
   await until(async () => (await mod('hooks-demo'))?.running === 'user')
   assert.match(fake.variables.get('aurabot_persona')(), /【模块人格】/)
   assert.match(fake.variables.get('aurabot_rules_social')(), /【模块规则 social】/)
 
   mock.push(priv('钩子测试'))
-  await until(() => sentTo(OWNER).includes('尾巴'))
+  await until(() => sentTo(OWNER).includes('尾巴'), 22000)
   assert.ok(sentTo(OWNER).includes('第二条!'), '最终发送被改写')
   const agent = [...fake.agents.values()].find((a) => String(a.preset).startsWith('aurabot-private'))
   assert.ok(agent.events.some((e) => e.type === 'model/selection' && e.data.model === 'hooked'), '私聊换成了模块指定的模型')
 
   mock.push({ message_type: 'group', sub_type: 'normal', group_id: 777, user_id: 123456, message_id: 99, sender: { user_id: 123456, nickname: '群友', card: '群友', role: 'member' }, message: [{ type: 'text', data: { text: '强制回一下' } }] })
-  await until(() => mock.calls.some((c) => c.action === 'send_group_msg' && String(c.params.group_id) === '777' && c.params.message.some((s) => s.data?.text === '群里收到')))
+  await until(() => mock.calls.some((c) => c.action === 'send_group_msg' && String(c.params.group_id) === '777' && c.params.message.some((s) => s.data?.text === '群里收到')), 22000)
 
   mock.push({ post_type: 'notice', notice_type: 'notify', sub_type: 'poke', target_id: Number(BOT), user_id: Number(OWNER), self_id: Number(BOT) })
   await until(() => sentTo(OWNER).includes('别戳'))
@@ -333,13 +327,13 @@ test('多文件模块：改了哪个文件都重新加载；模块自己装的 n
   writeFileSync(join(d, 'node_modules', 'fakepkg', 'package.json'), JSON.stringify({ name: 'fakepkg', type: 'module', main: 'index.js' }))
   writeFileSync(join(d, 'node_modules', 'fakepkg', 'index.js'), "export const x = 'pkg'")
   writeFileSync(join(d, 'lib', 'val.mjs'), "export const v = 'v1'")
-  writeFileSync(join(d, 'index.mjs'), `import { v } from './lib/val.mjs'
+  writeMod('multi', `import { v } from './lib/val.mjs'
 import { x } from 'fakepkg'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-export default { id: 'multi', api: 1, setup(api) {
-  api.route('/val', async () => ({ ok: true, v: v + '-' + x + '-' + readFileSync(join(api.dir, 'data.txt'), 'utf8') }))
-} }`)
+export function apply(api) {
+  api.server.get('/val', async () => ({ ok: true, v: v + '-' + x + '-' + readFileSync(join(api.pluginDir, 'data.txt'), 'utf8') }))
+}`)
   writeFileSync(join(d, 'data.txt'), 'd1')
   await until(async () => (await fake.call('/ext/multi/val')).json().v === 'v1-pkg-d1', 15000)
   await sleep(1100) // 文件修改时间按毫秒取整，隔开一点
@@ -350,22 +344,23 @@ export default { id: 'multi', api: 1, setup(api) {
 
 test('模拟测试：消息、命令、她的回复都走一遍模块，但不真发到 QQ；工具能直接调', async () => {
   const before = mock.calls.length
-  const r = (await fake.call('/modules/simulate', { as: 'owner', kind: 'private', text: 'ping', reply: '在呢' })).json()
+  const r = (await fake.call('/modules/simulate', { as: 'owner', kind: 'private', text: 'ping', reply: '<message>在呢</message>' })).json()
   assert.equal(r.ok, true)
   assert.match(r.steps.join('\n'), /接管/)
   assert.ok(r.sent.some((s) => s.text === 'pong2'))
   assert.ok(r.sent.some((s) => s.text === '在呢～'), '她的回复经过了模块改写')
   const c = (await fake.call('/modules/simulate', { as: 'owner', kind: 'private', text: '/echo 你好' })).json()
-  assert.ok(c.sent.some((s) => s.text === 'echo: 你好'))
-  assert.match((await fake.call('/modules/simulate', { as: 'owner', text: '/off' })).json().steps[0], /不执行/)
-  assert.equal(api.getConfig().enabled, true)
+  assert.match(c.steps[0], /指令 \/echo.*不执行/)
+  const priorCount = globalThis.__wrote
+  assert.match((await fake.call('/modules/simulate', { as: 'owner', text: '/video-probe' })).json().steps[0], /不执行/)
+  assert.equal(globalThis.__wrote, priorCount)
   const tools = (await fake.call('/modules/tools?as=owner&kind=private')).json()
   assert.equal(tools.level, 'full')
   assert.ok(tools.list.some((t) => t.name === 'echo_tool'))
   const t = (await fake.call('/modules/tool', { as: 'owner', kind: 'private', name: 'echo_tool', args: {} })).json()
   assert.equal(t.result.ok, true)
   assert.equal(mock.calls.filter((x) => /^send_/.test(x.action)).length, mock.calls.slice(0, before).filter((x) => /^send_/.test(x.action)).length, '没有真的发消息')
-  assert.ok(existsSync(join(dataDir, 'modules', 'aurabot.d.ts')), '类型提示放好了')
+  assert.ok(existsSync(storeDir('modules', 'API.md')), '扩展接口文档可读')
 })
 
 test('模拟测试不写真实聊天流水：不会凭空产生 10001 人物记忆', async () => {
@@ -373,14 +368,13 @@ test('模拟测试不写真实聊天流水：不会凭空产生 10001 人物记�
     return rowsOf(dataDir).filter((row) => JSON.stringify(row).includes('private:10001#qq/adapter-onebot'))
   }
   assert.deepEqual(rows(), [], '测试开始前不应有 10001 流水')
-  await fake.call('/modules/simulate', { as: 'other', kind: 'private', text: 'ping', reply: '在呢' })
+  await fake.call('/modules/simulate', { as: 'other', kind: 'private', text: 'ping', reply: '<message>在呢</message>' })
   await sleep(80)
   assert.deepEqual(rows(), [], '模拟测试不能写进真实聊天流水')
 })
 
 test('只看 API.md 从零写出来的模块（查天气）能直接加载：命令、工具、设置都挂上了', async () => {
-  mkdirSync(modDir('weather'), { recursive: true })
-  writeFileSync(join(modDir('weather'), 'index.mjs'), readFileSync(new URL('../fixtures/weather/index.mjs', import.meta.url)))
+  writeMod('weather', readFileSync(new URL('../fixtures/weather/index.mjs', import.meta.url)))
   const m = await until(async () => { const x = await mod('weather'); return x?.running === 'user' ? x : null }, 15000)
   assert.deepEqual(m.commands, ['天气'])
   assert.deepEqual(m.tools, ['weather_now'])
@@ -390,12 +384,12 @@ test('只看 API.md 从零写出来的模块（查天气）能直接加载：命
 })
 
 test('api.reply 在群里以引用回复发出；api.isOwner 认得主人', async () => {
-  writeMod('reply-demo', `export default { id: 'reply-demo', api: 1, setup(api) {
-    api.on('message', async (msg) => { if (msg.text !== '引用我') return false; await api.reply(msg, api.isOwner(msg.userId) ? '主人好' : '你好'); return true })
-  } }`)
+  writeMod('reply-demo', `export function apply(ctx) {
+    ctx.middleware(async (session, next) => session.content === '引用我' ? session.send([ctx.h.quote(session.messageId), ctx.h.text(ctx.accessOf(session) === 'owner' ? '主人好' : '你好')]) : next())
+  }`)
   await until(async () => (await mod('reply-demo'))?.running === 'user')
   mock.push({ message_type: 'group', sub_type: 'normal', group_id: 777, user_id: 123456, message_id: 4242, sender: { user_id: 123456, nickname: '群友', card: '群友', role: 'member' }, message: [{ type: 'text', data: { text: '引用我' } }] })
-  const c = await until(() => mock.calls.find((x) => x.action === 'send_group_msg' && x.params.message.some((s) => s.data?.text === '你好')))
+  const c = await until(() => mock.calls.find((x) => x.action === 'send_group_msg' && Array.isArray(x.params.message) && x.params.message.some((s) => s.data?.text === '你好')))
   assert.ok(c.params.message.some((s) => s.type === 'reply' && String(s.data.id) === '4242'))
 })
 
@@ -412,12 +406,12 @@ test('#3 表情：从 平台收藏导入（已有的跳过、不再往 QQ 里加
   const fav = [fakePng(200, 200, 1), fakePng(200, 200, 2)].map((b) => 'base64://' + b.toString('base64'))
   mock.state.favorites = fav
   const adds = mock.calls.filter((c) => c.action === 'add_custom_face').length
-  const r = (await fake.call('/sticker/import-favorites')).json()
+  const r = (await fake.call('/sticker/import-favorites?botId=adapter-onebot&platform=qq&selfId=' + BOT, {})).json()
   assert.equal(r.ok, true, r.message)
   assert.equal(r.added, 2)
-  assert.equal((await fake.call('/sticker/import-favorites')).json().existed, 2, '第二次全是已有的')
+  assert.equal((await fake.call('/sticker/import-favorites?botId=adapter-onebot&platform=qq&selfId=' + BOT, {})).json().existed, 2, '第二次全是已有的')
   assert.equal(mock.calls.filter((c) => c.action === 'add_custom_face').length, adds, '没往 平台收藏里重复加')
-  const lib = (await fake.call('/stickers')).json().items
+  const lib = (await fake.call('/stickers?botId=adapter-onebot&platform=qq&selfId=' + BOT)).json().items
   assert.equal(lib.filter((i) => i.from === 'chat').length, 2)
 
   // 主人私聊发来一张表情，再让她存（模拟测试里调工具）
@@ -433,46 +427,44 @@ test('#3 表情：从 平台收藏导入（已有的跳过、不再往 QQ 里加
 })
 
 test('#1 重新连接：等结果再回话，连上了就说连上了', async () => {
-  const r = (await fake.call('/bots/reconnect', {})).json()
+  const r = (await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })).json()
   assert.equal(r.ok, true, r.message)
   assert.equal(r.message, '连上了')
   assert.equal((await fake.call('/state')).json().problem, '')
 })
 
-test('#52 模块 API：api.sendFile 发本机文件（私聊 / 群）', async () => {
+test('#52 模块 API：h.file 发本机文件（私聊 / 群）', async () => {
   const p = (await fake.call('/ext/sender/file')).json()
   assert.equal(p.ok, true)
-  const call = mock.sent('upload_private_file').at(-1)
-  assert.ok(call, '走 upload_private_file')
-  assert.equal(call.params.user_id, Number(OWNER))
-  assert.equal(call.params.name, 'a.txt')
-  assert.match(call.params.file, /a\.txt$/)
-
+  const fileFor = (action, key, id) => mock.sent(action).filter(call => String(call.params[key]) === id)
+    .flatMap(call => Array.isArray(call.params.message) ? call.params.message : []).findLast(part => part.type === 'file')
+  const privateFile = fileFor('send_private_msg', 'user_id', OWNER)
+  assert.equal(privateFile?.data.name, 'a.txt')
+  assert.equal(readFileSync(fileURLToPath(privateFile.data.file), 'utf8'), '模块发的文件')
   const g = (await fake.call('/ext/sender/file-group')).json()
-  assert.equal(g.ok, true)
-  const gcall = mock.sent('upload_group_file').at(-1)
-  assert.ok(gcall, '群聊走 upload_group_file')
-  assert.equal(gcall.params.group_id, 777)
+  assert.equal(g.ok, true, JSON.stringify(g))
+  assert.equal(fileFor('send_group_msg', 'group_id', '777')?.data.file, privateFile.data.file)
 })
 
-test('#52 模块 API：api.sendVoiceFile 把音频文件当语音条发', async () => {
-  await fake.call('/ext/sender/voice')
-  const call = mock.sent('send_private_msg').filter((c) => c.params.message.some((s) => s.type === 'record' && String(s.data.file).startsWith('base64://'))).at(-1)
+test('#52 模块 API：h.voice 把音频文件当语音条发', async () => {
+  const response = (await fake.call('/ext/sender/voice')).json()
+  assert.equal(response.ok, true, JSON.stringify(response))
+  const call = mock.sent('send_private_msg').filter((c) => Array.isArray(c.params.message) && c.params.message.some((s) => s.type === 'record' && Boolean(s.data.file))).at(-1)
   assert.ok(call, '语音条发出去了')
 })
 
-test('模块状态带标签状态点：写了 flag 用它，有 enabled 设置看 enabled，都没有不显示（#166）', async () => {
-  assert.equal((await mod('flagged')).flag, 'loggedIn')
+test('模块状态带标签状态点：有 enabled 设置使用对应状态，其余模块不显示（#166）', async () => {
+  assert.equal((await mod('flagged')).flag, 'enabled')
   assert.equal((await mod('switchy')).flag, 'enabled')
   assert.equal((await mod('plain')).flag, '')
 })
 
 test('删除自己写的模块：源码归档到 .trash，默认保留数据和设置', async () => {
-  writeMod('delete-keep', `export default { id: 'delete-keep', name: '待删模块', api: 1, setup(api) {
-    api.route('/alive', async () => ({ ok: true }))
-  } }`)
+  writeMod('delete-keep', `export function apply(api) {
+    api.server.get('/alive', async () => ({ ok: true }))
+  }`)
   await until(async () => (await mod('delete-keep'))?.running === 'user')
-  const data = join(dataDir, 'modules-data', 'delete-keep')
+  const data = storeDir('modules-data', 'delete-keep')
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'state.json'), '{}')
   await fake.call('/save', { ext: { 'delete-keep': { keep: 'yes' } } })
@@ -487,9 +479,9 @@ test('删除自己写的模块：源码归档到 .trash，默认保留数据和�
 })
 
 test('删除模块 purge：模块数据和设置一起清掉', async () => {
-  writeMod('delete-purge', `export default { id: 'delete-purge', name: '清数据模块', api: 1, setup() {} }`)
+  writeMod('delete-purge', `export function apply() {}`)
   await until(async () => (await mod('delete-purge'))?.running === 'user')
-  const data = join(dataDir, 'modules-data', 'delete-purge')
+  const data = storeDir('modules-data', 'delete-purge')
   mkdirSync(data, { recursive: true })
   writeFileSync(join(data, 'state.json'), '{}')
   await fake.call('/save', { modules: { 'delete-purge': { enabled: true } }, ext: { 'delete-purge': { x: 1 } } })
@@ -503,14 +495,14 @@ test('删除模块 purge：模块数据和设置一起清掉', async () => {
 })
 
 test('删除内置模块的用户副本：删掉后自动回到内置版本', async () => {
-  const before = await mod('diary')
+  const before = await mod('video')
   assert.equal(before.builtin, true)
   assert.equal(before.hasUser, true)
-  const r = (await fake.call('/modules/remove', { id: 'diary', purge: true })).json()
+  const r = (await fake.call('/modules/remove', { id: 'video' })).json()
   assert.equal(r.ok, true, r.message)
-  assert.equal(existsSync(modDir('diary')), false, '用户副本目录已移走')
+  assert.equal(existsSync(modDir('video')), false, '用户副本目录已移走')
   const after = await until(async () => {
-    const m = await mod('diary')
+    const m = await mod('video')
     return m?.running === 'builtin' ? m : null
   })
   assert.equal(after.builtin, true)

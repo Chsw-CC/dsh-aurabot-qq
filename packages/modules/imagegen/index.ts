@@ -169,9 +169,8 @@ export function apply(ctx, config) {
       let acknowledged = text ? await hub.sendText(chat.chatId, text, undefined, undefined, undefined, NOTICE_OPTS) : null
       if (!current()) return changed
       if (acknowledged) hub.markSlowNotice(sessionId)
-      const simulatedNotice = () => acknowledged === null && Boolean(cfg.debug)
-      if (!acknowledged && !simulatedNotice()) acknowledged = await hub.sendText(chat.chatId, '好，我来画。', undefined, undefined, undefined, NOTICE_OPTS)
-      if (!acknowledged && !simulatedNotice()) return { ok: false, message: '没能发送画图回复，请检查机器人连接' }
+      if (!acknowledged) acknowledged = await hub.sendText(chat.chatId, '好，我来画。', undefined, undefined, undefined, NOTICE_OPTS)
+      if (!acknowledged) return { ok: false, message: '没能发送画图回复，请检查机器人连接' }
       const progress = async (error, retrying) => {
         const issue = reason(error); const facts = retrying ? '刚才失败，正在尝试下一个备用模型，结果尚未确定' : '生图最终失败，没有图片'
         const fallback = retrying ? '刚才没画出来，我换个模型再试试。' : '这次没画出来，我先停下了。'
@@ -238,11 +237,7 @@ export function apply(ctx, config) {
       if (!bufs.length) { await progress(new Error('生图接口没有返回图片'), false); return { ok: false, message: '生图失败：生图接口没有返回图片。已尝试告知对方，请结合情况回应，不要说画好了。' } }
       if (!current()) return changed
       const sent = await hub.sendSegments(chat.chatId, bufs.map((item) => ({ type: 'image', attrs: { url: 'base64://' + item.toString('base64') } })), `[生图] ${String(prompt).slice(0, 30)}`)
-      // 调试 / 调试模式下本来就不真发（sendSegments 只记日志、返回 null）：
-      // 这一轮仍算画好了 —— 存盘、给编号、能看图，只是聊天里收不到；不能当失败。
-      // 只有 null 才是“调试拦下”；明确的 false 仍按发送失败处理。
-      const simulated = sent === null && Boolean(cfg.debug)
-      if (!sent && !simulated) return { ok: false, message: '画好了，但没有发出去（请检查机器人连接）' }
+      if (!sent) return { ok: false, message: '画好了，但没有发出去（请检查机器人连接）' }
       const saved = bufs.map((item) => savePainting(item, String(prompt || ''))).filter(Boolean)
       for (const path of saved) ctx.logger.debug(`生图已存盘：${path}`)
       try { const refNote = references.length ? `参考了${references.length === 1 ? '一张图' : references.length + ' 张图'}画了${bufs.length > 1 ? bufs.length + ' 张' : '一张'}` : (bufs.length > 1 ? `按提示词画了 ${bufs.length} 张` : '按提示词画了一张图'); await memory.addEvent?.({ text: `${refNote}：${String(prompt).slice(0, 120)}（提示词不一定等于实际画面）`, about: chat.kind === 'private' ? chat.userId : '', tags: ['画画'], importance: 0.4 }) }
@@ -254,7 +249,7 @@ export function apply(ctx, config) {
       const shown = Boolean(img)
       if (seeOwn && !shown) ctx.logger.debug('本轮未能登记画作预览')
       const animated = bufs.length === 1 && mimeOf(bufs[0]) === 'image/gif' && gifFrameCount(bufs[0]) > 1
-      const message = drawToolMessage({ visual: !seeOwn || shown, seeOwn })
+      const message = drawToolMessage({ visual: !seeOwn || shown, seeOwn, delivery: sent.simulated ? 'simulated' : sent.queued ? 'queued' : 'sent' })
       // 画作编号：换头像 / 收表情时用编号，别用路径（路径只在图真的交出去时才附带）。
       // 编号按「最新 = #1」：saved 是从旧到新，所以反过来排。
       for (const path of saved) rememberPainting(chat.chatId, path)
@@ -279,7 +274,6 @@ export function apply(ctx, config) {
       if (animated) { out.format = 'gif'; out.frames = gifFrameCount(bufs[0]); out.message += `\n这是 GIF 动图（${out.frames} 帧）；若给了你预览，它只含第一帧，不代表完整动作。` }
       if (img) out.image = img
       if (indexes.length && saved.length) out.message += `\n画作编号 ${indexes.filter(Boolean).map((n) => '#' + n).join('、')}（想换头像、收成表情时用这个编号）`
-      if (simulated) out.message += '\n（总开关关着：这些图没真发出去，只在本地存下了）'
       // 只有**图真的交给模型了**才把本地路径告诉她：用于归档素材；
       // 看不了图或开关关着时不给路径，免得她知道路径就去读图，绕开「不给看」的判断。
       if (shown && saved.length) out.message += `\n已保存到本机：${saved.join('、')}（要收录表情包、存素材时可以用这个路径）`

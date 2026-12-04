@@ -23,6 +23,7 @@ function panelHarness(initial = {}) {
   let hook = 0
   const slots = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (init) => {

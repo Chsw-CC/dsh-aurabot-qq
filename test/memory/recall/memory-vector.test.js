@@ -9,7 +9,8 @@ import { normalize, publicConfig, mergeFromPanel, saveConfig, loadConfig } from 
 import { initUsage, closeUsage, usageReport } from '../../../src/core/llm/usage/usage.ts'
 import { createVectorIndex } from '../../../packages/modules/memory/engine/vector/index.ts'
 import { buildIndex, createMemoryStore, memoryLine, search } from '../../helpers/memory-engine.js'
-import memoryModule from '../../../packages/modules/memory/index.ts'
+import { installMemory } from '../../helpers/memory-plugin.js'
+import { tempV2Dir } from '../../helpers/v2-data.js'
 import { cleanupDir } from '../../helpers/cleanup.js'
 
 const OWNER = '10000001'
@@ -17,11 +18,11 @@ const FRIEND = '30000001'
 const log = { info() {}, warn() {}, debug() {} }
 
 function setup(t, fetchImpl) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-vector-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-vector-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], memory: { dailyConsolidate: false, vector: { enabled: true, baseUrl: 'http://localhost:1234/v1/', model: 'fake', apiKey: '秘密密钥', batchSize: 32, queryTimeoutMs: 2000 } } })
-  const hub = { chatLogDays: () => [], chatLogOf: () => [], speakersOf: () => [FRIEND] }
+  const hub = { chatLogDays: () => [], chatLogOf: () => [], speakersOf: () => [FRIEND], turnSenders: () => [FRIEND] }
   const calls = []
   const fake = fetchImpl || (async (url, options) => {
     const body = JSON.parse(options.body)
@@ -183,7 +184,7 @@ test('向量命中同样受群聊、人物和失效权限限制，传闻保留�
   const general = mem.add({ text: '街上有只小猫' }).id
   const heard = mem.add({ text: '听说小明捡到小猫', about: FRIEND, status: 'hearsay', chatId: 'group:777#qq/adapter-onebot' }).id
   const guessed = mem.add({ text: '小明可能捡到小猫', about: FRIEND, status: 'guess', chatId: 'group:777#qq/adapter-onebot' }).id
-  const stale = mem.add({ text: '小明的小猫走丢', about: FRIEND }).id
+  const stale = mem.add({ text: '小明的小猫走丢', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` }).id
   const group = mem.add({ text: '本群有只小猫', scope: 'group', chatId: 'group:777#qq/adapter-onebot' }).id
   const foreign = mem.add({ text: '隔壁群有小猫', scope: 'group', chatId: 'group:888#qq/adapter-onebot' }).id
   assert.equal(s.calls.length, 0, '新增记忆不会立即请求')
@@ -219,13 +220,10 @@ test('向量命中同样受群聊、人物和失效权限限制，传闻保留�
 test('群聊的 recall_memory 工具也不能用向量翻出主人的记忆', async (t) => {
   const s = setup(t)
   let builder
-  const api = {
-    config: () => s.cfg, core: { hub: s.hub, http: {} }, log,
-    context() {}, on() {}, every() {}, tool: (fn) => { builder = fn }, route() {},
-  }
-  const mem = memoryModule.setup(api, { fetchImpl: s.fake })
-  mem.add({ text: '主人的小猫', about: OWNER })
-  mem.add({ text: '小明养了小猫', about: FRIEND, chatId: 'group:777#qq/adapter-onebot' })
+  t.mock.method(globalThis, 'fetch', s.fake)
+  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log, tool: fn => { builder = fn } })
+  await mem.add({ text: '主人的小猫', about: OWNER })
+  await mem.add({ text: '小明养了小猫', about: FRIEND, chatId: 'group:777#qq/adapter-onebot' })
   await mem.tick()
   const chat = { kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', userId: FRIEND }
   const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'recall_memory')
@@ -384,14 +382,11 @@ test('自动回忆和 recall_memory 工具都使用向量，失败时保留关�
   const s = setup(t)
   const fetchImpl = (...args) => broken ? Promise.reject(new Error('秘密密钥')) : s.fake(...args)
   let prompt, builder, tick
-  const api = {
-    config: () => s.cfg, core: { hub: s.hub, http: {} }, log,
-    context() {}, on: (name, fn) => { if (name === 'prompt') prompt = fn },
-    every: (ms, fn) => { tick = fn }, tool: (fn) => { builder = fn }, route() {},
-  }
-  const mem = memoryModule.setup(api, { fetchImpl })
-  mem.add({ text: '小明养了一只橘猫叫年糕', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
-  mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
+  t.mock.method(globalThis, 'fetch', fetchImpl)
+  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log, on: (event, fn) => { if (event === 'prompt') prompt ??= fn },
+    tool: fn => { builder = fn }, setInterval: fn => { tick = fn } })
+  await mem.add({ text: '小明养了一只橘猫叫年糕', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
+  await mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
   await tick()
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }
   const content = [{ type: 'text', text: '他有宠物吗' }]
@@ -450,13 +445,10 @@ test('HTTP 失败写 warn 和面板统计，按关键词回退，成功清除失
   const s = setup(t)
   const fetchImpl = (...args) => fail ? Promise.resolve({ ok: false, status: 401, json: async () => { assert.fail('不能读取错误正文') } }) : s.fake(...args)
   let prompt
-  const api = {
-    config: () => s.cfg, core: { hub: s.hub, http: {} },
-    log: { debug() {}, info() {}, warn: (...a) => messages.push(a.join(' ')) },
-    context() {}, on: (name, fn) => { if (name === 'prompt') prompt = fn }, every() {}, tool() {}, route() {},
-  }
-  const mem = memoryModule.setup(api, { fetchImpl })
-  mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
+  t.mock.method(globalThis, 'fetch', fetchImpl)
+  const mem = await installMemory(t, { cfg: s.cfg, hub: s.hub, log: { debug() {}, info() {}, warn: (...args) => messages.push(args.join(' ')) },
+    on: (event, fn) => { if (event === 'prompt') prompt ??= fn } })
+  await mem.add({ text: '阿花在杭州当护士', about: FRIEND, chatId: `private:${FRIEND}#qq/adapter-onebot` })
   await mem.tick()
   fail = true
   const chat = { kind: 'private', chatId: `private:${FRIEND}#qq/adapter-onebot`, userId: FRIEND }

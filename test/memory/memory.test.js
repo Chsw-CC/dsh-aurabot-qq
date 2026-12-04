@@ -60,7 +60,7 @@ before(async () => {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-mem-'))
   ;({ createMemoryStore } = await import('../helpers/memory-engine.js'))
   ;({ normalize } = await import('../../src/core/config/index.ts'))
-  cfg = normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', allow: { private: ['30000003'] }, memory: { keepChatlogDays: 0, keepChatlogSet: true } })
+  cfg = normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', inboundAccess: { privateUsers: ['30000003'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, memory: { keepChatlogDays: 0, keepChatlogSet: true } })
   mem = createMemoryStore({ dsh, getConfig: () => cfg, accountSelfId: () => 'self', hub, log: { info() {}, warn() {}, debug() {} } })
 })
 
@@ -399,7 +399,7 @@ test('提炼：非空但截断时放宽预算重试一次（#346）', async () =
   }
   const store = createMemoryStore({
     dsh,
-    getConfig: () => normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', allow: { private: ['30000003'] }, memory: { keepChatlogDays: 0, keepChatlogSet: true } }),
+    getConfig: () => normalize({ model: { provider: 'p', model: 'm' }, owners: [{ platform: 'qq', userId: '10000001' }], ownerName: '主人', inboundAccess: { privateUsers: ['30000003'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, memory: { keepChatlogDays: 0, keepChatlogSet: true } }),
     hub: localHub,
     log: { info () {}, warn () {}, debug () {} },
     directory: dir,

@@ -9,7 +9,7 @@ import { currentTimeLine } from '../../src/chat/reply/context/time-context.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'aurabot-time-poke-'))
 process.env.AURABOT_WORKSPACE = join(root, 'workspace')
-const { createHub } = await import('../helpers/hub.js')
+const { createHub, sessionOf } = await import('../helpers/hub.js')
 const OWNER = '10000001', BOT = '20000002', GROUP = '30000003'
 const CHAT = `private:${OWNER}#qq/adapter-onebot`
 const deferred = () => {
@@ -22,9 +22,10 @@ const until = async (predicate) => {
   for (let i = 0; i < 100 && !predicate(); i++) await new Promise(setImmediate)
   assert.ok(predicate(), '等待预期的消息或轮次')
 }
+let seq = 123
 const event = (kind, text, extra = []) => ({
   post_type: 'message', message_type: kind, sub_type: kind === 'group' ? 'normal' : 'friend',
-  self_id: Number(BOT), user_id: Number(OWNER), message_id: 123,
+  self_id: Number(BOT), user_id: Number(OWNER), message_id: ++seq,
   ...(kind === 'group' ? { group_id: Number(GROUP) } : {}),
   sender: { user_id: Number(OWNER), nickname: '主人' },
   message: [{ type: 'text', data: { text } }, ...extra],
@@ -34,7 +35,7 @@ const poke = (kind) => ({ post_type: 'notice', notice_type: 'notify', sub_type: 
   ...(kind === 'group' ? { group_id: Number(GROUP) } : {}),
 })
 const at = { type: 'at', data: { qq: BOT } }
-function setup(t, { brain = async () => '收到啦', hooks, patch = {}, call, seedLog } = {}) {
+function setup(t, { brain = async () => '<message>收到啦</message>', hooks, patch = {}, call, seedLog } = {}) {
   const previous = process.env.AURABOT_DATA_DIR
   const dataDir = mkdtempSync(join(root, 'data-'))
   process.env.AURABOT_DATA_DIR = dataDir
@@ -43,7 +44,7 @@ function setup(t, { brain = async () => '收到啦', hooks, patch = {}, call, se
     writeFileSync(join(dataDir, 'chatlog', seedLog.day + '.jsonl'), seedLog.rows.map((r) => JSON.stringify(r)).join('\n') + '\n')
   }
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    chat: { triggers: { poke: true } }, allow: { groups: [GROUP], private: [] }, merge: { enabled: false },
+    chat: { triggers: { poke: true } }, inboundAccess: { groups: [{ platform: 'qq', id: GROUP }], privateUsers: [{ platform: 'qq', id: OWNER }] },
     group: { interjectChance: 0, quietHours: [0, 0] },
     voice: { enabled: false }, stickers: { enabled: false, collect: false, reactChance: 0 },
     model: { vision: 'on' }, ...patch })
@@ -81,9 +82,10 @@ test('本机时间包含日期、星期、时分和时段，跨日重新生成',
 
 for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每轮都有时间，常驻上下文不含时间`, async (t) => {
   const now = new Date(2026, 10, 4, 14, 5).getTime()
-  t.mock.timers.enable({ apis: ['Date'], now })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
   const s = setup(t)
   await s.hub.onMessage(event(kind, '先聊一句', kind === 'group' ? [at] : []))
+  t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 1 && s.sent().length === 1)
   await settle()
   assert.ok(s.fake.turns[0].userText.includes(currentTimeLine()))
@@ -91,6 +93,7 @@ for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每�
   const image = { type: 'image', data: { file: 'base64://' + Buffer.from('89504e470d0a1a0a00000000000000000000000100000001', 'hex').toString('base64') } }
   t.mock.timers.setTime(now + 5 * 3600_000)
   await s.hub.onMessage(event(kind, '这张睡觉图好可爱', kind === 'group' ? [at, image] : [image]))
+  t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 2)
   assert.ok(s.fake.turns[1].userText.includes(currentTimeLine()))
   assert.match(s.fake.turns[1].userText, /晚上 19:05/)
@@ -99,7 +102,7 @@ for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每�
 })
 
 test('主动搭话与目的引擎后台轮次都带当前时间（P5：speakup 侧已删，purpose 侧保留）', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 4, 9, 8).getTime() })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 9, 8).getTime() })
   const s = setup(t, { patch: {
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   } })
@@ -109,13 +112,14 @@ test('主动搭话与目的引擎后台轮次都带当前时间（P5：speakup �
 })
 
 test('戳一戳轮次结束于插话准备期间，后续私聊改为 followup，不留在空闲 steer 队列', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const reply = deferred(), preparing = deferred(), prepared = deferred()
   t.after(() => { reply.resolve(); preparing.resolve() })
   let inPoke = false
   const s = setup(t, {
     brain: async ({ text }) => {
-      if (text.includes('戳了戳你')) { inPoke = true; await reply.promise; return '干嘛戳我' }
-      return '现在也能聊'
+      if (text.includes('戳了戳你')) { inPoke = true; await reply.promise; return '<message>干嘛戳我</message>' }
+      return '<message>现在也能聊</message>'
     },
     hooks: { prompt: async (content, info) => {
       if (info.steer) { prepared.resolve(); await preparing.promise }
@@ -123,12 +127,15 @@ test('戳一戳轮次结束于插话准备期间，后续私聊改为 followup�
     } },
   })
   await s.hub.onPoke(poke('private'))
+  t.mock.timers.tick(15001)
   await until(() => inPoke)
   const agent = s.fake.agents.get(s.hub.sessions()[CHAT].sessionId)
   // 真实宿主的空闲 steer 只入队，不启动模型；fake 的默认 steer 会自动 followup，掩盖竞态。
   let steers = 0
   agent.steer = async () => { steers++ }
-  await s.hub.onMessage(event('private', '接着聊一句'))
+  const followup = sessionOf(s.hub.bot(), event('private', '接着聊一句'))
+  await s.hub.onMessage(Object.assign(followup, { replyTo: '123' }))
+  t.mock.timers.tick(15001)
   await prepared.promise
   reply.resolve()
   await until(() => s.sent().length === 1)
@@ -140,18 +147,23 @@ test('戳一戳轮次结束于插话准备期间，后续私聊改为 followup�
   assert.equal(s.hub.sessions()[CHAT].sessionId, agent.session.id)
   await settle()
   await s.hub.onMessage(event('private', '再说一句'))
+  t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 3 && s.sent().length === 3)
 })
 
 test('私聊原轮次仍在运行时保留 steer，插话也带时间', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const reply = deferred()
   t.after(() => reply.resolve())
   let started = false
-  const s = setup(t, { brain: async () => { started = true; await reply.promise; return '嗯嗯' } })
+  const s = setup(t, { brain: async () => { started = true; await reply.promise; return '<message>嗯嗯</message>' } })
   await s.hub.onPoke(poke('private'))
+  t.mock.timers.tick(15001)
   await until(() => started)
   const agent = [...s.fake.agents.values()][0]
-  await s.hub.onMessage(event('private', '继续聊'))
+  const followup = sessionOf(s.hub.bot(), event('private', '继续聊'))
+  await s.hub.onMessage(Object.assign(followup, { replyTo: '123' }))
+  t.mock.timers.tick(15001)
   await until(() => agent.steered.length === 1)
   assert.ok(agent.steered[0].content.some(c => c.type === 'text' && c.text.includes(currentTimeLine())))
   reply.resolve()
@@ -160,32 +172,35 @@ test('私聊原轮次仍在运行时保留 steer，插话也带时间', async (t
 
 for (const kind of ['private', 'group']) test(`${kind} 戳后普通消息不受戳冷却影响；沉默、发送失败也释放队列`, async (t) => {
   for (const outcome of ['normal', 'silent', 'send-failed']) await t.test(outcome, async (t) => {
-    t.mock.timers.enable({ apis: ['setInterval'] })
+    t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
     let fail = outcome === 'send-failed'
     let modelTurns = 0
     const s = setup(t, {
       // 群聊后续提示会保留戳一戳历史；只让本场景首轮沉默，不能按全文关键词判断当前轮次。
-      brain: async () => ++modelTurns === 1 && outcome === 'silent' ? '[沉默]' : '可以继续聊',
+      brain: async () => ++modelTurns === 1 && outcome === 'silent' ? '[沉默]' : '<message>可以继续聊</message>',
       call: async (action) => {
         if (fail && action.startsWith('send_')) { fail = false; throw new Error('模拟发送失败') }
         return { message_id: 1, nickname: '主人' }
       },
     })
     await s.hub.onPoke(poke(kind))
+    t.mock.timers.tick(15001)
     await until(() => s.fake.turns.length === 1)
     await settle()
     assert.match(s.fake.turns[0].userText, /戳了戳你/)
-    assert.equal(s.fake.turns[0].reply, outcome === 'silent' ? '[沉默]' : '可以继续聊')
+    assert.equal(s.fake.turns[0].reply, outcome === 'silent' ? '[沉默]' : '<message>可以继续聊</message>')
     if (outcome === 'silent') assert.equal(s.sent().length, 0, '戳一戳首轮沉默时不发送')
     await s.hub.onPoke(poke(kind))
+    t.mock.timers.tick(15001)
     await settle()
     assert.equal(s.fake.turns.length, 1, '20 秒内重复戳不触发')
     const sentBeforeFollowup = s.sent().length
     await s.hub.onMessage(event(kind, '继续说吧', kind === 'group' ? [at] : []))
+    t.mock.timers.tick(15001)
     await until(() => s.fake.turns.length === 2)
     await settle()
     assert.match(s.fake.turns[1].userText, /继续说吧/)
-    assert.equal(s.fake.turns[1].reply, '可以继续聊')
+    assert.equal(s.fake.turns[1].reply, '<message>可以继续聊</message>')
     assert.equal(s.sent().length, sentBeforeFollowup + 1, '后续普通消息应新增一条回复')
     assert.ok(s.sent().at(-1).params.message.some(seg => seg.type === 'text' && seg.data.text.includes('可以继续聊')))
     const typing = s.calls.filter(c => c.action === 'set_input_status').length
@@ -208,35 +223,40 @@ for (const kind of ['private', 'group']) test(`${kind} 戳回复发送期间到�
     } },
   })
   await s.hub.onPoke(poke(kind))
-  t.mock.timers.tick(1001)
+  t.mock.timers.tick(15001)
   await until(() => entered)
   await s.hub.onMessage(event(kind, '接着第一句', kind === 'group' ? [at] : []))
   await s.hub.onMessage(event(kind, '再补第二句', kind === 'group' ? [at] : []))
-  t.mock.timers.tick(1001)
+  t.mock.timers.tick(15001)
   await settle()
   assert.equal(s.fake.turns.length, 1, '发送期间先保留在 pending')
   sending.resolve()
-  await until(() => s.fake.turns.length === 2 && s.sent().length === 2)
+  await settle()
+  t.mock.timers.tick(15001)
+  await until(() => s.fake.turns.length === 2 && s.sent().length === 1)
   assert.match(s.fake.turns[1].userText, /接着第一句/)
   assert.match(s.fake.turns[1].userText, /再补第二句/)
 })
 
 test('群聊戳完后紧接着追问，无需 @ 也能越过刹车和关闭插话的设置', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 10, 4, 14, 5).getTime() })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 10, 4, 14, 5).getTime() })
   const s = setup(t, {
     patch: { group: { interjectChance: 0, burstMax: 1, quietHours: [0, 0] } },
-    brain: async () => { t.mock.timers.setTime(Date.now() + 1); return '继续聊呀' },
+    brain: async () => { t.mock.timers.setTime(Date.now() + 1); return '<message>继续聊呀</message>' },
   })
   await s.hub.onPoke(poke('group'))
+  t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 1 && s.sent().length === 1)
   await settle()
   await s.hub.onMessage(event('group', '人呢'))
+  t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 2 && s.sent().length === 2)
   assert.match(s.fake.turns[1].userText, /人呢/)
   assert.match(s.fake.logs.join('\n'), /刚说完被追问/)
   await settle()
   await s.hub.onMessage(event('group', '普通无关群消息'))
   await s.hub.onMessage(event('group', '在吗'))
+  t.mock.timers.tick(15001)
   await settle()
   assert.equal(s.fake.turns.length, 2, '群友互相追问不能误判成在叫她')
 })

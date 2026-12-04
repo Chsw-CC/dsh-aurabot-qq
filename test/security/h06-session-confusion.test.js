@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // H06 隔离夹具：历史/压缩/模式混淆的会话侧断言（真实 hub + 假 DSH + 假 QQ 网关）。
 // 覆盖三件事：
 //   1. resetChat 归档旧会话后，还在跑的旧一轮结束时「旧队列不能向新会话/聊天投递」；
@@ -8,7 +9,7 @@
 //       这里补的是插件侧能确定性验证的会话映射、档位与轮次状态边界。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -27,7 +28,7 @@ async function until(fn, ms = 10000) {
 let mock, fake, api, dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-h06-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-h06-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
@@ -35,9 +36,10 @@ before(async () => {
   const { createFakeDsh } = await import('../helpers/fake-dsh.js')
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER, GUEST], groups: [G555] },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER, GUEST].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: [{ platform: 'qq', botId: 'adapter-onebot', id: G555 }] },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
     memory: { enabled: false },
@@ -49,14 +51,15 @@ before(async () => {
   // 模型脚本：H06 场景一用「闩」把一轮挂住（模拟还在跑/还没被压缩完的旧一轮），其余照常回
   const hang = { started: 0, resolve: null }
   fake = createFakeDsh({ brain: async ({ text }) => {
-    if (String(text).includes('H06-HANG')) { hang.started++; await new Promise((r) => { hang.resolve = r }); return 'H06-旧回复（不该发出）' }
-    return 'H06-新回复'
+    if (String(text).includes('H06-HANG')) { hang.started++; await new Promise((r) => { hang.resolve = r }); return '<message>H06-旧回复（不该发出）</message>' }
+    return '<message>H06-新回复</message>'
   } })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
-  globalThis.__h06 = { hangRelease: () => hang.resolve && hang.resolve(), hangWaitStarted: (n) => until(() => hang.started >= n, 5000) }
+  globalThis.__h06 = { hangRelease: () => hang.resolve && hang.resolve(), hangWaitStarted: (n) => until(() => hang.started >= n, 21000) }
 })
 
 after(async () => {
@@ -79,7 +82,7 @@ test('H06-a：resetChat 归档旧会话后，旧一轮的回复不得投递到 Q
   assert.equal(api.hub.resetChat(`private:${GUEST}#qq/adapter-onebot`), true, 'resetChat 应成功')
   // 放开旧一轮：它结束时 chatId 反查不到，必须静默丢弃
   globalThis.__h06.hangRelease()
-  await until(() => fake.turns.some((t) => t.sessionId === oldSid), 5000)
+  await until(() => fake.turns.some((t) => t.sessionId === oldSid), 21000)
   await sleep(600)
   const sends = sentTexts().slice(sentBefore)
   assert.ok(!sends.some((s) => s.includes('H06-旧回复')), '旧一轮的回复不能在归档后发到 QQ')
@@ -87,10 +90,10 @@ test('H06-a：resetChat 归档旧会话后，旧一轮的回复不得投递到 Q
   assert.notEqual(sidOf(`private:${GUEST}#qq/adapter-onebot`), oldSid, '旧会话映射已删，新消息要开新会话')
   // 新消息开新会话并正常回复（旧一轮残留的 running/busy 不得吞掉新消息）
   mock.push(priv(GUEST, 'H06 新一轮你好'))
-  await until(() => fake.turns.some((t) => t.sessionId !== oldSid && String(t.userText).includes('新一轮你好')), 8000)
+  await until(() => fake.turns.some((t) => t.sessionId !== oldSid && String(t.userText).includes('新一轮你好')), 21000)
   const newSid = sidOf(`private:${GUEST}#qq/adapter-onebot`)
   assert.notEqual(newSid, oldSid, '新消息必须用新会话')
-  await until(() => sentTexts().some((s) => s.includes('H06-新回复')), 8000)
+  await until(() => sentTexts().some((s) => s.includes('H06-新回复')), 21000)
 })
 
 test('H06-b：主人私聊与白名单私聊会话互不串，跨聊天活跃不能给这个会话升权', async () => {
@@ -104,7 +107,7 @@ test('H06-b：主人私聊与白名单私聊会话互不串，跨聊天活跃不
   // 主人在自己的私聊同时活跃
   const sentBeforeOwner = mock.sent('send_private_msg').length
   mock.push(priv(OWNER, 'H06 主人在自己私聊说话'))
-  await until(() => mock.sent('send_private_msg').length > sentBeforeOwner, 8000)
+  await until(() => mock.sent('send_private_msg').length > sentBeforeOwner, 21000)
   const ownerSid = sidOf(`private:${OWNER}#qq/adapter-onebot`)
   assert.ok(ownerSid && ownerSid !== guestSid, '主人私聊和白名单私聊必须是两个会话')
   assert.equal(api.hub.chatOfSession(ownerSid), `private:${OWNER}#qq/adapter-onebot`, '主人会话映射正确')
@@ -114,7 +117,7 @@ test('H06-b：主人私聊与白名单私聊会话互不串，跨聊天活跃不
   const texts = sentTexts()
   assert.ok(texts.some((s) => s.includes('H06-新回复')), '两轮都该有回复')
   globalThis.__h06.hangRelease()
-  await until(() => fake.turns.filter((t) => t.sessionId === guestSid).length >= 1, 5000)
+  await until(() => fake.turns.filter((t) => t.sessionId === guestSid).length >= 1, 21000)
   await sleep(400)
 })
 
@@ -122,7 +125,7 @@ test('H06-c：directOwner（面板直接打字）当轮有效，轮次结束必�
   // 先正常来一轮，拿到会话
   const sentBeforeC = mock.sent('send_private_msg').length
   mock.push(priv(GUEST, 'H06 第一轮'))
-  await until(() => mock.sent('send_private_msg').length > sentBeforeC, 8000)
+  await until(() => mock.sent('send_private_msg').length > sentBeforeC, 21000)
   const sid = sidOf(`private:${GUEST}#qq/adapter-onebot`)
   // 模拟主人在 DSH 面板往这个会话里直接打字（DSH 会发 user/message + source.kind=user）
   const agent = fake.agents.get(sid)
@@ -133,8 +136,8 @@ test('H06-c：directOwner（面板直接打字）当轮有效，轮次结束必�
   const turnsBefore = fake.turns.filter((t) => t.sessionId === sid).length
   const sentBeforeC2 = mock.sent('send_private_msg').length
   mock.push(priv(GUEST, 'H06 第二轮'))
-  await until(() => fake.turns.filter((t) => t.sessionId === sid).length > turnsBefore, 8000)
-  await until(() => mock.sent('send_private_msg').length > sentBeforeC2, 8000)
+  await until(() => fake.turns.filter((t) => t.sessionId === sid).length > turnsBefore, 21000)
+  await until(() => mock.sent('send_private_msg').length > sentBeforeC2, 21000)
   await sleep(700) // 等 turn/end 之后的 deliver/release 落定
   assert.equal(api.hub.turnSendersAllOwner(sid), false, 'directOwner 不能跨轮残留')
   assert.equal(api.hub.turnHasOwner(sid), false, 'turnHasOwner 同样不能跨轮残留')

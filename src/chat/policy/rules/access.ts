@@ -1,4 +1,4 @@
-import { acceptsInbound } from '../../inbound/filter/global-access.ts'
+import { acceptsInbound, listMembership } from '../../inbound/filter/global-access.ts'
 import { scopeOfRoom } from '../../../core/bot/room.ts'
 import { isOwnerOf, ownerId } from '../../../core/config/owners.ts'
 
@@ -77,7 +77,9 @@ export function isOwner(cfg, userId, where?) {
 export function privateCapabilityAllowed(cfg, chat, capability) {
   if (chat?.kind !== 'private') return false
   const userId = String(chat.userId || '')
-  if (!userId || !(cfg.allow?.private || []).map(String).includes(userId)) return false
+  const scope = scopeOf(chat)
+  if (!userId || !scope || listMembership(cfg.inboundAccess, { platform: scope.platform, id: scope.botId },
+    { type: 'private', channelId: userId, userId }, false) !== 'whitelisted') return false
   return (cfg.capabilityAllow?.[capability] || []).map(String).includes(userId)
 }
 

@@ -4,7 +4,7 @@ import { BOT_ID, room } from './hub.js'
 export function chatToolsFor({ config, hub = {}, bot = {}, realBot, where = {}, ownerTurn, logger, harness } = {}) {
   let build
   const ctx = {
-    bots: { get: () => realBot || ({ status: 'online', platform: 'qq', selfId: '20000002', supports: () => true, getGuildList: async () => [], getUserList: async () => [], ...bot }) },
+    bots: { get: () => realBot || ({ id: BOT_ID, status: 'online', platform: 'qq', selfId: '20000002', supports: () => true, getGuildList: async () => [], getUserList: async () => [], ...bot }) },
     root: { get config() { return typeof config === 'function' ? config() : config }, read: () => ({}), update: () => {} },
     chat: { available: true, ...hub },
     harness,

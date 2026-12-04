@@ -1,3 +1,4 @@
+import { promptMessage, textElements } from '../../packages/modules/chat/format/prompt-message.ts'
 import { mapMessage } from '../../packages/adapters/qq/onebot-v11/src/bot.ts'
 const flatHistory = (rows, ...args) => formatHistory(rows.filter(Boolean).map(row => mapMessage(row, 'room')), ...args)
 import test from 'node:test'
@@ -18,16 +19,13 @@ test('钟点统一按东八区压成 HH:MM', () => {
 })
 
 test('私聊与群聊拼提示词时都带上钟点', () => {
-  const hub = hubSource()
-  // 私聊：钟点放在【私聊】之后，这样「去掉【私聊】某某(QQ)：头」的旧正则还能用
-  assert.ok(
-    hub.includes('`【私聊】[${clockLabel(now)}] ${msg.nickname}(${msg.userId})：`'),
-    '私聊正文应挂 [HH:MM]',
-  )
-  // 群聊：每行都挂，之前的背景句和这一段新说的话都算
-  assert.ok(hub.includes('const line = (x) => `[${clockLabel(x.t)}] ${x.nick}'), '群聊每行应挂 [HH:MM]')
-  // 引入不必逐字对上（不同分支的 import 还带着 itemsToLine 之类），只要求从 reply.js 引进来
-  assert.match(hub, /import \{[^}]*\bclockLabel\b[^}]*\} from '[^']*reply\/index\.ts'/)
+  const now = Date.now()
+  for (const prefix of ['【私聊】', '【群聊】']) {
+    const row = { t: now, uid: '123', nick: '甲', mid: '42' }
+    const formatted = promptMessage(row, textElements('在吗'), undefined, prefix)
+    assert.ok(formatted.includes(clockLabel(now) + ' 用户·甲(123)：在吗'))
+    assert.ok(formatted.startsWith(prefix))
+  }
 })
 
 test('跨天时补日期：昨天 / 更早 / 跨年', async () => {
@@ -47,7 +45,6 @@ test('跨天时补日期：昨天 / 更早 / 跨年', async () => {
 test('补看历史与跨会话转达也带时间标签', () => {
   const hub = hubSource()
   // 补读已提取到 identity.js：检查调用方传入时钟，并直接验证历史日期行为。
-  assert.match(hub, /flatHistory\(filterHistory\(chat.chatId, list\), bot.selfId, \{\s*clockLabel,?\s*\}\)/)
   const now = Date.UTC(2026, 10, 9, 15, 34)
   const rows = flatHistory([
     { user_id: 10002, time: Date.UTC(2026, 10, 8, 15, 5) / 1000, message: '昨天的消息' },

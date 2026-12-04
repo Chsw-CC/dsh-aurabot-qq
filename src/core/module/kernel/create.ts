@@ -265,9 +265,17 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   }
 
   // 卸载接口保持同步；模块自己的同步 / 异步收尾失败只记日志。
+  const pendingCleanups = new Set<Promise<void>>()
   function cleanup(fn) {
     const failed = (error) => log.warn('模块清理失败：', String(error?.message || error))
-    try { Promise.resolve(fn()).catch(failed) } catch (error) { failed(error) }
+    try {
+      const result = fn()
+      if (result && typeof result.then === 'function') {
+        const pending = Promise.resolve(result).then(() => {}, failed)
+        pendingCleanups.add(pending)
+        void pending.then(() => pendingCleanups.delete(pending))
+      }
+    } catch (error) { failed(error) }
   }
 
   function prepareDef(def) {
@@ -750,11 +758,19 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     for (const id of [...live.keys()].reverse()) stop(id, { quiet: true })
     unbind?.()
     unlinkServices()
-    void hostContext.stop().catch(error => logger.warn(String(error)))
+    cleanup(() => hostContext.stop())
     importer.dispose()
     routes.clear()
 
     if (globalThis.aurabot?.modules === publicHandle) delete globalThis.aurabot
+  }
+
+  async function shutdown() {
+    dispose()
+    // 仍在执行的 apply 可以迟到返回自己的 dispose，此时也要等文件句柄释放。
+    try { await syncing } finally {
+      while (pendingCleanups.size) await Promise.all(pendingCleanups)
+    }
   }
 
   /** 内置模块里没在跑的（关掉的、被替换的）。 */
@@ -942,7 +958,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
       }
     },
-    switchDatabase, toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
+    switchDatabase, toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, shutdown, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,
     // 对外按模块 id 停 —— 一起停掉它的额外实例
     stopDisabled,
     stop: (id, options) => stopModule(id, options),
@@ -962,6 +978,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     // 面板首屏提速：导航摘要（纯内存）与导航版本号（安装/启停/失败/重载时递增）
     healthUpdates, testEnabledServices, summarizeModules, navigationRevision: () => navigationRevisionCounter,
     emit, emitAsync, claim, filter, filterSync, buildTools,
+    bail: (event: string, ...args: unknown[]) => events.dispatch('bail', undefined, event, args),
     // 插件核心自己听事件（不属于任何模块，不会被撤掉）
     listen: (event, fn) => events.subscribe('@core', event, fn), contextFor, rules, commands, dshTools, builtinOff,
     handle: (path, req, res) => routes.handle(path, req, res),

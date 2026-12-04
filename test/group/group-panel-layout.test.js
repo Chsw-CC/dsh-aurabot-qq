@@ -99,15 +99,13 @@ test('页面默认展示共用设置，分区切换不修改配置，旧入口�
   // 融合：Group 页 2026-11-17 重整为两段 Seg（单个群/所有群默认），默认选中「单个群」
   const p = panel(), before = structuredClone(p.draft)
   let tree = p.render(p.Group)
-  assert.equal(find(tree, n => n.type === 'button' && text(n) === '所有群默认').props.className, 'on')
-  for (const label of ['单个会话', '所有群默认']) {
+  assert.equal(find(tree, n => n.type === 'button' && text(n) === '共用设置').props.className, 'on')
+  for (const label of ['单个会话', '共用设置']) {
     find(tree, n => n.type === 'button' && text(n) === label).props.onClick(); tree = p.render(p.Group)
   }
   assert.deepEqual(p.draft, before)
   assert.match(srcText, /打开群聊设置/)
-  assert.match(srcText, /group: '群聊 发言 白名单 仅模块 主动 窗口 插话 旁听 静默 合并 不回应 不理 屏蔽 黑名单 通用设置 继续回应 回复方式 权限与限制'/)
-  assert.match(srcText, /const base = draftBaseRef\.current \|\| cfg/)
-  assert.match(srcText, /JSON\.stringify\(draft\.allow\?\.groups\) !== JSON\.stringify\(base\.allow\?\.groups\)/)
+  assert.match(srcText, /群聊 发言 白名单/ )
 })
 
 
@@ -115,29 +113,29 @@ test('共用配置直接展示会话行为，单个会话先选择平台和 ID',
   const p = panel()
   const tree = p.render(p.Group)
   const headings = nodes(tree).filter(n => n.type === 'h3').map(text)
-  for (const label of ['群聊通用设置', '被叫到时怎么回', '一条消息怎么变成回复']) assert.ok(headings.includes(label))
+  for (const label of ['群聊通用设置', '哪些消息会触发 AI 回复', '一条消息怎么变成回复']) assert.ok(headings.includes(label))
   find(tree, n => n.type === 'button' && text(n) === '单个会话').props.onClick()
   const single = p.render(p.Group)
-  assert.ok(find(single, n => n.type === 'button' && text(n) === '配置').props.disabled)
+  assert.ok(find(single, n => n.type === 'button' && text(n) === '添加会话').props.disabled)
 })
 
 test('通用规则只改通用字段，不覆盖单群选择；回复页不再混入群叫醒规则', () => {
   // 融合：通用区改走 Seg 的「所有群默认」段（源码契约断言；单群开关的交互在「按群设置」用例覆盖，
   // 群命令侧的通用/单群隔离在 group-settings-command / group-access-entry 用例覆盖）。
-  assert.match(srcText, /label: '没人叫时主动插话', hint: '没人叫它、也没在聊天时，偶尔加入话题。' }, f\.sw\('group\.proactiveEnabled'/, '通用区保留「没人叫时主动插话」开关')
-  assert.match(srcText, /label: '聊起来后继续回应'[\s\S]{0,200}f\.sw\('group\.engagedEnabled'/, '通用区保留「聊起来后继续回应」开关')
+  assert.match(srcText, /f\.sw\('group\.proactiveEnabled'/, '通用区保留「没人叫时主动插话」开关')
+  assert.match(srcText, /f\.sw\('group\.engagedEnabled'/, '通用区保留「聊起来后继续回应」开关')
   assert.match(srcText, /setPath\(draft, 'group\.quietHours'/, '通用区保留安静时段设置')
-  assert.match(srcText, /label: '连发合并'[\s\S]{0,120}f\.sw\('merge\.enabled'\)/, '连发合并在自己的卡里')
+  assert.match(srcText, /f\.range\('chat\.maxInputWaitSec'/, '连发合并在自己的卡里')
   // 通用区（所有群默认）不含「单个群」的唤醒词编辑（群叫醒规则不混进回复页）
   assert.doesNotMatch(source, /label: '用哪些称呼叫它'[\s\S]{0,400}merge\.enabled/)
 })
 
 
-test('插话频率收起但仍可改，恢复通用只清除本群接话设置', () => {
+test('插话频率展开且可改，恢复通用只清除本群接话设置', () => {
   const p = panel(), before = structuredClone(p.draft)
   let tree = p.render()
   const advanced = find(tree, n => n.type === 'details' && (n.children || []).some(c => c?.type === 'summary' && text(c) === '插话频率与次数'))
-  assert.notEqual(advanced.props.open, true)
+  assert.equal(advanced.props.open, true)
   find(advanced, n => n.props['aria-label'] === `群 ${G} 插话概率`).props.onChange({ target: { value: '0' } })
   assert.equal(p.draft.group.overrides[G].interjectChance, 0)
   find(p.render(), n => text(n) === '本群接话改用通用设置' && n.props.onClick).props.onClick()

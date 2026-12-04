@@ -187,8 +187,8 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   } finally { Date.now = actualNow }
 
   const review = () => purpose.brokerReview({ to: 'private:1234#telegram/work', text: '原消息', moduleId: 'news' })
-  answer = '改写后的消息'
-  assert.deepEqual(await review(), { ok: true, send: true, text: answer, reviewed: true })
+  answer = '<message>改写后的消息</message>'
+  assert.deepEqual(await review(), { ok: true, send: true, text: '<message>改写后的消息</message>', reviewed: true })
   assert.match(prompts.at(-1).system, /小绘精灵/)
   assert.match(prompts.at(-1).text, /合奏彩排/)
   assert.doesNotMatch(prompts.at(-1).text, /第一次上台|保密的另一场音乐会/)

@@ -64,10 +64,11 @@ export async function startMockOneBot({ selfId = '20000002', token = 'mock-token
         return { file_id: 'file-' + ++msgSeq, file_name: params.name || '' }
       case 'send_private_msg':
       case 'send_group_msg':
+        if (state.failUploadPath && params.message?.some(segment => segment.type === 'file' && !String(segment.data.file).startsWith('base64://'))) throw new Error('file not found')
         if (state.failRecord && params.message?.[0]?.type === 'record') throw new Error('record not supported')
         // 只让带系统表情的那条发失败（测「语音后面补发的表情挂了，不该把整条回复算成没发出去」）
         if (state.failEmojiText && [].concat(params.message || []).some(s => s.type === 'text' && s.data.text === '😁')) throw new Error('emoji message rejected')
-        return { message_id: ++msgSeq }
+        return { message_id: state.sendMessageId ?? ++msgSeq }
       case 'get_group_member_info': return { group_id: params.group_id, user_id: params.user_id, role: state.roles[String(params.group_id)] || 'owner' }
       case 'get_group_info': return { group_id: params.group_id, group_name: '测试群' }
       case 'get_msg': {

@@ -6,8 +6,9 @@ function rows(dir, scope) {
   if (basename(dirname(dir)) === 'persona-data') {
     scope = basename(dir)
     dir = dirname(dirname(dir))
+    if (basename(dir) === 'framework' && basename(dirname(dir)) === 'data') dir = dirname(dirname(dir))
   }
-  const file = join(dir,'database.sqlite')
+  const file = existsSync(join(dir, 'config', '.layout-v2')) ? join(dir, 'data', 'framework', 'database.sqlite') : join(dir, 'database.sqlite')
   if (!existsSync(file)) return []
   const connection = new DatabaseSync(file,{readOnly:true})
   try {

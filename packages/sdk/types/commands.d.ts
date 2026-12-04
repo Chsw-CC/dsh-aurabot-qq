@@ -44,6 +44,8 @@ export interface ToolContext {
   sessionId: string
   level: string
   target?: Target
+  /** 当前目标所用机器人的平台账号。系统会话没有此字段。 */
+  readonly selfId?: string
 }
 
 export interface ToolSpec {

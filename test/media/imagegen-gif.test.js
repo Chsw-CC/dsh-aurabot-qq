@@ -8,7 +8,8 @@ import { createImageGen } from '../../packages/modules/imagegen/engine.ts'
 import { gifFrameCount } from '../../packages/modules/imagegen/format.ts'
 import { normalize, mergeFromPanel } from '../../src/core/config/index.ts'
 import { imageToolBlock, findFfmpeg } from '../../src/core/message/media/img.ts'
-import imagegen from '../../packages/modules/imagegen/index.ts'
+import { hostCtx } from '../helpers/chat-facade.js'
+import { apply } from '../../packages/modules/imagegen/index.ts'
 const GIF = Buffer.from('R0lGODlhEAAQAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAEAAQAAAIHQABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFgQEBACH5BAEUAAEALAAAAAAQABAAgQAA/wAAAAAAAAAAAAgdAAEIHEiwoMGDCBMqXMiwocOHECNKnEixosWBAQEAOw==', 'base64')
 const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'), Buffer.alloc(64)])
 const log = { info(){},warn(){},debug(){} }
@@ -57,12 +58,12 @@ function sandbox(t){const old=process.env.AURABOT_DATA_DIR;const dir=mkdtempSync
 function tool(t,{owner=true,extra={},fetchImpl=async()=>response()}={}){
  sandbox(t);t.mock.method(globalThis,'fetch',fetchImpl);let build;const sent=[];const cfg=config({seeOwn:false,...extra})
  const hub={turnSendersAllOwner:()=>owner,sendText:async()=>({message_id:1}),sendSegments:async(...args)=>{sent.push(args);return {message_id:1}},canSeeImages:async()=>false,lastTextOf:()=>''}
- imagegen.setup({config:()=>cfg,log,dsh:{},lazy:()=>({}),route(){},tool:fn=>build=fn,core:{hub,local:{active:()=>false}}})
+ apply({root:{config:cfg,read:()=>cfg},logger:log,harness:{},lazy:()=>({}),server:{get(){},post(){}},prompt(){},provide(){},tool:fn=>build=fn,...hostCtx({hub,local:{active:()=>false}})})
  return {run:args=>build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: '10001' }, chat:{kind:'private',chatId:'private:10001#qq/adapter-onebot',userId:'10001'},sessionId:'gif-test'}).execute(args),sent}
 }
 test('工具保留 GIF 原始字节发送和存盘，告知模型预览仅第一帧',async(t)=>{
  const s=tool(t);const out=await s.run({prompt:'鲸鱼挥手',format:'gif',notice:'画个挥手动图。'})
- assert.equal(out.ok,true,out.message);assert.equal(out.frames,2);assert.equal(out.format,'gif');assert.equal(extname(out.path),'.gif');assert.deepEqual(readFileSync(out.path),GIF);assert.equal(s.sent[0][1][0].data.file,'base64://'+GIF.toString('base64'));assert.match(out.message,/第一帧/);assert.equal(out.image,undefined)
+ assert.equal(out.ok,true,out.message);assert.equal(out.frames,2);assert.equal(out.format,'gif');assert.equal(extname(out.path),'.gif');assert.deepEqual(readFileSync(out.path),GIF);assert.equal(s.sent[0][1][0].attrs.url,'base64://'+GIF.toString('base64'));assert.match(out.message,/第一帧/);assert.equal(out.image,undefined)
 })
 test('非主人不能利用 GIF 绕过权限',async(t)=>{let calls=0;const s=tool(t,{owner:false,fetchImpl:async()=>{calls++;return response()}});const out=await s.run({prompt:'猫',format:'gif'});assert.equal(out.ok,false);assert.equal(calls,0);assert.equal(s.sent.length,0)})
 test('服务内部报错不进入聊天，也不发送错误图片',async(t)=>{const s=tool(t,{fetchImpl:async()=>{throw new Error('secret-token C:\\Users\\Admin /root/private at stack.js:42')}});const out=await s.run({prompt:'猫',format:'gif',notice:'画动图。'});assert.equal(out.ok,false);assert.doesNotMatch(out.message,/secret-token|Users|root|stack.js/);assert.equal(s.sent.length,0)})

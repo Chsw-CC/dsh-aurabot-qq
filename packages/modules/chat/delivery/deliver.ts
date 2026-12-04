@@ -1,4 +1,4 @@
-import { isSharedRoom } from '../../../../src/core/bot/room.ts'
+import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 // 一条回复的落地：清洗、污染闸、拆条、语音/表情概率、逐条发送、回执与流水。
 // 发送原语在 outbound.ts；这里只决定「发什么、怎么拆、哪些真发出去了」。
 
@@ -6,6 +6,7 @@ import { cleanOutboundText, cleanOutboundSegments, parseReply, itemsToLine, tidy
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
+import { personaNow } from '../../../../src/persona/personas.ts'
 import { failStore } from '../context/context.ts'
 
 /** 一条回复的调用参数：字段名固定，值由调用方传。 */
@@ -18,6 +19,7 @@ export interface DeliverDeps {
 }
 
 export function createDeliver(deps: DeliverDeps) {
+  const startedReplies = new WeakSet<object>()
   const {
     getConfig, log, hooks, stickers, groupRefs, groupSaid, groupEngaged, ENGAGE_MS, saidElsewhere, askModel,
     outputScope, outputSources, currentPromptSources, groupChatAllowed,
@@ -250,7 +252,11 @@ export function createDeliver(deps: DeliverDeps) {
     for (const ref of Object.values(refs) as { mid: string }[]) {
       if (turnRefs.has(String(ref.mid))) turnRefs.set(String(ref.mid), ref)
     }
-    const explicit = items.some((item) => item.replyTo)
+    const explicit = items.find((item) => item.replyTo)?.replyTo
+    const quoteFirstOnly = opts.modelReply && personaNow(cfg) === 'xiaohui'
+    const latestPrivateId = quoteFirstOnly && isPrivateRoom(chatId) && !opts.replyToken?.replyTo && !explicit
+      ? opts.quoteIds?.findLast(id => id && String(id) !== '0') : undefined
+    const defaultQuote = opts.autoReply ?? (latestPrivateId ? { mid: String(latestPrivateId) } : undefined)
     const firstSendable = items.findIndex((item) => item.kind === 'elements' || item.kind === 'text' || item.kind === 'voice' || item.kind === 'image' || item.kind === 'file' || (item.kind === 'sticker' && cfg.stickers.enabled && Boolean(item.value && typeof item.value === 'object' ? item.value : stickers.match(item.value))))
     const missedAt = [] // 写了 @ 却没对上群里人的名字
     const failures = []
@@ -264,13 +270,16 @@ export function createDeliver(deps: DeliverDeps) {
       for (let i = 0; i < items.length; i++) {
         if (isDisposed() || opts.replyToken?.superseded) return
         const it = items[i]
-        const selected = it.replyTo?.startsWith('id:') ? turnRefs.get(it.replyTo.slice(3))
-          : it.replyTo ? refs[it.replyTo] : (!opts.replyToken?.replyTo && !explicit && i === firstSendable ? opts.autoReply : null)
+        const firstBubble = quoteFirstOnly ? !sentItems.length && !outputScope.getStore().queuedTypes.size && !startedReplies.has(opts.replyToken) : i === firstSendable
+        const reference = it.replyTo || (quoteFirstOnly && firstBubble && !opts.replyToken?.replyTo ? explicit : undefined)
+        const requested = reference?.startsWith('id:') ? turnRefs.get(reference.slice(3))
+          : reference ? refs[reference] : (!opts.replyToken?.replyTo && !explicit && firstBubble ? defaultQuote : null)
+        const selected = quoteFirstOnly && !firstBubble ? undefined : requested
         const replyId = selected?.mid
         // 她自己引用了 @ 她的人就照常 @；自动回复只有一个人说话时才有
         const userId = selected && (selected.direct || opts.autoReply?.uid === selected.uid) ? selected.uid : undefined
-        if (it.replyTo && !replyId && opts.replyToken?.replyTo) throw Error('本轮指定的评论引用无法定位')
-        if (it.replyTo && !replyId) log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
+        if (it.replyTo && !requested?.mid && opts.replyToken?.replyTo) throw Error('本轮指定的评论引用无法定位')
+        if (it.replyTo && !requested?.mid) log.debug(`${chatId}：引用的编号 ${it.replyTo} 对不上，正常发`)
         // 这条真发出去没有，看 outputScope 的 sent 计数有没有涨（sendSegments 只在真发/捕获时计数；
         // 总开关关闭时不涨 → sentTexts 为空，她没说出口的话不能算说过）。
         const sentBefore = outputScope.getStore().sent
@@ -296,6 +305,7 @@ export function createDeliver(deps: DeliverDeps) {
           if (localImageBlocked(chatId, it.value)) log.warn(`${chatId}：回复里的本机图片不在允许的目录里，没发`)
           else await sendImage(chatId, it.value, replyId, userId)
         }
+        if (quoteFirstOnly && opts.replyToken && (outputScope.getStore().sent > sentBefore || outputScope.getStore().queuedTypes.size)) startedReplies.add(opts.replyToken)
         if (outputScope.getStore().sent > sentBefore) {
           if (selected?.uid) interacted.add(String(selected.uid))
           if ((it.kind === 'text' || it.kind === 'voice') && String(it.value || '').trim()) sentTexts.push(it.value)

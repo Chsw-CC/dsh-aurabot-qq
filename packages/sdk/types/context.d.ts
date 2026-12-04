@@ -115,6 +115,7 @@ interface AuraContext {
   on(event: 'login-added' | 'login-updated' | 'login-removed', fn: (notice: { bot: Bot; botId: string; platform: string; selfId: string; login: Login; timestamp: number; event: { type: string; timestamp: number; login: Login } }) => unknown): () => void
   on(event: 'message' | 'message-created', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void
+  on(event: 'chat/quote-source', fn: (request: { target: Target; selfId: string; messageId: string }) => { text: string; at: number } | undefined): () => void
   /** before-send 监听器返回 false 时取消本次发送。 */
   on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown): () => void
   on(event: NoticeName, fn: (notice: PlatformNotice) => unknown): () => void

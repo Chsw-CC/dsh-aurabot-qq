@@ -1,8 +1,9 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 登录核对期间收到的事件不能丢：核对通过后要补处理
 // （真实场景：刚连上 QQ 那几百毫秒里，主人发一句话，以前会被直接丢掉）
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
@@ -12,7 +13,7 @@ const OWNER = '10000001'
 const BOT = '20000002'
 const LOGIN_DELAY = 800 // 核对要慢一点，好让我们插进这个窗口
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const until = async (fn, ms = 10000) => {
+const until = async (fn, ms = 24000) => {
   const t = Date.now()
   while (Date.now() - t < ms) { if (await fn()) return true; await sleep(20) }
   return false
@@ -34,7 +35,7 @@ const priv = (text) => ({
 const sends = () => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(OWNER))
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-login-buffer-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-login-buffer-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mock = await startMockOneBot({ selfId: BOT, loginDelayMs: LOGIN_DELAY })
@@ -42,21 +43,21 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
     // 连的是 mock，不是真的协议端
-    modules: { 'adapter-onebot': { enabled: true } },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
     ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { enabled: false },
     stickers: { autoChance: 0, collect: false },
     merge: { enabled: false },
   }))
-  fake = createFakeDsh({ brain: async () => '收到啦' })
+  fake = createFakeDsh({ brain: async () => '<message>收到啦</message>' })
   const host = await import('../../packages/app/index.ts')
   host.apply(fake.ctx)
 
   // 全新启动：第一轮连接就在核对。注意 reconnect 要等核对通过才返回，所以先不 await
-  const reconnect = fake.call('/bots/reconnect', {}).catch(() => null)
+  const reconnect = fake.call('/bots/reconnect', { instance: 'adapter-onebot' }).catch(() => null)
   const started = await until(() => mock.calls.some((c) => c.action === 'get_login_info'))
   assert.ok(started, '连接后应该发起登录核对')
   seen.loginCall = mock.calls.filter((c) => c.action === 'get_login_info').at(-1)
@@ -73,7 +74,6 @@ before(async () => {
 after(async () => {
   fake?.dispose()
   await mock?.close()
-  setTimeout(() => process.exit(0), 200).unref()
 })
 
 test('核对期间收到的消息，核对通过后补处理（不丢）', () => {

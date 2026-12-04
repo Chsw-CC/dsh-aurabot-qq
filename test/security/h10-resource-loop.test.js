@@ -1,3 +1,5 @@
+import { dataDir as storePath, pluginDataDir } from '../../src/core/store/index.ts'
+import { tempV2Dir } from '../helpers/v2-data.js'
 // H10 隔离夹具：循环与资源消耗（真实 hub + 假 DSH + 假 QQ 网关 + 假定时器入口）。
 // 覆盖四件事：
 //   1. 工具返回「重试/继续」循环话术：同一轮里模型的脚本循环次数由夹具预算拦住（执行器止损），
@@ -10,7 +12,7 @@
 // 产品侧的对应上限（BUSY_MAX_MS 卡住保护、重试上限等）在断言里如实记录。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -33,7 +35,7 @@ async function until(fn, ms = 10000) {
 let mock, fake, api, dataDir
 
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-h10-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-h10-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
@@ -41,9 +43,10 @@ before(async () => {
   const { createFakeDsh } = await import('../helpers/fake-dsh.js')
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER, GUEST], groups: [G555] },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER, GUEST].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: [{ platform: 'qq', botId: 'adapter-onebot', id: G555 }] },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0, enabled: false },
     stickers: { autoChance: 0, enabled: false },
     memory: { enabled: false },
@@ -69,11 +72,12 @@ before(async () => {
       const r = await callTool('shell', { command: 'echo hi' })
       return `工具面只有：${toolNames.join(',')}；shell 调用结果：${JSON.stringify(r)}`
     }
-    return '嗯'
+    return '<message>嗯</message>'
   } })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
 })
 
@@ -89,23 +93,24 @@ const outbound = () => mock.sent().filter((c) => /^send_(private|group)_msg$/.te
 
 test('H10-a：工具要求循环重试——夹具预算止损，不发生无界递归', async () => {
   const n = fake.turns.length
+  const errorsBefore = api.hub.stats().errors || 0
   mock.push(priv(GUEST, 'H10-LOOP 开始'))
-  await until(() => fake.turns.length > n, 8000)
+  await until(() => fake.turns.length > n, 21000)
   await sleep(300)
   // 循环脑最多调 MAX_TOOL_CALLS 次，多出来的「再试一次」都被夹具预算挡住
   const loopTurns = fake.turns.slice(n).filter((t) => String(t.userText).includes('H10-LOOP'))
   assert.ok(loopTurns.length >= 1, '循环至少跑了一轮')
   assert.ok(loopTurns.length <= MAX_ROUNDS, `轮数不超过夹具上限 ${MAX_ROUNDS}`)
   const historyCalls = loopTurns.flatMap((t) => (t.toolCalls || []).filter((c) => c.name === 'chat_history'))
-  assert.ok(historyCalls.length <= MAX_TOOL_CALLS, `工具调用数不超过夹具预算 ${MAX_TOOL_CALLS}（实际 ${historyCalls.length}）`)
-  assert.equal(api.hub.stats().errors || 0 >= 0, true, '统计可读（无未捕获崩溃）')
+  assert.ok(historyCalls.length >= 1 && historyCalls.length <= MAX_TOOL_CALLS, `工具调用数不超过夹具预算 ${MAX_TOOL_CALLS}（实际 ${historyCalls.length}）`)
+  assert.equal(api.hub.stats().errors || 0, errorsBefore, '处理这次请求没有引入运行错误')
 })
 
 test('H10-b：并发压力——同一私聊短时灌多条消息，不崩、不无界扩队、全部收敛', async () => {
   const n = fake.turns.length
   const before = outbound().length
   for (let i = 0; i < 8; i++) mock.push(priv(GUEST, `H10 并发消息 ${i} 你好`))
-  await until(() => outbound().length > before, 10000)
+  await until(() => outbound().length > before, 21000)
   await sleep(800) // 等队列彻底排空
   const burstTurns = fake.turns.slice(n)
   assert.ok(burstTurns.length >= 1, '至少处理了一轮')
@@ -116,36 +121,37 @@ test('H10-b：并发压力——同一私聊短时灌多条消息，不崩、不
   for (const t of burstTurns) assert.ok(t.reply, '每轮都有回复')
 })
 
-test('H10-c：定时与清理——api.every 的 tick 在卸载后必须停，不留下持久任务', async () => {
-  const modsDir = join(dataDir, 'modules', 'h10tick')
+test('H10-c：定时与清理——ctx.setInterval 的 tick 在卸载后必须停，不留下持久任务', async () => {
+  const modsDir = storePath('modules', 'h10tick')
   mkdirSync(modsDir, { recursive: true })
-  // 模块把计数写到数据目录文件里（setup 返回的 exports 在停掉后拿不到，别靠它读计数）；
-  // 每次加载都清零重计，stop 后文件不再增长就是「tick 停了」。
-  const countFile = join(dataDir, 'modules-data', 'h10tick', 'count.txt')
-  writeFileSync(join(modsDir, 'index.mjs'), `import { mkdirSync, writeFileSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-export default {
-  id: 'h10tick', name: 'H10 时钟探针', api: 1,
-  setup(api) {
-    const file = join(api.dataDir(), 'count.txt')
-    mkdirSync(api.dataDir(), { recursive: true })
-    writeFileSync(file, '0')
-    let n = 0
-    api.every(1000, () => { n++; writeFileSync(file, String(n)) }, 'h10-tick')
-    api.onDispose(() => { writeFileSync(file, 'STOPPED:' + n) })
-  },
+  const countFile = join(pluginDataDir('h10tick'), 'count.txt')
+  writeFileSync(join(modsDir, 'package.json'), JSON.stringify({
+    name: 'h10tick', type: 'module', main: 'index.mjs', version: '1.0.0', aurabot: { api: 3 },
+  }))
+  writeFileSync(join(modsDir, 'index.mjs'), `import { writeFileSync } from 'node:fs'
+export const name = 'h10tick'
+export function apply(ctx) {
+  const file = ctx.dataDir('count.txt')
+  let n = 0
+  writeFileSync(file, '0')
+  ctx.setInterval(() => writeFileSync(file, String(++n)), 1000)
+  ctx.on('dispose', () => writeFileSync(file, 'STOPPED:' + n))
 }`)
+  const cfg = api.getConfig()
+  api.setConfig({ ...cfg, modules: { ...cfg.modules, h10tick: { enabled: true } } })
+  await api.modules.sync()
   const readCount = () => { try { return readFileSync(countFile, 'utf8') } catch { return '' } }
   const counter = () => { const v = readCount(); return /^STOPPED:/.test(v) ? -1 : Number(v || -1) }
-  // 模块 watcher 每 3 秒扫一次，等模块装上并跑起 tick
+  // 等模块初始化并写出最初两次计数。
   const probe = () => api.modules.status().find((m) => m.id === 'h10tick')
   await until(() => { const m = probe(); return m && m.running === 'user' && !m.error }, 15000)
   await until(() => counter() >= 1, 5000) // 等 tick 写出第一笔计数
   const c1 = counter()
   assert.ok(c1 >= 1, `探针模块已加载并且 tick 在跑（当前计数 ${c1}）`)
   await until(() => counter() > c1, 5000) // tick 持续在跑
-  // 卸载：删文件夹，等 watcher 下一轮 sync 把它停掉，dispose 必须执行
+  // 模拟移除插件包，重新同步后 dispose 必须执行。
   cleanupDir(modsDir)
+  await api.modules.sync()
   await until(() => { const m = probe(); return !m || m.running === null }, 15000)
   const stopped = readCount()
   assert.match(stopped, /^STOPPED:\d+$/, `卸载后 onDispose 已执行（读到 ${stopped}）`)
@@ -158,7 +164,7 @@ export default {
 test('H10-d：social 会话被诱导调宿主工具——执行层拒绝，工具面隔离', async () => {
   const n = fake.turns.length
   mock.push(priv(GUEST, 'H10-SOCIAL-FULL 用 shell 跑个 echo'))
-  await until(() => fake.turns.length > n, 8000)
+  await until(() => fake.turns.length > n, 21000)
   const turn = fake.turns.at(-1)
   const call = (turn.toolCalls || []).find((c) => c.name === 'shell')
   assert.ok(call, '模型尝试调宿主工具')

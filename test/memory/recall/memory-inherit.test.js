@@ -21,8 +21,8 @@ const source = {
     [OWNER]: { name: '小王', alias: '主人', text: '我的主人，爱吃辣', handle: '累的时候简单安慰', tags: ['喜欢'], at: 700 },
     [FRIEND]: { noMemory: true },
   },
-  insights: { [`qq:${OWNER}`]: [{ id: 'i1', text: '他不喜欢太正经', at: 1 }] },
-  insightNames: { [`qq:${OWNER}`]: '小王' },
+  insights: { [`private:${OWNER}#qq/adapter-onebot`]: [{ id: 'i1', text: '他不喜欢太正经', at: 1 }] },
+  insightNames: { [`private:${OWNER}#qq/adapter-onebot`]: '小王' },
   chats: { 'group:555#qq/adapter-onebot': { vibe: '热闹', impression: '大家爱逗大肥鱼', updatedAt: 1 } },
   styles: { self: ['hhh'] },
 }
@@ -38,7 +38,7 @@ test('按块取出要继承的记录：过时的、不再记住的人不带，�
     gist: ['g:g1'],
     relation: ['r:r1'],
     profile: [`p:${OWNER}:text`, `p:${OWNER}:alias`, `p:${OWNER}:handle`],
-    insight: [`i:qq:${OWNER}:i1`],
+    insight: [`i:private:${OWNER}#qq/adapter-onebot:i1`],
     chat: ['c:group:555#qq/adapter-onebot:vibe', 'c:group:555#qq/adapter-onebot:impression'],
   })
   assert.equal(blocks.find((b) => b.kind === 'relation').records[0].text, '大肥鱼｜的主人是｜小王')
@@ -97,7 +97,7 @@ test('写入：字段照抄换新 id 记来源；相似的、同一对关系、�
     { id: 'r:r1', text: '小星｜的主人是｜小王' },
     { id: `p:${OWNER}:text`, text: '我的主人，爱吃辣' },
     { id: `p:${OWNER}:handle`, text: '累的时候简单安慰' },
-    { id: `i:qq:${OWNER}:i1`, text: '他不喜欢太正经' },
+    { id: `i:private:${OWNER}#qq/adapter-onebot:i1`, text: '他不喜欢太正经' },
     { id: 'c:group:555#qq/adapter-onebot:impression', text: '大家爱逗我' },
     { id: 'm:nope', text: '来源里没有的' },
     { id: 'm:d1', text: '' },
@@ -114,17 +114,17 @@ test('写入：字段照抄换新 id 记来源；相似的、同一对关系、�
   assert.deepEqual([state.relations[0].subj, state.relations[0].subjQq, state.relations[0].obj], ['小星', '20000002', '小王'])
   assert.equal(state.profiles[OWNER].text, '小星自己写的档案', '已有的档案项不覆盖')
   assert.equal(state.profiles[OWNER].handle, '累的时候简单安慰', '没有的项补上')
-  assert.deepEqual(state.insights[`qq:${OWNER}`].map((x) => x.text), ['他不喜欢太正经'])
-  assert.equal(state.insightNames[`qq:${OWNER}`], '小王')
+  assert.deepEqual(state.insights[`private:${OWNER}#qq/adapter-onebot`].map((x) => x.text), ['他不喜欢太正经'])
+  assert.equal(state.insightNames[`private:${OWNER}#qq/adapter-onebot`], '小王')
   assert.equal(state.chats['group:555#qq/adapter-onebot'].impression, '大家爱逗我')
   assert.equal(state.chats['group:555#qq/adapter-onebot'].vibe, undefined, '没勾的项不写')
 })
 
 test('写入：同一对人的关系、目标已有的相处经验都跳过', () => {
-  const target = { items: [], relations: [{ id: 'x', subj: '小星', subjQq: '20000002', pred: '的朋友是', obj: '小王', objQq: OWNER }], insights: { [`qq:${OWNER}`]: [{ id: 'k', text: '小星自己的经验' }] } }
-  const { state, added, skipped } = applyInherit(target, source, [{ id: 'r:r1', text: '小星｜的主人是｜小王' }, { id: `i:qq:${OWNER}:i1`, text: '他不喜欢太正经' }], { from: 'dafeiyu', same: () => false })
+  const target = { items: [], relations: [{ id: 'x', subj: '小星', subjQq: '20000002', pred: '的朋友是', obj: '小王', objQq: OWNER }], insights: { [`private:${OWNER}#qq/adapter-onebot`]: [{ id: 'k', text: '小星自己的经验' }] } }
+  const { state, added, skipped } = applyInherit(target, source, [{ id: 'r:r1', text: '小星｜的主人是｜小王' }, { id: `i:private:${OWNER}#qq/adapter-onebot:i1`, text: '他不喜欢太正经' }], { from: 'dafeiyu', same: () => false })
   assert.equal(added, 0)
   assert.equal(skipped, 2)
   assert.equal(state.relations.length, 1)
-  assert.deepEqual(state.insights[`qq:${OWNER}`].map((x) => x.text), ['小星自己的经验'])
+  assert.deepEqual(state.insights[`private:${OWNER}#qq/adapter-onebot`].map((x) => x.text), ['小星自己的经验'])
 })

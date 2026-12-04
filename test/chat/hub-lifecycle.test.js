@@ -1,3 +1,4 @@
+import { dataDir } from '../../src/core/store/index.ts'
 import { testDatabase } from '../helpers/database.js'
 // 插件卸载后会话仍可保留；再次加载时必须绑定新中枢，不能继续调用旧工具。
 import { test } from 'node:test'
@@ -63,6 +64,7 @@ for (const stop of ['dispose', 'turn/end']) test(`慢工具在 ${stop} 后不再
     buildTools: () => [{ name: 'slow-probe', slow: '进度探针', execute: async () => { started = true; return work.promise } }],
   })
   await s.hub.onMessage(event())
+  t.mock.timers.tick(15001)
   await settle()
   assert.equal(started, true)
   if (stop === 'dispose') s.hub.dispose()
@@ -75,7 +77,7 @@ for (const stop of ['dispose', 'turn/end']) test(`慢工具在 ${stop} 后不再
   assert.equal(sent.some((x) => x.includes('进度探针')), false)
 })
 
-for (const [limitTagged, autoChance, sendsSticker, keywordExemption = false, notice = '等我一下，我去画张图 <sticker:开心>'] of [[false, 0, true], [true, 0, false], [true, 1, true], [true, 0, true, true], [true, 0, true, true, '<sticker:开心>'], [true, 0, false, false, '<sticker:开心>']]) test(`慢工具优先发她自己写的话，标签概率限制 ${limitTagged}/${autoChance}/关键词${keywordExemption}/纯表情${notice === '<sticker:开心>'}`, async (t) => {
+for (const [limitTagged, autoChance, sendsSticker, keywordExemption = false, notice = '等我一下，我去画张图 <sticker name="开心"/>'] of [[false, 0, true], [true, 0, false], [true, 1, true], [true, 0, true, true], [true, 0, true, true, '<sticker name="开心"/>'], [true, 0, false, false, '<sticker name="开心"/>']]) test(`慢工具优先发她自己写的话，标签概率限制 ${limitTagged}/${autoChance}/关键词${keywordExemption}/纯表情${notice === '<sticker name="开心"/>'}`, async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const work = deferred()
   t.after(() => work.resolve({ ok: true }))
@@ -86,7 +88,7 @@ for (const [limitTagged, autoChance, sendsSticker, keywordExemption = false, not
     brain: async ({ callTool }) => {
       const agent = [...fake.agents.values()][0]
       fake.emit('session/event', agent.session, { type: 'assistant/message', data: { turn: 1, message: { content: [
-        { type: 'text', text: notice },
+        { type: 'text', text: `<message>${notice}</message>` },
         { type: 'tool-call', id: 'slow-auto-1', name: 'slow-auto', arguments: '{}' },
       ] } } })
       await callTool('slow-auto', {})
@@ -98,12 +100,13 @@ for (const [limitTagged, autoChance, sendsSticker, keywordExemption = false, not
   })
   fake = s.fake
   await s.hub.onMessage(event())
+  t.mock.timers.tick(15001)
   await settle()
   t.mock.timers.tick(1501)
   await settle()
   assert.equal(sent.some((x) => x.includes('等我一下，我去画')), notice.includes('我去画'))
   assert.equal(sent.some((x) => x.includes('[表情] 开心')), sendsSticker)
-  assert.equal(sent.some((x) => x.includes('sticker:开心')), false)
+  assert.equal(sent.some((x) => x.includes('<sticker')), false)
 })
 
 test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', async (t) => {
@@ -121,6 +124,7 @@ test('慢工具提示等待发送挂钩时轮次结束，不再投递到 QQ', as
     buildTools: () => [{ name: 'slow-probe', slow: '进度探针', execute: () => work.promise }],
   })
   await s.hub.onMessage(event())
+  t.mock.timers.tick(15001)
   await settle()
   t.mock.timers.tick(1501)
   await settle()
@@ -148,7 +152,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
         { type: 'text', text: '哟 憋半天是想要这款 行 给你画 别太兴奋' },
         { type: 'tool-call', id: 'slow-mark-1', name: 'slow-mark', arguments: '{}' },
       ] } } })
-      const [sid] = [...s.hub.sessions().values()].map((x) => x.sessionId)
+      const [sid] = Object.values(s.hub.sessions()).map((x) => x.sessionId)
       s.hub.markSlowNotice(sid)
       await callTool('slow-mark', {})
       return ''
@@ -157,6 +161,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
   })
   fake = s.fake
   await s.hub.onMessage(event())
+  t.mock.timers.tick(15001)
   await settle()
   t.mock.timers.tick(1501)
   await settle()
@@ -165,7 +170,7 @@ test('工具调 markSlowNotice 后，慢工具兜底不再发她当轮正文', a
 })
 
 test('Satori 正文先分两条发送，再执行图片工具，最后发送结语', async t => {
-  const last = deferred()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const order = []
   const s = setup(t, {
     brain: async ({ callTool }) => {
@@ -186,16 +191,16 @@ test('Satori 正文先分两条发送，再执行图片工具，最后发送结�
       if (action === 'send_private_msg') {
         const text = params.message.map(segment => segment.type === 'image' ? '图片' : segment.data.text || '').join('')
         order.push(text)
-        if (text === '看 这张') last.resolve()
       }
       return { message_id: order.length }
     } },
   })
   await s.hub.onMessage(event())
-  await Promise.race([last.promise, new Promise((_, reject) => {
-    const timer = setTimeout(() => reject(Error(JSON.stringify(order))), 5000)
-    t.after(() => clearTimeout(timer))
-  })])
+  t.mock.timers.tick(15001)
+  for (let i = 0; i < 10 && order.length < 4; i++) {
+    await settle()
+    t.mock.timers.tick(2000)
+  }
   assert.deepEqual(order, ['就是问你还想不想看图喵', '顺便给你看一张', '图片', '看 这张'])
 })
 
@@ -367,7 +372,7 @@ test('旧实例建会话或改名期间卸载，不能覆盖新实例的会话�
       onebot: { async call() { return {} } } })
     t.after(() => newHub.dispose())
     await newHub.pushToSession(ownerChat, [{ type: 'text', text: '新会话' }], OWNER)
-    const file = join(process.env.AURABOT_DATA_DIR, 'sessions.json')
+    const file = dataDir('sessions.json')
     const before = JSON.parse(readFileSync(file, 'utf8'))
     assert.ok(before.chats[CHAT]?.sessionId)
     gate.resolve()
@@ -604,12 +609,14 @@ test('网关明确没连上时，发送失败的消息进补发队列', { timeou
 })
 
 test('用量接入：真实会话事件记一次，失败重试分别记，非 Aurabot 会话不记', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const s = setup(t)
   const usage = await import('../../src/core/llm/usage/usage.ts')
   const storage = await testDatabase(t)
   usage.initUsage(() => storage)
   t.after(() => usage.closeUsage())
   await s.hub.onMessage(event('建立用量测试会话'))
+  t.mock.timers.tick(15001)
   await settle()
   const sid = s.hub.sessions()[CHAT]?.sessionId
   assert.ok(sid)
@@ -628,12 +635,14 @@ test('用量接入：真实会话事件记一次，失败重试分别记，非 A
 })
 
 test('QQ 私聊模型收到本轮消息 ID，按 Satori 引用且可关闭时间注入', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const inputs = []
   const { hub, calls } = setup(t, {
     cfg: config({ ext: { chat: { timeContext: false } } }),
     brain: async ({ text }) => { inputs.push(text); return '<message><quote id="1"/>收到</message>' },
   })
   await hub.onMessage(event())
+  t.mock.timers.tick(60_000)
   await settle()
   assert.match(inputs[0], /"messageId":"1"/)
   assert.doesNotMatch(inputs[0], /【当前本机时间】/)

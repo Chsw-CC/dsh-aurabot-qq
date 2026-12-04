@@ -18,12 +18,12 @@ const ownerChat = { kind: 'private', chatId: `private:${OWNER}#qq/adapter-onebot
 const fixture = JSON.parse(readFileSync(new URL('../../fixtures/wechat-history/bundle.json', import.meta.url), 'utf8'))
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
-async function setup(t, { storage, directory, enabled = true, brain = async () => '已收到', prompt } = {}) {
+async function setup(t, { storage, directory, enabled = true, brain = async () => '<message>已收到</message>', prompt } = {}) {
   const root = directory || tempV2Dir(join(tmpdir(), 'aurabot-context-'))
   process.env.AURABOT_DATA_DIR = root
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     workspaceDir: join(root, 'workspace'), conversationContext: { enabled }, persona: { current: 'paperboat' },
-    allow: { private: [OTHER], groups: ['30000003'] }, merge: { enabled: false },
+    inboundAccess: { privateUsers: [OTHER].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: ['30000003'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, merge: { enabled: false },
     voice: { enabled: false }, stickers: { autoChance: 0 } })
   const fake = createFakeDsh({ brain })
   storage ??= await testDatabase(t)
@@ -109,7 +109,7 @@ test('运行中排队的下一人格不会改变上一轮回复的归属', async
   let release, entered = false, count = 0
   const gate = new Promise(resolve => { release = resolve })
   t.after(() => release())
-  const s = await setup(t, { brain: async () => { count++; if (count === 1) { entered = true; await gate } return '回复' + count } })
+  const s = await setup(t, { brain: async () => { const turn = ++count; if (turn === 1) { entered = true; await gate } return `<message>回复${turn}</message>` } })
   const first = s.send('第一个人格')
   await settle()
   assert.equal(entered, true)
@@ -118,11 +118,12 @@ test('运行中排队的下一人格不会改变上一轮回复的归属', async
   await settle()
   release()
   await Promise.all([first, second])
-  assert.ok((await s.hub.recentMessagesOf(ownerChat.chatId)).some(m => m.role === 'assistant' && m.text === '回复2'))
+  const replies = await s.hub.recentMessagesOf(ownerChat.chatId)
+  assert.ok(replies.some(m => m.role === 'assistant' && m.text === '<message>回复2</message>'), JSON.stringify(replies))
   s.cfg.persona.current = 'paperboat'
   const original = (await s.hub.recentMessagesOf(ownerChat.chatId))
-  assert.ok(original.some(m => m.role === 'assistant' && m.text === '回复1'))
-  assert.ok(!original.some(m => m.text === '回复2'))
+  assert.ok(original.some(m => m.role === 'assistant' && m.text === '<message>回复1</message>'))
+  assert.ok(!original.some(m => m.text === '<message>回复2</message>'))
 })
 
 test('真实群聊批次保存每条新消息的实际发送者', async t => {
@@ -235,7 +236,7 @@ test('忘记请求发生在模型生成中，迟到回复也不能重新带回�
   let release, entered = false
   const gate = new Promise(resolve => { release = resolve })
   t.after(() => release())
-  const s = await setup(t, { brain: async () => { entered = true; await gate; return 'Coffee约定八十八度' } })
+  const s = await setup(t, { brain: async () => { entered = true; await gate; return '<message>Coffee约定八十八度</message>' } })
   const pending = s.send('Coffee约定八十八度')
   await settle()
   assert.equal(entered, true)

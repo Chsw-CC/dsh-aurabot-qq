@@ -36,7 +36,7 @@ export type Next = () => Promise<PipelineResult>
 export interface PipelineSession {
   readonly authority?: number
   content: string
-  bot?: { platform?: string }
+  bot?: { platform?: string; id?: string }
   type?: string
   guildId?: string
   /** 会话归属（回写时拼 chatId 用）。 */

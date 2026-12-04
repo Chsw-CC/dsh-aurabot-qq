@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { test } from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -8,7 +9,7 @@ import { join } from 'node:path'
 import { normalize } from '../../src/core/config/index.ts'
 import { setOwnerBots } from '../../src/core/config/owners.ts'
 import { createMemoryStore } from '../helpers/memory-engine.js'
-import { createHub } from '../helpers/hub.js'
+import { createHub, qqBot, sessionOf } from '../helpers/hub.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { createPurpose } from '../../packages/modules/purpose/impl/module/index.ts'
 import { existsSync } from 'node:fs'
@@ -21,7 +22,7 @@ function fixture(t, output = { facts: [] }) {
   const dir = tempV2Dir(join(tmpdir(), 'persona-tags-'))
   process.env.AURABOT_DATA_DIR = dir
   t.after(() => { if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(owner) }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 7 } })
+  const cfg = normalize({ owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(owner) }], model: { provider: 'p', model: 'm' }, memory: { keepChatlogDays: 7 } })
   const rows = []
   const hub = { chatLogDays: () => [day()], chatLogOf: () => rows, speakersOf: () => [a], groupNames: new Map([['777', '测试群']]) }
   const dsh = { get: () => null, llm: { async *stream({ system }) { yield { type: 'text-delta', text: system.includes('整理长期记忆') ? JSON.stringify(output) : '{"insights":[],"style":[]}' }; yield { type: 'finish', reason: { kind: 'completed' } } } } }
@@ -31,7 +32,7 @@ function fixture(t, output = { facts: [] }) {
 
 test('标签校验、主人保护、旧画像和筛选数据', (t) => {
   const { memory, rows, dir } = fixture(t)
-  writeFileSync(join(dir, 'memories.json'), JSON.stringify({ items: [], profiles: { [a]: { text: '旧画像' }, [b]: { text: '另一个人' } }, insights: { ['qq:' + a]: [{ text: '耐心' }] }, relations: [{ subjQq: a, subj: '甲', objQq: b, obj: '乙', pred: '是朋友' }] }))
+  writeFileSync(join(dir, 'memories.json'), JSON.stringify({ items: [], profiles: { [a]: { text: '旧画像' }, [b]: { text: '另一个人' } }, insights: { [`private:${a}#qq/adapter-onebot`]: [{ text: '耐心' }] }, relations: [{ subjQq: a, subj: '甲', objQq: b, obj: '乙', pred: '是朋友' }] }))
   assert.deepEqual(memory.personTags(a), [])
   assert.equal(memory.dislikes(a), false)
   assert.equal(memory.savePersonaPerson(a, { tags: ['喜欢', '讨厌'] }).ok, false)
@@ -74,13 +75,15 @@ test('模型形成喜恶并替换原来的喜恶，其他标签保留', async (t
 test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
   const { cfg } = fixture(t)
   cfg.enabled = true
-  cfg.inboundAccess.privateUsers.push({ platform: 'qq', id: a })
+  cfg.inboundAccess.privateUsers.push(...[a, owner].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })))
   t.mock.timers.enable({ apis: ['setTimeout'] })
   cfg.memory.dislikeSilence = 1
   const fake = createFakeDsh({ brain: async () => '好' })
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, selfId: bot, onebot: { connected: true, call: async () => ({}) }, dislikes: () => true, random: () => 0 })
+  const db = await testDatabase(t)
+  const hub = createHub({ services: name => name === 'database' ? db : null, dsh: fake.ctx, getConfig: () => cfg, log, selfId: bot, onebot: { connected: true, call: async () => ({}) }, dislikes: () => true, random: () => 0 })
   t.after(() => { hub.dispose(); fake.dispose() })
-  const event = (uid) => ({ post_type: 'message', message_type: 'private', sub_type: 'friend', self_id: Number(bot), user_id: Number(uid), message_id: 1, sender: { user_id: Number(uid), nickname: uid }, message: [{ type: 'text', data: { text: '你好' } }] })
+  let messageId = 0
+  const event = (uid) => ({ post_type: 'message', message_type: 'private', sub_type: 'friend', self_id: Number(bot), user_id: Number(uid), message_id: ++messageId, sender: { user_id: Number(uid), nickname: uid }, message: [{ type: 'text', data: { text: '你好' } }] })
   await hub.onMessage(event(a))
   t.mock.timers.tick(5000)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
@@ -92,7 +95,9 @@ test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.ok(fake.turns.length > 0)
   cfg.memory.dislikeSilence = 1
-  await hub.onMessage(event(owner))
+  const session = sessionOf(qqBot({}, bot), event(owner))
+  session.authority = 5
+  await hub.onMessage(session)
   t.mock.timers.tick(5000)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.ok(fake.turns.length > 1)
@@ -101,16 +106,17 @@ test('讨厌者静默仍记流水；概率为零和主人不拦', async (t) => {
 test('群聊合批中混入其他人时不拦', async (t) => {
   const { cfg } = fixture(t)
   cfg.enabled = true
-  cfg.allow.groups = ['777']
+  cfg.inboundAccess.groups = [{ platform: 'qq', botId: 'adapter-onebot', id: '777' }]
   cfg.memory.dislikeSilence = 1
-  Object.assign(cfg.merge, { enabled: true, groupWaitSec: 0.1, groupMaxSec: 1 })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const fake = createFakeDsh({ brain: async () => '好' })
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log, selfId: bot, onebot: { connected: true, call: async () => ({ group_name: '群' }) }, dislikes: (qq) => qq === a, random: () => 0 })
+  const db = await testDatabase(t)
+  const hub = createHub({ services: name => name === 'database' ? db : null, dsh: fake.ctx, getConfig: () => cfg, log, selfId: bot, onebot: { connected: true, call: async () => ({ group_name: '群' }) }, dislikes: (qq) => qq === a, random: () => 0 })
   t.after(() => { hub.dispose(); fake.dispose() })
   const event = (uid) => ({ post_type: 'message', message_type: 'group', group_id: 777, self_id: Number(bot), user_id: Number(uid), message_id: Number(uid), sender: { user_id: Number(uid), nickname: uid }, message: [{ type: 'at', data: { qq: bot } }, { type: 'text', data: { text: '你好' } }] })
   await hub.onMessage(event(a))
   await hub.onMessage(event(b))
-  await new Promise((resolve) => setTimeout(resolve, 250))
+  t.mock.timers.tick(15000)
   for (let i = 0; i < 20; i++) await new Promise(setImmediate)
   assert.ok(fake.turns.length > 0)
   assert.ok(hub.chatLogOf(day()).some((x) => x.uid === a))

@@ -19,5 +19,5 @@ test('部分失败要留痕（日志里能看出少了几段）', () => {
 
 test('lastBotToOwner 也只记真发出去的内容', () => {
   const src = HUB()
-  assert.match(src, /lastBotToOwner = \{ at: Date\.now\(\), text: sentItems\.filter/, 'lastBotToOwner 要用 sentItems')
+  assert.match(src, /lastBotToOwner\s*=\s*\{\s*at:\s*Date\.now\(\),\s*text:\s*sentItems\s*\.filter/, 'lastBotToOwner 要用 sentItems')
 })

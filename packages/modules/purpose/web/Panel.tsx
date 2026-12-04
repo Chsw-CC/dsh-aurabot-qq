@@ -9,7 +9,7 @@ import { ownerChoices } from '../../../../client/core/ui/bot-account.ts'
 import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
-import { OutboundPolicy, PACING_PRESETS, PurposeStatus } from './Activity.tsx'
+import { PACING_PRESETS, PurposeStatus } from './Activity.tsx'
 
 export function SpeakUp({ st, draft, setDraft, toast }) {
   // 「更多设置（N 项）」折叠子卡：与聊天页/记忆页同口径
@@ -231,7 +231,6 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
         </Card>
       )}
       {target && st.purpose?.available && <PurposeStatus key={key} target={target} toast={toast} />}
-      <OutboundPolicy toast={toast} />
     </div>
   )
 }

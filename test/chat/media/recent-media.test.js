@@ -1,3 +1,4 @@
+import { dataDir } from '../../../src/core/store/index.ts'
 import { tempV2Dir } from '../../helpers/v2-data.js'
 // 最近图片 / 表情应在重启后恢复，并在读取时检查原来的 30 分钟有效期。
 import { test } from 'node:test'
@@ -213,13 +214,16 @@ test('宿主卸载会关闭媒体缓存，旧中枢不能继续读写暂存文�
   const { startMockOneBot } = await import('../../helpers/mock-onebot.js')
   const gateway = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(s.dir, 'config.json'), JSON.stringify({ ...s.cfg, enabled: true,
-    ext: { 'adapter-onebot': { httpUrl: gateway.httpUrl, wsUrl: gateway.wsUrl, httpToken: gateway.token, wsToken: gateway.token } } }))
+    modules: { ...s.cfg.modules, 'adapter-onebot': { enabled: true } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: gateway.httpUrl, wsUrl: gateway.wsUrl, httpToken: gateway.token, wsToken: gateway.token } } }))
   const { createFakeDsh } = await import('../../helpers/fake-dsh.js')
   const { apply } = await import('../../../packages/app/index.ts')
   const fake = createFakeDsh({ brain: async () => '' }), api = apply(fake.ctx)
   try {
     await api.ready
     await api.modules.use('adapter-onebot').ready
+    s.file = dataDir('bots', 'qq-adapter-onebot', 'media', BOT, 'recent-media.json')
+    await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
     const push = (seg) => gateway.push({ post_type: 'message', message_type: 'private', self_id: Number(BOT), user_id: Number(OWNER), message_id: 1, message: [seg], sender: { nickname: '测试' } })
     push(image('before-unload.png'))
     for (let i = 0; i < 100 && !existsSync(s.file); i++) await new Promise(r => setTimeout(r, 10))

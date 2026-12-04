@@ -110,14 +110,17 @@ test('合并等待中的消息切换模式后丢弃，不会迟到启动 AI', as
 })
 
 for (const stage of ['prompt', 'brain', 'send']) test(`在 ${stage} 等待期间关闭 AI，不投递迟到回复，模块发送仍可用`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const entered = deferred(), gate = deferred()
   t.after(() => gate.resolve())
   const s = setup(t, { patch: { group: {} },
-    brain: async () => { if (stage === 'brain') { entered.resolve(); await gate.promise } return '旧回复' },
+    brain: async () => { if (stage === 'brain') { entered.resolve(); await gate.promise } return '<message>旧回复</message>' },
     hooks: { prompt: async content => { if (stage === 'prompt') { entered.resolve(); await gate.promise } return content },
       send: async segments => { if (stage === 'send') { entered.resolve(); await gate.promise } return segments } } })
-  const work = s.hub.onMessage(event('开始', G, [at])); await entered.promise
-  s.cfg.group.moduleOnlyGroups = [G]; gate.resolve(); await work; await settle()
+  await s.hub.onMessage(event('开始', G, [at]))
+  t.mock.timers.tick(15001)
+  await entered.promise
+  s.cfg.group.moduleOnlyGroups = [G]; gate.resolve(); await settle()
   assert.equal(s.calls.filter(x => x.action === 'send_group_msg').length, 0)
   if (stage === 'prompt') assert.equal(s.fake.turns.length, 0)
   await s.hub.sendText(`group:${G}#qq/adapter-onebot`, '模块结果')

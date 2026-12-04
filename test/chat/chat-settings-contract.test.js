@@ -27,7 +27,7 @@ test('聊天默认设置与旧下载配置共用同一份规范化结果', () =>
 })
 
 test('关闭戳触发后，戳机器人和戳群友都只记入下轮上下文', async () => {
-  const config = normalize({})
+  const config = normalize({ inboundAccess: { groups: [{ platform: 'sandbox', id: 'room' }] } })
   const noticesFor = new Map()
   const bot = () => ({ platform: 'sandbox', id: 'sandbox-bot', selfId: 'bot' })
   const notice = createNoticeHandler({

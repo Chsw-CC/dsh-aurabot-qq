@@ -5,7 +5,7 @@ import { acceptsInbound } from '../../src/chat/inbound/filter/global-access.ts'
 
 const rule = (scope = 'groups', groups = ['g']) => ({ enabled: true, rules: [{ userId: 'guest', scope, groups }] })
 function policies(memberFilter) {
-  return normalize({ inboundAccess: { limitGroups: false, limitPrivate: false }, memberFilter })
+  return normalize({ inboundAccess: { allBots: [{ platform: 'test', botId: 'bot' }] }, memberFilter })
 }
 function allows(config, type, channelId = 'g', userId = 'guest') {
   return acceptsInbound(config.inboundAccess, { platform: 'test', id: 'bot' }, { type, channelId, userId })

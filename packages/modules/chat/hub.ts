@@ -269,9 +269,10 @@ export function createHub({
 
   const turnContext = (where) => {
     const chat = where?.chat
-    const target = targetForAccount(chat?.chatId, botOf())
+    const account = botOf()
+    const target = targetForAccount(chat?.chatId, account)
     return {
-      ...where, target,
+      ...where, target, selfId: target ? account?.selfId : undefined,
       actors: () => turnSenders(where.sessionId),
       session: {
         get platformTurn() {
@@ -400,6 +401,7 @@ export function createHub({
   const { deliver, setOutboundEngineResolver } = deliverMod
 
   const media = createMessageMedia({
+    quoteSource: hooks?.quoteSource,
     currentMedia,
     getConfig,
     log,

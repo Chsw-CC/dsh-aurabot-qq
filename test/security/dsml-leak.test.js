@@ -60,7 +60,7 @@ test('正常聊天的符号、HTML、JSON、@ 和回复控制标签保留', () =
     '我喜欢 snake_case 和 `<div>内容</div>`',
     'invoke、calls、parameter、function_calls、DSML 只是单词',
     '{"name":"小明"}', '`<invoker>普通标签</invoker>`',
-    '@苏眠眠 你好', '<reply:7><voice>你好</voice>|||<sticker:开心><poke>',
+    '@苏眠眠 你好', '<quote id="7"/><voice>你好</voice><sticker name="开心"/>',
   ]) assert.equal(cleanOutboundText(text), text)
   const warnings = []
   assert.equal(cleanOutboundText(`@苏眠眠 前文${closing}后文`, { warn: (m) => warnings.push(m) }), '@苏眠眠 前文后文')

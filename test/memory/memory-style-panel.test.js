@@ -16,6 +16,7 @@ function harness(initial) {
     window: { __ModuleLoader__: { load: value => { loader = value } } },
   })
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: init => [typeof init === 'function' ? init() : init, () => {}],

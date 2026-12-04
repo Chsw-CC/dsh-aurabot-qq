@@ -255,9 +255,9 @@ test('等待回复钩子期间下一轮改了提示词，上一轮仍按自己�
   const waiting = new Promise((resolve) => { resume = resolve })
   t.after(() => resume())
   const s = setup(t, {
-    brain: async () => '模型正常回答',
+    brain: async () => '<message>模型正常回答</message>',
     hooks: { async reply(value) {
-      if (++replies === 1) { await waiting; return `第一轮${old}` }
+      if (++replies === 1) { await waiting; return `<message>第一轮${old}</message>` }
       return value
     } },
   })

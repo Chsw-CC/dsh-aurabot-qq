@@ -29,14 +29,14 @@ function makeHub() {
 test('同一天重启后今日统计继续累计', () => {
   writeFileSync(STATS, JSON.stringify({ received: 7, sent: 5, voice: 2, stickers: 1, errors: 0, day: today() }))
   const hub = makeHub()
-  assert.deepEqual(hub.stats(), { received: 7, sent: 5, voice: 2, stickers: 1, errors: 0, day: today() })
+  assert.deepEqual(hub.stats(), { received: 7, sent: 5, voice: 2, stickers: 1, images: 0, videos: 0, errors: 0, day: today() })
   hub.dispose()
 })
 
 test('跨天的旧统计会被重置', () => {
   writeFileSync(STATS, JSON.stringify({ received: 9, sent: 9, voice: 9, stickers: 9, errors: 9, day: 'Thu Jan 01 1970' }))
   const hub = makeHub()
-  assert.deepEqual(hub.stats(), { received: 0, sent: 0, voice: 0, stickers: 0, errors: 0, day: today() })
+  assert.deepEqual(hub.stats(), { received: 0, sent: 0, voice: 0, stickers: 0, images: 0, videos: 0, errors: 0, day: today() })
   hub.dispose()
 })
 
@@ -47,7 +47,7 @@ test('统计文件损坏或非法值不影响启动', () => {
   broken.dispose()
   writeFileSync(STATS, JSON.stringify({ received: -3, sent: 'x', day: today() }))
   const bad = makeHub()
-  assert.deepEqual(bad.stats(), { received: 0, sent: 0, voice: 0, stickers: 0, errors: 0, day: today() })
+  assert.deepEqual(bad.stats(), { received: 0, sent: 0, voice: 0, stickers: 0, images: 0, videos: 0, errors: 0, day: today() })
   bad.dispose()
 })
 

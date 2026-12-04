@@ -101,7 +101,7 @@ test('私聊即时记住和忘记：只改本人，群聊不触发，旧档案�
 })
 
 test('私聊记忆请求：记住/忘掉都生效，群里不认，忘记标记流水并清掉原话缓存', async (t) => {
-  const s = await setup(t, () => '[]', { enabled: true, allow: { private: [A, B], groups: ['777'] }, stickers: { collect: false } })
+  const s = await setup(t, () => '[]', { enabled: true, inboundAccess: { privateUsers: [A, B].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: ['777'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, stickers: { collect: false } })
   const database = await testDatabase(t)
   const hub = createHub({ services:name=>name === 'database' ? database : undefined, dsh: {}, getConfig: () => s.cfg, log, onebot: {} })
   t.after(() => hub.dispose())

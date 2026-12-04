@@ -29,6 +29,7 @@ import * as ownerCommands from './modules/owner-commands/index.ts'
 import * as chatTools from './modules/chat-tools/index.ts'
 import * as imagegen from './modules/imagegen/index.ts'
 import * as purpose from './modules/purpose/index.ts'
+import * as outputStyle from './modules/output-style/index.ts'
 import * as autotelic from './modules/autotelic/index.ts'
 import * as song from './modules/song/index.ts'
 import * as video from './modules/video/index.ts'
@@ -59,6 +60,7 @@ const entries: Array<[string, Record<string, any>]> = [
   ['owner-commands', ownerCommands],
   ['imagegen', imagegen],
   ['purpose', purpose],
+  ['output-style', outputStyle],
   ['autotelic', autotelic],
   ['song', song],
   ['video', video],

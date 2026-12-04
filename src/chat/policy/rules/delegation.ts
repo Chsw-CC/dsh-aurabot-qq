@@ -1,3 +1,4 @@
+import { listMembership } from '../../inbound/filter/global-access.ts'
 import type { CommandInfo } from '../../../types/plugin/pipeline.ts'
 
 const COMMAND_GRANTS = {
@@ -36,11 +37,15 @@ export function delegatedCommandCatalog(commands: CommandInfo[] = []) {
 }
 
 /** 私聊里被主人单独授权的命令：任何平台、任何 Bot 都按同一张表判定。 */
-export function canDelegate(cfg, session: { type?: string; isPrivate?: boolean; userId?: string; authority?: number }, key: string): boolean {
+export function canDelegate(cfg, session: { type?: string; isPrivate?: boolean; userId?: string; authority?: number; bot?: { platform?: string; id?: string } }, key: string): boolean {
   const isPrivate = session?.isPrivate ?? session?.type === 'private'
   const level = session?.authority ?? 1
   if (!isPrivate || !Number.isInteger(level) || level < 2 || level > 4 || !isDelegatedCommandKey(key)) return false
   const userId = String(session.userId || '')
-  return Boolean(userId && (cfg.allow?.private || []).map(String).includes(userId)
-    && (cfg.commandAllow?.[key] || []).map(String).includes(userId))
+  if (!userId || !(cfg.commandAllow?.[key] || []).map(String).includes(userId)) return false
+  if (session.bot) {
+    const { platform, id } = session.bot
+    return Boolean(platform && id && listMembership(cfg.inboundAccess, { platform, id }, { type: 'private', channelId: userId, userId }, false) === 'whitelisted')
+  }
+  return (cfg.allow?.private || []).map(String).includes(userId)
 }

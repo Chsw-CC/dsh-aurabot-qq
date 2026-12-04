@@ -1,7 +1,9 @@
+import { dialogDocument } from '../helpers/dialog-document.js'
 // 人设图面板：执行组件事件和 effect，验证异步结果不覆盖较新的编辑。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Script } from 'node:vm'
+import { readFileSync } from 'node:fs'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 
 const source = clientBundleText()
@@ -10,6 +12,7 @@ function mount(component, props, respond) {
   let loader, cursor = 0, effects = [], tree
   const cells = [], storage = new Map(), calls = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState(initial) {
@@ -30,7 +33,7 @@ function mount(component, props, respond) {
     localStorage: { getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: (key) => storage.delete(key) },
     fetch: async (url, init = {}) => { const call = { path: url.replace('/aurabot/api', ''), body: init.body ? JSON.parse(init.body) : undefined }; calls.push(call); return { json: async () => respond(call) } },
     FileReader: class { readAsDataURL(file) { if (file.fail) this.onerror(); else { this.result = file.data; this.onload() } } },
-    confirm: () => true, setTimeout, clearTimeout,
+    document: dialogDocument(() => true), setTimeout, clearTimeout,
   })
   const panel = loader.factory(() => React).panelTest
   const render = () => { cursor = 0; tree = panel[component](props); const jobs = effects; effects = []; jobs.forEach((fn) => fn()); return tree }
@@ -208,10 +211,12 @@ test('多图面板：多选新增、逐张替换删除和按钮边距', async ()
     return { ok: true, look: { ...props.look, images } }
   })
   let tree = ui.render()
-  assert.equal(tree.props.style.padding, 20)
   const cards = nodes(tree).filter((n) => n.props.className === 'ab-look-image')
   assert.equal(cards.length, 2)
-  assert.equal(cards[0].props.style.padding, 14)
+  const css = readFileSync(new URL('../../packages/modules/persona/web/panel.css', import.meta.url), 'utf8')
+  assert.ok(nodes(tree).some(node => node.props.className?.split(' ').includes('ab-persona-look')))
+  assert.match(css, /\.ab-persona-look\s*\{[^}]*padding:\s*20px/)
+  assert.match(css, /\.ab-look-image\s*\{[^}]*padding:\s*14px/)
   assert.equal(nodes(cards[0]).find((n) => n.props.className === 'ab-flex ab-look-actions').props.style.paddingTop, 12)
   assert.match(nodes(cards[1]).find((n) => n.type === 'img').props.src, /imageId=second/)
   button(cards[1], '替换这张').props.onClick()

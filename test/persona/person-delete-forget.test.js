@@ -29,9 +29,9 @@ function fixture(t, initial = { items: [] }) {
   const dir = tempV2Dir(join(tmpdir(), 'person-delete-forget-'))
   process.env.AURABOT_DATA_DIR = dir
   writeFileSync(join(dir, 'memories.json'), JSON.stringify(initial))
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { groups: ['777'], private: [A, B] }, model: { provider: 'p', model: 'm' }, memory: { dailyConsolidate: false, compress: false, gistEnabled: false, keepChatlogDays: 7, extractDailyBatches: 100 } })
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], inboundAccess: { groups: ['777'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), privateUsers: [A, B].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, model: { provider: 'p', model: 'm' }, memory: { dailyConsolidate: false, compress: false, gistEnabled: false, keepChatlogDays: 7, extractDailyBatches: 100 } })
   // 群聊用例必须自己提供互动或好友证据，不能靠私聊白名单隐式通过。
-  cfg.allow.private = []
+  cfg.inboundAccess.privateUsers = []
   const rows = [], calls = [], friends = new Set()
   const model = { output: extraction(), beforeExtract: null }
   const hub = {
@@ -238,7 +238,7 @@ for (const evidence of ['at', 'reply', 'replied', 'friend', 'allow', 'private'])
   test(`有交集才建画像：${evidence}`, async (t) => {
     const f = fixture(t)
     if (evidence === 'friend') f.friends.add(A)
-    if (evidence === 'allow') f.cfg.allow.private = [A]
+    if (evidence === 'allow') f.cfg.inboundAccess.privateUsers = [{ platform: 'qq', botId: 'adapter-onebot', id: A }]
     f.rows.push(row(A, evidence === 'private' ? { chatId: `private:${A}#qq/adapter-onebot` } : ['at', 'reply'].includes(evidence) ? { interaction: [A] } : {}))
     if (evidence === 'replied') f.rows.push(row('', { who: 'bot', text: '你画得不错', interaction: [A] }))
     assert.equal(f.memory.isAcquainted(A), true)
@@ -312,7 +312,7 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
   t.after(() => effects.reverse().forEach(dispose => dispose()))
   const database = await testDatabase(t)
   const state = async () => (await database.get('persona_memory', {scope:''}))[0].state
-  await apply({ database, chat: f.hub, config: {}, logger: log,
+  await apply({ scope: { isActive: true }, database, chat: f.hub, config: {}, logger: log,
     root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
     private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},
     effect: dispose => effects.push(dispose), server: { get: register, post: register, body: async req => req, query: req => req }, tool(fn) { toolFactory = fn } }, {})

@@ -1,3 +1,4 @@
+import { recordSessionUsage } from '../../../../src/core/llm/usage/usage.ts'
 import { withChatSettings } from '../context/settings.ts'
 import { isSharedRoom } from '../../../../src/core/bot/room.ts'
 import { sessionKey, assistantReplyText, SOURCE_KIND } from '../context/context.ts'
@@ -59,6 +60,7 @@ export function createTurnEvents({
     const found = sessionToChat.has(key) ? null : findSession(key)
     const chatId = sessionToChat.get(key) || found?.chatId
     if (!chatId || !event) return
+    recordSessionUsage(key, chatId, event)
     return personaScope.run(sessionPersona.get(key) || pnow(), () =>
       withChatSettings(chatId, () => onPersonaSessionEvent(key, chatId, event)),
     )
@@ -107,7 +109,7 @@ export function createTurnEvents({
         const stepKey = JSON.stringify([d.turn, d.step, calls.map(call => call.id), raw])
         if (st.toolPreface?.key === stepKey) return
         const text = mergeStepText(st.lastTurn === d.turn ? st.text : '', raw)
-        const options = { sourceUserId: replyAuthor(st), own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken), replyToken: st.turnToken }
+        const options = { sourceUserId: replyAuthor(st), own: true, modelReply: true, interim: true, onDelivered: st.onDelivered, incomingReply: Boolean(st.turnToken), replyToken: st.turnToken, quoteIds: st.quoteIds, autoReply: st.autoReply }
         const delivery = chainSend(chatId, () => deliver(chatId, text, options), '工具前回复发送出错：')
         st.toolPreface = { key: stepKey, turn: d.turn, delivery, text: mergeStepText(st.toolPreface?.turn === d.turn ? st.toolPreface.text : '', text) }
         st.lastTurn = d.turn
@@ -141,9 +143,10 @@ export function createTurnEvents({
           const sourceUserId = replyAuthor(st)
           const replyToken = st.turnToken
           const incomingReply = Boolean(replyToken)
+          const { quoteIds, autoReply } = st
           chainSend(
             chatId,
-            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, replyToken, incomingReply, sourceUserId }),
+            () => deliver(chatId, prev, { own: true, modelReply: true, interim: true, onDelivered, replyToken, incomingReply, sourceUserId, quoteIds, autoReply }),
             '分条发送出错：',
           )
         }

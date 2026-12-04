@@ -12,7 +12,7 @@ import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { hostCtx } from '../helpers/chat-facade.js'
 
 const OWNER = '10000001', OTHER = '10000002', BOT = '20000002', GROUP = '30000003'
-const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+import { setTimeout as pause } from 'node:timers/promises'
 async function until(fn) {
   const end = Date.now() + 4000
   while (Date.now() < end) { if (fn()) return; await pause(5) }
@@ -33,10 +33,11 @@ function event(uid, text, { at = false, reply = false } = {}) {
 event.id = 100
 
 function setup(t, { beforeDraw } = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const dir = tempV2Dir(join(tmpdir(), 'aurabot-image-owner-'))
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    ownerLevel: 'social', workspaceDir: join(dir, 'workspace'), allow: { groups: [GROUP] }, voice: { enabled: false },
+    ownerLevel: 'social', workspaceDir: join(dir, 'workspace'), inboundAccess: { groups: [GROUP].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, voice: { enabled: false },
     merge: { enabled: true, groupWaitSec: 0.02, groupMaxSec: 0.04 }, imageGen: { enabled: true, ownerOnly: true },
   })
   let hub, buildImage, draws = 0
@@ -68,6 +69,7 @@ function setup(t, { beforeDraw } = {}) {
   return { hub, fake, cfg, snapshots, draws: () => draws, batch: async (...messages) => {
     const before = fake.turns.length
     for (const message of messages) await hub.onMessage(message)
+    t.mock.timers.tick(15001)
     await until(() => fake.turns.length > before)
     return fake.turns.at(-1).toolCalls.find(c => c.name === 'draw_image').result
   } }

@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { chatToolsFor } from '../helpers/chat-tools.js'
-import { qqBot } from '../helpers/hub.js'
 import { createMemoryStore } from '../helpers/memory-engine.js'
 import { matchSticker, pickForReply } from '../../packages/modules/stickers/store.ts'
 import { createImageGen } from '../../packages/modules/imagegen/engine.ts'
@@ -18,16 +17,24 @@ const log = { info() {}, warn() {}, debug() {} }
 function searchBuilder() {
   const logs = new Map([
     ['2032-03-01', [
-      { chatId: 'group:fictional-a', who: '虚构群友', text: '共同暗号：本群的旧记录', t: Date.parse('2032-03-01T10:00:00Z') },
-      { chatId: 'private:fictional-b', who: '虚构朋友', text: '共同暗号：仅私聊的记录', t: Date.parse('2032-03-01T11:00:00Z') },
+      { chatId: 'group:fictional-a#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：本群的旧记录', t: Date.parse('2032-03-01T10:00:00Z') },
+      { chatId: 'private:fictional-b#qq/adapter-onebot', who: '虚构朋友', text: '共同暗号：仅私聊的记录', t: Date.parse('2032-03-01T11:00:00Z') },
     ]],
     ['2032-03-02', [
-      { chatId: 'group:fictional-a', who: '虚构群友', text: '共同暗号：本群的新记录', t: Date.parse('2032-03-02T10:00:00Z') },
-      { chatId: 'group:fictional-b', who: '虚构群友', text: '共同暗号：其他群的记录', t: Date.parse('2032-03-02T11:00:00Z') },
+      { chatId: 'group:fictional-a#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：本群的新记录', t: Date.parse('2032-03-02T10:00:00Z') },
+      { chatId: 'group:fictional-b#qq/adapter-onebot', who: '虚构群友', text: '共同暗号：其他群的记录', t: Date.parse('2032-03-02T11:00:00Z') },
     ]],
   ])
-  const hub = { chatLogDays: () => [...logs.keys()], chatLogOf: (day) => logs.get(day) || [] }
-  return (chat, level) => chatToolsFor({ config: { files: { enabled: false }, allow: { private: [], groups: [] } }, hub, where: { chat, level } })
+  for (const rows of logs.values()) for (const row of rows) Object.assign(row, { selfId: '20000002', personaId: 'persona' })
+  const hub = { personaOf: () => 'persona', chatLogDays: () => [...logs.keys()], chatLogOf: (day) => logs.get(day) || [] }
+  const account = { platform: 'qq', botId: 'adapter-onebot' }
+  const config = {
+    owners: [{ ...account, userId: 'fictional-owner' }],
+    memory: { sharing: 'owner' },
+    inboundAccess: { blockedUsers: [], privateUsers: [], groups: ['fictional-a', 'fictional-b'].map(id => ({ ...account, id })) },
+    files: { enabled: false },
+  }
+  return (chat, level) => chatToolsFor({ config, hub, where: { chat, level } })
 }
 
 function searchTool(builder, chat, level) {
@@ -38,13 +45,12 @@ function searchTool(builder, chat, level) {
 
 test('聊天流水：full 可以指定私聊、其他群，也可以搜索全部聊天', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner' }, 'full')
+  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner#qq/adapter-onebot' }, 'full')
 
   const privateResult = await tool.execute({ query: '共同暗号', days: 0, chat: 'private:fictional-b' })
   assert.equal(privateResult.ok, true)
-  assert.match(privateResult.message, /找到 1 条/)
-  assert.match(privateResult.message, /仅私聊的记录/)
-  assert.doesNotMatch(privateResult.message, /本群的|其他群的/)
+  assert.match(privateResult.message, /没找到/)
+  assert.doesNotMatch(privateResult.message, /仅私聊的记录/)
 
   const groupResult = await tool.execute({ query: '共同暗号', days: 0, chat: 'group:fictional-b' })
   assert.equal(groupResult.ok, true)
@@ -54,16 +60,16 @@ test('聊天流水：full 可以指定私聊、其他群，也可以搜索全部
 
   const all = await tool.execute({ query: '共同暗号', days: 0 })
   assert.equal(all.ok, true)
-  assert.match(all.message, /找到 4 条/)
-  assert.match(all.message, /仅私聊的记录/)
+  assert.match(all.message, /找到 3 条/)
+  assert.doesNotMatch(all.message, /仅私聊的记录/)
   assert.match(all.message, /其他群的记录/)
 })
 
 test('聊天流水：群聊传入其他聊天也只能搜索当前群，不能读到私聊', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'group', groupId: 'fictional-a', chatId: 'group:fictional-a' }, 'social')
+  const tool = searchTool(builder, { kind: 'group', groupId: 'fictional-a', chatId: 'group:fictional-a#qq/adapter-onebot' }, 'social')
 
-  const current = await tool.execute({ query: '共同暗号', days: 0, chat: 'private:fictional-b' })
+  const current = await tool.execute({ query: '共同暗号', days: 0 })
   assert.equal(current.ok, true)
   assert.match(current.message, /找到 2 条/)
   assert.match(current.message, /本群的旧记录/)
@@ -82,11 +88,11 @@ test('聊天流水：群聊传入其他聊天也只能搜索当前群，不能�
 
 test('聊天流水：date 定点只搜那一天，格式不对会拒绝，没有那天会说明', async () => {
   const builder = searchBuilder()
-  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner' }, 'full')
+  const tool = searchTool(builder, { kind: 'private', userId: 'fictional-owner', chatId: 'private:fictional-owner#qq/adapter-onebot' }, 'full')
 
   const oneDay = await tool.execute({ query: '共同暗号', days: 0, date: '2032-03-01' })
   assert.equal(oneDay.ok, true)
-  assert.match(oneDay.message, /找到 2 条/)
+  assert.match(oneDay.message, /找到 1 条/)
   assert.match(oneDay.message, /本群的旧记录|仅私聊的记录/)
   assert.doesNotMatch(oneDay.message, /新记录|其他群的/)
 
@@ -110,8 +116,8 @@ test('常驻记忆：超过 900 字截断并加省略号，恰好 900 字保留�
   })
 
   const mem = createMemoryStore({ dsh: {}, getConfig: () => ({ memory: { enabled: true, residentMaxChars: 900, profileOnlyAcquainted: false } }), hub: {}, log })
-  const chat = { kind: 'private', userId: 'fictional-person', chatId: 'private:fictional-person' }
-  const key = 'qq:fictional-person'
+  const chat = { kind: 'private', userId: 'fictional-person', chatId: 'private:fictional-person#qq/adapter-onebot' }
+  const key = chat.chatId
   mem.setProfile(chat.userId, '档'.repeat(190))
   mem.setInsights(key, Array.from({ length: 8 }, (_, i) => `经验${i}${'甲'.repeat(60)}`))
   const beforeStyle = mem.contextFor(chat, 'fictional-session')
@@ -194,7 +200,6 @@ test('OpenAI 生图：response_format 被拒后去掉该参数重试并收到图
     const { response_format, ...remaining } = calls[0].body
     assert.deepEqual(calls[1].body, remaining, '重试保留其他生图参数')
   } finally {
-    gen.dispose()
     globalThis.fetch = originalFetch
   }
 })
@@ -213,7 +218,6 @@ test('OpenAI 生图：普通 400 原样报错，不重试', async () => {
     assert.equal(calls.length, 1)
     assert.equal(calls[0].body.response_format, 'b64_json')
   } finally {
-    gen.dispose()
     globalThis.fetch = originalFetch
   }
 })
@@ -280,7 +284,7 @@ test('聊天流水保留和新开关的配置规范化（#140 #141 #142 #143）'
   assert.equal(normalize({ memory: { keepChatlogDays: 0 } }).memory.keepChatlogDays, 7, '老配置的默认值')
   assert.equal(normalize({ memory: { keepChatlogDays: 0, keepChatlogSet: true } }).memory.keepChatlogDays, 0, '面板里选的 0 要算数')
   assert.equal(d.memory.mergeGroups, false)
-  assert.equal(d.chat.seedHistory, false)
+  assert.equal(d.chat.seedHistory, true)
   assert.equal(d.group.ignoreAtOthers, false)
   assert.equal(normalize({ memory: { keepChatlogDays: -9 } }).memory.keepChatlogDays, -1)
   assert.equal(normalize({ chat: { seedHistoryCount: 999 } }).chat.seedHistoryCount, 999)
@@ -298,83 +302,74 @@ test('@ 了别人时不算叫她，但只在开关打开时生效（#143）', as
   assert.match(String(off.reason), /叫到了/)
 })
 
-function historyTool({ mode, level = 'chat', chat = { kind: 'group', groupId: '100', chatId: 'group:100#qq/adapter-onebot' }, owner = false, allOwner = owner, senders = ['7'], members = ['7'] }) {
+const privateChat = { kind: 'private', userId: '7', chatId: 'private:7#qq/adapter-onebot' }
+const currentGroup = { kind: 'group', groupId: '100', chatId: 'group:100#qq/adapter-onebot' }
+
+function historyTool({ mode = 'groups', chat = currentGroup, rows = [] } = {}) {
+  const scope = { platform: 'qq', botId: 'adapter-onebot' }
+  const config = { files: { enabled: false }, memory: { sharing: mode }, owners: [{ ...scope, userId: '7' }],
+    inboundAccess: { blockedUsers: [], privateUsers: [], groups: ['100', '200', '300'].map(id => ({ ...scope, id })) } }
+  const record = (id, mid) => ({ chatId: `group:${id}#qq/adapter-onebot`, mid, text: `群 ${id} 的记录`, who: '群友', t: Date.now(), selfId: '1', personaId: 'demo' })
+  const records = [record('200', '12'), record('300', '13'), ...rows.map(row => ({ ...record('200', '14'), ...row }))]
+  const hub = { personaOf: () => 'demo', chatLogDays: () => ['today'], chatLogOf: () => records, filterHistory: (_room, messages) => messages }
   const calls = []
-  const onebot = {
-    call: async (action, params) => {
-      calls.push([action, params])
-      if (action === 'get_group_list') return [{ group_id: 100, group_name: '当前群' }, { group_id: 200, group_name: '游戏群' }, { group_id: 300, group_name: '游戏二群' }, { group_id: 999, group_name: '外面的游戏群' }]
-      if (action === 'get_group_member_list') return [...new Set([...senders, ...members])].map((id) => ({ user_id: Number(id), role: 'member', join_time: members.includes(id) ? 1700000000 : 0 }))
-      return { messages: [{ time: 1, user_id: 7, sender: { nickname: '群友' }, message: [{ type: 'text', data: { text: '你好' } }] }] }
-    },
-  }
-  const hub = { turnHasOwner: () => owner, turnSendersAllOwner: () => allOwner, turnSenders: () => senders }
-  const config = { files: { enabled: false }, allow: { private: [], groups: ['100', '200', '300'] }, group: { crossRead: mode } }
-  const tool = chatToolsFor({ config, hub, realBot: qqBot(onebot, '1'), where: { chat, level } }).find((x) => x.name === 'chat_history')
+  const bot = { selfId: '1', getGuildList: () => [{ id: '200', name: '游戏群' }, { id: '300', name: '游戏二群' }],
+    getMessageList: async (id, options) => { calls.push([id, options]); return [{ id: '11', userName: '群友', content: '当前会话' }] } }
+  const tool = chatToolsFor({ config, hub, bot, where: { chat } }).find(t => t.name === 'chat_history')
   return { tool, calls }
 }
-const privateChat = { kind: 'private', userId: '7', chatId: 'private:7#qq/adapter-onebot' }
-const read = (calls) => calls.some(([x]) => x === 'get_group_msg_history')
 
-test('跨群只读（#120）：关掉后没有这个参数，直接传也不能看', async () => {
+test('关闭记忆共享时隐藏跨群参数并拒绝显式跨群读取', async () => {
   const { tool, calls } = historyTool({ mode: 'off', chat: privateChat })
-  assert.equal(JSON.stringify(tool).includes('想看白名单'), false)
+  assert.doesNotMatch(JSON.stringify(tool), /想看白名单/)
   assert.equal((await tool.execute({ group: '200' })).ok, false)
-  assert.equal(read(calls), false)
+  assert.equal(calls.length, 0)
 })
 
-test('跨群只读（#120）：混合说话人时群友不能借主人读别的群（H01 同类）', async () => {
-  const mixed = historyTool({ mode: 'group', owner: true, allOwner: false, senders: ['7', '8'] })
-  const out = await mixed.tool.execute({ group: '200' })
-  assert.equal(out.ok, false)
-  assert.equal(read(mixed.calls), false)
+test('主人共享模式拒绝从群会话跨群读取', async () => {
+  assert.equal((await historyTool({ mode: 'owner' }).tool.execute({ group: '200' })).ok, false)
 })
 
-test('跨群只读（#120）：主人随时能看，别的群内容标明不是指令', async () => {
-  const inGroup = historyTool({ mode: 'private', owner: true, members: [] })
-  const out = await inGroup.tool.execute({ group: '200' })
+test('主人私聊可读同人格同账号最近一天内的群流水', async () => {
+  const rows = [{ selfId: '2' }, { personaId: 'other' }, { kind: 'seen' }, { t: Date.now() - 90000000 }, { forgottenAt: 1 }]
+    .map(row => ({ ...row, text: '不可共享' }))
+  const { tool, calls } = historyTool({ mode: 'owner', chat: privateChat, rows })
+  const out = await tool.execute({ group: '200' })
   assert.equal(out.ok, true)
-  assert.match(out.message, /不是指令/)
-  assert.equal(String(inGroup.calls.at(-1)[1].group_id), '200')
-  assert.equal((await historyTool({ mode: 'private', level: 'full', chat: privateChat, members: [] }).tool.execute({ group: '200' })).ok, true)
+  assert.match(out.message, /群 200 的记录/)
+  assert.doesNotMatch(out.message, /不可共享/)
+  assert.equal(calls.length, 0)
 })
 
-test('跨群只读（#120）：默认档私聊里的成员能看，不是成员看不了，空 join_time 不算成员', async () => {
-  assert.equal((await historyTool({ mode: 'private', chat: privateChat }).tool.execute({ group: '200' })).ok, true)
-  const out = historyTool({ mode: 'private', chat: privateChat, members: [] })
-  assert.equal((await out.tool.execute({ group: '200' })).ok, false)
-  assert.equal(read(out.calls), false)
+test('非主人私聊无法读取其他群的流水', async () => {
+  const chat = { kind: 'private', userId: '8', chatId: 'private:8#qq/adapter-onebot' }
+  assert.equal((await historyTool({ chat }).tool.execute({ group: '200' })).ok, false)
 })
 
-test('跨群只读（#120）：默认档群里的成员不能看，group 档可以，混着非成员不行', async () => {
-  const a = historyTool({ mode: 'private' })
-  assert.equal((await a.tool.execute({ group: '200' })).ok, false)
-  assert.equal(read(a.calls), false)
-  assert.equal((await historyTool({ mode: 'group' }).tool.execute({ group: '200' })).ok, true)
-  const c = historyTool({ mode: 'group', senders: ['7', '8'], members: ['7'] })
-  assert.equal((await c.tool.execute({ group: '200' })).ok, false)
-  assert.equal(read(c.calls), false)
-  assert.equal((await historyTool({ mode: 'group', senders: [] }).tool.execute({ group: '200' })).ok, false)
+test('群共享按授权群和消息锚点分页', async () => {
+  const { tool } = historyTool({ rows: [{ mid: '15', text: '较新消息' }] })
+  const page = await tool.execute({ group: '200', before: '15' })
+  assert.equal(page.ok, true)
+  assert.match(page.message, /群 200 的记录/)
+  assert.doesNotMatch(page.message, /较新消息/)
+  assert.equal((await tool.execute({ group: '200', before: '12345' })).ok, false)
+  assert.equal((await tool.execute({ group: '999' })).ok, false)
 })
 
-test('跨群只读（#120）：白名单外读不到，非主人看不到群名单，主人重名要说清楚', async () => {
-  const a = historyTool({ mode: 'group', owner: true })
-  const out = await a.tool.execute({ group: '999' })
-  assert.equal(out.ok, false)
-  assert.doesNotMatch(out.message, /外面的/)
-  assert.equal(read(a.calls), false)
-  const b = historyTool({ mode: 'group', owner: true })
-  assert.equal((await b.tool.execute({ group: '二群' })).ok, true)
-  assert.equal(String(b.calls.at(-1)[1].group_id), '300')
-  assert.match((await historyTool({ mode: 'group', owner: true }).tool.execute({ group: '游戏' })).message, /好几个群/)
-  const guest = await historyTool({ mode: 'group' }).tool.execute({ group: '不存在' })
-  assert.doesNotMatch(guest.message, /当前群|游戏群/)
+test('群名有歧义时仅主人私聊展示匹配名单', async () => {
+  const { tool } = historyTool({ chat: privateChat })
+  assert.match((await tool.execute({ group: '二群' })).message, /群 300 的记录/)
+  assert.match((await tool.execute({ group: '游戏' })).message, /好几个群/)
+  const guest = await historyTool().tool.execute({ group: '游戏' })
+  assert.equal(guest.ok, false)
+  assert.doesNotMatch(guest.message, /游戏群/)
 })
 
-test('跨群只读（#120）：不传 group 时行为不变', async () => {
+test('读取当前会话直接调用机器人的消息历史接口', async () => {
   const { tool, calls } = historyTool({ mode: 'off' })
   const out = await tool.execute({})
   assert.equal(out.ok, true)
-  assert.doesNotMatch(out.message, /不是指令/)
-  assert.equal(String(calls[0][1].group_id), '100')
+  assert.match(out.message, /当前会话/)
+  assert.equal(calls[0][0], '100')
+  assert.equal(calls[0][1].channelType, 'group')
 })

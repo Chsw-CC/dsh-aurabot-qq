@@ -15,8 +15,8 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   let host
-  t.after(() => {
-    host?.dispose()
+  t.after(async () => {
+    await host?.dispose()
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR
     else process.env.AURABOT_DATA_DIR = previous
     cleanupDir(root)
@@ -46,11 +46,11 @@ test('重置可撤销，重启后从默认配置启动并保留可恢复的完�
   assert.equal((await reset({ cancel: true })).pending, false)
   assert.equal((await reset({ confirmation: '重置全部数据' })).pending, true)
   assert.equal(readFileSync(join(dir, 'data/framework/personal-notes', 'record'), 'utf8'), 'original')
-  host.dispose()
+  await host.dispose()
   host = undefined
   await start()
   const config = (await host.call('/panel/config')).json().config
-  assert.deepEqual(config.owners, [])
+  assert.deepEqual(config.owners, [], JSON.stringify(host.logs.filter(s => String(s).includes('重置'))))
   assert.equal(config.modelConfirmed, false)
   assert.equal((await reset()).pending, false)
   assert.equal(existsSync(join(dir, 'data/framework/personal-notes')), false)
@@ -106,7 +106,7 @@ test('真实 HTTP 响应完成后自动重载一次，关闭旧实例句柄并�
     host.ctx.fiber = { async restart() {
       try {
         order.push('restart')
-        host.dispose()
+        await host.dispose()
         assert.throws(() => fstatSync(oldFd), { code: 'EBADF' })
         order.push('old instance disposed')
         await mount()

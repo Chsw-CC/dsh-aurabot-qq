@@ -18,7 +18,7 @@ const dir = () => dataDir('personas')
 // 仅在启动时更新仍与发行版完全相同的默认卡，用户编辑的角色卡始终优先。
 const previousBundledDigests: Record<string, string[]> = {
   'dafeiyu.md': ['a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea', 'fbdb296335b432a381591d04ba1ada4a3566783f543a39fc863f8d4f3d9f675a'],
-  'xiaohui.md': ['572a2b047219520e393ebc3ba1f7ff065d22374bf481aa3f2f64db6e586c6d75'],
+  'xiaohui.md': ['572a2b047219520e393ebc3ba1f7ff065d22374bf481aa3f2f64db6e586c6d75', 'e17a87a8133883eb17eb2e452d974328c342ad9e59f8b1e8f638f3355af4b740'],
 }
 
 export function seedPersonas(refreshDefault = false) {

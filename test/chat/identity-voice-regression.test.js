@@ -25,8 +25,8 @@ test('补读同名群友和机器人：账号、@ 对象及自身标识不丢失
   assert.match(identityNote('sandbox', '10001'), /当前平台是 sandbox，你的账号 ID 是 10001/)
 })
 
-test('用户选择保留 replace 字面量，不新增清理规则', () => {
-  assert.equal(cleanOutboundText('<replace>换成原图后还糊'), '<replace>换成原图后还糊')
+test('过滤未注册的 replace 元素，代码内的标签示例保留', () => {
+  assert.equal(cleanOutboundText('<replace>换成原图后还糊'), '')
   assert.equal(cleanOutboundText('示例 `<replace>` 是一个标签'), '示例 `<replace>` 是一个标签')
 })
 

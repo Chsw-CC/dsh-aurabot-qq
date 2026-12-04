@@ -13,6 +13,7 @@ function setupPanel() {
   let hook = 0
   const slots = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => {
@@ -25,7 +26,7 @@ function setupPanel() {
       if (!(i in slots)) slots[i] = { current: initial }
       return slots[i]
     },
-    useEffect() {}, useCallback: (fn) => fn, useMemo: (fn) => fn(),
+    useLayoutEffect() {}, useEffect() {}, useCallback: (fn) => fn, useMemo: (fn) => fn(),
   }
   const panel = loader.factory(() => React).filterTest
   const render = (component, props) => { hook = 0; return component(props) }
@@ -39,7 +40,7 @@ test('人物墙的群、标签、状态筛选保留全部选项和筛选功能',
     { qq: '10002', name: '朋友', isOwner: false, groups: [], tags: [], notes: 0 },
   ]
   const wall = () => render(panel.PersonaWall, { toast() {} })
-  const filters = () => wall().children[0].children[0].children.slice(1)
+  const filters = () => wall().children[0].children[0].children[1]
   assert.deepEqual(Array.from(filters(), (f) => f.props.ariaLabel), ['所有群', '所有标签', '所有状态'])
   const status = filters()[2]
   assert.deepEqual(Array.from(status.props.options, (o) => o.label), ['所有状态', '主人', '最近 7 天活跃', '有人物关系', '有相处经验'])
@@ -56,12 +57,13 @@ test('自定义筛选可用键盘选择、离开后收起', () => {
   let value = ''
   const select = () => render(panel.Select, { value, options, ariaLabel: '所有状态', onChange: (v) => { value = v } })
   let tree = select()
-  const key = (node, name) => node.children[0].props.onKeyDown({ key: name, preventDefault() {} })
+  const key = (node, name) => node.children[0].props.onKeyDown({ key: name, nativeEvent: {}, preventDefault() {} })
   assert.equal(tree.children[0].props['aria-label'], '所有状态')
   key(tree, 'ArrowDown')
   tree = select()
   assert.equal(tree.children[0].props['aria-expanded'], true)
-  assert.equal(tree.children[1].props.role, 'listbox')
+  assert.equal(tree.children[1].props.role, 'combobox')
+  assert.equal(tree.children[2].props.role, 'listbox')
   key(tree, 'ArrowDown')
   tree = select()
   key(tree, 'Enter')

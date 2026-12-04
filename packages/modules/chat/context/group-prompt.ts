@@ -46,7 +46,7 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
       check()
       need.forEach((x, i) => { x.quote = infos[i] })
     }
-    const line = (x, prefix = '') => promptMessage({ ...x, t: x.sentAt || x.t },
+    const line = (x, prefix = '') => promptMessage({ ...x, mid: prefix ? x.mid : undefined, t: x.sentAt || x.t },
       x.body ? [...x.body, ...textElements(x.voiceText || '')] : textElements(x.text || ''),
       x.replyId && !x.quoteDeleted ? promptQuote(x.replyId, x.quote) : undefined, prefix)
     // 新消息带编号，她想专门回某一条时可以引用；编号 → 平台消息 ID 记下来，发的时候换成引用

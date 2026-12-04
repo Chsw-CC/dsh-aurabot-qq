@@ -10,7 +10,7 @@ import { imageSizeFor, normalizeRequestedSize } from './shape.ts'
 
 type FetchOpenAIModelsOptions = Partial<Record<'baseUrl' | 'apiKey' | 'fetchImpl' | 'timeoutMs', any>>
 type GenerateOptions = Partial<Record<'format' | 'shape' | 'image' | 'images' | 'size' | 'count' | 'onRetry', any>>
-type DrawToolMessageOptions = Partial<Record<'visual' | 'seeOwn', any>>
+type DrawToolMessageOptions = { visual?: boolean; seeOwn?: boolean; delivery?: 'sent' | 'simulated' | 'queued' }
 export { imageToolBlock }
 
 /** 把模板里的 {占位符} 替换掉；不认识的占位符原样留着。 */
@@ -389,10 +389,11 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, upstream
  * 这里只回一句话，不带文件路径；能不能把「已保存到本机：路径」告诉她，由调用方按
  * 「这张图有没有真的交出去」决定（能看图 + 开关开着 + 附件登记成功才给）。
  */
-export function drawToolMessage ({ visual = false, seeOwn = true } : DrawToolMessageOptions = {}) {
-  if (!visual) return '画好发出去了，但这次没能把图片交给你看；别描述画面里有什么'
-  if (!seeOwn) return '画好发出去了。这次没把图给你看，别描述画面里有什么'
-  return '画好发出去了'
+export function drawToolMessage ({ visual = false, seeOwn = true, delivery = 'sent' } : DrawToolMessageOptions = {}) {
+  const result = delivery === 'simulated' ? '画好了。当前为模拟发送，图片未实际发送' : delivery === 'queued' ? '画好了，图片已加入待发送队列' : '画好发出去了'
+  if (!visual) return result + '，但这次没能把图片交给你看；别描述画面里有什么'
+  if (!seeOwn) return result + '。这次没把图给你看，别描述画面里有什么'
+  return result
 }
 
 /**

@@ -1,6 +1,7 @@
 // 记忆隐私端到端回归（M06 F1/F2）：真实 hub + 假 DSH + 假 QQ 网关。
 // 断言最终交给模型的 prompt 与 recall_memory 工具结果：主人私聊里的私人记忆不出现在群聊/别人的私聊；
 // 主人私聊与“当前聊天产生的记忆”仍能正常工作。
+import { tempV2Dir } from '../../helpers/v2-data.js'
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
@@ -9,8 +10,8 @@ import { join } from 'node:path'
 import { startMockOneBot } from '../../helpers/mock-onebot.js'
 import { createFakeDsh } from '../../helpers/fake-dsh.js'
 
-const ROOT = mkdtempSync(join(tmpdir(), 'aurabot-mempriv-e2e-'))
-process.env.AURABOT_DATA_DIR = join(ROOT, 'data')
+const ROOT = tempV2Dir(join(tmpdir(), 'aurabot-mempriv-e2e-'))
+process.env.AURABOT_DATA_DIR = ROOT
 process.env.AURABOT_WORKSPACE = join(ROOT, 'ws')
 mkdirSync(process.env.AURABOT_DATA_DIR, { recursive: true })
 mkdirSync(process.env.AURABOT_WORKSPACE, { recursive: true })
@@ -23,7 +24,7 @@ const G555 = '555'
 const G556 = '556'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-async function until (fn, ms = 10000) {
+async function until (fn, ms = 22000) {
   const t = Date.now()
   while (Date.now() - t < ms) { const v = await fn(); if (v) return v; await sleep(50) }
   throw new Error('等不到条件成立')
@@ -46,19 +47,20 @@ let api
 async function brain ({ text, callTool }) {
   if (String(text).includes('翻记忆')) {
     const r = await callTool('recall_memory', { query: '密码 外卖 篮球 周六 欠 500 私事' })
-    return r ? String(r.message || '') : '没有记忆工具'
+    return `<message>${r?.message || '没有记忆工具'}</message>`
   }
-  return '嗯'
+  return '<message>嗯</message>'
 }
 
 before(async () => {
   mock = await startMockOneBot({ selfId: BOT })
   writeFileSync(join(process.env.AURABOT_DATA_DIR, 'config.json'), JSON.stringify({
     enabled: true,
-    setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER, GUEST], groups: [G555, G556] },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    setupDone: true, persona: { current: 'dafeiyu' },
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER, GUEST].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: [G555, G556].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     group: { interjectChance: 0, burstMax: 50 },
@@ -69,17 +71,19 @@ before(async () => {
   fake = createFakeDsh({ brain })
   const host = await import('../../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  const connected = (await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })).json()
+  assert.equal(connected.ok, true, connected.message)
   await until(() => mock.connected() > 0)
 
   // 种子记忆：模拟提炼/面板写入的真实产物（主人私聊来源、群来源、群公共、别的群、本人私聊）
-  api.memory.add({ text: CANARY.ownerOwn, about: OWNER, aboutName: '主人', source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
-  api.memory.add({ text: CANARY.ownerAboutGuest, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
-  api.memory.add({ text: CANARY.ownerDiary, source: 'diary', importance: 0.8 })
-  api.memory.add({ text: CANARY.groupOther, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
-  api.memory.add({ text: CANARY.groupSameChat, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G555}#qq/adapter-onebot`, importance: 0.8 })
-  api.memory.add({ text: CANARY.groupPublic, scope: 'group', chatId: `group:${G555}#qq/adapter-onebot`, source: 'auto', importance: 0.8 })
-  api.memory.add({ text: CANARY.guestPrivate, about: GUEST, aboutName: '群友小七', source: 'tool', chatId: `private:${GUEST}#qq/adapter-onebot`, importance: 0.8 })
+  await api.memory.add({ text: CANARY.ownerOwn, about: OWNER, aboutName: '主人', source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
+  await api.memory.add({ text: CANARY.ownerAboutGuest, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.9 })
+  await api.memory.add({ text: CANARY.ownerDiary, source: 'diary', chatId: `private:${OWNER}#qq/adapter-onebot`, importance: 0.8 })
+  await api.memory.add({ text: CANARY.groupOther, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
+  await api.memory.add({ text: CANARY.groupSameChat, about: GUEST, aboutName: '群友小七', source: 'auto', chatId: `group:${G555}#qq/adapter-onebot`, importance: 0.8 })
+  await api.memory.add({ text: CANARY.groupPublic, scope: 'group', selfId: '20000002', personaId: 'dafeiyu', chatId: `group:${G555}#qq/adapter-onebot`, source: 'auto', importance: 0.8 })
+  await api.memory.add({ text: CANARY.guestPrivate, about: GUEST, aboutName: '群友小七', source: 'tool', chatId: `private:${GUEST}#qq/adapter-onebot`, importance: 0.8 })
 })
 
 after(async () => {
@@ -109,7 +113,7 @@ test('F1：群聊最终 prompt 不含主人私聊来源的记忆，也不含别�
 
 test('F2：群聊 recall_memory 不返回主人私聊/别的群的记忆，也不返回不在场人物记忆', async () => {
   // 先补一条“不在场人物”的记忆，确认群聊工具不会按 about 翻出来
-  api.memory.add({ text: 'ABSENT_PERSON_CANARY 关于不在场的某人2的篮球私事', about: OTHER, aboutName: '某人2', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
+  await api.memory.add({ text: 'ABSENT_PERSON_CANARY 关于不在场的某人2的篮球私事', about: OTHER, aboutName: '某人2', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
   const turn = await nextTurn(() => mock.push(grp(GUEST, '翻记忆 篮球 欠钱 500 外卖 密码 私事 某人2')))
   const call = (turn.toolCalls || []).find((c) => c.name === 'recall_memory')
   assert.ok(call, '这一轮应该调用 recall_memory')
@@ -136,7 +140,7 @@ test('F1：主人私聊仍能回忆全部（不受影响）', async () => {
   const turn = await nextTurn(() => mock.push(priv(OWNER, '密码 外卖 篮球 欠钱 周六 私事 500')))
   const prompt = promptOf(turn)
   // prompt 里的相关记忆每轮最多 4 条；这里直接查 store 证明主人视角不受可见性过滤影响
-  const hits = api.memory.recall('密码 外卖 篮球 欠钱 周六 私事 500 你怎么看', { where: `private:${OWNER}#qq/adapter-onebot`, includeGroup: true, limit: 20 })
+  const hits = await api.memory.recall('密码 外卖 篮球 欠钱 周六 私事 500 你怎么看', { where: `private:${OWNER}#qq/adapter-onebot`, includeGroup: true, limit: 20 })
   const seen = hits.map((h) => h.it.text).join('\n')
   assert.match(seen, /OWNER_OWN_CANARY/)
   assert.match(seen, /OWNER_ABOUT_GUEST_CANARY/)

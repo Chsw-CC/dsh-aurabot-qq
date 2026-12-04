@@ -1,3 +1,4 @@
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 记忆继承接口：计划 → 一批批交给模型改人称 → 提交勾选的；来源人格的记忆不动，切了人格就作废。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -33,19 +34,21 @@ async function* stream({ system, messages }) {
 }
 
 before(async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-inherit-'))
+  const dataDir = tempV2Dir(join(tmpdir(), 'aurabot-inherit-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-    enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: [] },
+    enabled: true, setupDone: true, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
     ext: { 'adapter-onebot': { httpUrl: 'http://127.0.0.1:9', wsUrl: 'ws://127.0.0.1:9' } },
   }))
-  fake = createFakeDsh({ brain: async () => '嗯' })
+  fake = createFakeDsh({ brain: async () => '<message>嗯</message>' })
   fake.ctx.llm.stream = stream
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
+  await api.ready
   await fake.call('/persona/save', { id: 'xiaoxing', name: '小星', tags: [], body: '你是小星，温柔安静。' })
   // 大肥鱼（根目录人格）攒下的记忆
   for (const text of ['主人喜欢吃辣', '我是大肥鱼，答应主人六点播报比赛', '大肥鱼说话爱用 hhh']) {

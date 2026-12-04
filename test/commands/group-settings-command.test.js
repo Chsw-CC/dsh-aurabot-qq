@@ -8,7 +8,7 @@ const OWNER = '10000001', G = '30000003', H = '40000004', OTHER = '10000002'
 const owner = { kind: 'private', userId: OWNER, platform: 'qq', botId: 'adapter-onebot' }
 const room = (id, platform = owner.platform) => JSON.stringify([platform, 'group', id])
 function setup(patch = {}) {
-  let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, allow: { groups: [G] }, ...patch }), saves = 0, calls = 0
+  let cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: true, allow: { groups: [G] }, inboundAccess: { groups: [{platform:'qq', id:G}] }, ...patch }), saves = 0, calls = 0
   let legacyEnabled = true
   const deps = { getConfig: () => ({...cfg,group:{...cfg.group,privateCommandsEnabled:legacyEnabled}}), setConfig: next => { cfg = normalize(next); saves++ },
     onebot: { call: async action => { assert.equal(action, 'get_group_list'); calls++; return [{ group_id: G, group_name: '甲' }, { group_id: H, group_name: '乙' }] } },
@@ -124,7 +124,7 @@ test('所有群查询分页明确、包含非白名单群，查询不改暂停�
   assert.match(first, /已暂停/); assert.match(first, /白名单：不在/)
   const last = await x.run('查看 全部 2'); assert.match(last, /第 2\/2 页/); assert.match(last, /已到末页/)
   assert.match(await x.run('查看 全部 3'), /没有这一页/)
-  assert.match(await x.run(`查看 ${H}`), /旁听只记录之后收到的文字/)
+  assert.match(await x.run(`查看 ${H}`), /此群放行前不会收到新的聊天内容/)
   assert.deepEqual(x.cfg(), before); assert.equal(x.saves(), 0)
 })
 test('全部读取失败不假装完成、不泄露错误；空列表和批量上限给出明确回执', async () => {
@@ -204,7 +204,8 @@ test('单群和批量模式确定执行，冲突参数不猜；恢复默认保�
   await x.run(`恢复 ${G}`); assert.deepEqual(x.cfg().group.moduleOnlyGroups, [G])
   const p = await x.run(`修改 ${G},${H} 模式 不响应群消息`)
   assert.match(p, /尚未修改/); assert.match(p, /模式 不响应群消息/)
-  await x.run(confirm(p)); assert.deepEqual(x.cfg().allow.groups, [])
+  await x.run(confirm(p)); assert.deepEqual(x.cfg().inboundAccess, before.inboundAccess)
+  assert.ok([G,H].every(id => x.cfg().group.disabledGroups.includes(id)))
   await x.run(`修改 ${G} 模式 允许AI聊天`)
   assert.deepEqual(x.cfg().allow.groups, [G]); assert.deepEqual(x.cfg().group.moduleOnlyGroups, [])
 })

@@ -10,7 +10,8 @@ import { clientBundleText } from '../helpers/client-bundle.js'
 import { readClientSource } from '../helpers/client-source.js'
 import { normalize } from '../../src/core/config/index.ts'
 import { createMemoryStore, buildIndex, search, memoryLine, parseValidityDate, pastWindow, compressionClusters, shouldForget, SEEN_META_LIMITS, RELATED_LIMIT } from '../helpers/memory-engine.js'
-import memoryModule from '../../packages/modules/memory/index.ts'
+import { installMemory } from '../helpers/memory-plugin.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
 
 const OWNER = '10000001'
 const GUEST = '10000002'
@@ -21,7 +22,7 @@ const date = (y, m = 1, d = 1) => new Date(y, m - 1, d).getTime()
 const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 function setup(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-time-related-seen-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-time-related-seen-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', model: { provider: 'p', model: 'm' }, memory: { compress: false, mergeGroups: false, keepChatlogDays: -1, ...options.memory } })
@@ -228,7 +229,7 @@ test('seen 仍存 items/event、meta 限长、显示不冒充说话人且不污�
   assert.equal(m.speaker, undefined)
   assert.deepEqual(Object.keys(m.meta).sort(), Object.keys(SEEN_META_LIMITS).sort())
   for (const [key, length] of Object.entries(SEEN_META_LIMITS)) assert.equal(m.meta[key].length, length)
-  const seen = mem.addEvent({ kind: 'seen', meta: { title: '候鸟迁徙', author: '拍鸟的阿明', id: 12345, platform: 'new-site' } })
+  const seen = mem.addEvent({ kind: 'seen', chatId: ownerChat.chatId, meta: { title: '候鸟迁徙', author: '拍鸟的阿明', id: 12345, platform: 'new-site' } })
   const read = mem.list('').find((m) => m.id === seen.id)
   assert.equal(read.meta.id, '12345')
   assert.match(memoryLine(read), /看过《候鸟迁徙》（拍鸟的阿明）/)
@@ -280,7 +281,7 @@ test('时间轴类型和平台筛选使用 meta.platform / via 汇总，路由�
   const platforms = new Set(mem.timeline().flatMap((m) => m.platforms))
   assert.deepEqual(platforms, new Set(['custom-chat', 'other-chat', 'legacy-platform', 'custom-video']))
   const routes = new Map()
-  memoryModule.setup({ config: () => cfg, dsh, log, core: { hub, http: { query: (req) => req.query || {} } }, context() {}, on() {}, every() {}, tool() {}, route: (path, handler) => routes.set(path, handler) })
+  await installMemory(t, { cfg, hub, dsh, log, route: (path, handler) => routes.set(path, handler) })
   const response = await routes.get('/memory/timeline')({ query: { kind: 'seen', platform: 'custom-video' } })
   assert.deepEqual(response.list.map((m) => m.id), [seen.id])
   assert.match(response.list[0].displayText, /看过《候鸟》/)

@@ -200,5 +200,9 @@ export function createFakeDsh({ brain }) {
     return { status, raw: () => out, json: () => JSON.parse(out) }
   }
 
-  return { ctx, emit, routes, variables, agents, workspaces, turns, logs, call, dispose: () => disposers.splice(0).reverse().forEach((d) => { try { d() } catch (e) {} }) }
+  function dispose() {
+    return Promise.all(disposers.splice(0).reverse().map(async cleanup => cleanup()))
+  }
+
+  return { ctx, emit, routes, variables, agents, workspaces, turns, logs, call, dispose }
 }

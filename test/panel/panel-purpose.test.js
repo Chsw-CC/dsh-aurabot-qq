@@ -15,7 +15,7 @@ const OWNER = '10000001'
 const BOT = '20000002'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function brain() { await sleep(1); return '嗯' }
+async function brain() { await sleep(1); return '<message>嗯</message>' }
 
 const call = async (path, body) => (await fake.call(path, body)).json()
 
@@ -34,7 +34,7 @@ before(async () => {
     enabled: true,
     setupDone: true,
     modules: { 'adapter-onebot': { enabled: true } },
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
     allow: { private: [OWNER], groups: [] },
     ext: { 'adapter-onebot': { httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
@@ -42,6 +42,12 @@ before(async () => {
     bridge: { dshTools: false, http: true, token: 'a'.repeat(32) },
   }))
   fake = createFakeDsh({ brain })
+  const defaultStream = fake.ctx.llm.stream.bind(fake.ctx.llm)
+  fake.ctx.llm.stream = async function* (request) {
+    if (!request.system?.includes('准备主动发言')) return yield* defaultStream(request)
+    yield { type: 'text-delta', text: '<message>今天过得怎么样？</message>' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
   fake.ctx.webServer.port = 5099
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
@@ -53,9 +59,8 @@ before(async () => {
 })
 
 after(async () => {
-  fake?.dispose()
+  await fake?.dispose()
   await mock?.close()
-  setTimeout(() => process.exit(0), 200).unref()
 })
 
 const sentToOwner = () => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === OWNER)
@@ -142,7 +147,7 @@ test('手动试跑：引擎关着时明确拒绝；打开后能真跑一轮并�
   const before = sentToOwner().length
   const r = await call('/panel/purpose/run', { target })
   assert.equal(r.ok, true, JSON.stringify(r))
-  assert.equal(sentToOwner().length, before + 1, '真跑一轮：私聊里多发了一条')
+  assert.equal(sentToOwner().length, before + 1, JSON.stringify(r))
   // 写回默认作息，不污染后面的用例
   await save({ enabled: false, awakeFrom: 8, awakeTo: 23 })
 })

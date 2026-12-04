@@ -40,7 +40,7 @@ export function apply(ctx) {
   const mutes = createMutes()
   ctx.provide('mutes', mutes)
   const environment = (bot, permitted, commandsFor = () => []) => ({
-    getConfig: () => ctx.root.config, setConfig: next => ctx.root.update(next), chat:ctx.chat, mutes,
+    getConfig: () => ctx.root.config, setConfig: next => ctx.root.update(() => next), chat:ctx.chat, mutes,
     bot: () => bot, mood:ctx.get('mood'), memory:ctx.get('memory'), commands:commandsFor,
     ownerStillCurrent:permitted, reasoningFor: async (provider,model) =>
       (await ctx.llm.config.model.list()).find(row => row.provider === provider && row.model === model)?.reasoning,

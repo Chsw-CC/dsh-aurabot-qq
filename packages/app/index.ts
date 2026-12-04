@@ -20,7 +20,7 @@ import { faceService } from '../../src/core/message/media/sticker.ts'
 import { connectionRows, registerBootstrap } from './panel/system/bootstrap.ts'
 import { registerNoticeHandling } from './panel/platform/notifications.ts'
 import { registerActivityRoutes } from './panel/agent/activity.ts'
-import { registerOutboundPolicyRoutes } from './panel/agent/outbound.ts'
+import { registerOutboundPolicyRoutes } from '../modules/output-style/outbound-policy.ts'
 import { registerConfigRoutes } from './panel/system/config.ts'
 import { registerPermissionRoutes } from './panel/system/permissions.ts'
 import { registerPersonaRoutes } from './panel/agent/personas.ts'
@@ -497,9 +497,9 @@ export function apply(ctx) {
     messageCounts.stats.save(true)
     directory.close()
     hub.dispose()
-    void closeUsage()
+    const usageClosed = closeUsage()
     bridge.dispose()
-    mods.dispose()
+    return Promise.all([usageClosed, mods.shutdown()])
   }, 'aurabot: 收尾')
 
   // ---------- 面板接口 ----------

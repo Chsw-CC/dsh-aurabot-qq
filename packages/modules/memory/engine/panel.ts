@@ -135,7 +135,7 @@ export function createPanelViews(deps: PanelViewDeps) {
   /** 只改面板允许编辑的字段，保留旧画像的名字和其他元数据。 */
   function savePersonaPerson(qq, patch : SavePersonaPersonOptions = {}) {
     const id = String(qq || '')
-    if (!isChatId(id)) return { ok: false, message: '用户 ID 不对' }
+    if (!isChatId(id) || Object.hasOwn(Object.prototype, id)) return { ok: false, message: '用户 ID 不对' }
     const fields = ['alias', 'style', 'persona', 'handle', 'text']
     if (!remembers(id) && fields.some((key) => String(patch?.[key] || '').trim() && patch[key] !== load().profiles?.[id]?.[key])) return { ok: false, message: '先撤销不再记住，才能编辑人物印象' }
     if (!patch || ![...fields, 'tags'].some((key) => Object.hasOwn(patch, key))) return { ok: false, message: '没有要保存的内容' }

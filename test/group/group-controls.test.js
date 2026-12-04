@@ -1,3 +1,4 @@
+import { testDatabase } from '../helpers/database.js'
 import test from 'node:test'
 import { cleanupDir } from '../helpers/cleanup.js'
 import assert from 'node:assert/strict'
@@ -70,7 +71,7 @@ test('旁听名单默认空，群号归一化；不增加聊天权限', () => {
   assert.equal(shouldObserveGroup(cfg, { ...msg, kind: 'private' }), false)
 })
 
-function setup(t, patch = {}) {
+async function setup(t, patch = {}) {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-passive-'))
   process.env.AURABOT_DATA_DIR = root
   const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '10000001' }],
@@ -80,7 +81,8 @@ function setup(t, patch = {}) {
     memory: { enabled: true, passiveGroups: [G] }, ...patch })
   const fake = createFakeDsh({ brain: async () => { throw new Error('旁听不应调用聊天模型') } })
   const calls = [], messages = [], commands = [], activity = []
-  const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg,
+  const db = await testDatabase(t)
+  const hub = createHub({ services: name => name === 'database' ? db : undefined, dsh: fake.ctx, getConfig: () => cfg,
     onebot: { connected: true, async call(action, args) { calls.push(action); return { title: '大肥鱼' } } },
     log: Object.fromEntries(['info', 'warn', 'error', 'debug'].map(k => [k, () => {}])),
     hooks: { message: (...a) => { messages.push(a) } },
@@ -89,23 +91,23 @@ function setup(t, patch = {}) {
   const event = (text, extra = {}) => ({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
     group_id: Number(G), user_id: Number(U), message_id: 123, sender: { nickname: '小纸船', user_id: Number(U) },
     message: [{ type: 'text', data: { text } }], ...extra })
-  const rows = () => hub.chatLogDays().flatMap(d => hub.chatLogOf(d))
+  const rows = async () => (await Promise.all((await hub.chatLogDays()).map(d => hub.chatLogOf(d)))).flat()
   return { cfg, hub, fake, calls, messages, commands, activity, event, rows }
 }
 
 test('非白名单旁听写入带群和作者的文字，但 @ / 命令也不触发 agent、消息钩子或 QQ 调用', async t => {
-  const s = setup(t)
+  const s = await setup(t)
   await s.hub.onMessage(s.event('我喜欢白米饭'))
   await s.hub.onMessage(s.event('', { user_id: 10000001, message: [
     { type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: '/reset' } },
     { type: 'image', data: { file: 'https://example.invalid/no-download.png' } },
     { type: 'record', data: { file: 'https://example.invalid/no-download.wav' } },
   ] }))
-  assert.equal(s.rows().length, 2)
-  assert.equal(s.rows()[0].chatId, `group:${G}#qq/adapter-onebot`)
-  assert.equal(s.rows()[0].uid, U)
-  assert.equal(s.rows()[0].text, '我喜欢白米饭')
-  assert.deepEqual(s.rows()[0].interaction, undefined)
+  assert.equal((await s.rows()).length, 2)
+  assert.equal((await s.rows())[0].chatId, `group:${G}#qq/adapter-onebot`)
+  assert.equal((await s.rows())[0].uid, U)
+  assert.equal((await s.rows())[0].text, '我喜欢白米饭')
+  assert.deepEqual((await s.rows())[0].interaction, undefined)
   assert.equal(s.fake.agents.size, 0)
   for (const xs of [s.calls, s.messages, s.commands, s.activity]) assert.equal(xs.length, 0)
 })
@@ -116,32 +118,32 @@ for (const [name, patch] of Object.entries({
   '未列入旁听名单': { memory: { passiveGroups: [] } },
   '调试模式': { debug: true },
 })) test(`${name}不写旁听流水`, async t => {
-  const s = setup(t, patch)
+  const s = await setup(t, patch)
   await s.hub.onMessage(s.event('我喜欢白米饭'))
-  assert.deepEqual(s.rows(), [])
+  assert.deepEqual((await s.rows()), [])
   assert.equal(s.fake.agents.size, 0)
 })
 
 test('旁听只针对群，移除后停止新增、不删除已记录文字', async t => {
-  const s = setup(t)
+  const s = await setup(t)
   await s.hub.onMessage(s.event('留存的一句'))
   s.cfg.memory.passiveGroups = []
   await s.hub.onMessage(s.event('不应记住的一句'))
   s.cfg.memory.passiveGroups = [G]
   await s.hub.onMessage(s.event('私聊不应旁听', { message_type: 'private', user_id: Number(G) }))
-  assert.deepEqual(s.rows().map(r => r.text), ['留存的一句'])
+  assert.deepEqual((await s.rows()).map(r => r.text), ['留存的一句'])
 })
 
 test('同一群在白名单和旁听名单时沿用原逻辑，不重复写入；记忆关闭也不改变白名单旧行为', async t => {
-  const s = setup(t, { allow: { groups: [G] }, memory: { enabled: false, passiveGroups: [G] } })
+  const s = await setup(t, { allow: { groups: [G] }, memory: { enabled: false, passiveGroups: [G] } })
   await s.hub.onMessage(s.event('普通群消息'))
-  assert.equal(s.rows().length, 1)
-  assert.equal(s.rows()[0].text, '普通群消息')
+  assert.equal((await s.rows()).length, 1)
+  assert.equal((await s.rows())[0].text, '普通群消息')
 })
 
 
 test('旁听流水进入现有记忆整理并保留群作用域，不开聊天会话', async t => {
-  const s = setup(t, { model: { provider: 'test', model: 'test' }, memory: { enabled: true, passiveGroups: [G], gistEnabled: false } })
+  const s = await setup(t, { model: { provider: 'test', model: 'test' }, memory: { enabled: true, passiveGroups: [G], gistEnabled: false } })
   await s.hub.onMessage(s.event('本群约好了周六下午去公园野餐'))
   const transcripts = []
   const dsh = { get: () => null, llm: { async *stream({ system, messages }) {

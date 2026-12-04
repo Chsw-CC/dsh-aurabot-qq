@@ -18,14 +18,14 @@ test('新配置默认只收藏主人，自动配图与系统表情关闭', () =>
   const clean = normalize({}).stickers
   assert.equal(clean.collectWho, 'owner')
   assert.equal(clean.autoChance, 0)
-  assert.equal(clean.faces, false)
+  assert.equal(Object.hasOwn(clean, 'faces'), false)
   for (const mode of ['owner', 'privateWhitelist', 'all']) {
     assert.equal(normalize({ stickers: { collectWho: mode } }).stickers.collectWho, mode)
   }
   assert.equal(normalize({ stickers: { collectWho: 'invalid' } }).stickers.collectWho, 'owner')
   const custom = normalize({ stickers: { autoChance: 0.3, faces: true } }).stickers
   assert.equal(custom.autoChance, 0.3)
-  assert.equal(custom.faces, true)
+  assert.equal(Object.hasOwn(custom, 'faces'), false)
 })
 
 test('仅主人、所有人和具体白名单分别按账号匹配，再与会话来源取交集', () => {

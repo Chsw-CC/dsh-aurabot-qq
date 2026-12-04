@@ -92,14 +92,10 @@ test('候选筛选：只看够旧的 auto/event/diary，且不同 chatId/不同 
     ...['o1', 'o2', 'o3', 'o4'].map((id) => item(id, { about: '', chatId: `group:${G555}#qq/adapter-onebot` })), // 空 about 单独一簇
   ]
   const clusters = compressionClusters(items, { now, afterDays: 14 })
-  const keys = clusters.map((c) => c.key).sort()
-  assert.deepEqual(keys, [
-    `group|group:${G555}#qq/adapter-onebot|`,
-    `normal|group:${G555}#qq/adapter-onebot|`,
-    `normal|group:${G555}#qq/adapter-onebot|${GUEST}`,
+  assert.deepEqual(clusters.map(c => [...c.ids].sort()).sort(), [
+    ['a1', 'a2', 'a3', 'a4'], ['g1', 'g2', 'g3', 'g4'], ['o1', 'o2', 'o3', 'o4'],
   ])
-  assert.equal(clusters.find((c) => c.key.includes('group|')).scope, 'group')
-  assert.ok(clusters.every((c) => c.ids.length === 4), '每簇 4 条')
+  assert.equal(clusters.find(c => c.ids.includes('g1')).scope, 'group')
 })
 
 test('模型输出解析与校验：坏 JSON / 敏感词 / 编造数字 都拦下', () => {

@@ -9,21 +9,21 @@ const entry=publicPanel?'GroupPermissions':'Access'
 function fixture(){
  let loader,cursor=0,slots=[],draft=normalize({owners: [{ platform: 'qq', userId: '10000001' }],allow:{private:['10000001','20000002'],groups:['30000003']},group:{moduleOnlyGroups:['30000003']}})
  const visits=[]
- const React={Component:class{},createElement:(type,props,...children)=>({type,props:props||{},children}),useRef:v=>({current:v}),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]}}
- new Script(injectExports(source, `{ Entry: ${entry}, GroupOverrides }`)).runInNewContext({window:{__ModuleLoader__:{load:v=>loader=v}}})
+ const React={Component:class{},createContext:value=>({value}),useContext:ctx=>ctx.value,useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(){},Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children}),useRef:v=>({current:v}),useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]}}
+ new Script(injectExports(source, `{ Entry: ${entry}, GroupOverrides }`)).runInNewContext({structuredClone,window:{__ModuleLoader__:{load:v=>loader=v}}})
  const components=loader.factory(()=>React)
  return{visits,get draft(){return draft},render(name='Entry'){cursor=0;return components[name]({draft,setDraft:v=>draft=JSON.parse(JSON.stringify(v)),st:{config:draft,modules:[]},toast(){},reload(){},go:tab=>visits.push(tab),setSection(){}})}}
 }
 const nodes=root=>[root,...(root?.children||[]).flat(Infinity).filter(v=>v&&typeof v==='object').flatMap(nodes)]
 const text=n=>typeof n==='string'?n:(n?.children||[]).flat(Infinity).map(text).join('')
 const find=(root,fn)=>{const n=nodes(root).find(fn);assert.ok(n);return n}
-test('群设置主入口直接跳转，旧名单默认折叠；浏览不会改设置',()=>{
+test('群设置主入口直接跳转，可直接编辑名单；浏览不会改设置',()=>{
  const p=fixture(),before=structuredClone(p.draft),tree=p.render()
  const card=find(tree,n=>n.props.title==='群消息设置')
- const fold=find(card,n=>n.type==='details')
- assert.notEqual(fold.props.open,true);assert.match(text(fold),/直接编辑群白名单/)
- const link=find(card,n=>text(n)==='打开群聊设置'&&n.props.onClick)
- assert.equal(link.props.kind,'primary');link.props.onClick()
+ const fold=find(card,n=>n.type==='details' && text(n).includes('直接编辑群白名单'))
+ assert.equal(fold.props.open,true);assert.match(text(fold),/直接编辑群白名单/)
+ const link=card.props.right
+ assert.equal(text(link),'打开群聊设置');link.props.onClick()
  assert.deepEqual(p.visits,['group']);assert.deepEqual(p.draft,before)
  assert.ok(nodes(fold).some(n=>n.props.onChange||n.props.onClick),'保留原名单操作')
  if(!publicPanel){

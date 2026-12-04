@@ -26,7 +26,7 @@ function setup(t, options = {}) {
   process.env.AURABOT_DATA_DIR = dir
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人',
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }], ownerName: '主人',
     model: { provider: 'p', model: 'm' }, voice: { enabled: false }, stickers: { enabled: false },
     memory: { compress: false, gistEnabled: false, keepChatlogDays: -1, ...options.memory },
     speakUp: { allow: [FRIEND], awakeFrom: 0, awakeTo: 24, nudge: false, idleMinutes: 1, minIntervalMinutes: 1, maxIntervalMinutes: 1, maxPerDay: 2 },
@@ -50,7 +50,7 @@ function setup(t, options = {}) {
       pushed.push({ target, text: content[0].text, opts })
       if (options.sent !== false) opts?.onDelivered?.()
     },
-    async runSystemTurn(id, title, prompt) { generated.push(prompt); return options.reply ?? '公司那件事后来怎么样了？' },
+    async runSystemTurn(id, title, prompt) { generated.push(prompt); return options.reply ?? '<message>公司那件事后来怎么样了？</message>' },
     async deliver(target, text) { delivered.push({ target, text }); return { sent: options.sent === false ? '' : text } },
   }
   const mem = createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
@@ -207,7 +207,7 @@ test('目的引擎到期素材使用常量权重、优先选中，一轮只带�
 })
 
 test('目的引擎只在开启时使用同一事实；发出才延期，不复制到 pending/goals', async (t) => {
-  const s = setup(t, { rows: [], reply: '裁员的事后来怎么样了？\n【目的】关心裁员\n【状态】待续\n【待续】再问裁员结果' })
+  const s = setup(t, { rows: [], reply: '<message>裁员的事后来怎么样了？</message>\n【目的】关心裁员\n【状态】待续\n【待续】再问裁员结果' })
   const id = s.pending()
   assert.equal((await s.purpose.fire()).outcome, 'disabled')
   s.cfg.ext.purpose.enabled = true

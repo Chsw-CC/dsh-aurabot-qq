@@ -296,7 +296,7 @@ export function createSessionBindings({
             } catch (error) {}
             for (const p of contextProviders || []) {
               try {
-                const t = p({ chat, sessionId: sid })
+                const t = p({ chat, level, sessionId: sid })
                 if (t) parts.push(t)
               } catch (error) {}
             }

@@ -1,9 +1,10 @@
+import { dataDir as dataPath } from '../../src/core/store/index.ts'
 import { tempV2Dir } from '../helpers/v2-data.js'
 import { openEvidenceStore } from '../../src/core/store/evidence.ts'
 // 人物记忆面板：复用已有画像、事实、群印象和梗概，写入后要立即反映到记忆库。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Script } from 'node:vm'
@@ -13,10 +14,9 @@ import { readMemoryState } from '../helpers/memory-state.js'
 import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { createConversationArchive } from '../../packages/modules/chat/recall.ts'
-import { apply as applyMemory } from '../../packages/modules/memory/index.ts'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
-import { hostCtx } from '../helpers/chat-facade.js'
+import { installMemory } from '../helpers/memory-plugin.js'
 
 const OWNER = '10000001'
 const ALICE = '30000001'
@@ -69,7 +69,7 @@ function setup(t) {
       { uid: ALICE, who: 'bot', t: now - 10 },
     ],
   }
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { private: [ALICE, BOB, '424242'] }, memory: { dailyConsolidate: false } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], inboundAccess: { privateUsers: [ALICE, BOB, '424242'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, memory: { dailyConsolidate: false } })
   const make = () => createMemoryStore({ getConfig: () => cfg, hub, log })
   const state = () => readMemoryState(dir)
   t.after(() => {
@@ -176,15 +176,7 @@ test('人物和记忆面板路由接到同一份 store', async (t) => {
   const s = setup(t)
   const routes = new Map()
   const route = (path, handler) => routes.set(path, handler)
-  const effects = []
-  applyMemory({
-    root: { config: s.cfg, read: () => s.cfg },
-    ...hostCtx({ hub: s.hub, http: { query: req => req.query || {}, body: async req => req.body || {} } }),
-    dataDir: file => join(process.env.AURABOT_DATA_DIR, file),
-    server: { get: route, post: route }, logger: log, provide() {}, prompt() {}, on() {}, setInterval() {}, tool() {},
-    effect: fn => effects.push(fn),
-  }, {})
-  t.after(() => effects.reverse().forEach(fn => fn()))
+  await installMemory(t, { cfg: s.cfg, hub: s.hub, log, route })
   const call = (path, data = {}) => {
     assert.ok(routes.has(path), `缺少路由 ${path}`)
     return routes.get(path)(data)
@@ -216,6 +208,7 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   let hook = 0
   const state = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => {
@@ -249,14 +242,13 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   let tree = render()
   const seg = tree.children[0].children[0]
   assert.deepEqual(Array.from(seg.props.options, (o) => o.label), ['人物墙', '关系星图', '群印象', '时间轴'])
-  assert.equal(tree.children[1].type.name, 'MemoryPlatforms')
-  assert.equal(tree.children[2].type.name, 'PersonaWall')
+  assert.equal(tree.children[1].type.name, 'PersonaWall')
   seg.props.onChange('graph')
-  assert.equal(render().children[2].type.name, 'PersonaGraph')
+  assert.equal(render().children[1].type.name, 'PersonaGraph')
   seg.props.onChange('chats')
-  assert.equal(render().children[2].type.name, 'PersonaChats')
+  assert.equal(render().children[1].type.name, 'PersonaChats')
   seg.props.onChange('timeline')
-  assert.equal(render().children[2].type.name, 'PersonaTimeline')
+  assert.equal(render().children[1].type.name, 'PersonaTimeline')
 
   const text = (node) => (node == null || node === false ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join('') : text(node.children))
   state.length = 0; hook = 0
@@ -273,13 +265,13 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
 test('相处经验归到人物和群下面；只有经验的人和群也列得出来', (t) => {
   const s = setup(t)
   const mem = s.make()
-  mem.setInsights('qq:424242', ['别太正经'])
-  mem.setStyle('qq:424242', ['爱用叠字'])
+  mem.setInsights('private:424242#qq/adapter-onebot', ['别太正经'])
+  mem.setStyle('private:424242#qq/adapter-onebot', ['爱用叠字'])
   mem.setInsights('group:555#qq/adapter-onebot', ['这群爱玩梗'])
   assert.ok(mem.personaOverview().some((p) => p.qq === '424242'))
   const detail = mem.personaPerson('424242')
-  assert.deepEqual(detail.insights.map((x) => x.text), ['别太正经'])
-  assert.deepEqual(detail.styles, ['爱用叠字'])
+  assert.deepEqual(detail.reflections[0].list.map((x) => x.text), ['别太正经'])
+  assert.deepEqual(detail.reflections[0].styles, ['爱用叠字'])
   const group = mem.chats().find((c) => c.chatId === 'group:555#qq/adapter-onebot')
   assert.deepEqual(group.insights.map((x) => x.text), ['这群爱玩梗'])
 })
@@ -290,8 +282,8 @@ test('私聊里有相处经验时画像同名字段不重复；群里的个人�
   mem.savePersonaPerson('424242', { text: '老朋友', style: '话少', handle: '慢慢聊', persona: '安静' })
   const chat = { kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }
   assert.match(mem.contextFor(chat, 's'), /说话方式：话少/)
-  mem.setInsights('qq:424242', ['别太正经'])
-  mem.setStyle('qq:424242', ['爱用叠字'])
+  mem.setInsights('private:424242#qq/adapter-onebot', ['别太正经'])
+  mem.setStyle('private:424242#qq/adapter-onebot', ['爱用叠字'])
   const text = mem.contextFor(chat, 's')
   assert.doesNotMatch(text, /怎么相处：|话少/)
   assert.match(text, /别太正经/)
@@ -302,12 +294,12 @@ test('私聊里有相处经验时画像同名字段不重复；群里的个人�
 test('说忘掉时相处经验和说话习惯里的也一起忘', async (t) => {
   const s = setup(t)
   const mem = s.make()
-  mem.setInsights('qq:424242', ['别提奶茶店', '别太正经'])
-  mem.setStyle('qq:424242', ['爱说奶茶店的梗', '爱用叠字'])
+  mem.setInsights('private:424242#qq/adapter-onebot', ['别提奶茶店', '别太正经'])
+  mem.setStyle('private:424242#qq/adapter-onebot', ['爱说奶茶店的梗', '爱用叠字'])
   const r = await mem.handleCommand({ kind: 'private', userId: '424242', chatId: 'private:424242#qq/adapter-onebot' }, '忘掉奶茶店')
   assert.equal(r.ok, true)
-  assert.deepEqual(mem.personaPerson('424242').insights.map((x) => x.text), ['别太正经'])
-  assert.deepEqual(mem.personaPerson('424242').styles, ['爱用叠字'])
+  assert.deepEqual(mem.personaPerson('424242').reflections[0].list.map((x) => x.text), ['别太正经'])
+  assert.deepEqual(mem.personaPerson('424242').reflections[0].styles, ['爱用叠字'])
 })
 
 test('人物关系：只认本人或主人说的，别人传的和规则都不记', async () => {
@@ -380,46 +372,47 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
   const chatId = `private:${ALICE}#qq/adapter-onebot`
   const gateway = await startMockOneBot({ selfId: '20000002' })
   t.after(() => gateway.close())
-  const onebot = { wsUrl: gateway.wsUrl, wsToken: gateway.token, httpUrl: gateway.httpUrl, httpToken: gateway.token }
+  const onebot = { selfId: '20000002', httpEnabled: true, wsUrl: gateway.wsUrl, wsToken: gateway.token, httpUrl: gateway.httpUrl, httpToken: gateway.token }
   const oldSession = 'old-alice-session'
   const debugSession = 'old-alice-debug-session'
   writeFileSync(join(dir, 'sessions.json'), JSON.stringify({ chats: { [chatId]: { sessionId: oldSession, sessions: { live: oldSession, debug: debugSession } } } }))
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }], allow: { private: [ALICE, BOB] }, workspaceDir: join(dir, 'workspace'),
-    ext: { 'adapter-onebot': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
+    owners: [{ platform: 'qq', userId: String(OWNER) }], inboundAccess: { privateUsers: [ALICE, BOB].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, workspaceDir: join(dir, 'workspace'),
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } }, ext: { 'adapter-onebot': onebot }, chat: { seedHistory: true }, conversationContext: { enabled: true }, memory: { dailyConsolidate: false } }))
   const fake = createFakeDsh({ brain: async () => '' })
   try {
     const { apply } = await import('../../packages/app/index.ts')
     const api = apply(fake.ctx)
     await api.ready
-    await api.modules.use('adapter-onebot').ready
+    assert.equal((await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })).json().ok, true)
     const memory = api.modules.use('memory')
     const evidence = await openEvidenceStore(api.modules.services.get('database'), join(dir, 'conversation-context'))
     const archive = createConversationArchive({ store: () => Promise.resolve(evidence), directory: join(dir, 'conversation-context'), namespace: api.getConfig().persona.current })
     await archive.append(chatId, { role: 'user', speakerId: ALICE, text: '清理前归档的原话', at: s.now - 1000 })
     archive.close()
     assert.equal((await api.hub.recentMessagesOf(chatId)).at(-1).text, '清理前归档的原话')
-    memory.setInsights(`qq:${ALICE}`, ['旧的相处经验'])
-    memory.setStyle(`qq:${ALICE}`, ['旧的说话方式'])
-    memory.setInsights(`qq:${BOB}`, ['其他人的经验'])
-    memory.saveRelation({ ...relation({ subjQq: ALICE }), id: 'alice-relation' })
-    memory.saveRelation({ ...relation({ subjQq: BOB, obj: '另一个人' }), id: 'bob-relation' })
-    api.hub.logChat(chatId, '用户', '清理前的私聊', ALICE, { at: s.now - 1000 })
-    api.hub.logChat('group:777#qq/adapter-onebot', '用户', '清理前的群发言', ALICE, { at: s.now - 1000 })
-    api.hub.logChat('group:777#qq/adapter-onebot', '其他人', '其他人的群发言', BOB, { at: s.now - 1000 })
+    await memory.setInsights(`private:${ALICE}#qq/adapter-onebot`, ['旧的相处经验'])
+    await memory.setStyle(`private:${ALICE}#qq/adapter-onebot`, ['旧的说话方式'])
+    await memory.setInsights(`private:${BOB}#qq/adapter-onebot`, ['其他人的经验'])
+    await memory.saveRelation({ ...relation({ subjQq: ALICE }), id: 'alice-relation' })
+    await memory.saveRelation({ ...relation({ subjQq: BOB, obj: '另一个人' }), id: 'bob-relation' })
+    await api.hub.logChat(chatId, '用户', '清理前的私聊', ALICE, { at: s.now - 1000 })
+    await api.hub.logChat('group:777#qq/adapter-onebot', '用户', '清理前的群发言', ALICE, { at: s.now - 1000 })
+    await api.hub.logChat('group:777#qq/adapter-onebot', '其他人', '其他人的群发言', BOB, { at: s.now - 1000 })
     const headers = { 'content-type': 'application/json' }
     assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, { ...headers, host: 'evil.example' })).status, 403)
     assert.equal((await fake.call(`/persona/person/reset?qq=${ALICE}`)).json().ok, false)
     assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, { ...headers, origin: 'https://evil.example' })).status, 403)
     assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, { ...headers, 'content-type': 'text/plain' })).json().ok, false)
-    assert.ok(memory.personaPerson(ALICE))
-    assert.equal((await fake.call('/persona/person/reset', { qq: ALICE }, headers)).json().ok, true)
-    assert.equal(memory.personaPerson(ALICE), null)
+    assert.ok(await memory.personaPerson(ALICE))
+    const reset = (await fake.call('/persona/person/reset', { qq: ALICE }, headers)).json()
+    assert.equal(reset.ok, true, reset.message)
+    assert.equal(await memory.personaPerson(ALICE), null)
     assert.deepEqual(await api.hub.recentMessagesOf(chatId), [])
-    assert.deepEqual(memory.personaPerson(BOB).insights.map((entry) => entry.text), ['其他人的经验'])
-    assert.ok(memory.gists().some((entry) => entry.id === 'group-gist'))
-    assert.equal(memory.chats().find((entry) => entry.chatId === 'group:777#qq/adapter-onebot').impression, '很友好')
-    assert.deepEqual(api.getConfig().allow.private, [ALICE, BOB])
+    assert.deepEqual((await memory.personaPerson(BOB)).reflections.find(row => row.key === `private:${BOB}#qq/adapter-onebot`).list.map((entry) => entry.text), ['其他人的经验'])
+    assert.ok((await memory.gists()).some((entry) => entry.id === 'group-gist'))
+    assert.equal((await memory.chats()).find((entry) => entry.chatId === 'group:777#qq/adapter-onebot').impression, '很友好')
+    assert.deepEqual(api.getConfig().inboundAccess.privateUsers.map(rule => rule.id), [ALICE, BOB, OWNER])
     assert.equal(api.hub.chatOfSession(oldSession), '')
     assert.deepEqual(fake.ctx.workspaceRegistry.archivedSessionIds, [oldSession, debugSession])
     assert.equal(api.hub.chatOfSession(debugSession), '')
@@ -428,10 +421,10 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     assert.deepEqual(rows().map((entry) => entry.text), ['', '', '其他人的群发言'])
     assert.ok(rows().slice(0, 2).every((entry) => entry.forgottenAt))
     const cutoff = api.hub.memoryResetAt(ALICE)
-    assert.equal(JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).memoryCutoffs[ALICE], cutoff)
-    api.hub.logChat(chatId, '用户', '清理后新消息', ALICE, { at: cutoff + 1000 })
+    assert.equal(JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs[ALICE], cutoff)
+    await api.hub.logChat(chatId, '用户', '清理后新消息', ALICE, { at: cutoff + 1000 })
     assert.equal(rows().at(-1).text, '清理后新消息')
-    assert.equal(api.hub.logChat(chatId, '用户', '旧消息迟到', ALICE, { at: cutoff - 1 }), false)
+    assert.equal(await api.hub.logChat(chatId, '用户', '旧消息迟到', ALICE, { at: cutoff - 1 }), false)
     assert.deepEqual(api.hub.filterHistory('group:777#qq/adapter-onebot', [
       { userId: ALICE, createdAt: cutoff - 1, content: '旧群消息' },
       { userId: BOB, createdAt: cutoff - 1, content: '其他人的群消息' },
@@ -455,11 +448,11 @@ test('面板一键清理按 QQ 隔离，旧流水不再读入，下一条私聊�
     assert.equal((await api.hub.recentMessagesOf(chatId)).at(-1).text, '你好')
     await memory.setNoMemory(BOB, true)
     assert.equal((await fake.call('/persona/person/reset', { qq: BOB }, headers)).json().ok, true)
-    assert.equal(memory.remembers(BOB), false)
+    assert.equal(await memory.remembers(BOB), false)
     assert.equal((await fake.call('/persona/person/reset', { qq: OWNER }, headers)).json().ok, true)
     assert.equal(api.getConfig().owners[0].userId, OWNER)
-    assert.equal(memory.remembers(OWNER), true)
-  } finally { fake.dispose() }
+    assert.equal(await memory.remembers(OWNER), true)
+  } finally { await fake.dispose() }
 })
 
 test('待重写的人物小档案仍显示旧正文，不因重写失败变空白（#107）', (t) => {

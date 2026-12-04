@@ -13,6 +13,11 @@ import { OneBotError } from '../../packages/adapters/qq/onebot-v11/src/client.ts
 import { cleanupDir } from '../helpers/cleanup.js'
 import { h } from '../../src/core/message/element/element.ts'
 
+function access(groups, privateUsers = []) {
+  const rule = id => ({ platform: 'qq', botId: 'adapter-onebot', id })
+  return { groups: groups.map(rule), privateUsers: privateUsers.map(rule) }
+}
+
 function setup(t, { patch = {}, synthFails = false, sendFails = false, outbox, hooks, level = 'full', kind = 'private' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-cross-voice-'))
   const old = process.env.AURABOT_DATA_DIR
@@ -20,7 +25,7 @@ function setup(t, { patch = {}, synthFails = false, sendFails = false, outbox, h
   const file = join(dir, 'voice.wav')
   writeFileSync(file, 'test audio')
   const calls = [], spoken = []
-  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['9'], private: [] }, workspaceDir: dir,
+  const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: '1' }], inboundAccess: access(['9']), workspaceDir: dir,
     voice: { enabled: true, autoChance: 0 }, stickers: { enabled: false }, ...patch })
   const onebot = { async call(action, params) {
     calls.push({ action, params })
@@ -133,9 +138,9 @@ test('白名单、当前聊天限制和群聊主人权限保持生效', async t 
 })
 
 test('原有私聊戳一戳仍报告实际成功，不误判成没发', async t => {
-  const s = setup(t, { patch: { allow: { private: ['2'], groups: ['9'] } } })
-  const r = await s.tool.execute({ target: 'private:2#qq/adapter-onebot', text: '<poke>' })
-  assert.equal(r.ok, true); assert.deepEqual(r.sentTypes, ['poke'])
+  const s = setup(t, { patch: { inboundAccess: access(['9'], ['2']) } })
+  const r = await s.tool.execute({ target: 'private:2#qq/adapter-onebot', text: '<message><onebot:poke/></message>' })
+  assert.equal(r.ok, true); assert.deepEqual(r.sentTypes, ['onebot:poke'])
   assert.equal(s.calls[0].action, 'send_poke')
 })
 
@@ -167,7 +172,7 @@ test('显式语音仍清理模型残片和Markdown，沉默不合成', async t =
 })
 
 test('两个目标并发投递的回执不串台', async t => {
-  const s = setup(t, { patch: { allow: { groups: ['9'], private: ['2'] } } })
+  const s = setup(t, { patch: { inboundAccess: access(['9'], ['2']) } })
   const [voice, text] = await Promise.all([
     send(s, { text: '晚上好', voice: true }),
     s.tool.execute({ target: 'private:2#qq/adapter-onebot', text: '文字说明' }),
@@ -179,7 +184,7 @@ test('两个目标并发投递的回执不串台', async t => {
 test('跨聊天发送抛异常也不透传路径或代码，不自动重发',async()=>{
   let calls = 0
   const hub = { deliver: async () => { calls++; throw Error('ENOENT /home/private/voice.js at send()') } }
-  const tool = chatToolsFor({ config: normalize({ owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['9'] } }), hub, logger: { warn() {} } }).find(t => t.name === 'send_message')
+  const tool = chatToolsFor({ config: normalize({ owners: [{ platform: 'qq', userId: '1' }], inboundAccess: access(['9']) }), hub, logger: { warn() {} } }).find(t => t.name === 'send_message')
   const r=await tool.execute({target:'group:9#qq/adapter-onebot',text:'你好',voice:true})
   assert.equal(r.ok,false);assert.match(r.message,/发送结果未确认/);assert.doesNotMatch(r.message,/private|ENOENT|voice\.js|send\(\)/);assert.equal(calls,1)
 })
@@ -194,7 +199,7 @@ test('跨群两条语音：多写一个分隔竖线不会夹带 | 消息，回�
 
 test('消息和文件只投递到当前账号白名单中的完整目标', async () => {
   const sent = []
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: '1' }], allow: { groups: ['team', 'team:design'] }, files: { enabled: true } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: '1' }], inboundAccess: access(['team', 'team:design']), files: { enabled: true } })
   const hub = {
     deliver: async room => { sent.push(room); return { sentTypes: ['text'] } },
     sendFile: async room => { sent.push(room); return true },

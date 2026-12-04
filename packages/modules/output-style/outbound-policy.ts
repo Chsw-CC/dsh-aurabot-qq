@@ -1,4 +1,4 @@
-import { registerOutboundPanelRoutes } from '../../outbound-panel.ts'
+import { outboundPanelView } from './outbound-view.ts'
 
 export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbound, log }) {
   const { route, readBody } = http
@@ -29,7 +29,10 @@ export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbo
         }
       const now = getConfig()
       const cur = (now.ext && now.ext.outboundPolicy) || {}
-      setConfig({ ...now, ext: { ...now.ext, outboundPolicy: { ...cur, ...patch } } })
+      setConfig({ ...now,
+        ...(patch.tier && now.outboundPolicy?.tier != null && { outboundPolicy: { ...now.outboundPolicy, tier: patch.tier } }),
+        ext: { ...now.ext, outboundPolicy: { ...cur, ...patch } },
+      })
       if (patch.activePolicy) outbound?.setActivePolicy?.(patch.activePolicy)
       log.info(
         `面板已保存出站策略｜${Object.keys(patch)
@@ -49,5 +52,4 @@ export function registerOutboundPolicyRoutes({ http, getConfig, setConfig, outbo
     }
     return { ok: true, outbound: status, view: outboundPanelView(status) }
   }
-  const { outboundPanelView } = registerOutboundPanelRoutes({ route, getConfig, log })
 }

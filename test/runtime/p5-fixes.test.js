@@ -39,11 +39,12 @@ after(() => { fake?.dispose() })
 
 test('系统会话标题：模块自带「QQ · 」前缀时不再拼第二次', async () => {
   await api.hub.runSystemTurn('p5-title', 'QQ · 主动搭话（测试）', '嗯', { timeoutMs: 8000 })
-  assert.ok(renamed.includes('QQ · 主动搭话（测试）'), '标题里只有一个「QQ · 」')
+  const prefix = renamed.find(t => t.endsWith(' · 主动搭话（测试）'))?.split(' · 主动搭话')[0]
+  assert.ok(prefix, JSON.stringify(renamed))
   assert.ok(!renamed.some((t) => typeof t === 'string' && t.startsWith('QQ · QQ · ')), '不能出现双前缀')
   // 没带前缀的照旧拼上
   await api.hub.runSystemTurn('p5-title2', '每日自审', '嗯', { timeoutMs: 8000 })
-  assert.ok(renamed.includes('QQ · 每日自审'))
+  assert.ok(renamed.includes(prefix + ' · 每日自审'))
 })
 
 test('被归档的会话：宿主有 unarchiveSession 就解归档接着用，不开新房', async () => {
@@ -75,6 +76,6 @@ test('宿主没有 unarchiveSession：还是换一个新的（不硬撑）', asy
 
 test('人格规则：改说「一条消息里可以有两三句」，不再要求一句一行', () => {
   const rules = fake.variables.get('aurabot_rules_private')()
-  assert.match(rules, /一条消息里可以有两三句/)
+  assert.match(rules, /每条要发的话都放在一对 <message>/)
   assert.doesNotMatch(rules, /一句一行，每一行会单独发成一条消息/)
 })

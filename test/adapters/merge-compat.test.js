@@ -22,7 +22,7 @@ test('升级 1.1.6 后，三种生图通道与本地增强配置在保存重载�
         codex: { model: 'gpt-image-2', quality: 'high', background: 'transparent' },
         custom: { method: 'POST', url: 'https://image.test/generate', bodyType: 'json', responsePath: 'data.0.url', params: [{ key: 'prompt', value: '{prompt}' }] } },
       voice: { engine: 'edge', rate: '+0%', pitch: '+50Hz' },
-      debug: true, security: { ssrfMode: 'loose' }, stickers: { collectMode: 'owner' },
+      debug: true, security: { ssrfMode: 'loose' }, stickers: { collectWho: 'all' },
       group: { ownerBrief: { enabled: true, lines: 12, groups: ['777'] } },
       ext: { 'shangxueink/bilibili': { vision: true, visionFrames: 6 } }, douyin: { enabled: false },
       modules: { douyin: { enabled: false }, 'shangxueink/bilibili': { useBuiltin: false, enabled: true } },
@@ -34,7 +34,7 @@ test('升级 1.1.6 后，三种生图通道与本地增强配置在保存重载�
     assert.equal(after.voice.pitch, '+50Hz')
     assert.equal(after.debug, true)
     assert.equal(after.security.ssrfMode, 'loose')
-    assert.equal(after.stickers.collectMode, 'owner')
+    assert.equal(after.stickers.collectWho, 'all')
     assert.deepEqual(after.group.ownerBrief, before.group.ownerBrief)
     assert.equal(after.ext['shangxueink/bilibili'].vision, true)
     assert.equal(after.douyin.enabled, false)
@@ -69,10 +69,16 @@ function setup(t, { config = {}, brain = async () => '', hooks = {}, buildTools 
     onebot: { connected: true, async call() { return { message_id: 1, group_name: '测试群' } } },
     hooks, buildTools, availableModels: () => null })
   fake.ctx.on('session/event', hub.onSessionEvent)
-  t.after(() => fake.dispose())
-  const send = (text = '你好', message) => hub.onMessage({ post_type: 'message', message_type: 'private',
-    self_id: Number(BOT), user_id: Number(OWNER), message_id: 1, sender: { user_id: Number(OWNER), nickname: '主人' },
-    message: message || [{ type: 'text', data: { text } }] })
+  t.after(() => { hub.dispose(); fake.dispose() })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let messageId = 0
+  const send = async (text = '你好', message) => {
+    await hub.onMessage({ post_type: 'message', message_type: 'private',
+      self_id: Number(BOT), user_id: Number(OWNER), message_id: ++messageId, sender: { user_id: Number(OWNER), nickname: '主人' },
+      message: message || [{ type: 'text', data: { text } }],
+    })
+    t.mock.timers.tick(16_000)
+  }
   return { fake, hub, send, selections, cfg: () => cfg, set: (patch) => { cfg = normalize({ ...cfg, ...patch }) },
     agent: () => fake.agents.get(hub.sessions()[CHAT]?.sessionId) }
 }
@@ -139,7 +145,7 @@ test('正式/调试与长任务切换时，每个实际 agent 都应用选模，
   assert.equal(s.agent().preset, 'aurabot-social')
 })
 
-for (const rejectOld of [false, true]) test(`旧会话${rejectOld ? '失败' : '结束'}不能释放新会话，补充消息仍走 steer`, async (t) => {
+for (const rejectOld of [false, true]) test(`旧会话${rejectOld ? '失败' : '结束'}不能释放新会话，补充消息等新轮结束后进入同一会话`, async (t) => {
   const old = deferred(), current = deferred()
   t.after(() => { old.resolve(''); current.resolve('') })
   const s = setup(t, { brain: ({ text }) => text.includes('旧轮') ? old.promise : current.promise })
@@ -157,12 +163,13 @@ for (const rejectOld of [false, true]) test(`旧会话${rejectOld ? '失败' : '
   await settle()
   await s.send('补充')
   await settle()
-  assert.equal(b.steered.length, 1, '新会话仍在运行，不能当空闲开新轮')
-  assert.match(b.steered[0].content[0].text, /补充/)
-  assert.match(s.hub.prevTextOf(b.id), /^新轮/)
-  assert.match(s.hub.lastTextOf(b.id), /^补充/)
+  assert.equal(b.steered.length, 0)
+  assert.match(s.hub.lastTextOf(b.id), /^新轮/)
   current.resolve('')
   await settle()
+  assert.match(s.hub.prevTextOf(b.id), /^新轮/)
+  assert.match(s.hub.lastTextOf(b.id), /^补充/)
+  assert.equal(s.fake.turns.at(-1).sessionId, b.id)
 })
 
 test('切换后的新会话准备期间也占忙，不会因连发而并发建会话', async (t) => {
@@ -198,7 +205,7 @@ test('切换后的新会话准备期间也占忙，不会因连发而并发建�
   await settle()
 })
 
-test('长任务超过四分钟仍在运行时，私聊继续 steer 而不是重复开轮', async (t) => {
+test('长任务超过四分钟仍在运行时，私聊补充等待原轮结束后在同一会话处理', async (t) => {
   const work = deferred()
   t.after(() => work.resolve(''))
   const s = setup(t, { config: { longTasks: true }, brain: () => work.promise })
@@ -211,11 +218,14 @@ test('长任务超过四分钟仍在运行时，私聊继续 steer 而不是重�
     Date.now = () => now() + 5 * 60_000
     await s.send('还要补充')
     await settle()
-    assert.equal(a.steered.length, 1)
+    assert.equal(a.steered.length, 0)
+    assert.match(s.hub.lastTextOf(a.id), /^开始长任务/)
     assert.equal(s.fake.agents.size, 1)
   } finally { Date.now = now }
   work.resolve('')
   await settle()
+  assert.match(s.fake.turns.at(-1).userText, /还要补充/)
+  assert.equal(s.fake.turns.at(-1).sessionId, a.id)
 })
 
 test('后台 noTools 与长任务、调试共存，实际不挂模块工具', async (t) => {
@@ -229,7 +239,6 @@ test('后台 noTools 与长任务、调试共存，实际不挂模块工具', as
 
 test('群聊图片直接投递给该群的最终模型，长任务不扩权', async (t) => {
   for (const model of ['see', 'blind']) await t.test(model, async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     const s = setup(t, { config: { longTasks: true, group: { ownerTools: 'off' }, inboundAccess: { groups: [{ platform: 'qq', id: '777' }] }, model: { provider: 'p', model: model === 'see' ? 'blind' : 'see' },
       chatModels: { groups: { '777': { provider: 'p', model } } } } })
     await s.hub.onMessage({ post_type: 'message', message_type: 'group', self_id: Number(BOT),
@@ -247,7 +256,6 @@ test('群聊图片直接投递给该群的最终模型，长任务不扩权', as
 
 test('群图已读取但附件接纳失败时，本轮明确提示模型实际可见的图片', async (t) => {
   for (const failed of [false, true]) await t.test(failed ? '全部失败' : '部分失败', async (t) => {
-    t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
     const s = setup(t, { config: { inboundAccess: { groups: [{ platform: 'qq', id: '777' }] } } })
     const attachments = s.fake.ctx.get('attachments')
     const admit = attachments.admitPromptContent
@@ -294,7 +302,10 @@ test('会话创建中途切换模式，旧创建结果不能覆盖新映射或�
   assert.equal(s.agent(), current, '旧结果不得写回当前映射')
   await s.send('继续补充')
   await settle()
-  assert.equal(current.steered.length, 1)
+  assert.equal(current.steered.length, 0)
+  assert.match(s.hub.lastTextOf(current.id), /^新创建/)
   work.resolve('')
   await settle()
+  assert.match(s.fake.turns.at(-1).userText, /继续补充/)
+  assert.equal(s.fake.turns.at(-1).sessionId, current.id)
 })

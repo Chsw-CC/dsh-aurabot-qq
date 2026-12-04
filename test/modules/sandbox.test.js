@@ -13,6 +13,7 @@ import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
 import { satoriAdapter } from '../../packages/adapters/satori/src/index.ts'
 import { readAudio } from '../../src/core/message/media/audio-input.ts'
+import { elementBytes } from '../../src/core/net/index.ts'
 import { parseReply } from '../../src/chat/reply/format/parse.ts'
 import { findBrowser } from '../../src/core/runtime/browser.ts'
 
@@ -302,6 +303,11 @@ test('沙盒重启后按原会话读取消息、附件和翻页游标', async t 
   assert.equal(urls.length, 3)
   assert.equal(new URL(urls[0]).origin, server.url)
   assert.deepEqual(Buffer.from(await (await fetch(urls[0])).arrayBuffer()), readFileSync(img))
+  assert.deepEqual(await elementBytes({ type:'image', attrs:{ url:urls[0] } }, server), readFileSync(img))
+  assert.equal(await server.readAsset(urls[0].replace('/_sandbox/', '/elsewhere/'), 10), undefined)
+  await assert.rejects(server.readAsset(urls[0], 1), /大小限制/)
+  const inline = 'data:image/jpeg;base64,' + readFileSync(img).toString('base64')
+  assert.deepEqual(await elementBytes({ type:'image', attrs:{ url:inline } }), readFileSync(img))
   const partial = await fetch(urls[1], { headers: { Range: 'bytes=0-11' } })
   assert.equal(partial.status, 206)
   assert.equal(partial.headers.get('content-type'), 'audio/wav')

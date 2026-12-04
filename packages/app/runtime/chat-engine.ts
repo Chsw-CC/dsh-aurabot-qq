@@ -49,6 +49,7 @@ export function createChatHub({
     toolsGeneration: () => (modules() ? modules().generation?.() || 0 : 0),
     hooks: {
       message: (msg) => modules().claim('chat/message', msg),
+      quoteSource: request => modules()?.bail('chat/quote-source', request),
       reply: (text, info) => modules().filter('reply', text, info),
       secrets: () => [],
       deniedTools: () => deniedTools(),

@@ -52,7 +52,7 @@ function setup(t, { brain, review } = {}) {
 
 test('runTurnInChat：在目标私聊里生成一轮，回复由 turn/end 自己落地', async (t) => {
   // 注意：brain 拿到的 `text` 是整轮全部 text 块拼起来的内容，`inputText` 只是最后一段（hub 追加的时间行）。
-  const s = setup(t, { brain: async ({ text }) => (String(text).includes('追一句') ? '在呢在呢' : '') })
+  const s = setup(t, { brain: async ({ text }) => (String(text).includes('追一句') ? '<message>在呢在呢</message>' : '') })
   const r = await s.hub.runTurnInChat(CHAT, '【系统提醒】她刚才问你几点下班，20 分钟没回了，轻轻追一句。', { noTools: true, userText: '【系统提醒，不是主人说的话】（她主动找你）' })
   assert.equal(r.ok, true, '这一轮正常结束')
   assert.match(r.sent, /在呢在呢/, '真发出去的正文要如实报给调用方')
@@ -133,7 +133,7 @@ test('runTurnInChat：suppressDelivery 状态用完即清，不残留给下一�
   // 真事故场景：如果 st.suppressDelivery 没在轮次结束时清掉，
   // 主人下一句话会被判成「不投递」而永远发不出去。
   // 这里连跑两轮 suppress，再让主人正常说一句，验证第三轮照常投递。
-  const s = setup(t, { brain: async ({ text }) => String(text).includes('主动找主人') ? '她主动说的话\n\n【目的】x' : '主人的正常回复' })
+  const s = setup(t, { brain: async ({ text }) => String(text).includes('主动找主人') ? '她主动说的话\n\n【目的】x' : '<message>主人的正常回复</message>' })
   const r1 = await s.hub.runTurnInChat(CHAT, '【主动找主人】一', { noTools: true, suppressDelivery: true })
   assert.equal(r1.ok, true)
   const r2 = await s.hub.runTurnInChat(CHAT, '【主动找主人】二', { noTools: true, suppressDelivery: true })

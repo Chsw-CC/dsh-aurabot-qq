@@ -59,7 +59,7 @@ test('旧存档没有来源聊天：按聊天注入时不猜原因，面板/无 
 test('模块事件把聊天和带 QQ 的说话人传给心情：主人私聊的原因不会出现在别人的私聊或群里', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
-  const mood = moodModule.apply({ root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
+  const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
     effect: () => {}, services: { has: () => false }, server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
     route: () => {},

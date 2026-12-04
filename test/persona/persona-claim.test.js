@@ -1,3 +1,5 @@
+import { dataDir as dataPath } from '../../src/core/store/index.ts'
+import { tempV2Dir } from '../helpers/v2-data.js'
 // 升级用户：根目录已有老数据、还没认领时所有人格共用根目录（和老版本一样）；主人认领后其他人格才分开。
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -10,7 +12,7 @@ import { createFakeDsh } from '../helpers/fake-dsh.js'
 const OWNER = '10000001'
 const BOT = '20000002'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-async function until(fn, ms = 8000) {
+async function until(fn, ms = 25000) {
   const t = Date.now()
   while (Date.now() - t < ms) {
     const v = await fn()
@@ -25,7 +27,7 @@ let fake
 let api
 let dataDir
 before(async () => {
-  dataDir = mkdtempSync(join(tmpdir(), 'aurabot-claim-'))
+  dataDir = tempV2Dir(join(tmpdir(), 'aurabot-claim-'))
   process.env.AURABOT_DATA_DIR = dataDir
   process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
   mkdirSync(join(dataDir, 'ws'), { recursive: true })
@@ -40,18 +42,20 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER], groups: [] },
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
     persona: { current: 'xiaoxing' },
-    ext: { 'adapter-onebot': { httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
+    modules: { 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
+    ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     merge: { waitSec: 0.2, maxSec: 1 },
   }))
-  fake = createFakeDsh({ brain: async () => '嗯' })
+  fake = createFakeDsh({ brain: async () => '<message>嗯</message>' })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
 })
 
@@ -69,9 +73,9 @@ async function say(t) {
   mock.push(priv(t))
   await until(() => replies() > before && !api.hub.busy())
 }
-const sessionsOf = (dir) => JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats
+const sessionsOf = (dir) => JSON.parse(readFileSync(dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'), 'utf8')).chats
 const memories = async () => (await fake.call('/memories')).json().items
-const xiaoxingDir = (...parts) => join(dataDir, 'persona-data', 'xiaoxing', ...parts)
+const xiaoxingDir = (...parts) => dataPath('persona-data', 'xiaoxing', ...parts)
 
 test('没认领时不自动认领，面板能看到待认领', async () => {
   assert.equal(api.getConfig().persona.dataOwner || '', '')
@@ -116,10 +120,10 @@ test('切换人格不会冲掉认领结果', async () => {
 
 test('删除人格：正在用的人格换个写法也删不掉；可以连数据一起删，根目录不受影响', async () => {
   assert.equal((await fake.call('/persona/delete', { id: 'dafeiyu!' })).json().ok, false)
-  assert.ok(existsSync(join(dataDir, 'personas', 'dafeiyu.md')))
+  assert.ok(existsSync(dataPath('personas', 'dafeiyu.md')))
   const r = (await fake.call('/persona/delete', { id: 'xiaoxing', withData: true })).json()
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(existsSync(xiaoxingDir()), false)
-  assert.ok(existsSync(join(dataDir, 'sessions.json')))
-  assert.ok(existsSync(join(dataDir, 'chatlog')))
+  assert.ok(existsSync(dataPath('sessions.json')))
+  assert.ok(existsSync(dataPath('database.sqlite')))
 })

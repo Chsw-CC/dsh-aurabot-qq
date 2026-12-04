@@ -47,6 +47,32 @@ function setup(t, patch = {}) {
 
 const segmentsOf = (calls) => calls.flatMap((c) => (c.params && c.params.message) || [])
 
+test('小绘把引用留给本轮第一条消息，工具前后共用同一轮，新一轮可再引用', async t => {
+  const s = setup(t, { persona: { current: 'xiaohui' }, voice: { enabled: false }, stickers: { enabled: false } })
+  const room = 'private:1#qq/adapter-onebot'
+  const options = { modelReply: true, replyToken: {}, quoteIds: ['19'] }
+  const reply = body => `<message><quote id="19"/>${body}</message>`
+  await s.hub.deliver(room, reply('稍等'), { ...options, interim: true })
+  await s.hub.deliver(room, reply('查到了') + reply('明天开'), options)
+  await s.hub.deliver(room, reply('还有这条'), { ...options, replyToken: {} })
+  const messages = s.calls.filter(call => call.action === 'send_private_msg').map(call => call.params.message)
+  assert.deepEqual(messages.map(parts => parts.map(el => el.type)), [['reply', 'text'], ['text'], ['text'], ['reply', 'text']])
+  assert.equal(messages[0][0].data.id, '19')
+})
+
+test('小绘私聊首条实际发出的气泡默认引用合批的最近消息，显式引用和原生线程优先', async t => {
+  const s = setup(t, { persona: { current: 'xiaohui' }, voice: { enabled: false }, stickers: { enabled: false } })
+  const room = 'private:1#qq/adapter-onebot'
+  const options = { modelReply: true, replyToken: {}, quoteIds: ['18', '19', '0'] }
+  await s.hub.deliver(room, '<message><sticker name="缺少"/></message><message>稍等</message>', { ...options, interim: true })
+  await s.hub.deliver(room, '<message>拿到了</message>', options)
+  await s.hub.deliver(room, '<message>我懂了</message><message><quote id="18"/>说这条</message>', { ...options, replyToken: {} })
+  await s.hub.deliver(room, '<message>线程内</message>', { ...options, replyToken: { replyTo: 'parent' } })
+  await s.hub.deliver(room, '<message>下一轮没有编号</message>', { modelReply: true, replyToken: {} })
+  const replies = s.calls.filter(call => call.action === 'send_private_msg').map(call => call.params.message.find(el => el.type === 'reply')?.data.id)
+  assert.deepEqual(replies, ['19', undefined, '18', undefined, undefined, undefined])
+})
+
 test('中间段不转语音：就算对方要语音、概率也是 1', async (t) => {
   const s = setup(t)
   await s.hub.deliver('private:1#qq/adapter-onebot', '这段是一句普通闲聊，长度完全在语音阈值内', { interim: true, wantVoice: true })

@@ -246,7 +246,7 @@ export function registerModuleRoutes({
           const cmd = pipeline.resolve(text)
           if (cmd) {
             steps.push(`这是指令 /${cmd.name}${cmd.module ? '（模块「' + cmd.module + '」）' : ''}，需要 ${cmd.authority} 级；模拟里不执行，请在沙盒里试`)
-          } else if (await mods.claim('message', msg)) {
+          } else if (await mods.claim('chat/message', msg)) {
             steps.push('有模块接管了这条消息，她不会再回')
           } else {
             steps.push('没有模块接管，这条会交给她（模拟里不会真的让她想）')

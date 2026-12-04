@@ -31,7 +31,7 @@ function setup(t, answer) {
     else process.env.AURABOT_DATA_DIR = previous
     cleanupDir(dir)
   })
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], model: { provider: 'p', model: 'm' },
+  const cfg = normalize({ owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }], model: { provider: 'p', model: 'm' },
     mood: { enabled: true, judge: true },
     memory: { keepChatlogDays: 0, keepChatlogSet: true, mergeGroups: true },
   })
@@ -58,7 +58,7 @@ function setup(t, answer) {
     deleteChatLog: (day) => logs.delete(day),
     speakersOf: () => [OWNER],
   }
-  const memory = () => createMemoryStore({ dsh, getConfig: () => cfg, hub, log })
+  const memory = () => createMemoryStore({ dsh, getConfig: () => cfg, hub, log, selfIds: () => [BOT] })
   const select = (id, name) => {
     savePersona(id, { name, body: `你是${name}。` })
     cfg.persona.current = id
@@ -108,18 +108,18 @@ test('缺少 name、空白 name、无可用人格、读取失败时回退；失�
   assert.equal(selfName(s.cfg), '大肥鱼')
 })
 
-test('自身识别兼容当前名、旧名、自称，按字面匹配特殊字符，不误认别人的名字', (t) => {
+test('自身识别兼容当前名和自称，按字面匹配特殊字符，不误认别人的名字', (t) => {
   const s = setup(t)
   s.select('claude', 'Claude')
-  for (const name of ['Claude', 'claude', ' Claude ', 'Claude自己', 'Claude的人设', '大肥鱼', '肥鱼', '鱼鱼', '我', '我自己', '自己']) {
+  for (const name of ['Claude', 'claude', ' Claude ', 'Claude自己', 'Claude的人设', '我', '我自己', '自己']) {
     assert.equal(isSelfName(name, s.cfg), true, name)
   }
-  for (const name of ['', 'Claude的朋友', 'Claude同学', '小明']) assert.equal(isSelfName(name, s.cfg), false, name)
+  for (const name of ['', '大肥鱼', '肥鱼', '鱼鱼', 'Claude的朋友', 'Claude同学', '小明']) assert.equal(isSelfName(name, s.cfg), false, name)
   s.select('special', 'C++ (小云)')
   assert.equal(selfName(s.cfg), 'C++ (小云)')
   assert.equal(isSelfName('C++ (小云)', s.cfg), true)
   assert.equal(cleanReply('C++ (小云)：你好', undefined, s.cfg), '你好')
-  assert.equal(cleanReply('大肥鱼：你好', undefined, s.cfg), '你好')
+  assert.equal(cleanReply('大肥鱼：你好', undefined, s.cfg), '大肥鱼：你好')
   assert.equal(cleanReply('其他人：你好', undefined, s.cfg), '其他人：你好')
 })
 
@@ -127,12 +127,12 @@ test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象�
   const s = setup(t)
   s.select('claude', 'Claude')
   // 本用例检查提示词中的名字；风格素材来自已允许私聊的熟人，满足直接交集前提。
-  s.cfg.allow.private = ['30000001']
+  s.cfg.inboundAccess.privateUsers = [{ platform: 'qq', botId: 'adapter-onebot', id: '30000001' }]
   const old = Date.now() - 20 * DAY
   writeMemoryState(s.dir, { items: ['主人常分享工作近况', '主人喜欢喝茶', '主人周末会散步', '主人每天早睡'].map((text, i) => ({
     id: `old${i}`, text, about: OWNER, aboutName: '主人', source: 'auto', chatId: `private:${OWNER}#qq/adapter-onebot`,
     at: old, saidAt: old, importance: 0.6,
-  })), styles: { 'qq:30000001': ['习惯短句', '偶尔叠字', '常用语气词'] } })
+  })), styles: { 'private:30000001#qq/adapter-onebot': ['习惯短句', '偶尔叠字', '常用语气词'] } })
   const at = Date.now() - DAY
   s.logs.set(dayKey(at), [{ chatId: `private:${OWNER}#qq/adapter-onebot`, uid: OWNER, who: '主人', text: '今天过得不错，下午去散步了', t: at }])
   const memory = s.memory()
@@ -149,7 +149,7 @@ test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象�
   }
 })
 
-test('自动提炼拒绝当前名、旧名和自称的事实，保留别人及双方相处的事实', async (t) => {
+test('自动提炼拒绝当前名和自称的事实，保留别人及双方相处的事实', async (t) => {
   const facts = [
     ...['Claude', '大肥鱼', '肥鱼', '鱼鱼', '我自己'].map((about) => ({ text: `${about}喜欢白米饭`, about })),
     { text: 'Claude喜欢白米饭' },
@@ -167,11 +167,11 @@ test('自动提炼拒绝当前名、旧名和自称的事实，保留别人及�
   const memory = s.memory()
   assert.equal((await memory.consolidate({ includeToday: true })).ok, true)
   assert.deepEqual(memory.list('').map((m) => m.text).sort(), [
-    '主人喜欢喝茶', '主人答应周末陪Claude看电影', 'Claude的朋友喜欢画画',
+    '主人喜欢喝茶', '主人答应周末陪Claude看电影', 'Claude的朋友喜欢画画', '大肥鱼喜欢白米饭', '鱼鱼喜欢白米饭',
   ].sort())
 })
 
-test('旧档案导入也过滤她自己，当前名与旧名不会出现在第三人的导入候选里', async (t) => {
+test('旧档案导入也过滤她自己，当前名不会出现在第三人的导入候选里', async (t) => {
   const s = setup(t, () => JSON.stringify([
     { text: 'Claude有蓝色头发', about: 'Claude' },
     { text: '大肥鱼喜欢白米饭', about: '大肥鱼' },
@@ -182,9 +182,9 @@ test('旧档案导入也过滤她自己，当前名与旧名不会出现在第�
   s.select('claude', 'Claude')
   const memory = s.memory()
   const candidates = await memory.importCandidates('旧档案内容')
-  assert.deepEqual(candidates.map((m) => m.aboutName).sort(), ['主人', '小明'].sort())
-  assert.equal(memory.importCommit(candidates), 2)
-  assert.equal(memory.importCommit([{ text: 'Claude有蓝色头发', aboutName: 'Claude' }, { text: '大肥鱼喜欢白米饭', aboutName: '大肥鱼' }]), 0)
+  assert.deepEqual(candidates.map((m) => m.aboutName).sort(), ['主人', '大肥鱼', '小明'].sort())
+  assert.equal(memory.importCommit(candidates), 3)
+  assert.equal(memory.importCommit([{ text: 'Claude有蓝色头发', aboutName: 'Claude' }, { text: '我喜欢白米饭', aboutName: '自己' }]), 0)
   assertName(s.calls[0].system)
 })
 
@@ -202,19 +202,19 @@ test('同一个记忆和心情实例在切换人格与保存改名后，下一�
   }
 })
 
-test('目的引擎以当前名识别自我素材和身份话题，保留旧称兼容；生成与回包清洗同步换名', async (t) => {
+test('目的引擎以当前名识别自我素材和身份话题，区分其他人格；生成与回包清洗同步换名', async (t) => {
   const s = setup(t)
   s.select('claude', 'Claude')
   const now = Date.now()
-  const materials = collectMaterials({ now, ownerUin: OWNER, roleName: selfName(s.cfg), roleAliases: selfNames(s.cfg),
+  const materials = collectMaterials({ now, ownerUin: OWNER, ownerKey: `private:${OWNER}#qq/adapter-onebot`, roleName: selfName(s.cfg), roleAliases: selfNames(s.cfg),
     conversations: [{ key: `private:${OWNER}#qq/adapter-onebot`, recentMessages: ['Claude', '大肥鱼', '鱼鱼'].map((name, i) => ({
       text: `${name}今天真可爱`, time: now - i, isOwner: true,
     })) }],
   }).items
   assert.equal(materials.length, 3)
   for (const material of materials) {
-    assert.equal(material.selfRef, true)
-    assert.ok(material.needAffinity.identity > 0)
+    assert.equal(material.selfRef, material.text.includes('Claude'))
+    if (material.selfRef) assert.ok(material.needAffinity.identity > 0)
   }
   assert.ok(needAffinity('Claude', selfName(s.cfg)).identity > 0)
   s.cfg.enabled = true
@@ -224,8 +224,8 @@ test('目的引擎以当前名识别自我素材和身份话题，保留旧称�
   const purpose = createPurpose({ getConfig: () => s.cfg, log,
     personaText: () => currentPersonaText(s.cfg.persona.current),
     memory: () => ({ list: () => [{ id: 'm1', text: '主人周末想找人一起玩游戏', importance: 0.8, at: now }] }),
-    hub: { ...s.hub, lastOwnerChatAt: 0,
-      runSystemTurn: async (_key, _title, prompt) => { prompts.push(prompt); return `${selfName(s.cfg)}：一起玩吧` },
+    hub: { ...s.hub, lastOwnerChatAt: 0, lastBotToOwner: { at: 0 },
+      runSystemTurn: async (_key, _title, prompt) => { prompts.push(prompt); return `<message>${selfName(s.cfg)}：一起玩吧</message>` },
       deliver: async (_chat, text) => { sent.push(text); return { sent: text } },
     },
   })
@@ -235,10 +235,10 @@ test('目的引擎以当前名识别自我素材和身份话题，保留旧称�
   s.cfg.persona.current = 'claude'
   assert.equal((await purpose.fire()).outcome, 'sent')
   assertName(prompts[0])
-  assert.equal(sent[0], '一起玩吧')
+  assert.equal(sent[0], '<message>一起玩吧</message>')
   s.select('alice', 'Alice')
   assert.equal(cleanReply('Alice：你好', undefined, s.cfg), '你好')
-  assert.equal(cleanReply('大肥鱼：你好', undefined, s.cfg), '你好')
+  assert.equal(cleanReply('大肥鱼：你好', undefined, s.cfg), '大肥鱼：你好')
 })
 
 test('联动工具描述刷新后使用当前人格名', (t) => {

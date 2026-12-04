@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize } from '../../../src/core/config/index.ts'
-import memoryModule from '../../../packages/modules/memory/index.ts'
+import { installMemory } from '../../helpers/memory-plugin.js'
+import { tempV2Dir } from '../../helpers/v2-data.js'
 import { cleanupDir } from '../../helpers/cleanup.js'
 
 const OWNER = '10000001'
@@ -16,22 +17,13 @@ const dayStr = (offset) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-function setup(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-recall-period-'))
+async function setup(t) {
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-recall-period-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], model: { provider: 'p', model: 'm' } })
   const builders = []
-  const mem = memoryModule.setup({
-    core: { hub: {}, http: { query: () => ({}), body: async () => ({}) } },
-    config: () => cfg,
-    log,
-    dsh: { get: () => null, llm: { async *stream() { throw new Error('测试不该调用模型') } } },
-    context: () => {},
-    on: () => {},
-    every: () => {},
-    route: () => {},
-    tool: (builder) => builders.push(builder),
+  const mem = await installMemory(t, { cfg, log, tool: (builder) => builders.push(builder),
   })
   const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
   const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'recall_memory')
@@ -45,8 +37,8 @@ function setup(t) {
 }
 
 test('recall_memory：period 定点翻出已过期的记忆，不填保持原行为', async (t) => {
-  const { mem, tool } = setup(t)
-  const r = mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
+  const { mem, tool } = await setup(t)
+  const r = await mem.add({ text: '主人约了那天一起看樱花', about: OWNER, source: 'tool', chatId: `private:${OWNER}#qq/adapter-onebot`, validFrom: dayStr(40), validUntil: dayStr(10), importance: 0.6 })
   assert.equal(r.ok, true)
 
   const outside = await tool.execute({ query: '樱花' })
@@ -63,7 +55,7 @@ test('recall_memory：period 定点翻出已过期的记忆，不填保持原行
 })
 
 test('recall_memory：period 格式不对时拒绝并提示，不影响不带 period 的调用', async (t) => {
-  const { mem, tool } = setup(t)
+  const { mem, tool } = await setup(t)
   const bad = await tool.execute({ query: '樱花', period: '那天之前' })
   assert.equal(bad.ok, false)
   assert.match(bad.message, /period 没认出来/)

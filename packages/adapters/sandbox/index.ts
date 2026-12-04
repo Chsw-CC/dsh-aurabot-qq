@@ -28,10 +28,14 @@ const replyElements = {
   },
 } satisfies ReplyElements
 
-export function sandboxAdapter(prepareMedia: (content: string) => Promise<string>) {
+export function sandboxAdapter(prepareMedia: (content: string) => Promise<string>, readAsset?: (url: string, limit: number) => Promise<Buffer | undefined>) {
+  const satori = satoriAdapter(prepareMedia, LocalWebSocket as unknown as typeof WebSocket, replyElements,
+    ['text', 'at', 'br', 'image', 'voice', 'video', 'file', 'quote'])
   return {
-    ...satoriAdapter(prepareMedia, LocalWebSocket as unknown as typeof WebSocket, replyElements,
-      ['text', 'at', 'br', 'image', 'voice', 'video', 'file', 'quote']),
+    ...satori,
+    async connect(...args: Parameters<typeof satori.connect>) {
+      return Object.assign(await satori.connect(...args), { readAsset })
+    },
     name: '聊天沙盒', platform: 'sandbox', resolvePlatform: () => 'sandbox',
   }
 }
@@ -74,7 +78,7 @@ export function apply(ctx: PluginContext, settings: SandboxServerOptions & { aut
     await server.start()
     if (disposed) return
     if (!settings.autoConnect) return
-    adapter = await ctx.adapter(sandboxAdapter(server.prepareMedia), { endpoint: server.url, token: settings.token, platform })
+    adapter = await ctx.adapter(sandboxAdapter(server.prepareMedia, server.readAsset), { endpoint: server.url, token: settings.token, platform })
     if (disposed) await adapter.dispose()
   }
 

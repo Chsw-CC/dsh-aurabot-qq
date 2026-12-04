@@ -1,3 +1,4 @@
+import { dialogDocument } from '../helpers/dialog-document.js'
 // 总览的认领横幅（#379）：老用户待认领时才出现，选人格、确认后发 /persona/data-owner，认领后消失。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,13 +13,14 @@ function loadPanel() {
   let loader
   script.runInNewContext({
     localStorage: { getItem: () => null, setItem() {} },
-    confirm: () => env.answer,
+    document: dialogDocument(() => env.answer),
     fetch: async (url, opts = {}) => { calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null }); return { json: async () => env.reply } },
     window: { __ModuleLoader__: { load: (value) => { loader = value } } },
   })
   let hook = 0
   const state = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => {

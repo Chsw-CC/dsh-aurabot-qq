@@ -2,95 +2,89 @@
 // 切换调试/正式之后要接回各自原来那条。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs'
+import { writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const REPO = new URL('../..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
-const dataDir = mkdtempSync(join(tmpdir(), 'aurabot-sessmode-'))
-process.env.AURABOT_DATA_DIR = dataDir
-process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
-mkdirSync(dataDir, { recursive: true })
+import { tempV2Dir } from '../helpers/v2-data.js'
+import { createFakeDsh } from '../helpers/fake-dsh.js'
+import { createHub, room, SCOPE } from '../helpers/hub.js'
+import { normalize } from '../../src/core/config/index.ts'
+import { dataDir as storePath } from '../../src/core/store/index.ts'
 
 const OWNER = '10000001'
 const BOT = '20000002'
-const MAP = join(dataDir, 'sessions.json')
-writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
-  enabled: true, debug: false, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-  allow: { private: [], groups: [] },
-  onebot: {},
-  voice: { enabled: false }, merge: { enabled: false },
-}))
+const CHAT = room('private', OWNER)
 
-const { createFakeDsh } = await import(`file:///${REPO}/test/helpers/fake-dsh.js`)
-const fake = createFakeDsh({ brain: async () => '嗯嗯' })
-const host = await import(`file:///${REPO}/packages/app/index.ts`)
-const api = host.apply(fake.ctx)
-await api.ready
-await new Promise((r) => setTimeout(r, 400))
-
-const CHAT = `private:${OWNER}#qq/adapter-onebot`
-const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const entry = () => JSON.parse(readFileSync(MAP, 'utf8')).chats[CHAT] || {}
-const say = (text) => api.hub.onMessage({
-  post_type: 'message', message_type: 'private', sub_type: 'friend',
-  self_id: Number(BOT), user_id: Number(OWNER), time: Math.floor(Date.now() / 1000),
-  message_id: Math.floor(Math.random() * 1e6),
-  message: [{ type: 'text', data: { text } }],
-  sender: { user_id: Number(OWNER), nickname: '主人' },
-})
-const createdCount = async () => ((await fake.call('/logs?limit=500')).json().entries || [])
-  .filter((e) => String(e.text).includes(`为 ${CHAT} 新建了 DSH 会话`)).length
-
-test('先正常建一条会话', async () => {
+async function setup(t) {
+  const dataDir = tempV2Dir(join(tmpdir(), 'aurabot-sessmode-'))
+  process.env.AURABOT_DATA_DIR = dataDir
+  process.env.AURABOT_WORKSPACE = join(dataDir, 'ws')
+  const MAP = storePath('sessions.json')
+  let cfg = normalize({ enabled: true, setupDone: true, owners: [{ ...SCOPE, userId: OWNER }] })
+  const fake = createFakeDsh({ brain: async () => '<message>嗯嗯</message>' })
+  const hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log: { debug() {}, info() {}, warn() {}, error() {} },
+    onebot: { connected: true, async call() { return { message_id: 1 } } } })
+  fake.ctx.on('session/event', hub.onSessionEvent)
+  const entry = () => JSON.parse(readFileSync(MAP, 'utf8')).chats[CHAT] || {}
+  let messageId = 0
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  const say = async text => {
+    await hub.onMessage({ post_type: 'message', message_type: 'private', self_id: BOT, user_id: OWNER,
+      message_id: ++messageId, sender: { user_id: OWNER, nickname: '主人' }, message: [{ type: 'text', data: { text } }] })
+    t.mock.timers.tick(15_000)
+    for (let i = 0; i < 40; i++) await new Promise(setImmediate)
+  }
+  t.after(() => { hub.dispose(); fake.dispose() })
   await say('一')
-  await wait(1200)
+  return { hub, fake, entry, say, mapFile: MAP, debug: value => { cfg = normalize({ ...cfg, debug: value }) } }
+}
+
+test('先正常建一条会话', async (t) => {
+  const { entry, fake } = await setup(t)
   assert.ok(entry().sessionId, '应该有会话了')
-  assert.equal(await createdCount(), 1)
+  assert.equal(fake.agents.size, 1)
 })
 
-test('老数据（没有 mode / sessions）继续用原会话，不新建', async () => {
+test('老数据（没有 mode / sessions）继续用原会话，不新建', async (t) => {
+  const { entry, fake, say, mapFile } = await setup(t)
   const A = entry().sessionId
   // 抹掉新字段，还原成「调试功能之前」的老数据
-  const m = JSON.parse(readFileSync(MAP, 'utf8'))
+  const m = JSON.parse(readFileSync(mapFile, 'utf8'))
   delete m.chats[CHAT].mode
   delete m.chats[CHAT].sessions
-  writeFileSync(MAP, JSON.stringify(m))
+  writeFileSync(mapFile, JSON.stringify(m))
 
-  const before = await createdCount()
+  const before = fake.agents.size
   await say('二')
-  await wait(1200)
   assert.equal(entry().sessionId, A, '应该还是原来那条会话')
-  assert.equal(await createdCount(), before, '不该新建')
+  assert.equal(fake.agents.size, before, '不该新建')
 })
 
-test('切到调试再切回来，各自接回原来的会话', async () => {
+test('切到调试再切回来，各自接回原来的会话', async (t) => {
+  const { entry, hub, fake, say, debug } = await setup(t)
   const A = entry().sessionId
-
-  api.setConfig({ ...api.getConfig(), debug: true })
-  await api.hub.ensureDebugSession()
-  await wait(1000)
+  debug(true)
+  await hub.ensureDebugSession()
   const B = entry().sessions.debug
   assert.ok(B, '调试会话应该记下来')
   assert.notEqual(String(B), String(A), '调试和正式是两条会话')
   assert.equal(String(entry().sessions.live), String(A), '正式那条没被顶掉')
 
-  const before = await createdCount()
-  api.setConfig({ ...api.getConfig(), debug: false })
+  const before = fake.agents.size
+  debug(false)
   await say('三')
-  await wait(1200)
   assert.equal(String(entry().sessions.live), String(A), '切回正式接回原来那条')
-  assert.equal(await createdCount(), before, '切模式不该新建会话')
+  assert.equal(fake.agents.size, before, '切模式不该新建会话')
   // 复用旧会话时也要把「当前会话」写回映射，否则投递守卫会把它当旧会话、把回复丢掉
   assert.equal(String(entry().sessionId), String(A), '当前会话要指回正式那条')
   assert.equal(entry().mode, 'live', '映射里的模式要跟着变')
-  assert.equal(api.hub.lastTextOf(A), '三', '切回正式后这条消息要进原来那条会话')
+  assert.equal(hub.lastTextOf(A), '三', '切回正式后这条消息要进原来那条会话')
 })
 
-test('在侧栏会话里直接打字，也会更新 lastText（面板上下文靠它触发）', async () => {
+test('在侧栏会话里直接打字，也会更新 lastText（面板上下文靠它触发）', async (t) => {
+  const { entry, hub } = await setup(t)
   const sid = entry().sessions.live
-  api.hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { message: { content: [{ type: 'text', text: '群里今天聊什么了' }] } } })
-  assert.equal(api.hub.lastTextOf(sid), '群里今天聊什么了', '直接打的那句要能被上下文看到')
+  hub.onSessionEvent({ id: sid }, { type: 'user/message', data: { message: { content: [{ type: 'text', text: '群里今天聊什么了' }] } } })
+  assert.equal(hub.lastTextOf(sid), '群里今天聊什么了', '直接打的那句要能被上下文看到')
 })
-
-test.after(() => fake.dispose())

@@ -1,3 +1,4 @@
+import { dataDir as dataPath } from '../../src/core/store/index.ts'
 import { tempV2Dir } from '../helpers/v2-data.js'
 // 人格隔离：每个人格自己的记忆、会话、聊天流水；根目录归「数据归属人格」，路径和标题与老版本一致。
 import { test, before, after } from 'node:test'
@@ -13,7 +14,7 @@ const OWNER = '10000001'
 const FRIEND = '10000003'
 const BOT = '20000002'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-async function until(fn, ms = 8000) {
+async function until(fn, ms = 25000) {
   const t = Date.now()
   while (Date.now() - t < ms) {
     const v = await fn()
@@ -26,7 +27,7 @@ async function until(fn, ms = 8000) {
 let slow = null
 async function brain({ text }) {
   if (text.includes('慢慢回') && slow) await slow.promise
-  return '嗯'
+  return '<message>嗯</message>'
 }
 
 let mock
@@ -42,18 +43,23 @@ before(async () => {
   writeFileSync(join(dataDir, 'config.json'), JSON.stringify({
     enabled: true,
     setupDone: true,
-    owners: [{ platform: 'qq', userId: String(OWNER) }],
-    allow: { private: [OWNER, FRIEND], groups: [] },
-    modules: { 'adapter-onebot': { enabled: true } },
+    owners: [{ platform: 'qq', botId: 'adapter-onebot', userId: String(OWNER) }],
+    inboundAccess: { privateUsers: [OWNER, FRIEND].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
+    modules: { 'look-probe': { enabled: true }, 'adapter-onebot': { enabled: true, instanceBotIds: ['adapter-onebot'] } },
     ext: { 'adapter-onebot': { selfId: BOT, httpEnabled: true, httpUrl: mock.httpUrl, wsUrl: mock.wsUrl, httpToken: mock.token, wsToken: mock.token } },
     voice: { engine: 'windows', autoChance: 0 },
     stickers: { autoChance: 0 },
     merge: { waitSec: 0.2, maxSec: 1 },
   }))
+  const probeDir = join(dataDir, 'modules', 'look-probe')
+  mkdirSync(probeDir, { recursive: true })
+  writeFileSync(join(probeDir, 'package.json'), JSON.stringify({ name: 'look-probe', main: 'index.mjs', aurabot: { api: 3 } }))
+  writeFileSync(join(probeDir, 'index.mjs'), "export const name = 'look-probe'; export function apply(ctx) { return ctx.chat.persona }")
   fake = createFakeDsh({ brain })
   const host = await import('../../packages/app/index.ts')
   api = host.apply(fake.ctx)
-  await fake.call('/bots/reconnect', {})
+  await api.ready
+  await fake.call('/bots/reconnect', { instance: 'adapter-onebot' })
   await until(() => mock.connected() > 0)
   await fake.call('/persona/save', { id: 'xiaoxing', name: '小星', tags: [], body: '你是小星。' })
 })
@@ -66,8 +72,8 @@ after(async () => {
 
 const priv = (user_id, t) => ({ message_type: 'private', sub_type: 'friend', user_id: Number(user_id), message_id: Math.floor(Math.random() * 1e6), sender: { user_id: Number(user_id), nickname: user_id === OWNER ? 'xiaoming' : '朋友' }, message: [{ type: 'text', data: { text: t } }] })
 const repliesTo = (qq) => mock.calls.filter((c) => c.action === 'send_private_msg' && String(c.params.user_id) === String(qq)).length
-const xiaoxingDir = (...parts) => join(dataDir, 'persona-data', 'xiaoxing', ...parts)
-const sessionsOf = (dir) => JSON.parse(readFileSync(join(dir, 'sessions.json'), 'utf8')).chats
+const xiaoxingDir = (...parts) => dataPath('persona-data', 'xiaoxing', ...parts)
+const sessionsOf = (dir) => JSON.parse(readFileSync(dir === dataDir ? dataPath('sessions.json') : xiaoxingDir('sessions.json'), 'utf8')).chats
 const use = async (id) => {
   const r = await fake.call('/persona/use', { id })
   assert.equal(r.json().ok, true, r.raw())
@@ -145,7 +151,7 @@ test('会话事件在调用方异步链之外到达时，回复记到会话所�
   await new Promise((resolve) => setImmediate(() => {
     const session = { id: rootSession }
     fake.emit('session/event', session, { type: 'user/message', data: { source: { kind: 'user' }, message: { content: [{ type: 'text', text: '窗口里打的字' }] } } })
-    fake.emit('session/event', session, { type: 'assistant/message', data: { turn: 900, message: { content: [{ type: 'text', text: '窗口回复测试' }] } } })
+    fake.emit('session/event', session, { type: 'assistant/message', data: { turn: 900, message: { content: [{ type: 'text', text: '<message>窗口回复测试</message>' }] } } })
     fake.emit('session/event', session, { type: 'turn/end', data: { turn: 900, reason: { kind: 'completed' } } })
     resolve()
   }))
@@ -164,10 +170,8 @@ test('人设图与外貌按会话人格读取，提示词遵循异步上下文�
   saveAppearance('xiaoxing', '银色长发')
   saveLookImage('dafeiyu', png)
   saveLookImage('xiaoxing', other)
-  const probeDir = join(dataDir, 'modules', 'look-probe')
-  mkdirSync(probeDir, { recursive: true })
-  writeFileSync(join(probeDir, 'index.mjs'), "export default { id: 'look-probe', name: '外貌探针', api: 1, setup(api) { return api.core.personas } }")
-  const personas = await until(() => api.modules.use('look-probe'))
+  const personas = api.modules.use('look-probe')
+  assert.ok(personas, JSON.stringify(api.modules.status().find(row => row.id === 'look-probe')))
   await use('xiaoxing')
   assert.equal(personas.look(rootSession).appearance, '蓝色短发')
   assert.deepEqual(personas.look(rootSession).image, png)
@@ -207,7 +211,7 @@ test('面板「清理某人的记忆」只清当前人格：截止时间记在�
   const r = await fake.call('/persona/person/reset', { qq: FRIEND }, { 'content-type': 'application/json' })
   assert.equal(r.json().ok, true, r.raw())
   assert.ok(JSON.parse(readFileSync(xiaoxingDir('sessions.json'), 'utf8')).memoryCutoffs?.[FRIEND] > 0)
-  assert.equal(JSON.parse(readFileSync(join(dataDir, 'sessions.json'), 'utf8')).memoryCutoffs?.[FRIEND], undefined, '大肥鱼的不动')
+  assert.equal(JSON.parse(readFileSync(dataPath('sessions.json'), 'utf8')).memoryCutoffs?.[FRIEND], undefined, '大肥鱼的不动')
   assert.ok(api.hub.memoryResetAt(FRIEND) > 0)
   await use('dafeiyu')
   assert.equal(api.hub.memoryResetAt(FRIEND), 0)

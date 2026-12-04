@@ -43,7 +43,7 @@ const DEFAULT_MEMORIES = [
   { id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 },
   { id: 'mm2', text: '主人喜欢下班后打两把游戏放松', importance: 0.5 },
 ]
-function makeHub({ reply = '主人，今天想到一件事想跟你说', lastOwnerChatAt = 0, lastBot = { at: 0, text: '' }, log = [] } = {}) {
+function makeHub({ reply = '<message>主人，今天想到一件事想跟你说</message>', lastOwnerChatAt = 0, lastBot = { at: 0, text: '' }, log = [] } = {}) {
   return {
     lastOwnerChatAt,
     lastBotToOwner: lastBot,
@@ -355,7 +355,7 @@ test('清洗：去掉备忘段、引号和「大肥鱼：」前缀', () => {
 // ---------- 素材适配（记忆 importance 0~1 → 0~100） ----------
 
 test('记忆适配：aurabot 0~1 重要度 ×100 后能过引擎阈值，成为素材', async () => {
-  const hub = makeHub({ reply: () => `想起「星穹列车」了，主人玩过吗` })
+  const hub = makeHub({ reply: () => `<message>想起「星穹列车」了，主人玩过吗</message>` })
   const { p } = makePurpose(hub, { memories: [
     { id: 'mm1', text: '主人上周在玩星穹列车', importance: 0.6 },
     { id: 'mm2', text: '主人喜欢下班后打两把游戏放松', importance: 0.5 },
@@ -411,7 +411,7 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
     { t: now - 7000000, chatId: 'group:555#qq/adapter-onebot', who: '路人', uid: '333333', text: '群里的八卦不能外传' },
     { t: now - 6900000, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', uid: OWNER, text: '我准备辞职了别告诉别人' },
   ]
-  const hub = { ...makeHub({ reply: '游泳学得怎么样啦' }), chatLogDays: () => ['d'], chatLogOf: () => rows, lastPrivateAt: () => now - 7200000 }
+  const hub = { ...makeHub({ reply: '<message>游泳学得怎么样啦</message>' }), chatLogDays: () => ['d'], chatLogOf: () => rows, lastPrivateAt: () => now - 7200000 }
   const memories = [
     { id: 'f1', text: '阿花最近在学游泳', about: FRIEND, importance: 0.7, at: now },
     { id: 'o1', text: '主人打算偷偷辞职', about: OWNER, importance: 0.9, at: now },
@@ -437,7 +437,7 @@ test('白名单：朋友单独排程，提示词里没有主人的记忆和群�
   const { prompt } = hub.turns[0]
   assert.match(prompt, /游泳/)
   assert.doesNotMatch(prompt, /辞职|八卦|日记|主人/)
-  assert.deepEqual(hub.delivered, [{ chatId: `private:${FRIEND}#qq/adapter-onebot`, text: '游泳学得怎么样啦', opts: { userText: '【系统提醒，不是主人说的话】（她主动找你）' } }])
+  assert.deepEqual(hub.delivered, [{ chatId: `private:${FRIEND}#qq/adapter-onebot`, text: '<message>游泳学得怎么样啦</message>', opts: { modelReply: true, userText: '【系统提醒，不是主人说的话】（她主动找你）' } }])
 })
 
 test('白名单：朋友不吃主人人格卡（persona 为空，不生成「我是…」人格目标）', async () => {
@@ -1062,11 +1062,11 @@ test('代发决断：决断为沉默 → 不发；改写 → 用改写文本；�
   assert.match(silentHub.turns[0].prompt, /没必要说的/, '决断回合的提示词要带上原文本')
 
   // 改写
-  const rewriteHub = makeHub({ reply: '主人，抖音里那条视频我看到最后了，结尾很有意思' })
+  const rewriteHub = makeHub({ reply: '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>' })
   const rewrite = makePurpose(rewriteHub)
   const r2 = await rewrite.p.brokerReview({ to: `private:${OWNER}#qq/adapter-onebot`, text: '抖音日报', moduleId: 'douyin' })
   assert.equal(r2.send, true)
-  assert.equal(r2.text, '主人，抖音里那条视频我看到最后了，结尾很有意思', '用改写后的文本')
+  assert.equal(r2.text, '<message>主人，抖音里那条视频我看到最后了，结尾很有意思</message>', '用改写后的文本')
 
   // 原样
   const rawHub = makeHub({ reply: '原样' })
@@ -1368,7 +1368,7 @@ test('追问：追出来的新话不会变成下一条追问的由头（不连�
 // 给正向回合用的现场：目的引擎开着、到点、有素材。
 function forwardScene({
   // 真实形态：正文在前，内部备忘在回合最后另起一段（引擎提示词就是这么要求的）
-  reply = '今天的大米布丁我做好了，你要不要尝尝？\n\n【目的】说说布丁\n【状态】完成',
+  reply = '<message>今天的大米布丁我做好了，你要不要尝尝？</message>\n\n【目的】说说布丁\n【状态】完成',
   carrier = 'chat', petOnline = false, petFallbackToChat = true,
   inChatResult = null,
 } = {}) {

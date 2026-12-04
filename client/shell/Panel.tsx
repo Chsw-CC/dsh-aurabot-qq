@@ -52,6 +52,7 @@ import {
 } from '../core/ui/bot-account.ts'
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/bots/client.ts'
 import { purposePages } from '../../packages/modules/purpose/web/client.ts'
+import { outputStylePages } from '../../packages/modules/output-style/web/client.ts'
 import { config as videoConfig } from '../../packages/modules/video/config.ts'
 import { rootConfigPage } from '../tabs/system/RootConfigForm.tsx'
 import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
@@ -101,6 +102,7 @@ const nativePages = {
   ...imagePages,
   video: rootConfigPage(videoConfig, '生视频'),
   ...purposePages,
+  ...outputStylePages,
   ...autotelicPages,
   ...moodPages,
   ...memoryPages,
@@ -1219,8 +1221,8 @@ function AurabotPage() {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
     const base = draftBaseRef.current || cfg
-    if (id.startsWith('ext:')) {
-      const k = id.slice(4).split('@')[0]
+    if (id === 'output-style' || id.startsWith('ext:')) {
+      const k = id === 'output-style' ? id : id.slice(4).split('@')[0]
       return !settingsEqual(draft.ext?.[k], base.ext?.[k])
     }
     // 「聊天」页的旁听名单存于 memory，也需要显示未保存标记。
@@ -1407,6 +1409,7 @@ function AurabotPage() {
               'local',
               'group',
               'speakup',
+              'output-style',
               'autotelic',
             ].includes(curTab.id) && 'ab-form-layout',
           )}

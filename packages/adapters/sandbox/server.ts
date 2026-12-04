@@ -651,6 +651,16 @@ export function createSandboxServer(options: SandboxServerOptions = {}) {
 
   return {
     prepareMedia: (content: string) => archiveMedia(content, history.putAsset, addressOf(), true, options.warn),
+    async readAsset(url: string, limit: number) {
+      const origin = addressOf()
+      if (!origin || !url.startsWith(origin + '/_sandbox/assets/')) return
+      const path = url.slice(origin.length)
+      if (!/^\/_sandbox\/assets\/[\w-]+$/.test(path)) return
+      const asset = await history.asset(path)
+      if (!asset) throw Error('沙盒附件已不存在')
+      if (asset.size > limit) throw Error('沙盒附件超过读取大小限制')
+      return history.bytes(path, 0, asset.size)
+    },
     get url() { return addressOf() },
     get running() { return Boolean(boundPort()) },
     start() {

@@ -19,14 +19,14 @@ const content = [{ type: 'text', text: '你好' }]
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate) }
 
 function setup(t) {
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 5, 10, 12).getTime() })
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: new Date(2026, 5, 10, 12).getTime() })
   const root = mkdtempSync(join(tmpdir(), 'aurabot-session-backoff-'))
   const oldDir = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = join(root, 'v2')
   const fake = createFakeDsh({ brain: async () => '' })
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     workspaceDir: join(root, 'workspace'), merge: { enabled: false }, voice: { enabled: false },
-    stickers: { autoChance: 0, reactChance: 0 }, allow: { groups: ['777'] },
+    stickers: { autoChance: 0, reactChance: 0 }, inboundAccess: { limitGroups: true, groups: [{platform:'qq', botId:'adapter-onebot', id:'777'}] },
     bili: { enabled: true, autoBrowse: true, keywords: ['猫'], maxRunsPerDay: 10, intervalHours: 1, reply: true },
     speakUp: { awakeFrom: 0, awakeTo: 24, nudge: false },
     ext: { purpose: { enabled: true, minMaterials: 0 } },
@@ -201,17 +201,20 @@ test('主人私聊和群聊被 @ 的建会话退避最多五分钟', async (t) =
 test('QQ 新建失败后保留消息，冷却中不刷错误；下次消息触发重试并带上先前内容', async (t) => {
   const s = setup(t)
   await s.hub.onMessage(event('第一条不能丢', 1))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 1)
-  assert.match(s.logs.warn[0], /QQ 消息已保留/)
+  assert.ok(s.logs.warn.some(entry => /消息已保留/.test(entry)), JSON.stringify(s.logs.warn))
   await s.hub.onMessage(event('冷却时来的第二条', 2))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 1)
-  assert.equal(s.logs.warn.length, 1)
+  assert.equal(s.logs.warn.filter(entry => /消息已保留/.test(entry)).length, 1)
   assert.deepEqual(s.logs.error, [])
   t.mock.timers.tick(MINUTE)
   s.mode('success')
   await s.hub.onMessage(event('第三条触发重试', 3))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 2)
   assert.equal(s.fake.turns.length, 1)
@@ -228,23 +231,26 @@ test('群聊被 @ 后挂载失败，后续重试仍保留已被 groupPrompt 标�
     message: [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text } }],
   })
   await s.hub.onMessage(groupEvent('群里第一条不能丢', 11))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 1)
   t.mock.timers.tick(MINUTE)
   await s.hub.onMessage(groupEvent('第二条仍然失败', 12))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.calls.length, 2)
   t.mock.timers.tick(6 * MINUTE)
   s.mode('success')
   await s.hub.onMessage(groupEvent('第三条重试成功', 13))
+  t.mock.timers.tick(15_001)
   await settle()
   assert.equal(s.fake.turns.length, 1)
   assert.match(s.fake.turns[0].userText, /群里第一条不能丢/)
   assert.match(s.fake.turns[0].userText, /第二条仍然失败/)
   assert.match(s.fake.turns[0].userText, /第三条重试成功/)
-  assert.match(s.fake.turns[0].userText, /\[1\].*群里第一条不能丢/)
-  assert.match(s.fake.turns[0].userText, /\[2\].*第二条仍然失败/)
-  assert.match(s.fake.turns[0].userText, /\[3\].*第三条重试成功/)
+  assert.match(s.fake.turns[0].userText, /"messageId":"11".*群里第一条不能丢/)
+  assert.match(s.fake.turns[0].userText, /"messageId":"12".*第二条仍然失败/)
+  assert.match(s.fake.turns[0].userText, /"messageId":"13".*第三条重试成功/)
 })
 
 test('QQ 并发创建也只调一次宿主', async (t) => {

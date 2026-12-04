@@ -2,7 +2,7 @@ import { isOn } from '../../../../../src/core/config/state/switch.ts'
 import { ownerId as configOwner } from '../../../../../src/core/config/owners.ts'
 import { quietWindowOf } from '../../../../../src/core/support/time/time-window.ts'
 import { cleanOutboundText } from '../../../../../src/chat/reply/index.ts'
-import { replyMessageFrames } from '../../../../../src/chat/reply/format/messages.ts'
+import { splitReplyMessages } from '../../../../../src/chat/reply/format/messages.ts'
 import { selfNames } from '../../../../../src/persona/personas.ts'
 import { normalizeSelection } from '../../../../../src/core/config/chat-model.ts'
 import {
@@ -88,5 +88,8 @@ export function cleanReply(raw, options, cfg?) {
 
 /** 后台可以读取整份决策和备忘；聊天平台只接收模型明确圈出的消息。 */
 export function cleanPurposeMessages(raw, options, cfg?) {
-  return cleanReply(replyMessageFrames(String(raw ?? '')), options, cfg)
+  return splitReplyMessages(String(raw ?? ''), true)
+    .map(({ body }) => cleanReply(body, options, cfg))
+    .filter(Boolean)
+    .map(body => `<message>${body}</message>`).join('')
 }

@@ -97,7 +97,7 @@ test('群里只有主人当轮可读图片文件；拒绝时不取文件、不�
   const hub = { turnSendersAllOwner: () => false, recentFiles: () => { reads++; return [] } }
   const read = chatToolsFor({ config: { allow: { private: [], groups: [] } }, hub, where: { kind: 'group', level: 'social' } }).find((x) => x.name === 'read_file')
   const r = await read.execute({ name: 'a.jpg' }); assert.equal(r.ok, false); assert.equal(reads, 0)
-  assert.match(read.output.render({}, r)[0].text, /只有主人/)
+  assert.match(read.output.render({}, r)[0].text, /没有读取附件的权限/)
   const image = { type: 'image', attachment: { attachmentId: 'preview' } }
   assert.deepEqual(read.output.render({}, { ok: true, message: '预览', image }), [{ type: 'text', text: '预览' }, image])
 })

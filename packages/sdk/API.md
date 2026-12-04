@@ -142,6 +142,16 @@ export function apply(ctx: Context) {
 - `session.execute(text)` 等价于当前会话又发了这句话，过完整管线，递归深度限 1。
 - `ctx.platform('telegram')`、`ctx.guild(id?)`、`ctx.private()` 返回收窄视图，在视图上注册的指令、中间件和事件只对匹配的会话生效。
 
+## 向下一轮对话提供插件活动记录
+
+浏览或分享插件可以在 `ctx.dataDir()` 下持久化来源。每次发送成功后，把会话 `target`（`platform`、`botId`、`type`、`id`）、当前登录的 `selfId`、发送回执的消息 ID 和实际送达时间一起保存。浏览时间单独记录。来源快照可包含平台内容 ID、原始链接、标题、简介和带时间点的画面说明。评论、字幕等第三方内容标明出处，作为资料提供给模型。
+
+- `ctx.prompt(({ target, selfId }) => …)` 在生成对话上下文时同步读取该账号、该会话最近的分享。插件根据自己的配置决定是否返回摘要。系统会话或没有匹配记录时返回空字符串。
+- `ctx.tool(({ target, selfId }) => …)` 可以注册“查本会话最近分享”的工具。执行时从持久记录重新查询，并核对当前登录账号。查询范围由宿主传入，工具参数只接受查询词或数量。
+- `ctx.on('chat/quote-source', …)` 用相同的会话、账号加平台消息 ID 查找被引用的那一次投递，返回其来源和原始发送时间。多段消息应保存每个成功回执。
+
+未提供 `selfId` 的早期 API 3 宿主可用 `ctx.bots.get(target.botId, target.platform)?.selfId` 取得当前登录账号。缺少账号信息时跳过注入。这样同一账号在不同私聊、以及不同机器人面对相同用户 ID 的记录都能分别查询。
+
 ## ctx
 
 | 写法 | 说明 |
@@ -168,6 +178,7 @@ export function apply(ctx: Context) {
 | `ctx.server.get/post/put/patch/delete` + `ctx.server.body/raw/query/send` | 面板接口，默认走面板鉴权 |
 | `ctx.page({ path, name, icon?, order?, url? })` | 在最左侧图标栏注册独立页面，随插件启停自动添加和移除 |
 | `ctx.on(event, fn)` / `ctx.once(event, fn)` / `ctx.emit(event, ...args)` | 订阅事件、只监听一次或触发事件 |
+| `ctx.on('chat/quote-source', ({ target, selfId, messageId }) => …)` | 用户引用机器人分享时，同步返回这条消息的来源资料 `{ text, at }`。用发送回执按目标会话、登录账号和消息 ID 精确匹配，`at` 为发送时间的毫秒时间戳。未命中时返回 `undefined`。 |
 | `ctx.debounce(fn, ms)` | 等待期内重复调用时，使用最后一次的参数执行回调。停用时取消待执行的回调 |
 | `ctx.platform(platform).self(selfId)` | 按平台和登录号筛选会话。子上下文的 `ctx.bots` 仍包含全部机器人 |
 | `ctx.inject(deps, child => …)` | 服务就绪时激活子插件。依赖移除时释放注册项，再次就绪时重新激活 |

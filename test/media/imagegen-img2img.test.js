@@ -158,7 +158,7 @@ test('图库只接受文件名；任意路径、URL、base64 输入、伪图片�
 
 function mediaHub(t) {
   sandbox(t)
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, titleFilter: { enabled: false }, stickers: { collect: false }, allow: { private: ['10000002'], groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, titleFilter: { enabled: false }, stickers: { collect: false }, inboundAccess: { privateUsers: ['10000002'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })), groups: ['123'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) } })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => hub.dispose())
   return hub
@@ -205,7 +205,7 @@ test('quote 复用 hub 引用解析缓存，按聊天隔离，支持私聊并保
   t.mock.method(Date, 'now', () => now)
   const cfg = normalize({ enabled: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
     merge: { enabled: true, waitSec: 3600, maxSec: 3600 },
-    titleFilter: { enabled: false }, stickers: { collect: false }, allow: { groups: ['123', '456'] },
+    titleFilter: { enabled: false }, stickers: { collect: false }, inboundAccess: { groups: ['123', '456'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) },
   })
   const hub = createHub({ dsh: {}, getConfig: () => cfg, log, stickers: {},
     hooks: { groupDecide: () => ({ reply: false }) },
@@ -251,7 +251,7 @@ function drawTool(cfg, overrides = {}) {
     server: { get() {}, post() {} }, on: (event, fn) => { if (event === 'prompt') prompts.push(fn) }, tool: (fn) => { build = fn },
     ...hostCtx({ hub, local: { active: () => true, call: async (slot, args) => { generated.push({ slot, args }); return OTHER } } }),
   })
-  return { tool: build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: privateChat.userId }, chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, sessionId: 'img-test' }), content) }
+  return { tool: build({ target: { platform: 'qq', botId: 'adapter-onebot', type: 'private', id: privateChat.userId }, chat: privateChat, sessionId: 'img-test' }), generated, sent, events, references, prompt: (content, chat) => prompts.reduce((out, fn) => fn(out, { chat, target: { platform: 'qq', botId: 'adapter-onebot', type: chat.kind, id: chat.groupId ?? chat.userId }, sessionId: 'img-test' }), content) }
 }
 
 test('draw_image 的 image 可选；quote 来源传递；沿用发送、存盘、经历和 seeOwn', async (t) => {
@@ -403,7 +403,7 @@ test('msg 随原缓存恢复；旧格式缓存仍支持 last，不凭空补编�
   const hub = mediaHub(t)
   await sendReference(hub, '401', [PNG, OTHER])
   hub.dispose()
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, allow: { groups: ['123'] } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], enabled: false, inboundAccess: { groups: ['123'].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) } })
   const restored = createHub({ dsh: {}, getConfig: () => cfg, log, onebot: {}, stickers: {} })
   t.after(() => restored.dispose())
   assert.deepEqual(await resolveDrawImage('msg:401:1', { hub: restored, chat: groupChat }), PNG)

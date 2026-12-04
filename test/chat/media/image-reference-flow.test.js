@@ -19,7 +19,7 @@ test('真实收图→合批→提示：混合照片/表情与下载失败不会�
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-image-ref-flow-')), previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
   const cfg = normalize({ enabled: true, setupDone: true, owners: [{ platform: 'qq', userId: String(OWNER) }],
-    workspaceDir: join(dir, 'workspace'), allow: { groups: [GROUP] }, voice: { enabled: false },
+    workspaceDir: join(dir, 'workspace'), inboundAccess: { groups: [{ platform: 'qq', id: GROUP }] }, voice: { enabled: false },
     merge: { enabled: true, groupWaitSec: 0.01, groupMaxSec: 0.02 }, imageGen: { enabled: true },
     titleFilter: { enabled: false }, stickers: { collect: false },
   })
@@ -40,6 +40,7 @@ test('真实收图→合批→提示：混合照片/表情与下载失败不会�
   })
   fake.ctx.effect(() => fake.ctx.on('session/event', hub.onSessionEvent))
   t.after(() => { hub.dispose(); fake.dispose(); if (previous === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = previous; cleanupDir(dir) })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   await hub.onMessage({ message_type: 'group', self_id: BOT, user_id: OWNER, group_id: GROUP, message_id: -701,
     sender: { nickname: '测试' }, message: [
       { type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: '请改照片，不要改表情' } },
@@ -48,8 +49,8 @@ test('真实收图→合批→提示：混合照片/表情与下载失败不会�
       { type: 'image', data: { file: 'base64://' + other.toString('base64'), sub_type: 1 } },
     ],
   })
-  const deadline = Date.now() + 4000
-  while (!captured && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5))
+  t.mock.timers.tick(15001)
+  for (let i = 0; !captured && i < 100; i++) await new Promise(setImmediate)
   assert.ok(captured, '消息应交给模型')
   const images = captured.filter(c => c.type === 'image')
   assert.equal(images.length, 2)

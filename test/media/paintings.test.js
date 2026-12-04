@@ -124,7 +124,7 @@ test('面板：图库要拿到 toast，删完才会自动刷新', async () => {
   const { readFileSync } = await import('node:fs')
   const src = readClientSource()
   assert.match(src, /function PaintGallery\(\{ draft, setDraft, toast \}\)/, 'PaintGallery 要接收 toast')
-  assert.match(src, /h\(PaintGallery, \{ draft, setDraft, toast \}\)/, '渲染时要传 toast')
+  assert.match(src, /<PaintGallery draft=\{draft\} setDraft=\{setDraft\} toast=\{toast\}/, '渲染时要传 toast')
   // 删完要重新拉列表
   assert.match(src, /const del = async \(file\) => \{[\s\S]{0,400}?load\(\)/, '删除后要调用 load()')
 })

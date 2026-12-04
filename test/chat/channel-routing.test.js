@@ -19,8 +19,9 @@ test('同账号同号的群和频道保留不同的上下文、工具目标和�
   const channelId = 'space/蓝#42'
   const actor = '@alice:chat'
   const scope = { platform: 'matrix', botId: 'work' }
-  const cfg = normalize({ enabled: true, setupDone: true, allow: { groups: [channelId] },
+  const cfg = normalize({ enabled: true, setupDone: true, inboundAccess: { groups: [{ ...scope, id: channelId }] },
     merge: { enabled: false }, voice: { enabled: false }, stickers: { enabled: false } })
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const sent = [], targets = [], errors = []
   const log = (...args) => errors.push(args.join(' '))
   const bot = {
@@ -30,7 +31,7 @@ test('同账号同号的群和频道保留不同的上下文、工具目标和�
     sendMessage: async (id, content) => { sent.push({ id, content }); return { message_id: String(sent.length) } },
     sendPrivateMessage: async () => { throw Error('频道回复被送去了私聊') },
   }
-  const fake = createFakeDsh({ brain: async () => '收到这条消息' })
+  const fake = createFakeDsh({ brain: async () => '<message>收到这条消息</message>' })
   const hub = createHub({ scope, bot: () => bot, dsh: fake.ctx, getConfig: () => cfg,
     log: { info: log, debug: log, warn: log, error: log },
     buildTools: where => { if (where.target) targets.push(where.target); return [] },
@@ -42,6 +43,7 @@ test('同账号同号的群和频道保留不同的上下文、工具目标和�
     const session = new Session({ bot, type, channelId, userId: actor, content: text, messageId: 'same-message-id',
       elements: [{ type: 'at', attrs: { id: bot.selfId } }, { type: 'text', attrs: { content: text } }] })
     await hub.onMessage(session)
+    t.mock.timers.tick(15001)
     for (let n = 0; n < 100 && sent.length <= i; n++) await delay(25)
     assert.equal(sent.length, i + 1, errors.join('\n'))
     assert.equal(sent[i].id, channelId)

@@ -1,3 +1,4 @@
+import { dialogDocument } from '../helpers/dialog-document.js'
 // 记忆页「从其他人格导入」卡片：确认会花 token → 一批批整理（失败只重试那一批）→ 预览勾选、可改字 → 提交勾选的。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -12,7 +13,7 @@ function loadPanel(routes) {
   let loader
   script.runInNewContext({
     localStorage: { getItem: () => null, setItem() {} },
-    confirm: (text) => { env.asked.push(text); return env.answer },
+    document: dialogDocument((text) => { env.asked.push(text); return env.answer }),
     fetch: async (url, opts = {}) => {
       const body = opts.body ? JSON.parse(opts.body) : null
       calls.push({ url, body })
@@ -24,6 +25,7 @@ function loadPanel(routes) {
   let hook = 0
   const state = []
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => {

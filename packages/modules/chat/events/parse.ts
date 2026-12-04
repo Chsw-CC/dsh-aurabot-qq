@@ -130,9 +130,9 @@ export function parseInbound(input: InboundInput, faceName: (id: string) => stri
           else out.records.push(el)
           break
         }
-        case 'video': texts.push('[视频]'); break
+        case 'video': texts.push(attrs.title || attrs.name ? `[视频 ${attrs.title || attrs.name}]` : '[视频]'); break
         case 'file': {
-          const name = String(attrs.name || attrs.file || '')
+          const name = String(attrs.name || attrs.title || attrs.file || '')
           texts.push(`[文件 ${name}]`)
           out.files.push({ name, size: Number(attrs.size ?? attrs.file_size) || 0, id: String(attrs.id ?? attrs.file_id ?? ''),
             url: String(attrs.url || ''), hash: String(attrs.file_hash || ''), busid: Number(attrs.busid) || 0 })

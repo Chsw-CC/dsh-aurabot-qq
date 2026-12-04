@@ -8,7 +8,8 @@ import { Script } from 'node:vm'
 import { normalize, mergeFromPanel } from '../../src/core/config/index.ts'
 import { createMemoryStore, buildIndex, search, memoryLine } from '../helpers/memory-engine.js'
 import { FACT_TIERS, tierDays, strongerTier, memoryPlatforms } from '../../packages/modules/memory/engine/query/rules.ts'
-import memoryModule from '../../packages/modules/memory/index.ts'
+import { installMemory } from '../helpers/memory-plugin.js'
+import { tempV2Dir } from '../helpers/v2-data.js'
 import { readMemoryState, writeMemoryState } from '../helpers/memory-state.js'
 import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
 import { cleanupDir } from '../helpers/cleanup.js'
@@ -21,10 +22,10 @@ const dayKey = (at) => { const d = new Date(at); return `${d.getFullYear()}-${St
 const fact = (id, text, patch = {}) => ({ id, text, about: A, source: 'auto', chatId: chat(A).chatId, at: Date.now() - 1000, saidAt: Date.now() - 1000, importance: 0.8, ...patch })
 
 function setup(t, memory = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'aurabot-memory-absorb-'))
+  const dir = tempV2Dir(join(tmpdir(), 'aurabot-memory-absorb-'))
   const previous = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
-  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', allow: { private: [A, B, C] }, model: { provider: 'p', model: 'm' }, memory: { compress: false, keepChatlogDays: -1, ...memory } })
+  const cfg = normalize({ owners: [{ platform: 'qq', userId: String(OWNER) }], ownerName: '主人', inboundAccess: { privateUsers: [A, B, C].map(id => ({ platform: 'qq', botId: 'adapter-onebot', id })) }, model: { provider: 'p', model: 'm' }, memory: { compress: false, keepChatlogDays: -1, ...memory } })
   const rows = [], calls = []
   let answer = ({ system }) => system.includes('整理长期记忆') ? '{"facts":[]}' : system.includes('压成一句') ? '{"text":"我和朋友聊过茶和旅行"}' : system.includes('人物小档案') ? '朋友喜欢喝茶和旅行' : '{"insights":[],"style":[]}'
   const dsh = { get: () => null, llm: { async *stream({ system, messages }) {
@@ -37,7 +38,12 @@ function setup(t, memory = {}) {
     chatLogDays: () => [...new Set(rows.map((r) => dayKey(r.t)))].sort(),
     chatLogOf: (day) => rows.filter((r) => dayKey(r.t) === day),
     deleteChatLog: (day) => { for (let i = rows.length - 1; i >= 0; i--) if (dayKey(rows[i].t) === day) rows.splice(i, 1) },
-    groupNames: new Map(), speakersOf: () => [], forgetChatLog: () => 0,
+    groupNames: new Map(), speakersOf: () => [], forgetChatLog: id => {
+      const kept = rows.filter(row => row.uid !== id && row.chatId !== chat(id).chatId)
+      const removed = rows.length - kept.length
+      rows.splice(0, rows.length, ...kept)
+      return removed
+    },
   }
   const make = () => createMemoryStore({ getConfig: () => cfg, dsh, hub, log })
   const mem = make()
@@ -50,11 +56,10 @@ function setup(t, memory = {}) {
     seed: (items, extra = {}) => writeMemoryState(dir, { items, ...extra }), state: () => readMemoryState(dir) }
 }
 
-function routes(s) {
+async function routes(t, s) {
   const handlers = new Map()
-  memoryModule.setup({ config: () => s.cfg, dsh: s.dsh, log, core: { hub: s.hub, http: { query: (req) => req.query || {}, body: async (req) => req.body || {} } },
-    context() {}, on() {}, every() {}, tool() {}, route: (path, fn) => handlers.set(path, fn) })
-  return handlers
+  const memory = await installMemory(t, { ...s, log, route: (path, fn) => handlers.set(path, fn) })
+  return { handlers, memory }
 }
 
 test('档位保留旧编号和自定义期限，新增 1 / 15 天，不把 0 天当永久', () => {
@@ -153,10 +158,10 @@ test('提炼接受两档，提示词采用配置天数；面板能改档而不�
   await s.mem.consolidate({ includeToday: true })
   assert.deepEqual(s.mem.list('').map((m) => m.tier).sort(), [4, 5])
   assert.match(s.calls.find((c) => c.system.includes('整理长期记忆')).system, /4 短暂（2天）.*5 小事（16天）/)
-  const handlers = routes(s)
+  const { handlers, memory } = await routes(t, s)
   const id = s.mem.list('')[0].id
   assert.equal((await handlers.get('/memory/update')({ body: { id, tier: 2 } })).ok, true)
-  assert.equal(s.make().list('').find((m) => m.id === id).tier, 2)
+  assert.equal(memory.list('').find((m) => m.id === id).tier, 2)
   assert.equal(s.mem.update(id, { tier: 6 }).ok, false)
   const seen = s.mem.addEvent({ kind: 'seen', meta: { title: '茶叶视频', platform: 'bili' } })
   assert.equal(s.mem.update(seen.id, { tier: 4 }).ok, false)
@@ -353,13 +358,13 @@ test('相似事实只在同一聊天去重，保留原有矛盾保护和出处',
   assert.ok(s.mem.add({ ...base, text: '阿甲不喜欢喝红茶', chatId: chat(A).chatId }).id)
   assert.equal(s.mem.list('').length, 3)
   const line = memoryLine({ ...base, chatId: chat(A).chatId, at: Date.now(), saidAt: Date.now(), speaker: B, status: 'hearsay', via: 'douyin' })
-  assert.match(line, new RegExp(`私聊${A}.*抖音.*原话来自${B}`))
+  assert.match(line, new RegExp(`私聊${A}.*douyin.*原话来自${B}`))
 })
 
 test('三个管理只读路由复用 store，查看后不新增持久化文件', async (t) => {
   const s = setup(t)
   s.seed([fact('a', '朋友喜欢喝红茶'), fact('b', '朋友常在旅行时泡红茶')])
-  const handlers = routes(s)
+  const { handlers } = await routes(t, s)
   const before = readdirSync(s.dir).sort()
   assert.equal((await handlers.get('/persona/graph')({})).nodes[0].qq, A)
   assert.equal((await handlers.get('/memory/platforms')({})).ok, true)
@@ -375,6 +380,7 @@ function panelHarness(name, props, respond = async () => ({ ok: true })) {
   const requests = [], slots = [], pendingEffects = []
   let hook = 0
   const React = {
+    createContext: value => ({ value }), useContext: context => context.value,
     Component: class {}, Fragment: 'fragment', createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (initial) => { const i = hook++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], (v) => { slots[i] = typeof v === 'function' ? v(slots[i]) : v }] },
     useRef: (initial) => { const i = hook++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i] },
@@ -451,11 +457,11 @@ test('设置面板用后端档位表生成天数输入，门槛和天数写回�
   ui.render(); await ui.flush()
   let tree = ui.render()
   let row = allNodes(tree).find((n) => n.props.label === '召回最低相关度')
-  row.children[0].props.onChange(0.65)
+  allNodes(row).find(node => typeof node.props.onChange === 'function').props.onChange(0.65)
   assert.equal(props.draft.memory.recallMinRelevance, 0.65)
   tree = ui.render()
   row = allNodes(tree).find((n) => n.props.label === '小事事实保留多少天')
-  row.children[0].props.onChange({ target: { value: '18' } })
+  allNodes(row).find(node => typeof node.props.onChange === 'function').props.onChange({ target: { value: '18' } })
   assert.equal(props.draft.memory.tierDays[5], 18)
   assert.equal(props.draft.memory.tierDays[3], 90)
   assert.equal(allNodes(tree).filter((n) => n.props.label?.endsWith('事实保留多少天')).length, 5)

@@ -7,8 +7,8 @@ const load = () => loadPanel(['TABS', 'TAB_MODS', 'NAV_GROUPS', 'NAV_ALIAS', 'na
 const memoryProps = { st: { config: { memory: {} }, modules: [{ id: 'memory', running: 'builtin' }] },
   draft: { memory: { vector: {}, rerank: {} } }, setDraft() {}, setMemoryView() {}, toast() {} }
 const platforms = ['aurabot-plugin/bilibili', 'example/douyin', 'example/heybox']
-const modules = platforms.map(id => ({ id, name: id, running: 'user', description: '配置 ' + id }))
-const extProps = { st: { config: {}, modules }, draft: {}, toast() {}, setDraft() {} }
+const modules = platforms.map(id => ({ id, name: id, running: 'user', description: '软件包摘要', usage: '配置 ' + id }))
+const extProps = { embedded: true, st: { config: {}, modules }, draft: {}, toast() {}, setDraft() {} }
 
 test('原生页签分别展示人格、心情和记忆，内容插件按安装包注册', () => {
   const { TABS } = load().panelTest
@@ -91,9 +91,9 @@ test('记忆标签支持点击并记住选择，旧星图值回到人物页', ()
 
 test('社区平台页只展示选中的模块，不发其他模块的请求', () => {
   const p = load()
-  const { tree } = p.render('ExtPage', { ...extProps, mod: platforms[0] })
-  assert.ok(text(tree).includes(platforms[0]))
-  assert.ok(!text(tree).includes(platforms[1]))
+  const { raw } = p.render('ExtPage', { ...extProps, mod: platforms[0] })
+  const cards = findAll(raw, node => typeof node.props?.usage === 'string')
+  assert.deepEqual(cards.map(card => card.props.usage), [modules[0].usage])
   assert.equal(p.calls.length, 0)
 })
 
@@ -101,7 +101,7 @@ test('已停用的内容插件仍能打开自己的配置，已移除插件给�
   const mod = { ...modules[0], running: null }
   const p = load()
   const props = { ...extProps, st: { config: {}, modules: [mod] } }
-  assert.ok(text(p.render('ExtPage', { ...props, mod: mod.id }).tree).includes(mod.description))
+  assert.equal(find(p.render('ExtPage', { ...props, mod: mod.id }).raw, node => node.props?.usage)?.props.usage, mod.usage)
   assert.match(text(p.render('ExtPage', { ...props, mod: platforms[1] }).tree), /这个模块没在跑了/)
 })
 

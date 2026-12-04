@@ -28,6 +28,7 @@ interface GuardedOptions extends FetchOptions { fetchImpl?: typeof fetch }
 interface MediaElement { type?: string; attrs?: { url?: unknown; file?: unknown; path?: unknown } | null }
 
 export interface MediaResolver {
+  readAsset?(url: string, maxBytes: number): Promise<Buffer | undefined>
   supports?(capability: string): boolean
   internal?<T = any>(action: string, params?: Record<string, unknown>, options?: { timeoutMs?: number }): Promise<T>
 }
@@ -197,6 +198,14 @@ export async function elementBytes (el: MediaElement | null | undefined, bot?: M
   let lastErr = null
   for (const src of tries) {
     try {
+      if (bot?.readAsset && /^https?:\/\//i.test(src)) {
+        const limit = Math.min(o.maxBytes ?? 10 * 1024 * 1024, downloadLimit())
+        const asset = await bot.readAsset(src, limit)
+        if (asset) {
+          if (asset.length > limit) throw tooLarge(asset.length, limit)
+          return asset
+        }
+      }
       return await fetchImage(src, o)
     } catch (error) {
       lastErr = error
@@ -241,7 +250,7 @@ function tooLarge (actual: number, maxBytes: number): Error {
  */
 export async function fetchImage (src: unknown, o: FetchOptions = {}): Promise<Buffer> {
   const maxBytes = Math.min(o.maxBytes ?? 10 * 1024 * 1024, downloadLimit())
-  const s = String(src || '').trim()
+  const s = String(src || '').trim().replace(/^data:(?:image|audio)\/[\w.+-]+;base64,/i, 'base64://')
   if (!s) throw new Error('没有地址')
   if (s.startsWith('base64://')) {
     if (s.length - 9 > 4 * Math.ceil(maxBytes / 3)) throw tooLarge(Math.floor((s.length - 9) * 3 / 4), maxBytes)
