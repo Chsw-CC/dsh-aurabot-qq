@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, s
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { dataDir, readJson, writeJson } from '../core/store.js'
+import { sanitizeGistsInState } from './memory-gist.js'
 
 let NativeDatabase
 let sqliteError
@@ -183,7 +184,7 @@ export function createMemoryStorage({ directory = () => dataDir(), log = console
       if (migrating) {
         // 在旁边建完整新库；进程在导入中退出也不会留下一个被误认成迁移成功的空库。
         for (const suffix of ['', '-wal', '-shm']) rmSync(staging + suffix, { force: true })
-        const state = existsSync(path('memories.json')) ? readJson(path('memories.json'), null) : empty()
+        const state = sanitizeGistsInState(existsSync(path('memories.json')) ? readJson(path('memories.json'), null) : empty())
         rowsOf(state) // 先验证；坏文件不得改名、不得切换。
         db = new Database(staging)
         initialize(db)
