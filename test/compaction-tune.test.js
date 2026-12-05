@@ -1,7 +1,7 @@
 // 会话压缩线可调：配置归一化 + 把值写进插件自己的 cordis.patch.yml（面板改完重启 DSH 生效）
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeRatios, tunePatchText, applyCompactionConfig, COMPACTION_DEFAULTS } from '../src/core/compaction-tune.js'
@@ -23,8 +23,8 @@ test('改 patch 文本：六个预设都换掉，第二次是幂等的，别的�
   const first = tunePatchText(text, { compactionThresholdRatio: 0.4, compactionRetainRatio: 0.1 })
   assert.equal(first.blocks, 6)
   assert.equal(first.changed, true)
-  assert.equal((first.text.match(/thresholdRatio: 0\.4\n/g) || []).length, 6)
-  assert.equal((first.text.match(/retainRatio: 0\.1\n/g) || []).length, 6)
+  assert.equal((first.text.match(/thresholdRatio: 0\.4\r?\n/g) || []).length, 6)
+  assert.equal((first.text.match(/retainRatio: 0\.1\r?\n/g) || []).length, 6)
   // 修剪器的阈值不能被顺手改掉
   const pruner = (t) => (t.match(/thresholdChars: [\d]+/g) || []).length
   assert.equal(pruner(first.text), pruner(text))
@@ -32,16 +32,17 @@ test('改 patch 文本：六个预设都换掉，第二次是幂等的，别的�
   assert.equal(second.changed, false)
 })
 
-test('写文件：按配置改真 patch、再跑一次不再动，写不进去时只报错不抛', () => {
+test('写文件：按配置改真 patch、再跑一次不再动，写不进去时只报错不抛', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'compaction-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))
   const file = join(dir, 'cordis.patch.yml')
   writeFileSync(file, readFileSync(patchUrl, 'utf8'))
   const first = applyCompactionConfig({ compactionThresholdRatio: 0.35, compactionRetainRatio: 0.07 }, { file })
   assert.equal(first.ok, true)
   assert.equal(first.changed, true)
   const text = readFileSync(file, 'utf8')
-  assert.equal((text.match(/thresholdRatio: 0\.35\n/g) || []).length, 6)
-  assert.equal((text.match(/retainRatio: 0\.07\n/g) || []).length, 6)
+  assert.equal((text.match(/thresholdRatio: 0\.35\r?\n/g) || []).length, 6)
+  assert.equal((text.match(/retainRatio: 0\.07\r?\n/g) || []).length, 6)
   const again = applyCompactionConfig({ compactionThresholdRatio: 0.35, compactionRetainRatio: 0.07 }, { file })
   assert.equal(again.changed, false)
   // 文件不存在（只读安装 / 包被拆掉）：返回 ok:false，不抛
