@@ -20,6 +20,7 @@ import { normalizeChatId } from '../gateway/address.js'
 import { createIdentity } from '../gateway/identity.js'
 import { IDENTITY_FILES } from '../gateway/identity-store.js'
 import { enumeratePeopleFromState } from './memory.js'
+import { sanitizeGistsInState } from './memory-gist.js'
 import {
   createMemoryStorage, initializeMemoryDb, MEMORY_FILES,
   MEMORY_TABLES, readMemoryDatabase, rowsOfMemoryState,
@@ -219,6 +220,8 @@ function mergeMemoryStates(targetState, sourceState) {
   out.items = mergeByIdWithTime(targetState?.items || [], sourceState?.items || [], itemModifiedAt)
   if ((targetState?.gists || []).length || (sourceState?.gists || []).length) {
     out.gists = mergeByIdWithTime(targetState?.gists || [], sourceState?.gists || [], itemModifiedAt)
+    // 合并进来的旧梗概若带残缺 JSON 外壳，还原正文，还原不了就不带进来
+    out.gists = sanitizeGistsInState(out).gists
   }
 
   out.profiles = structuredClone(targetState?.profiles || {})

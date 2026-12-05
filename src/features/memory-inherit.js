@@ -3,6 +3,7 @@
 // 面板预览勾选后写进当前人格。来源人格的数据不动。说话方式、短期记忆、派生数据和整理进度不继承。
 
 import { randomUUID } from 'node:crypto'
+import { normalizeLegacyGistText, safeGistText } from './memory-gist.js'
 
 export const BLOCKS = [
   { kind: 'fact', label: '记忆' },
@@ -33,7 +34,12 @@ export function inheritBlocks(state, { keepItem = () => true, keepPerson = () =>
     if (!m?.id || m.invalidAt || !String(m.text || '').trim() || !keepItem(m)) continue
     out[m.source === 'event' ? 'event' : m.source === 'diary' ? 'diary' : 'fact'].push({ id: 'm:' + m.id, text: m.text, ...about(m.about, m.aboutName, m.source === 'said') })
   }
-  for (const g of state.gists || []) if (g?.id && g.kind === 'gist' && g.text && keepPerson(g.about)) out.gist.push({ id: 'g:' + g.id, text: g.text, ...about(g.about) })
+  for (const g of state.gists || []) {
+    if (!g?.id || g.kind !== 'gist' || !keepPerson(g.about)) continue
+    // 旧库里残缺的 JSON 外壳不继承；能还原正文的用还原后的
+    const text = normalizeLegacyGistText(g.text)
+    if (text) out.gist.push({ id: 'g:' + g.id, text, ...about(g.about) })
+  }
   for (const r of state.relations || []) {
     if (r?.id && r.subj && r.pred && r.obj && keepPerson(r.subjQq) && keepPerson(r.objQq)) out.relation.push({ id: 'r:' + r.id, text: [r.subj, r.pred, r.obj].join('｜') })
   }
@@ -129,6 +135,7 @@ export function applyInherit(target, source, picks, { from, same, now = Date.now
     const t = String(text || '').trim()
     if (!t) continue
     const { kind, rest } = split(id)
+    if (kind === 'g' && !safeGistText(t)) continue
     if (kind === 'm' || kind === 'g') {
       const list = kind === 'm' ? 'items' : 'gists'
       const src = find(source[list], rest.join(':'))
