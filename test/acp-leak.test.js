@@ -15,13 +15,25 @@
 // 反向约束同样重要：正常聊天、正文里聊 `acp` 这个词、围栏内教人写标签、成对 HTML 标签，
 // 都不能被误伤。
 
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { cleanOutboundText, cleanOutboundSegments, parseReply, stripAcpLeak, hasAcpResidue, hasSuspectTagShape } from '../src/chat/reply.js'
 import { stripHtmlFragments } from '../src/chat/html-fragments.js'
 import { guardOutgoing } from '../src/chat/guard.js'
 import { normalize } from '../src/core/config.js'
 import { createHub } from '../src/chat/hub.js'
+
+const previousDataDir = process.env.AURABOT_DATA_DIR
+const testDataDir = mkdtempSync(join(tmpdir(), 'aurabot-acp-leak-'))
+process.env.AURABOT_DATA_DIR = testDataDir
+after(() => {
+  if (previousDataDir === undefined) delete process.env.AURABOT_DATA_DIR
+  else process.env.AURABOT_DATA_DIR = previousDataDir
+  try { rmSync(testDataDir, { recursive: true, force: true }) } catch {}
+})
 
 // 2026-11-22 真机实况三条样本（逐字，勿改）
 const SAMPLE_ATTR_TAIL = '="text" time="2026-11-22 17:26:47">>'
