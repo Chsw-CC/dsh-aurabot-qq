@@ -545,6 +545,9 @@ function AurabotPage() {
   useEffect(() => {
     const target = focusAfterNavigation.current
     focusAfterNavigation.current = ''
+    // 所有页面共用一个滚动容器：换页从顶上开始，不接着上一页滚到的位置
+    const content = document.getElementById?.('aurabot-content')
+    if (content) content.scrollTop = 0
     if (target) document.getElementById(target)?.focus()
   }, [tab])
   const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
