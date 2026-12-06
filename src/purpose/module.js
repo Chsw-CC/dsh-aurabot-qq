@@ -9,7 +9,7 @@
 // （ext.purpose.enabled 缺省时兼容旧 speakUp.enabled，显式设置优先）。迁移说明见 docs/PURPOSE_MODULE_API.md。
 
 import { existsSync, unlinkSync } from 'node:fs'
-import { dataDir, readJson, writeJson } from '../core/store.js'
+import { dataDir, readJson, writeJson, writeJsonAtomicFsync } from '../core/store.js'
 import { BIG } from '../core/config.js'
 import { randomUUID } from 'node:crypto'
 import { quietWindowOf } from '../core/time-window.js'
@@ -218,11 +218,14 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       nextAt: Number(raw.nextAt) || at,
       expiresAt: Number(raw.expiresAt) || at + REMINDER_GRACE_MS,
       lastError: String(raw.lastError || '').slice(0, 180),
+      // Candidate readers must preserve terminal receipts left by the newer scheduler.
+      ...(['sending', 'unknown', 'confirmed'].includes(raw.deliveryStatus)
+        && { deliveryStatus: raw.deliveryStatus === 'sending' ? 'unknown' : raw.deliveryStatus }),
     }
   }
-  function loadReminders() {
+  function loadReminders(file = remindersFile()) {
     // 新文件存在（哪怕存的是空数组）就只认新文件：首写后旧文件冻结
-    const fresh = readJson(remindersFile(), null)
+    const fresh = readJson(file, null)
     const raw = Array.isArray(fresh) ? fresh : (() => {
       const legacy = readJson(dataDir('speakup-reminders.json'), null)
       return Array.isArray(legacy) ? legacy : []
@@ -236,7 +239,8 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     if (live.length !== raw.length) saveReminders(live)
     return live
   }
-  const reminderList = (now = Date.now()) => pruneReminders(now).sort((a, b) => a.at - b.at)
+  const reminderList = (now = Date.now()) => pruneReminders(now)
+    .filter(r => r.deliveryStatus !== 'confirmed').sort((a, b) => a.at - b.at)
   /** 小闹钟的总闸：插件总开关 + 目的引擎未显式关 + 主人在面板开了「小闹钟」开关。 */
   function remindersOn(cfg = getConfig()) {
     return Boolean(cfg.enabled) && !cfg.debug && purposeConfig(cfg).enabled && cfg.speakUp?.reminderEnabled === true
@@ -253,7 +257,7 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const note = String(noteText || '').trim().slice(0, 500)
     if (!note) return { ok: false, message: '要提醒自己什么？把想说的话写进 note' }
     const live = pruneReminders(now)
-    if (live.length >= (cfg.speakUp.reminderLimit ?? 5)) return { ok: false, message: '你设定的提醒太多了' }
+    if (live.filter(r => r.deliveryStatus !== 'confirmed').length >= (cfg.speakUp.reminderLimit ?? 5)) return { ok: false, message: '你设定的提醒太多了' }
     const reminder = {
       id: randomUUID(),
       at,
@@ -285,64 +289,96 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     const route = ownerRoute()
     const chat = ownerChat(route, cfg)
     if (!chat && !route?.deferred) return
+    const file = remindersFile()
+    const initial = loadReminders(file)
+    const pending = initial.find(r => r.id === reminder.id)
+    if (!pending || pending.deliveryStatus) return
+    // The old hub starts an entire turn. Guard that boundary before it can enqueue any delivery.
+    pending.deliveryStatus = 'sending'
+    writeJsonAtomicFsync(file, initial)
+    const onDelivered = () => {
+      const live = loadReminders(file)
+      const current = live.find(r => r.id === reminder.id)
+      if (!current || current.deliveryStatus === 'confirmed') return
+      current.deliveryStatus = 'confirmed'
+      writeJsonAtomicFsync(file, live)
+    }
     const outcome = await new Promise((resolve) => {
       let settled = false
-      const timer = setTimeout(() => finish({ ok: false, error: '等回复超时' }), REMINDER_WAIT_MS)
-      timer.unref?.()
+      const timer = setTimeout(() => finish({ ok: false, reason: 'unknown', error: '等回复超时' }), REMINDER_WAIT_MS)
       const finish = (result) => {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        resolve(result || { ok: false, error: '没有结果' })
+        resolve(result || { ok: false, reason: 'unknown', error: '没有结果' })
       }
+      const failed = error => finish({
+        ok: false, reason: error?.certainty === 'not-sent' ? 'not-sent' : 'unknown',
+        error: error?.message || String(error),
+      })
       try {
         const waiting = pushOwner(
           chat,
           [{ type: 'text', text: reminderPrompt(reminder, cfg.ownerName || '主人') }],
           route,
-          { onTurnEnd: finish, proactiveCause: 'reminder' },
+          { onTurnEnd: finish, onDelivered, proactiveCause: 'reminder' },
         )
         Promise.resolve(waiting).then(
           (result) => { if (typeof result?.ok === 'boolean') finish(result) },
-          (error) => finish({ ok: false, error: error?.message || String(error) }),
+          failed,
         )
       } catch (error) {
-        finish({ ok: false, error: error?.message || String(error) })
+        failed(error)
       }
     })
-    const live = loadReminders()
+    const live = loadReminders(file)
     const current = live.find((r) => r.id === reminder.id)
     if (!current) return
-    if (!outcome.deferred && (outcome.ok || outcome.delivered === true)) {
-      saveReminders(live.filter((r) => r.id !== reminder.id))
-      log.info(`小闹钟触发：${reminder.atText} ${reminder.note}`)
+    if (current.deliveryStatus === 'confirmed' || outcome.delivered === true) {
+      // 至少一段确认送达就处理完本条提醒，剩余段不另行重发。
+      writeJsonAtomicFsync(file, live.filter((r) => r.id !== reminder.id))
+      log.info(`小闹钟已送达：${reminder.atText} ${reminder.note}`)
       return
     }
+    if (outcome.reason === 'silent' && !outcome.suppressed) {
+      writeJsonAtomicFsync(file, live.filter((r) => r.id !== reminder.id))
+      log.info(`小闹钟未发送：模型选择沉默（${reminder.atText}）`)
+      return
+    }
+    if (outcome.reason === 'unknown' || (outcome.reason !== 'not-sent' && !outcome.deferred
+      && (outcome.result?.queuedTypes?.length || (!outcome.suppressed && !outcome.silent
+        && (outcome.delivered === false || outcome.result?.failed > 0))))) {
+      current.deliveryStatus = 'unknown'
+      current.lastError = '发送结果待确认，已停止重试'
+      writeJsonAtomicFsync(file, live)
+      return
+    }
+    delete current.deliveryStatus
     const retry = cfg.speakUp?.reminderRetry !== false
     const at = Date.now()
     if (!retry) {
-      saveReminders(live.filter((r) => r.id !== reminder.id))
+      writeJsonAtomicFsync(file, live.filter((r) => r.id !== reminder.id))
       log.warn(`小闹钟放弃：${reminder.atText} ${outcome.error || '触发失败'}`)
       return
     }
     // 第一次失败后从现在起保留 15 分钟；之后每 5 分钟再试。
     if (current.attempts === 0) current.expiresAt = at + REMINDER_GRACE_MS
     if (at + REMINDER_RETRY_MS >= current.expiresAt) {
-      saveReminders(live.filter((r) => r.id !== reminder.id))
+      writeJsonAtomicFsync(file, live.filter((r) => r.id !== reminder.id))
       log.warn(`小闹钟放弃：${reminder.atText} ${outcome.error || '触发失败'}`)
       return
     }
     current.attempts += 1
     current.nextAt = at + REMINDER_RETRY_MS
     current.lastError = String(outcome.error || '触发失败').slice(0, 180)
-    saveReminders(live)
+    writeJsonAtomicFsync(file, live)
     log.warn(`小闹钟触发失败，5 分钟后重试：${reminder.atText}（${current.lastError}）`)
   }
   async function tickReminders(now = Date.now()) {
     if (reminderBusy) return false
     const cfg = getConfig()
     if (!remindersOn(cfg)) return false
-    const due = reminderList(now).find((r) => r.nextAt <= now)
+    const due = reminderList(now).find((r) => !r.deliveryStatus && r.nextAt <= now)
     if (!due) return false
     reminderBusy = true
     try { await attemptReminder(due) } finally { reminderBusy = false }
@@ -376,6 +412,14 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     state.moodsAt = 0
     state.moodsMigratedAt = Date.now()
     return true
+  }
+
+  function rescheduleInterruptedShared(state, config, now) {
+    state.lastOutcome = 'interrupted'
+    state.nextFireAt = Math.max(state.nextFireAt, planNextFire({
+      now, config, lastRunAt: now, countToday: state.countToday,
+      replyHours: state.replyHours, replyWeekday: state.replyWeekday,
+    }))
   }
 
   function loadState(config, now = Date.now(), friend = '') {
@@ -413,11 +457,14 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
       if (Number.isFinite(previous?.nextAt) && previous.nextAt > 0) state.nextFireAt = previous.nextAt
       if (Number.isFinite(previous?.last) && previous.last > 0) state.lastRunAt = previous.last
     }
-    if (state.lastOutcome === 'pending') { // 重启不补发：上次在途改判 interrupted，归零重排
-      state.lastOutcome = 'interrupted'
-      state.nextFireAt = 0
-    }
     ensurePurposeDay(state, now)
+    if (state.lastOutcome === 'pending') {
+      if (raw?.pendingSharedDelivery === true) rescheduleInterruptedShared(state, config, now)
+      else {
+        state.lastOutcome = 'interrupted'
+        state.nextFireAt = 0
+      }
+    }
     ensurePurposeSchedule(state, { now, config })
     // 迁移必须在 normalize 之后：normalize 只把旧向量原样读回来，不解释它的语义。
     const migrated = migrateLegacyMoods(state, friend)
@@ -791,6 +838,9 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
     if (sharedRoute && willUseQQ) {
       const chat = ownerChat(sharedRoute, cfg)
       if (!chat || typeof hub.pushProactiveToSession !== 'function') return { outcome: 'blocked', reason: 'shared-unavailable' }
+      // 旧宿主把生成和投递合在同一轮。交接前标记在途，额度仍由送达回执结算。
+      const file = stateFile()
+      writeJsonAtomicFsync(file, { ...state, lastOutcome: 'pending', pendingSharedDelivery: true })
       let raw = ''
       let text = ''
       let result
@@ -806,20 +856,32 @@ export function createPurpose({ getConfig, setConfig, hub, log, isMuted, mood, m
         })
       } catch (error) {
         log.warn?.('目的：共享回合失败：', error?.message)
-        return { outcome: 'failed' }
+        result = { reason: error?.certainty === 'not-sent' ? 'not-sent' : 'unknown' }
       }
-      if (result?.deferred) return unavailableOwner(result)
-      // 共享会话仅凭真实送达回执扣次数。沉默、暂缓和未投递不能变成成功记录。
-      const outcome = result?.delivered ? 'sent' : result?.ok ? 'silent' : 'delivery-failed'
+      if (result?.delivered !== true && result?.deferred && result?.reason !== 'unknown') {
+        writeJsonAtomicFsync(file, state)
+        return unavailableOwner(result)
+      }
+      let outcome = 'sent'
+      if (result?.delivered !== true) {
+        if (result?.reason === 'not-sent') outcome = 'delivery-failed'
+        else if (result?.reason === 'silent' || (result?.ok && result.reason !== 'unknown')) outcome = 'silent'
+        else {
+          // 可能已经送达的这轮结束后按正常间隔重排，不能进入失败短重试。
+          rescheduleInterruptedShared(state, config, Date.now())
+          writeJsonAtomicFsync(file, state)
+          return { outcome: 'interrupted', reason: 'unknown' }
+        }
+      }
       const following = picked.purpose.kind === 'memory-follow-up'
       const memo = parsePurposeMemo(raw)
+      if (outcome === 'sent') markPurposeDelivered(state, { now, planned: picked.purpose })
+      applyPurposeOutcome(state, { now: Date.now(), config, outcome, text: outcome === 'sent' ? text : '', memo: following ? null : memo, planned: picked.purpose })
+      writeJsonAtomicFsync(file, state)
       if (outcome === 'sent') {
-        markPurposeDelivered(state, { now, planned: picked.purpose })
         if (following) memoryOf()?.markFollowUpAsked?.(ctx.followUp.id)
         reportMood(picked.purpose, outcome, memo, chat.chatId)
       }
-      applyPurposeOutcome(state, { now: Date.now(), config, outcome, text: outcome === 'sent' ? text : '', memo: following ? null : memo, planned: picked.purpose })
-      saveState(state)
       return { outcome, text, memo }
     }
     // 普通路径保留 beta 的模型回合记账。
