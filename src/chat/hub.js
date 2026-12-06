@@ -7047,8 +7047,9 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     pending.set(chat.chatId, p)
     clearTimeout(p.timer)
     if (!m.enabled || extra.migrationReceipt) return flush(chat.chatId)
-    // 群里大家一来一回说得慢，多等一会儿把一段话攒齐
-    const group = chat.kind === 'group'
+    // 群里大家一来一回说得慢，多等一会儿把一段话攒齐；但开启「群里点名时允许对方插话」且点名轮走 steer 时参数对齐私聊
+    const steerGroupMust = Boolean(m.groupSteer) && chat.kind === 'group' && p.mode === 'must' && isBusy(chat.chatId) && running.has(chat.chatId)
+    const group = chat.kind === 'group' && !steerGroupMust
     const wait = (group ? m.groupWaitSec : m.waitSec) * 1000
     const max = (group ? m.groupMaxSec : m.maxSec) * 1000
     const left = Math.max(0, max - (Date.now() - p.firstAt))
@@ -7087,6 +7088,42 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     pending.set(chatId, p)
   }
 
+  async function buildGroupTurn(chatId, p, notes, hint, { preserveRefs = false } = {}) {
+    const gid = p.chat.groupId
+    const groupKey = groupContextKey(chatId)
+    groupEngagedRun.set(gid, p.mode === 'engaged' ? (groupEngagedRun.get(gid) || 0) + 1 : 0)
+    if (p.mode === 'interject') {
+      const arr = (groupInterjects.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
+      arr.push(Date.now())
+      groupInterjects.set(gid, arr)
+    }
+    // 必回也按小时记账：这段里只要有群友（非主人）@/叫到她就记一次；主人触发的不计入（主人除外）
+    if (p.mode === 'must' && ![...p.senders].some((id) => isOwner(ownerRef(), id, chatPlatform(p.chat)))) {
+      const arr = (groupMusts.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
+      arr.push(Date.now())
+      groupMusts.set(gid, arr)
+    }
+    const prevRefs = preserveRefs ? (groupRefs.get(groupKey) || {}) : {}
+    const refOffset = Math.max(0, ...Object.keys(prevRefs).map(Number), ...Object.keys(p.retryRefs || {}).map(Number))
+    const gp = await groupPrompt(p.chat, p.mode, Math.max(0, 4 - p.images.length), refOffset)
+    if (disposed) return null
+    if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
+    const freshContent = [{ type: 'text', text: gp.text + notes + hint }, ...p.images, ...(gp.images || [])]
+    // groupPrompt 会把消息标为已喂给她；失败重试时仍要带上上次的内容和图片。
+    // 编号也一起保留，新消息接着编号，避免旧消息的引用误指到新消息。
+    p.replyRefs = { ...prevRefs, ...(p.retryRefs || {}), ...gp.replyRefs }
+    if (preserveRefs || p.retryRefs) groupRefs.set(groupKey, p.replyRefs)
+    const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
+    const content = p.retryContent ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])] : freshContent
+    p.contextEntryIds = [...new Set([...(p.retryContextEntryIds || []), ...gp.contextEntryIds])]
+    p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
+    p.speakers = [...new Set([...(p.retrySpeakers || []), ...gp.speakers])]
+    p.autoReply = gp.autoReply
+    p.archiveMessages = [...(p.retryArchiveMessages || []), ...gp.archiveMessages.filter((message) => !retainedIds.has(message.id))]
+    p.directRequester = gp.directRequester
+    return content
+  }
+
   async function flush(chatId) {
     if (disposed) return
     const p = pending.get(chatId)
@@ -7097,25 +7134,48 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     const notes = p.notes && p.notes.length ? '\n\n' + p.notes.join('\n') : ''
     // 「她挑」的提示统一在这里补：私聊、群聊、插话三条路都要带上
     const hint = p.stickerPick ? '\n\n' + stickerHint(p.stickerPick) : ''
-    // 私聊：她这一轮还在跑（想 / 调工具），新消息直接 steer 进当前这一轮，像在 DSH 界面里插话一样（#7）
-    if (isBusy(chatId) && p.chat.kind === 'private' && running.has(chatId)) {
+    // 私聊 & 群聊点名轮（开启 groupSteer）：她这一轮还在跑（想 / 调工具），新消息直接 steer 进当前这一轮，像在 DSH 界面里插话一样（#7）
+    const groupSteer = Boolean(getConfig().merge?.groupSteer) && p.chat.kind === 'group' && p.mode === 'must'
+    if (isBusy(chatId) && running.has(chatId) && (p.chat.kind === 'private' || groupSteer)) {
       pending.delete(chatId)
       if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起插给她`)
-      const content = [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
-      const query = p.texts.map((t) => t.replace(/^【[^】]*私聊】[^：]*：/, '')).join('\n')
+      const content = p.chat.kind === 'group'
+        ? await buildGroupTurn(chatId, p, notes, hint, { preserveRefs: true })
+        : [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
+      if (!content || disposed) return
+      const query = p.query ?? p.texts.map((t) => t.replace(/^【[^】]*私聊】[^：]*：/, '')).join('\n')
       const [first, ...rest] = [...p.senders]
+      const stillRunning = isBusy(chatId) && running.has(chatId)
+      const turnToken = stillRunning ? busyTurns.get(chatId) : { signature: turnSignature(chatId) }
+      if (!stillRunning) {
+        busyTurns.set(chatId, turnToken)
+        busySessions.delete(chatId)
+        clearRunning(chatId)
+        busy.set(chatId, Date.now())
+      }
       try {
         await pushToSession(p.chat, content, first, {
           wantVoice: p.wantVoice,
           extraSenders: rest,
           queryText: query,
-          steer: true,
-          turnToken: busyTurns.get(chatId),
+          speakers: p.speakers,
+          autoReply: p.autoReply,
+          replyRefs: p.replyRefs,
+          contextEntryIds: p.contextEntryIds,
+          steer: stillRunning,
+          turnToken,
+          archiveMessages: p.archiveMessages,
+          directRequester: p.directRequester,
           migrationReceipts: p.migrationReceipts,
           allowPausedReplay: p.allowPausedReplay,
         })
       } catch (error) {
-        if (isSessionBackoff(error)) { retainSessionMessages(chatId, p, content); return }
+        if (isSessionBackoff(error)) {
+          retainSessionMessages(chatId, p, content)
+          if (!stillRunning) { busy.delete(chatId); clearRunning(chatId) }
+          return
+        }
+        if (!stillRunning) release(chatId, turnToken)
         for (const r of p.migrationReceipts || []) {
           try { await r?.onVerified?.({ status: 'uncertain', reason: error?.message || 'steer-failed' }) } catch {}
         }
@@ -7131,41 +7191,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     }
     pending.delete(chatId)
     if (p.count > 1) log.info(`${chatId}：合并了 ${p.count} 条消息一起交给她`)
-    let content
-    if (p.chat.kind === 'group') {
-      const gid = p.chat.groupId
-      groupEngagedRun.set(gid, p.mode === 'engaged' ? (groupEngagedRun.get(gid) || 0) + 1 : 0)
-      if (p.mode === 'interject') {
-        const arr = (groupInterjects.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
-        arr.push(Date.now())
-        groupInterjects.set(gid, arr)
-      }
-      // 必回也按小时记账：这段里只要有群友（非主人）@/叫到她就记一次；主人触发的不计入（主人除外）
-      if (p.mode === 'must' && ![...p.senders].some((id) => isOwner(ownerRef(), id, chatPlatform(p.chat)))) {
-        const arr = (groupMusts.get(gid) || []).filter((t) => Date.now() - t < 3600_000)
-        arr.push(Date.now())
-        groupMusts.set(gid, arr)
-      }
-      const refOffset = Math.max(0, ...Object.keys(p.retryRefs || {}).map(Number))
-      const gp = await groupPrompt(p.chat, p.mode, Math.max(0, 4 - p.images.length), refOffset)
-      if (disposed) return
-      if (gp.speakers.length) lastSpeaker.set(chatId, [...p.senders].pop() || gp.speakers.at(-1))
-      const freshContent = [{ type: 'text', text: gp.text + notes + hint }, ...p.images, ...(gp.images || [])]
-      // groupPrompt 会把消息标为已喂给她；失败重试时仍要带上上次的内容和图片。
-      // 编号也一起保留，新消息接着编号，避免旧消息的引用误指到新消息。
-      p.replyRefs = p.retryRefs ? { ...p.retryRefs, ...gp.replyRefs } : gp.replyRefs
-      if (p.retryRefs) groupRefs.set(groupContextKey(chatId), p.replyRefs)
-      const retainedIds = new Set((p.retryArchiveMessages || []).map((message) => message.id))
-      content = p.retryContent ? [...p.retryContent, ...(gp.freshCount ? freshContent : [])] : freshContent
-      p.contextEntryIds = [...new Set([...(p.retryContextEntryIds || []), ...gp.contextEntryIds])]
-      p.query = [p.retryQuery, gp.query].filter(Boolean).join('\n')
-      p.speakers = [...new Set([...(p.retrySpeakers || []), ...gp.speakers])]
-      p.autoReply = gp.autoReply
-      p.archiveMessages = [...(p.retryArchiveMessages || []), ...gp.archiveMessages.filter((message) => !retainedIds.has(message.id))]
-      p.directRequester = gp.directRequester
-    } else {
-      content = [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
-    }
+    const content = p.chat.kind === 'group'
+      ? await buildGroupTurn(chatId, p, notes, hint)
+      : [{ type: 'text', text: p.texts.join('\n') + notes + hint }, ...p.images]
+    if (!content || disposed) return
     const turnToken = { signature: turnSignature(chatId) }
     busyTurns.set(chatId, turnToken)
     busySessions.delete(chatId)
@@ -7693,6 +7722,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     st.lastText = userText.slice(-600)
     st.speakers = opts.speakers || (senderId ? [String(senderId), ...(opts.extraSenders || []).map(String)] : [])
     if (opts.wantVoice) st.wantVoice = true
+    if (steer && opts.replyRefs) st.replyRefs = { ...(st.replyRefs || {}), ...opts.replyRefs }
     if (!steer) {
       if (queuedNextTurn) {
         st.pendingAutoReply = opts.autoReply || null
