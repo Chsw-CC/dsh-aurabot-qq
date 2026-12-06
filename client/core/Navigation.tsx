@@ -607,19 +607,26 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     <React.Fragment>
       {narrow ? (
         <React.Fragment>
-          <button
-            type="button"
-            ref={launcher}
-            className="v2-launch"
-            aria-label="打开导航"
-            onClick={() => {
-              if (tour) drawer.current.show()
-              else drawer.current.showModal()
-              setDrawer(true)
-            }}
-          >
-            {navIcon('M4 7h16M4 12h16M4 17h10')}
-          </button>
+          {/* 手机顶栏：占一行，内容从它下面开始，菜单按钮不再浮在正文上 */}
+          <div className="v2-mobilebar">
+            <button
+              type="button"
+              ref={launcher}
+              className="v2-launch"
+              aria-label="打开导航"
+              onClick={() => {
+                if (tour) drawer.current.show()
+                else drawer.current.showModal()
+                setDrawer(true)
+              }}
+            >
+              {navIcon('M4 7h16M4 12h16M4 17h10')}
+            </button>
+            <span className="v2-mobilebar-brand" aria-hidden>
+              <LivingEyes size={26} mood={mood} />
+            </span>
+            <b>AuraBot</b>
+          </div>
           <dialog
             ref={drawer}
             className="v2-drawer"
