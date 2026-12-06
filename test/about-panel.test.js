@@ -69,7 +69,7 @@ test('面板源码契约：「关于」页在「联系我们」上方展示「�
   assert.ok(src.includes("fold('许可与鸣谢 📄'"), '许可与鸣谢标题末尾需带相关图标')
   const qqChipIdx = src.indexOf("key: 'qq'")
   const mailChipIdx = src.indexOf("key: 'mail'")
-  assert.ok(src.includes("const contactEmail = 'help@aureth.org'"), '缺联系电子邮箱 help@aureth.org')
+  assert.ok(src.includes("const contactEmail = 'support@aureth.org'"), '缺联系电子邮箱 support@aureth.org')
   assert.ok(src.includes("href: 'mailto:' + contactEmail"), '电子邮箱应支持 mailto 打开')
   assert.ok(qqChipIdx > 0 && mailChipIdx > qqChipIdx, '电子邮箱应排在 QQ 交流群后面')
 })
