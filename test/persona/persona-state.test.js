@@ -67,17 +67,18 @@ const drives = (dir, need) => {
   writeFileSync(join(dir, 'purpose-state.json'), JSON.stringify({ drives: { [need]: 0.9 } }))
 }
 
-test('心情跟着人格走：大肥鱼开心的原因不带到翔子身上，切回来还在', async () => {
+test('心情按机器人（platform + botId）隔离：不同机器人的心情与存储文件互不串扰', async () => {
   assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
-  api.mood.nudge(20, '主人夸她可爱')
-  assert.match(api.mood.state().reason, /主人夸她可爱/)
-  assert.ok(existsSync(dataPath('mood.json')), '根目录人格的心情还在老位置')
-  await use('shoko')
-  assert.doesNotMatch(api.mood.state().reason || '', /主人夸她可爱/)
-  api.mood.nudge(-10, '下雨了')
-  assert.ok(existsSync(shokoDir('mood.json')))
-  await use('dafeiyu')
-  assert.match(api.mood.state().reason, /主人夸她可爱/)
+  const botA = { platform: 'qq', botId: 'adapter-onebot' }
+  const botB = { platform: 'qq', botId: 'bot-shoko' }
+  api.mood.nudge(20, '主人夸她可爱', '', botA)
+  assert.match(api.mood.state(botA).reason, /主人夸她可爱/)
+  assert.ok(existsSync(dataPath('modules-data', 'mood', 'bots', 'qq', 'adapter-onebot', 'mood.json')))
+  assert.doesNotMatch(api.mood.state(botB).reason || '', /主人夸她可爱/)
+  api.mood.nudge(-10, '下雨了', '', botB)
+  assert.ok(existsSync(dataPath('modules-data', 'mood', 'bots', 'qq', 'bot-shoko', 'mood.json')))
+  assert.match(api.mood.state(botA).reason, /主人夸她可爱/)
+  assert.match(api.mood.state(botB).reason, /下雨了/)
 })
 
 test('目的引擎的状态跟着人格走：「心里想要什么」只注入到自己身上', async () => {

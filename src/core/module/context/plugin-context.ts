@@ -36,6 +36,8 @@ import type { Target } from '../../../types/core/target.ts'
 import { botCollection } from '../../bot/instance/registry.ts'
 import { createPluginScope } from './scope.ts'
 import { createChatFacade } from './chat-facade.ts'
+import { createBotScopeManager, currentBotRef, withActiveBot, type BotScopeMatcher } from './bot-scope.ts'
+import { configForBot as resolveBotConfig, resolveBotRef, type BotRef } from '../../config/bot-overrides.ts'
 
 export type {
   LlmFacade,
@@ -65,6 +67,9 @@ interface KernelApi {
   saveSettings: (patch: any) => Record<string, any>
   setConfig: (patch: any) => unknown
   config: () => Record<string, any>
+  configForBot?: (bot?: BotRef) => Record<string, any>
+  adapterInstanceOf?: (platform: string, botId: string) => string | undefined
+  registerScopeDisposer?: (fn: (matcher?: BotScopeMatcher) => void) => () => void
   use: (id: string) => Record<string, any> | null
   lazy: (id: string) => Record<string, any>
   has: (id: string) => boolean
@@ -131,8 +136,21 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   getter('baseDir', () => api.pluginHome?.() ?? api.dir ?? '')
   value('pluginDir', api.dir || '')
   // 本插件自己的配置：live 视图，面板存完立刻读到新值
-  getter('config', () => api.settings())
   const readRoot = () => (extras.rootConfig ? extras.rootConfig() : api.config())
+  const readConfigForBot = (bot?: BotRef) => {
+    if (!bot) return api.settings()
+    const ref = resolveBotRef(bot)
+    if (!ref) return api.settings()
+    const adapterInstance = ref.adapterInstance ?? api.adapterInstanceOf?.(ref.platform, ref.botId)
+    const enriched = adapterInstance ? { ...ref, adapterInstance } : ref
+    return api.configForBot
+      ? api.configForBot(enriched)
+      : resolveBotConfig(readRoot(), api.id, enriched)
+  }
+  getter('config', () => {
+    const activeBot = currentBotRef()
+    return activeBot ? readConfigForBot(activeBot) : api.settings()
+  })
   let publicRoot: PluginContext
   const root = new Proxy(Object.create(null), {
     get(target, key, receiver) {
@@ -314,7 +332,12 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   })
 
   // on('dispose') 归到卸载队列，其它事件照旧
-  value('on', (event, fn, options) => event === 'dispose' ? api.onDispose(fn) : api.on(event, fn, options))
+  value('on', (event, fn, options) => event === 'dispose'
+    ? api.onDispose(fn)
+    : api.on(event, function (this: unknown, ...args: any[]) {
+        const botRef = resolveBotRef(this as BotRef) ?? resolveBotRef(args[0]) ?? resolveBotRef(args[1])
+        return botRef ? withActiveBot(botRef, () => fn.apply(this, args)) : fn.apply(this, args)
+      }, options))
 
   value('bots', extras.bots ?? botCollection(extras.bot ? [extras.bot] : []))
   for (const mode of ['emit', 'parallel', 'serial', 'bail', 'waterfall', 'chain'] as const) {
@@ -358,7 +381,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
   value('middleware', (fn: Middleware, options?: boolean | MiddlewareOptions) => {
     if (!pipeline) return () => {}
     const off = pipeline.use((session, next) => withCommandLifetime(api.signal, () =>
-      fn(session, () => withCommandLifetime(undefined, next))), typeof options === 'boolean' ? { prepend: options } : options)
+      withActiveBot(session, () => fn(session, () => withCommandLifetime(undefined, next)))), typeof options === 'boolean' ? { prepend: options } : options)
     api.onDispose(off)
     return off
   })
@@ -366,7 +389,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     if (!pipeline) return () => {}
     if (api.settings().registerCommands === false) return () => {}
     const parsed = parseSignature(signature)
-    const off = pipeline.command(parsed.name, (...args) => withCommandLifetime(api.signal, () => handler(...args)) as any, { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId })
+    const off = pipeline.command(parsed.name, (...args) => withCommandLifetime(api.signal, () => withActiveBot(args[0], () => handler(...args))) as any, { authority: 1, ...meta, filter, module: api.id, instance: api.instanceId })
     api.onDispose(off)
     return off
   }
@@ -521,6 +544,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
       ...api, signal, onDispose: track,
       assertActive() { signal.throwIfAborted(); api.assertActive?.() },
       settings: config ? () => config : api.settings,
+      configForBot: config ? () => config : api.configForBot,
       every: (...args) => track(api.every(...args)), later: (...args) => track(api.later(...args)),
       on: (...args) => track(api.on(...args)), route: (...args) => track(api.route(...args)),
       tool: (...args) => track(api.tool(...args)), context: fn => track(api.context(fn)), rule: fn => track(api.rule(fn)),
@@ -533,7 +557,7 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     const raw = service.client(api.id, api.instanceId ?? api.id, api.assertActive, api.http, api.displayName, lifetime)
     return createScopedHttpClient(raw, selection)
   }
-  const view = installScopes(ctx, api, native, childContext, httpFor)
+  const view = installScopes(ctx, api, native, childContext, httpFor, readConfigForBot)
   publicRoot = view.any()
   return view
 }
@@ -598,7 +622,9 @@ function messageOf(error: unknown): string {
 
 /** 给 ctx 装上 `platform() / guild() / private()`：每次调用返回一层更窄的视图。 */
 function installScopes(ctx: PluginContext, api: KernelApi, native: RuntimeContext,
-  childContext: (child: RuntimeContext, config?: Record<string, any>) => PluginContext, httpFor: (selection: RuntimeContext, service: any) => any): PluginContext {
+  childContext: (child: RuntimeContext, config?: Record<string, any>) => PluginContext,
+  httpFor: (selection: RuntimeContext, service: any) => any,
+  readConfigForBot: (bot?: BotRef) => Record<string, any>): PluginContext {
   let bots: BotsAccessor
   const plugins = new WeakMap<object, Parameters<RuntimeContext['plugin']>[0]>()
   const scoped = (selection: RuntimeContext): PluginContext => {
@@ -622,7 +648,10 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: RuntimeContex
       if (event === 'dispose') return ctx.on(event, fn)
       if (nativeEvent(event)) {
         const prepend = typeof options === 'boolean' ? options : options?.prepend
-        return selection.on(event as 'ready', fn as () => void, prepend)
+        return selection.on(event as 'ready', function (this: unknown, ...args: any[]) {
+          const botRef = resolveBotRef(this as BotRef) ?? resolveBotRef(args[0]) ?? resolveBotRef(args[1])
+          return botRef ? withActiveBot(botRef, () => (fn as Function).apply(this, args)) : (fn as Function).apply(this, args)
+        } as () => void, prepend)
       }
       return ctx.on(event, function (this: unknown, ...args: any[]) {
         const session = sessionOfEvent(this) ?? sessionOfEvent(args[0])
@@ -833,6 +862,25 @@ function installScopes(ctx: PluginContext, api: KernelApi, native: RuntimeContex
       },
     })
   }
+
+  const botScopeManager = createBotScopeManager({
+    pluginId: api.id,
+    native,
+    scopedView: scoped,
+    readConfigForBot,
+    adapterInstanceOf: api.adapterInstanceOf,
+    dataDir: (...parts) => api.dataDir(...parts),
+    tempDir: (...parts) => api.tempDir(...parts),
+    onPluginDispose: (fn) => api.onDispose(fn),
+    registerScopeDisposer: api.registerScopeDisposer,
+  })
+  Object.defineProperties(ctx, {
+    configForBot: { enumerable: true, configurable: true, writable: true, value: botScopeManager.configForBot },
+    botScope: { enumerable: true, configurable: true, writable: true, value: botScopeManager.botScope },
+    forBot: { enumerable: true, configurable: true, writable: true, value: botScopeManager.forBot },
+    botScopes: { enumerable: true, configurable: true, writable: true, value: botScopeManager.botScopes },
+    disposeBotScope: { enumerable: true, configurable: true, writable: true, value: botScopeManager.disposeBotScope },
+  })
 
   return scoped(native)
 }

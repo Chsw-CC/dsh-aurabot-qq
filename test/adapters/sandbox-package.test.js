@@ -8,6 +8,7 @@ import { bundleAdapters } from '../../scripts/bundle-adapters.mjs'
 import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
 import { hostPage } from '../../src/core/module/context/page.ts'
+import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 import { findBrowser } from '../../src/core/runtime/browser.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 import { testDatabase } from '../helpers/database.js'
@@ -61,7 +62,7 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
         return handle
       },
     }
-    const instance = plugin.apply(ctx, { ...plugin.Config.defaults(), autoConnect: true })
+    const instance = plugin.apply(ctx, { ...schemaDefaults(plugin.Config), autoConnect: true })
     t.after(async () => { await instance.dispose(); abort.abort() })
     await instance.ready
     assert.equal(status().connected, true, status().error || errors.join('\n'))

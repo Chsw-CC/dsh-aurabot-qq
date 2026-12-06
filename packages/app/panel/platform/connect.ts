@@ -1,4 +1,5 @@
 import { oneBotAccountId } from '../../../../src/core/config/state/onebot.ts'
+import { pruneBotOverridesForAdapter } from '../../../../src/core/config/bot-overrides.ts'
 import { type OwnerPairing } from '../../../../src/core/bot/owner-pairing.ts'
 import { discoverSatoriLogins, satoriEndpoints } from '../../../adapters/satori/src/client.ts'
 import { listPersonas } from '../../../../src/persona/personas.ts'
@@ -167,12 +168,17 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         if (removedScope({ platform, botId })) delete bots[key]
       } catch { /* 早期版本允许任意键。 */ }
     }
-    setConfig({ ...cfg, modules, chatModels: { ...cfg.chatModels, bots, pendingBots }, ext: { ...cfg.ext, [id]: settings },
+    const botOverrides = pruneBotOverridesForAdapter(cfg.botOverrides, {
+      adapterInstance: instance,
+      matchesScope: removedScope,
+    })
+    setConfig({ ...cfg, modules, botOverrides, chatModels: { ...cfg.chatModels, bots, pendingBots }, ext: { ...cfg.ext, [id]: settings },
       ...(cfg.persona && { persona: { ...cfg.persona, bindings: (cfg.persona.bindings || []).filter(row => !removedScope(row)) } }),
       ...(cfg.inboundAccess && { inboundAccess: { ...cfg.inboundAccess, allBots: cfg.inboundAccess.allBots?.filter(row => !removedScope(row)),
         privateUsers: cfg.inboundAccess.privateUsers.filter(row => !removedScope(row)), groups: cfg.inboundAccess.groups.filter(row => !removedScope(row)),
         blockedUsers: cfg.inboundAccess.blockedUsers.filter(row => !removedScope(row)), blockedGroups: cfg.inboundAccess.blockedGroups?.filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
+    mods.disposeBotScopes?.({ adapterInstance: instance, matchesScope: removedScope })
     if (id === 'adapter-bilibili') {
       const uid = suffix ? record(rows.find(r => String(r.id ?? r.name) === suffix)?.config).selfId ?? old.selfId : old.selfId
       if (uid) rmSync(accountSessionFile(suffix || '', String(uid)), { force: true })

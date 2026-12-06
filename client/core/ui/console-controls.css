@@ -268,6 +268,27 @@
 .ab-part-state{white-space:nowrap;font-size:.82em;color:var(--ab-sub)}
 .ab-part-state.ready{color:var(--ab-ok)}
 .ab-song-install-actions code{word-break:break-all}
+.ab-root .ab-plugin-controls>.ab-scope-picker{padding:0}
+.ab-scope-trigger{display:inline-flex;align-items:center;gap:6px;width:100%;min-height:36px;padding:4px 10px;border:0;background:transparent;color:var(--ab-ink);font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;border-radius:9px;text-align:left}
+.ab-scope-trigger:hover:not(:disabled){background:var(--ab-accent-wash)}
+.ab-scope-trigger:disabled{opacity:.55;cursor:not-allowed}
+.ab-scope-trigger-text{max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-scope-trigger-caret{display:inline-flex;align-items:center;color:var(--ab-sub);flex:none}
+.ab-scope-menu{width:min(290px,82vw);gap:4px}
+.ab-scope-row{display:flex;align-items:center;gap:2px;border-radius:6px}
+.ab-scope-row.is-active,.ab-scope-item.is-active{background:var(--ab-accent-wash);color:var(--ab-deep)}
+.ab-scope-row>.ab-scope-item{flex:1;min-width:0}
+.ab-scope-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.ab-scope-item-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ab-scope-check{color:var(--ab-sea);font-weight:700;flex:none}
+.ab-scope-plus{color:var(--ab-sea);font-weight:700;flex:none}
+.ab-scope-remove{flex:none;width:24px;height:24px;padding:0!important;display:grid;place-items:center;border-radius:6px;color:var(--ab-sub);font-size:15px;line-height:1}
+.ab-scope-remove:hover{background:color-mix(in srgb,var(--ab-err,#d64545) 14%,transparent)!important;color:var(--ab-err,#d64545)!important}
+.ab-scope-divider{height:1px;background:var(--ab-hair);margin:4px 0}
+.ab-scope-section-title{padding:2px 8px;font-size:11.5px;font-weight:600;color:var(--ab-sub)}
+.ab-scope-empty{padding:4px 8px;color:var(--ab-sub)}
+.ab-scope-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-block:8px}
+.ab-scope-banner-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .ab-root .ab-label small,.ab-root .ab-card-desc{text-wrap:pretty}
 @container ab-content (min-width:680px){
   .ab-root .ab-card.ab-schema-form>.ab-row:has(>.ab-ctl):where(:not(:has(.ab-schema-list,.ab-schema-table,.ab-schema-object))){display:grid;grid-template-columns:var(--ab-setting-columns);align-items:center;gap:14px}

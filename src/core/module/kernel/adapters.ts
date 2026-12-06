@@ -1,5 +1,5 @@
 import type { UserModule, ModuleDef, ModuleRecord } from '../loader.ts'
-import { isSchema, type SettingsField } from '../../config/shape/schema.ts'
+import { isSchema, schemaToSettings, validateSchema, type SettingsField } from '../../config/shape/schema.ts'
 import { normalizePluginEdit } from './settings.ts'
 import type { RawConfig } from '../../config/state/shared.ts'
 
@@ -10,9 +10,9 @@ function describe(def: ModuleDef) {
     name: def.name || def.id,
     platforms: Array.isArray(def.platforms) ? def.platforms.filter(p => p !== '*') : [],
     reusable: Boolean(def.reusable),
-    fields: schema?.toSettings() ?? (def.settings as SettingsField[] | undefined) ?? [],
-    validate: (settings: Record<string, unknown>) => schema?.validate(settings),
-    normalize: (old: RawConfig, next: RawConfig) => normalizePluginEdit({ ...def, settings: schema?.toSettings() ?? def.settings }, old, next),
+    fields: (schema ? schemaToSettings(schema) : undefined) ?? (def.settings as SettingsField[] | undefined) ?? [],
+    validate: (settings: Record<string, unknown>) => (schema ? validateSchema(schema, settings) : undefined),
+    normalize: (old: RawConfig, next: RawConfig) => normalizePluginEdit({ ...def, settings: (schema ? schemaToSettings(schema) : undefined) ?? def.settings }, old, next),
   }
 }
 

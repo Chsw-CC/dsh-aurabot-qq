@@ -2,10 +2,15 @@ import React from './react.ts'
 import { confirmRemoval } from './dialog.ts'
 import { pluginEnabled, pluginTab } from '../nav.ts'
 import { useState } from './react.ts'
-import { navIcon } from './icons.ts'
 import { Btn, Switch } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
+import {
+  AdapterScopePicker,
+  collectBotScopeOptions,
+  supportsAdapterScope,
+  type BotScopeOption,
+} from '../../tabs/system/BotScopeBar.tsx'
 
 export function ConflictNotice({ mod, go }) {
   if (!mod?.conflictWith) return null
@@ -27,16 +32,37 @@ export function PluginControls({
   instance,
   probeService,
   st,
+  draft = undefined,
   setDraft,
   toast,
   onModuleChange,
   reload,
   go,
   changePlugin,
+  botScopeOptions = undefined,
+  botScopeKey = '',
+  onSelectBotScope = undefined,
+  onAddBotScope = undefined,
+  onRemoveBotScope = undefined,
+}: {
+  mod: any
+  instance?: string
+  probeService?: any
+  st: any
+  draft?: any
+  setDraft?: any
+  toast: any
+  onModuleChange: any
+  reload: any
+  go: any
+  changePlugin: any
+  botScopeOptions?: BotScopeOption[]
+  botScopeKey?: string
+  onSelectBotScope?: (key: string) => void
+  onAddBotScope?: (opt: BotScopeOption) => void
+  onRemoveBotScope?: (key: string) => void
 }) {
   const [busy, setBusy] = useState(false)
-  const [fields, setFields] = useState(null as { path: string[]; label: string; value: unknown }[] | null)
-  const [query, setQuery] = useState('')
   const [account, setAccount] = useState('')
   const accounts = (st.connections || []).filter((row) => row.selfId && row.status === 'online')
   const accountKey = (row) => JSON.stringify([row.platform, row.id, row.selfId])
@@ -53,85 +79,12 @@ export function PluginControls({
       setBusy(false)
     }
   }
-  const chooseField = async () => {
-    if (fields) {
-      setFields(null)
-      return
-    }
-    setBusy(true)
-    try {
-      const result = await post('/modules/default-settings', { id: mod.id })
-      if (!result.ok) throw Error(result.message)
-      const options = []
-      function collect(path: string[], value: unknown, label: string) {
-        if (path.some((key) => ['__proto__', 'constructor', 'prototype'].includes(key))) return
-        if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length) {
-          for (const [key, child] of Object.entries(value))
-            collect([...path, key], child, label + ' · ' + key)
-        } else options.push({ path, label, value })
-      }
-      for (const [key, value] of Object.entries(result.sections)) collect([key], value, key)
-      for (const [key, value] of Object.entries(result.shared || {})) collect([key], value, key)
-      for (const field of mod.settings.filter((field) => !field.hidden)) {
-        const value = result.settings[field.key] ?? field.default
-        if (value !== undefined || field.type === 'password')
-          collect(
-            ['ext', mod.id, field.key],
-            field.type === 'password' ? null : value,
-            field.label || field.key,
-          )
-      }
-      setFields(options)
-      setQuery('')
-    } catch (error) {
-      toast(error.message, 'err')
-    } finally {
-      setBusy(false)
-    }
-  }
-  const resetField = ({ path, value }) => {
-    setDraft((current) => {
-      const next = structuredClone(current)
-      let parent = next
-      for (const key of path.slice(0, -1)) parent = parent[key] ??= {}
-      const key = path.at(-1)
-      parent[key] = value === '' && parent[key + 'Set'] ? null : structuredClone(value)
-      return next
-    })
-    setFields(null)
-  }
   const slot = scriptSlots[mod.id]
-  const scripts = useLocalScripts(Boolean(slot), st.config.local)
-  const reset = async () => {
-    setBusy(true)
-    try {
-      const result = await post('/modules/default-settings', { id: mod.id })
-      if (!result.ok) throw Error(result.message)
-      setDraft((current) => {
-        const { changed, settings, sections } = result.preview
-        const next = { ...current, ...sections, ext: { ...current.ext } }
-        for (const [group, values] of Object.entries<object>(result.preview.shared || {})) {
-          next[group] = { ...current[group], ...values }
-        }
-        if (settings === undefined) delete next.ext[mod.id]
-        else
-          next.ext[mod.id] = {
-            ...settings,
-            ...(current.ext?.[mod.id]?.instances && { instances: current.ext[mod.id].instances }),
-          }
-        const pending = new Set(current._resetModules || [])
-        if (changed) pending.add(mod.id)
-        else pending.delete(mod.id)
-        if (pending.size) next._resetModules = [...pending]
-        else delete next._resetModules
-        return next
-      })
-    } catch (error) {
-      toast(error.message, 'err')
-    } finally {
-      setBusy(false)
-    }
-  }
+  const scripts = useLocalScripts(Boolean(slot), st.config?.local)
+  const canScopeAdapter = supportsAdapterScope(mod, instance)
+  const scopeOptions = canScopeAdapter
+    ? botScopeOptions ?? collectBotScopeOptions(st, draft, mod.id)
+    : []
   const toggle = async (enabled) => {
     setBusy(true)
     try {
@@ -201,71 +154,32 @@ export function PluginControls({
         </Btn>
       )}
       <ScriptTakeover script={scripts.find((item) => item.slot === slot)} />
-      <label>
-        {instance ? '整个插件' : '插件总开关'}
-        <Switch
-          on={pluginEnabled(mod)}
+      {mod.locked ? (
+        <span className="ab-badge" title="主框架内置核心模块，不允许关闭；可按机器人单独调整具体功能开关与参数">
+          内置核心 · 不可关闭
+        </span>
+      ) : (
+        <label>
+          {instance ? '整个插件' : '插件总开关'}
+          <Switch
+            on={pluginEnabled(mod)}
+            disabled={busy}
+            title={mod.serviceState ? '手动开启时会实际测试服务，可能消耗额度' : instance ? '同时启停此插件的所有实例' : '插件总开关'}
+            onChange={toggle}
+          />
+        </label>
+      )}
+      {canScopeAdapter && (
+        <AdapterScopePicker
+          options={scopeOptions}
+          selectedKey={botScopeKey}
           disabled={busy}
-          title={mod.serviceState ? '手动开启时会实际测试服务，可能消耗额度' : instance ? '同时启停此插件的所有实例' : '插件总开关'}
-          onChange={toggle}
+          onSelect={onSelectBotScope ?? (() => {})}
+          onAdd={onAddBotScope ?? (() => {})}
+          onRemove={onRemoveBotScope ?? (() => {})}
         />
-      </label>
-      <div
-        className="ab-reset-picker"
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setFields(null)
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setFields(null)
-            e.currentTarget.querySelector<HTMLElement>('[aria-expanded]')?.focus()
-          }
-        }}
-      >
-        <Btn small kind="ghost" disabled={busy} onClick={reset}>
-          恢复默认配置项
-        </Btn>
-        <button
-          type="button"
-          className="ab-reset-chevron"
-          title="按配置项恢复"
-          aria-label="按配置项恢复"
-          aria-expanded={Boolean(fields)}
-          disabled={busy}
-          onClick={chooseField}
-        >
-          {navIcon('m6 9 6 6 6-6')}
-        </button>
-        {fields && (
-          <div className="ab-reset-options">
-            <input
-              autoFocus
-              className="ab-input"
-              placeholder="查找配置项"
-              aria-label="查找配置项"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              data-empty={(query ?? '') === '' || undefined}
-            />
-            {fields
-              .filter((f) =>
-                (f.label + ' ' + f.path.join('.')).toLowerCase().includes(query.trim().toLowerCase()),
-              )
-              .map((field) => (
-                <button
-                  key={JSON.stringify(field.path)}
-                  type="button"
-                  onClick={() => resetField(field)}
-                  title={field.path.join('.')}
-                >
-                  {field.label}
-                </button>
-              ))}
-            {!fields.length && <small>插件没有声明配置项</small>}
-          </div>
-        )}
-      </div>
-      {mod.hasUser && !(mod.builtin && mod.kind === 'adapter') && (
+      )}
+      {mod.hasUser && !mod.locked && !(mod.builtin && mod.kind === 'adapter') && (
         <details
           className="ab-plugin-more"
           onBlur={(e) => {

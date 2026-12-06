@@ -7,6 +7,8 @@ import type { ChatLogFacade, ModuleSendOptions } from '../../../types/plugin/ctx
 import type { ElementSource } from '../../../types/core/element.ts'
 import type { Target } from '../../../types/core/target.ts'
 import { pluginSettings } from './settings.ts'
+import { configForBot, resolveBotRef, type BotRef } from '../../config/bot-overrides.ts'
+import { withActiveBot, type BotScopeMatcher } from '../context/bot-scope.ts'
 import type { ModuleRoutes, RouteOptions } from './routes.ts'
 // 内核给插件包的内部句柄：归属、停止、权限都在这里收口；插件看到的是 v2 的 ctx 视图。
 
@@ -60,6 +62,7 @@ export interface ApiDeps {
   hasModule: (id: string) => boolean
   routesAtRoot: (id: string) => boolean
   emit: (event: string, ...args: unknown[]) => unknown
+  registerScopeDisposer?: (fn: (matcher?: BotScopeMatcher) => void) => () => void
 }
 
 function freezeTree(value: unknown) {
@@ -197,6 +200,9 @@ export function createApi(deps: ApiDeps) {
       config: () => snapshot(getConfig()),
       setConfig: setModuleConfig,
       settings: config.settings,
+      configForBot: (bot?: BotRef) => configForBot(getConfig(), id, bot, { defaults: def.defaults, fields: def.settings }),
+      adapterInstanceOf: (platform: string, botId: string) => core.adapters?.instanceOf?.(platform, botId),
+      registerScopeDisposer: deps.registerScopeDisposer,
       saveSettings: writable('saveSettings', patch => {
         const cfg = getConfig()
         const next = config.update(patch)
@@ -216,15 +222,45 @@ export function createApi(deps: ApiDeps) {
       tool: (builder, names?: readonly string[]) => {
         if (names && (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))
           throw new Error('工具名称声明需要非空字符串数组')
+        const wrapTool = (item: any, where: any) => {
+          if (!item || typeof item !== 'object' || typeof item.execute !== 'function') return item
+          return new Proxy(item, {
+            get(target, prop, receiver) {
+              if (prop === 'execute') {
+                return function (this: unknown, ...args: any[]) {
+                  const botRef = resolveBotRef(where) ?? resolveBotRef(args[1])
+                  return botRef
+                    ? withActiveBot(botRef, () => target.execute.apply(target, args))
+                    : target.execute.apply(target, args)
+                }
+              }
+              const val = Reflect.get(target, prop, receiver)
+              return typeof val === 'function' ? val.bind(target) : val
+            },
+          })
+        }
         // 各次注册独立，两个实例共用同一工厂时可以分别卸载。
-        const registration = Object.assign(where => typeof builder === 'function' ? builder(where) : builder,
+        const registration = Object.assign(where => {
+          const built = withActiveBot(where, () => (typeof builder === 'function' ? builder(where) : builder))
+          return Array.isArray(built) ? built.map(item => wrapTool(item, where)) : wrapTool(built, where)
+        },
           { declaredNames: names ? [...names] : undefined })
         rec.tools.push(registration)
         return () => remove(rec.tools, registration)
       },
       defineTool,
-      context: (fn) => { rec.contexts.push(fn); return () => remove(rec.contexts, fn) },
-      rule: (fn) => { rec.rules.push(fn); return () => remove(rec.rules, fn) },
+      context: (fn) => {
+        const wrapped = (args: any) => withActiveBot(args, () => fn(args))
+        rec.contexts.push(wrapped)
+        return () => remove(rec.contexts, wrapped)
+      },
+      rule: (fn) => {
+        const wrapped = typeof fn === 'function'
+          ? (kind: any, cfg: any) => withActiveBot(kind, () => fn(kind, cfg))
+          : fn
+        rec.rules.push(wrapped)
+        return () => remove(rec.rules, wrapped)
+      },
       on: (event, fn, options?) => {
         const handler = event === 'config' ? (next, previous) => fn(isObj(next) ? snapshot(next) : next, isObj(previous) ? snapshot(previous) : previous) : fn
         return track(subscribe(rec.key, event, guard(`事件 ${event}`, handler), options))

@@ -9,6 +9,14 @@ import { organized, storageRoot } from '../core/store/layout.ts'
 import { dataDir } from '../core/store/index.ts'
 import { deleteLook } from './persona-look.ts'
 import { ROOT } from '../core/support/util/root.ts'
+import { GLOBAL_CONFIG_DEFAULTS } from '../core/config/global.ts'
+import { boundPersona } from './bindings.ts'
+import {
+  normalizePersonaList,
+  parsePersonaFrontMatter,
+  serializePersonaFrontMatter,
+} from './frontmatter.ts'
+import type { Target } from '../types/core/target.ts'
 
 type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
 
@@ -17,8 +25,16 @@ const dir = () => dataDir('personas')
 
 // 仅在启动时更新仍与发行版完全相同的默认卡，用户编辑的角色卡始终优先。
 const previousBundledDigests: Record<string, string[]> = {
-  'dafeiyu.md': ['a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea', 'fbdb296335b432a381591d04ba1ada4a3566783f543a39fc863f8d4f3d9f675a'],
-  'xiaohui.md': ['572a2b047219520e393ebc3ba1f7ff065d22374bf481aa3f2f64db6e586c6d75', 'e17a87a8133883eb17eb2e452d974328c342ad9e59f8b1e8f638f3355af4b740'],
+  'dafeiyu.md': [
+    'a88bc300600f38056296dc7c23650c2914ab692afc96100b4ee02dda6b8416ea',
+    'fbdb296335b432a381591d04ba1ada4a3566783f543a39fc863f8d4f3d9f675a',
+    'c83aaac49ce943147eefee1c824b3e13bbd9ab38955848a426a6d657c389c302',
+  ],
+  'xiaohui.md': [
+    '572a2b047219520e393ebc3ba1f7ff065d22374bf481aa3f2f64db6e586c6d75',
+    'e17a87a8133883eb17eb2e452d974328c342ad9e59f8b1e8f638f3355af4b740',
+    '66a9131665116d74f8eb67196720c44dd9b1fa814f7c396654ddba899e75ed93',
+  ],
 }
 
 export function seedPersonas(refreshDefault = false) {
@@ -39,20 +55,7 @@ export function seedPersonas(refreshDefault = false) {
 }
 
 export function parsePersona(id, raw) {
-  let text = String(raw || '').replace(/^﻿/, '')
-  const meta = { id, name: id, description: '', tags: [] }
-  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
-  if (m) {
-    for (const line of m[1].split(/\r?\n/)) {
-      const kv = line.match(/^(\w+):\s*(.*)$/)
-      if (!kv) continue
-      if (kv[1] === 'name') meta.name = kv[2].trim() || id
-      if (kv[1] === 'description') meta.description = kv[2].trim()
-      if (kv[1] === 'tags') meta.tags = kv[2].replace(/^\[|\]$/g, '').split(/[,，]/).map((s) => s.trim()).filter(Boolean)
-    }
-    text = text.slice(m[0].length)
-  }
-  return { ...meta, body: text.trim() }
+  return parsePersonaFrontMatter(id, raw)
 }
 
 export const safeId = (id) => String(id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)
@@ -109,7 +112,7 @@ export function listPersonas() {
     const id = n.slice(0, -3)
     try {
       const p = parsePersona(id, readFileSync(join(dir(), n), 'utf8'))
-      out.push({ id, name: p.name, tags: p.tags, chars: p.body.length })
+      out.push({ id, name: p.name, description: p.description, tags: p.tags, wakeWords: p.wakeWords, chars: p.body.length })
     } catch (error) {}
   }
   return out
@@ -122,14 +125,26 @@ export function readPersona(id) {
   return { ...parsePersona(safeId(id), readFileSync(f, 'utf8')), raw: readFileSync(f, 'utf8') }
 }
 
-export function savePersona(id, { name, description, tags, body }: { name?: string; description?: string; tags?: string[]; body?: string } = {}) {
+export function savePersona(
+  id,
+  { name, description, tags, wakeWords, body }: { name?: string; description?: string; tags?: string[] | string; wakeWords?: string[] | string; body?: string } = {},
+) {
   const sid = safeId(id)
   if (!sid) throw new Error('人格 id 只能用英文字母、数字、- 和 _')
   if (!String(body || '').trim()) throw new Error('人格内容不能是空的')
   mkdirSync(dir(), { recursive: true })
-  const intro = String(description ?? readPersona(sid)?.description ?? '').replace(/[\r\n]+/g, ' ').trim()
-  const head = `---\nname: ${String(name || sid).replace(/\n/g, ' ')}\n${intro ? 'description: ' + intro + '\n' : ''}tags: [${(tags || []).join(', ')}]\n---\n\n`
-  writeFileSync(join(dir(), `${sid}.md`), head + String(body).trim() + '\n', 'utf8')
+  const existing = readPersona(sid)
+  const intro = String(description ?? existing?.description ?? '').replace(/[\r\n]+/g, ' ').trim()
+  const nextWakeWords = wakeWords === undefined ? existing?.wakeWords ?? [] : normalizePersonaList(wakeWords)
+  const content = serializePersonaFrontMatter({
+    id: sid,
+    name: name || sid,
+    description: intro,
+    tags: tags ?? [],
+    wakeWords: nextWakeWords,
+    body: String(body),
+  })
+  writeFileSync(join(dir(), `${sid}.md`), content, 'utf8')
   return readPersona(sid)
 }
 
@@ -149,6 +164,19 @@ export function currentPersona(currentId) {
     const first = listPersonas()[0]
     return first ? readPersona(first.id) : null
   } catch (error) { return null }
+}
+
+/** 解析指定人格的有效唤醒词；人格卡未配置 wakeWords 时回退到全局唤醒词。 */
+export function personaWakeWords(cfg, personaId?: string): string[] {
+  const card = currentPersona(personaId || personaNow(cfg))
+  if (card?.wakeWords?.length) return [...card.wakeWords]
+  return Array.isArray(cfg?.wakeWords) ? cfg.wakeWords : GLOBAL_CONFIG_DEFAULTS.wakeWords
+}
+
+/** 解析当前会话实际绑定人格的有效唤醒词（优先绑定人格，回退默认人格，最终回退全局唤醒词）。 */
+export function sessionWakeWords(cfg, target?: Target | null, senderId = ''): string[] {
+  const personaId = target ? boundPersona(cfg || {}, target, senderId) : personaNow(cfg)
+  return personaWakeWords(cfg, personaId)
 }
 
 /** 这件事所属人格（见 personaNow）文件头的 name；缺失、空白或读取失败时沿用默认名。 */

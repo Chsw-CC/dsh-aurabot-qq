@@ -105,7 +105,7 @@ test('认领给大肥鱼后：小星换用自己的目录，根目录数据归�
   assert.equal(api.getConfig().persona.dataOwner, 'dafeiyu')
   assert.equal(api.getConfig().persona.current, 'xiaoxing', '认领不改当前人格')
   assert.equal((await fake.call('/personas')).json().claimPending, false)
-  assert.ok(!(await memories()).some((m) => m.text === '主人喜欢吃辣'), '小星不再看到根目录的记忆')
+  assert.ok((await memories()).some((m) => m.text === '主人喜欢吃辣'), '记忆按机器人隔离，认领/切人格不清空当前机器人的记忆')
   await say('小星来了')
   assert.notEqual(sessionsOf(xiaoxingDir())[`private:${OWNER}#qq/adapter-onebot`].sessionId, pendingSession)
   assert.equal(sessionsOf(dataDir)[`private:${OWNER}#qq/adapter-onebot`].sessionId, pendingSession, '根目录会话留给大肥鱼')

@@ -12,6 +12,7 @@ import { defaultInboundAccess } from '../../../chat/inbound/filter/global-access
 import type { PersonaBinding } from '../../../persona/bindings.ts'
 import { consoleNetworkDefaults } from '../listen.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../global.ts'
+import type { BotOverrideTable } from '../bot-overrides.ts'
 
 /** 面板「服务地址」下拉里用户自添的一项。 */
 export interface BaseUrlOption { name: string; url: string }
@@ -332,6 +333,7 @@ export const DEFAULTS = {
   } as ModuleSwitchTable,
   safeMode: false, // 安全模式：自己写的模块一个都不加载（排查问题用）
   ext: {} as ModuleSettings, // 自己写的模块的设置：{ 模块id: {...} }
+  botOverrides: {} as BotOverrideTable, // 按机器人覆盖的插件配置：{ 插件id: { botKey: { adapterInstance?, platform?, botId?, config } } }
   // 联动：让别的程序、DSH 里别的会话和插件也能用她
   bridge: {
     dshTools: false, // DSH 里别的会话（比如你平时写代码的会话）能用工具让她发 QQ、查记忆

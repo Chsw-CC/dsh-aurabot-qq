@@ -91,12 +91,23 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
       delete body._assistantRevision
     }
     try {
-      for (const id of [...Object.keys(body.ext || {}), ...Object.keys(body.modules || {})]) pluginPackage(id)
+      for (const id of [
+        ...Object.keys(body.ext || {}),
+        ...Object.keys(body.modules || {}),
+        ...Object.keys(body.botOverrides || {}),
+      ]) pluginPackage(id)
     } catch (error) {
       return saveEnvelope({ ok: false, code: 'invalid_plugin_name', message: error.message })
     }
     if (body.modules) {
-      const drivers = mods.status().filter(m => m.databaseBackend)
+      const statuses = mods.status()
+      for (const [id, patch] of Object.entries<any>(body.modules)) {
+        const mod = statuses.find(m => m.id === id)
+        if ((mod?.locked || mods.isCoreModule?.(id)) && (patch?.enabled === false || patch?.removed === true)) {
+          return saveEnvelope({ ok: false, code: 'core_module_locked', message: `${mod?.name || id} 是主框架内置核心模块，不允许关闭。` })
+        }
+      }
+      const drivers = statuses.filter(m => m.databaseBackend)
       const active = drivers.find(m => m.running)
       if (active && drivers.some(m => m.id !== active.id && body.modules[m.id]?.enabled === true && !m.running)) {
         return saveEnvelope({ok:false,message:'请从目标数据库插件确认迁移并切换驱动。'})
@@ -183,7 +194,7 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     const next = mergeFromPanel(base, body, mods?.fields)
     if (Object.hasOwn(body, 'owners')) next.inboundAccess = allowNewOwnerChats(next.inboundAccess, next.owners, base.owners)
     try {
-      mods.normalizeSettings?.(base.ext, next.ext, body?.ext)
+      mods.normalizeSettings?.(base.ext, next.ext, body?.ext, next.botOverrides, body?.botOverrides)
     } catch (error) {
       return saveEnvelope({ ok: false, code: 'invalid_plugin_settings', message: String(error.message || error) })
     }

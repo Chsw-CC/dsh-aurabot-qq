@@ -7,6 +7,11 @@ import { API, get, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { navIcon } from '../../../../client/core/ui/icons.ts'
 import { Btn, Card, Empty, Row, Seg, Select, Switch, cx } from '../../../../client/core/ui/ui.ts'
+import {
+  isValidPersonaId,
+  normalizePersonaList,
+  parseImportedPersonaMarkdown,
+} from '../../../../src/persona/frontmatter.ts'
 
 // 人格按【标题】分节：面板里拆开逐节编辑，保存时按原来的写法拼回一整段（文件格式不变）
 const PSEC_HEAD = /^【([^】\n]{1,30})】\s*$/
@@ -579,8 +584,11 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   const [look, setLook] = useState({})
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [importError, setImportError] = useState('')
   const loadSeq = useRef(0)
   const revision = useRef(0)
+  const skipLoadRef = useRef(false)
+  const importInputRef = useRef(null)
   const editRef = useRef(edit)
   editRef.current = edit
   useEffect(
@@ -591,6 +599,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     [],
   )
   useEffect(() => {
+    if (String(sel || '').startsWith('__draft__:')) return
     try {
       localStorage.setItem('aurabot.persona.sel', sel)
     } catch (e) {}
@@ -598,6 +607,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   const load = async (id) => {
     const token = ++loadSeq.current
     setLoadError('')
+    setImportError('')
     const r = await get('/persona/get?id=' + encodeURIComponent(id))
     if (token !== loadSeq.current) return
     if (!r.ok) {
@@ -609,10 +619,12 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       name: r.persona.name,
       description: r.persona.description || '',
       tags: (r.persona.tags || []).join('，'),
+      wakeWords: (r.persona.wakeWords || []).join('，'),
       secs: splitPersona(r.persona.body),
       appearance: r.look?.appearance || '',
       appearanceSource: r.look?.source || 'manual',
       appearanceDirty: false,
+      isNew: false,
     }
     let localDraft = null
     try {
@@ -627,6 +639,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             d.name !== server.name ||
             (d.description !== undefined && d.description !== server.description) ||
             d.tags !== server.tags ||
+            (d.wakeWords !== undefined && d.wakeWords !== server.wakeWords) ||
             (typeof d.appearance === 'string' && d.appearance !== server.appearance))
         )
           localDraft = d
@@ -640,6 +653,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     setPending({})
   }
   useEffect(() => {
+    if (skipLoadRef.current || String(sel || '').startsWith('__draft__:')) {
+      skipLoadRef.current = false
+      return
+    }
     load(sel)
     return () => {
       loadSeq.current++
@@ -647,7 +664,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   }, [sel])
   // 编辑中的草稿只写 localStorage（不动磁盘）；切标签/刷新后在下次进来时提示是否恢复
   useEffect(() => {
-    if (!edit || !dirty) return
+    if (!edit || !dirty || edit.isNew) return
     try {
       localStorage.setItem(
         personaDraftKey(edit.id),
@@ -655,6 +672,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           id: edit.id,
           name: edit.name,
           tags: edit.tags,
+          wakeWords: edit.wakeWords,
           description: edit.description,
           body: joinPersona(edit.secs),
           appearance: edit.appearance,
@@ -672,6 +690,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       name: restore.name ?? edit.name,
       description: restore.description ?? edit.description,
       tags: restore.tags ?? edit.tags,
+      wakeWords: restore.wakeWords ?? edit.wakeWords,
       secs: splitPersona(restore.body),
       appearance: restore.appearance ?? edit.appearance,
       appearanceSource: restore.appearanceSource || 'manual',
@@ -697,36 +716,121 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   }
   const body = edit ? joinPersona(edit.secs) : ''
   const waiting = Object.keys(pending).length
+  const trimmedEditId = String(edit?.id || '').trim()
+  const idInvalid = Boolean(edit?.isNew && !isValidPersonaId(trimmedEditId))
+  const idConflict = Boolean(edit?.isNew && trimmedEditId && list.some((p) => p.id === trimmedEditId))
   const save = async () => {
     if (saving) return
+    if (edit.isNew) {
+      if (!isValidPersonaId(trimmedEditId)) {
+        toast('人格 ID 只能使用 1~40 位英文字母、数字、- 或 _', 'err')
+        return
+      }
+      if (list.some((p) => p.id === trimmedEditId)) {
+        toast('人格 ID「' + trimmedEditId + '」已存在，请修改后再保存', 'err')
+        return
+      }
+    }
     const rev = revision.current
-    const id = edit.id
+    const id = edit.isNew ? trimmedEditId : edit.id
     setSaving(true)
     const r = await post('/persona/save', {
       id,
+      ...(edit.isNew ? { createOnly: true } : {}),
       name: edit.name,
       description: edit.description,
       tags: edit.tags.split(/[,，\s]+/).filter(Boolean),
+      wakeWords: normalizePersonaList(edit.wakeWords),
       body,
       ...(edit.appearanceDirty
         ? { appearance: edit.appearance || '', appearanceSource: edit.appearanceSource }
         : {}),
     })
     setSaving(false)
-    toast(r.message || (r.ok ? '保存好了' : '没保存成功'))
+    toast(r.message || (r.ok ? '保存好了' : '没保存成功'), r.ok ? 'ok' : 'err')
     if (r.ok) {
-      if (editRef.current?.id === id && revision.current === rev) {
+      const savedId = r.persona?.id || id
+      if (revision.current === rev) {
         setDirty(false)
         setRestore(null)
-        setEdit((previous) => ({ ...previous, appearanceDirty: false }))
+        setEdit((previous) => ({
+          ...previous,
+          id: savedId,
+          isNew: false,
+          importedFrom: undefined,
+          wakeWords: (r.persona?.wakeWords || []).join('，'),
+          appearanceDirty: false,
+        }))
+        if (String(sel) !== savedId) {
+          skipLoadRef.current = true
+          setSel(savedId)
+        }
         setLook((previous) =>
           previous.imageHash === r.look?.imageHash ? { ...previous, stale: r.look.stale } : previous,
         )
         try {
-          localStorage.removeItem(personaDraftKey(id))
+          localStorage.removeItem(personaDraftKey(savedId))
         } catch (e) {}
       }
       refresh()
+    }
+  }
+  const readFileAsText = (file) => {
+    if (typeof file?.text === 'function') return file.text()
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('文件读取失败'))
+      reader.readAsText(file)
+    })
+  }
+  const handleImportMarkdown = async (event) => {
+    const file = event?.target?.files?.[0]
+    if (event?.target) event.target.value = ''
+    if (!file) return
+    let rawText = ''
+    try {
+      rawText = await readFileAsText(file)
+    } catch (error) {
+      const msg = '导入失败：' + (error?.message || '无法读取文件')
+      setImportError(msg)
+      toast(msg, 'err')
+      return
+    }
+    const parsed = parseImportedPersonaMarkdown(file.name || '', rawText)
+    if (!parsed.ok || 'error' in parsed) {
+      const errMsg = 'error' in parsed ? parsed.error : '导入失败'
+      setImportError(errMsg)
+      toast(errMsg, 'err')
+      return
+    }
+    setImportError('')
+    setShowBindings(false)
+    loadSeq.current++
+    revision.current++
+    skipLoadRef.current = true
+    setEdit({
+      id: parsed.id,
+      name: parsed.name,
+      description: parsed.description,
+      tags: parsed.tags.join('，'),
+      wakeWords: parsed.wakeWords.join('，'),
+      appearance: '',
+      appearanceSource: 'manual',
+      appearanceDirty: false,
+      secs: splitPersona(parsed.body),
+      isNew: true,
+      importedFrom: file.name || 'Markdown',
+    })
+    setLook({})
+    setRestore(null)
+    setSel('__draft__:' + Date.now())
+    setDirty(true)
+    setPending({})
+    if (list.some((p) => p.id === parsed.id)) {
+      toast('已导入内容，但人格 ID「' + parsed.id + '」已存在，请修改人格 ID 后再保存', 'err')
+    } else {
+      toast('已导入 Markdown 到编辑器，确认后点「保存人格」', 'ok')
     }
   }
   const patch = (p) => {
@@ -838,27 +942,46 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           kind="ghost"
           onClick={() => {
             setShowBindings(false)
+            setImportError('')
             const id = 'persona-' + Date.now().toString(36)
             loadSeq.current++
             revision.current++
+            skipLoadRef.current = true
             setEdit({
               id,
               name: '新人格',
+              description: '',
               tags: '',
+              wakeWords: '',
               appearance: '',
               appearanceSource: 'manual',
               appearanceDirty: false,
               secs: splitPersona('你是……\n\n【打字习惯】\n- 短句、口语，一次只说一两句。'),
+              isNew: true,
             })
             setLook({})
             setRestore(null)
-            setSel(id)
+            setSel('__draft__:' + Date.now())
             setDirty(true)
             setPending({})
           }}
         >
           ＋ 新建人格
         </Btn>
+        <Btn
+          kind="ghost"
+          onClick={() => importInputRef.current?.click?.()}
+        >
+          导入 Markdown
+        </Btn>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".md,.markdown,text/markdown"
+          aria-label="导入 Markdown 人格卡"
+          style={{ display: 'none' }}
+          onChange={handleImportMarkdown}
+        />
       </div>
       {showBindings ? (
         <PersonaBindings key="bindings" st={{ ...st, personas: list }} toast={toast} reload={refreshConfig} />
@@ -868,7 +991,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           desc="正文支持 ${date}、${time}、${timezone} 和 ${weekday}，每轮对话按宿主本地时间展开。编辑后请保存，离开页面会保留草稿。"
           right={
             <div className="ab-flex">
-              {edit.id !== current ? (
+              {!edit.isNew && edit.id !== current ? (
                 <Btn
                   small
                   kind="danger"
@@ -897,6 +1020,25 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             </div>
           }
         >
+          {importError ? (
+            <div className="ab-note warn ab-persona-import-msg" role="alert">
+              {importError}
+            </div>
+          ) : null}
+          {edit.importedFrom ? (
+            <div className="ab-note ab-persona-import-msg" role="status">
+              {'已从「' + edit.importedFrom + '」导入为新人格，确认信息无误后点击「保存人格」。'}
+            </div>
+          ) : null}
+          {idConflict ? (
+            <div className="ab-note warn ab-persona-import-msg" role="alert">
+              {'人格 ID「' + trimmedEditId + '」已存在，请修改人格 ID 后再保存，不会覆盖现有人格。'}
+            </div>
+          ) : idInvalid ? (
+            <div className="ab-note warn ab-persona-import-msg" role="alert">
+              人格 ID 只能使用 1~40 位英文字母、数字、- 或 _，且不能为系统保留名。
+            </div>
+          ) : null}
           {restore ? (
             <div
               className="ab-flex"
@@ -924,6 +1066,16 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               </Btn>
             </div>
           ) : null}
+          {edit.isNew ? (
+            <Row label="人格 ID" hint="新建或导入的人格 ID，仅支持英文字母、数字、- 和 _">
+              <input
+                className="ab-input"
+                aria-label="人格 ID"
+                value={edit.id}
+                onChange={(e) => patch({ id: e.target.value })}
+              />
+            </Row>
+          ) : null}
           <Row label="名字">
             <input className="ab-input" value={edit.name} onChange={(e) => patch({ name: e.target.value })} />
           </Row>
@@ -933,13 +1085,21 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           <Row label="标签" hint="用逗号隔开">
             <input className="ab-input" value={edit.tags} onChange={(e) => patch({ tags: e.target.value })} />
           </Row>
+          <Row label="唤醒词" hint="用逗号隔开，群聊里叫到这些词会唤醒当前人格；留空则回退全局唤醒词">
+            <input
+              className="ab-input"
+              placeholder="例如：大肥鱼，肥鱼，鱼鱼"
+              value={edit.wakeWords || ''}
+              onChange={(e) => patch({ wakeWords: e.target.value })}
+            />
+          </Row>
           <PersonaLook
             key={edit.id}
             edit={edit}
             patch={patch}
             look={look}
             setLook={setLook}
-            saved={list.some((p) => p.id === edit.id)}
+            saved={!edit.isNew && list.some((p) => p.id === edit.id)}
             st={st}
             draft={draft}
             setDraft={setDraft}
@@ -1000,7 +1160,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               <span className="ab-muted ab-small">{'还有 ' + waiting + ' 节 AI 润色没选定，选好再保存'}</span>
             ) : null}
             <div className="ab-spacer" />
-            <Btn kind="primary" disabled={!dirty || !!waiting || saving} onClick={save}>
+            <Btn kind="primary" disabled={!dirty || !!waiting || saving || idConflict || idInvalid} onClick={save}>
               {saving ? '保存中…' : dirty ? '保存人格' : '已保存'}
             </Btn>
           </div>

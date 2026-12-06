@@ -1,9 +1,15 @@
 import css from './panel.css'
-import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
+import React, { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts'
 import { get } from '../../../../client/core/api/api.ts'
 import { setPath, timeAgo } from '../../../../client/core/ui/format.ts'
 import { ModOff, modOn } from '../../../../client/core/nav.ts'
 import { Btn, Card, Row, useField } from '../../../../client/core/ui/ui.ts'
+import {
+  botMoodKey,
+  buildBotMoodRows,
+  readStoredMoodBotKey,
+  writeStoredMoodBotKey,
+} from '../../../../client/core/ui/bot-mood.ts'
 import { StyleEditor } from '../../memory/web/MemoryCards.tsx'
 
 // 心情项默认十项（与 src/features/mood-emotions.js 的 DEFAULT_EMOTIONS 对齐）：
@@ -193,7 +199,7 @@ function EmotionEditor({ value, onChange, disabled }) {
 // 心情页：单标量心情（打分/半衰期/模型判定）+ 情绪向量（心情项可配）+ ta自己的说话方式。
 // 情绪向量 2026-11-17 从目的引擎页搬来这里：它是「她此刻的心情」，不是「这一轮的目的」，
 // 目的引擎关掉时心情也要照常显示；两处各画一套进度条只会让人以为有两份心情。
-function Mood({ st, draft, setDraft, toast }) {
+function Mood({ st, draft, setDraft, toast, activeBotScope = null }) {
   const f = useField(draft, setDraft)
   // 「ta自己的说话方式」跟着心情页走：那是聊久了养成的说话习惯（人格/心情一部分），
   // 不是记忆库设置。放在记忆页会让「记忆」那页混进一条不属于它的东西。
@@ -202,6 +208,44 @@ function Mood({ st, draft, setDraft, toast }) {
   useEffect(() => {
     if (modOn(st, 'memory')) loadIns()
   }, [modOn(st, 'memory')])
+  const moodEnabled = modOn(st, 'mood')
+  const [fetchedMoodBots, setFetchedMoodBots] = useState(null)
+  const [selectedBotKey, setSelectedBotKey] = useState(() =>
+    activeBotScope?.platform && activeBotScope?.botId
+      ? botMoodKey(activeBotScope.platform, activeBotScope.botId)
+      : readStoredMoodBotKey(),
+  )
+
+  // 与 59 提供的框架级 bot 配置作用域选择器保持同步
+  useEffect(() => {
+    if (activeBotScope?.platform && activeBotScope?.botId) {
+      const key = botMoodKey(activeBotScope.platform, activeBotScope.botId)
+      setSelectedBotKey(key)
+      writeStoredMoodBotKey(key)
+    }
+  }, [activeBotScope?.platform, activeBotScope?.botId])
+
+  useEffect(() => {
+    if (!moodEnabled) return
+    let alive = true
+    get('/mood/bots')
+      .then((res) => {
+        if (alive && res?.ok && Array.isArray(res.bots)) setFetchedMoodBots(res.bots)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [moodEnabled, st.connections, st.mood, st.moodBots])
+
+  const botRows = buildBotMoodRows(st, draft, fetchedMoodBots)
+  const selectedBot =
+    botRows.find((row) => row.key === selectedBotKey) || botRows[0] || null
+  const chooseBot = (key: string) => {
+    setSelectedBotKey(key)
+    writeStoredMoodBotKey(key)
+  }
+
   const stylesCard = (
     <Card
       title="ta自己的说话方式"
@@ -225,12 +269,21 @@ function Mood({ st, draft, setDraft, toast }) {
   // 心情历史：/state 只带摘要（history 被剥掉，e2e 锁着这个行为），
   // 所以过去这段「因为…」列表一直渲染不出来。改从模块自带的 /mood/history 按需拉。
   const [history, setHistory] = useState([])
+  const historySeq = useRef(0)
   useEffect(() => {
-    if (!modOn(st, 'mood')) return
-    get('/mood/history')
-      .then((r) => setHistory(Array.isArray(r.history) ? r.history : []))
+    if (!moodEnabled) return
+    const token = ++historySeq.current
+    const qs = selectedBot
+      ? `?platform=${encodeURIComponent(selectedBot.platform)}&botId=${encodeURIComponent(selectedBot.botId)}`
+      : ''
+    get('/mood/history' + qs)
+      .then((r) => {
+        if (token === historySeq.current) {
+          setHistory(Array.isArray(r.history) ? r.history : [])
+        }
+      })
       .catch(() => {})
-  }, [modOn(st, 'mood')])
+  }, [moodEnabled, selectedBot?.platform, selectedBot?.botId])
   const historyBlock = history.length ? (
     <div className="ab-list history">
       {history.slice(0, 6).map((x, i) => (
@@ -244,11 +297,71 @@ function Mood({ st, draft, setDraft, toast }) {
       ))}
     </div>
   ) : null
+  const botSelectorCard =
+    !moodEnabled || !botRows.length || !selectedBot ? null : (
+      <Card title="查看机器人心情" className="ab-mood-bot-card">
+        <div className="ab-mood-bot-tabs" role="tablist" aria-label="选择要查看心情的机器人">
+          {botRows.map((row) => {
+            const active = row.key === selectedBot.key
+            return (
+              <button
+                key={row.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={'ab-mood-bot-chip' + (active ? ' is-active' : '')}
+                onClick={() => chooseBot(row.key)}
+              >
+                <span className="ab-mood-bot-avatar" aria-hidden>
+                  <b>{Array.from(String(row.displayName))[0]}</b>
+                  {row.avatar ? (
+                    <img
+                      key={row.avatar}
+                      src={row.avatar}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.hidden = true
+                      }}
+                    />
+                  ) : null}
+                  <i data-presence={row.isOnline ? 'online' : row.isDisabled ? 'disabled' : 'offline'} />
+                </span>
+                <span className="ab-mood-bot-chip-text">
+                  <b>{row.displayName}</b>
+                  <small>{row.platformText + ' · ' + row.displayId}</small>
+                </span>
+                <span className="ab-mood-bot-score">{row.mood.value}</span>
+              </button>
+            )
+          })}
+        </div>
+        <div className="ab-mood-bot-context">
+          <span>
+            当前机器人：<b>{selectedBot.displayName}</b>
+            <small className="ab-muted">{'（' + selectedBot.platformText + ' · ' + selectedBot.displayId + '）'}</small>
+          </span>
+          <span>
+            当前人格：<b>{selectedBot.personaName}</b>
+          </span>
+          <span className="ab-muted ab-small">{selectedBot.statusText}</span>
+        </div>
+        {selectedBot.sharedPersonaPeers.length > 0 ? (
+          <div className="ab-note ab-mood-shared-note" role="status">
+            {'与 ' +
+              selectedBot.sharedPersonaPeers.map((peer) => peer.displayName).join('、') +
+              ' 共用人格「' +
+              selectedBot.personaName +
+              '」：人格相同，但心情数据独立。'}
+          </div>
+        ) : null}
+      </Card>
+    )
   // 此刻的情绪（十项进度条）：数据来自 /state.mood.emotionsItems（心情模块下发），
   // 不再读目的引擎的 status.moods——那是旧的两份心情，2026-11-17 已合并。
   // st.mood 可能只有摘要（心情模块没跑时 /state 给的是空壳 {value,label,reason}），
   // 取值一律走可选链：面板任何一页都不该因为「某个模块没跑」整页崩掉。
-  const emotionSource = st.mood || {}
+  const emotionSource = selectedBot ? selectedBot.mood : st.mood || {}
   const emotionItems = Array.isArray(emotionSource.emotionsItems)
     ? emotionSource.emotionsItems
     : []
@@ -359,10 +472,11 @@ function Mood({ st, draft, setDraft, toast }) {
       {historyBlock}
     </Card>
   )
-  // 心情页：心情数值 + 此刻的情绪 + ta自己的说话方式
+  // 心情页：顶部 bot 选择器 + 心情数值 + 此刻的情绪 + ta自己的说话方式
   return (
     <div className="ab-grid ab-mood-panel">
       <style>{css}</style>
+      {botSelectorCard}
       {moodCard}
       {emotionCard}
       {stylesCard}

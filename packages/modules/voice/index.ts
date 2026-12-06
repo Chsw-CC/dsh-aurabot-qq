@@ -8,6 +8,8 @@ import { spawnSync } from 'node:child_process'
 import { textToSpeech, edgeInstalled as checkEdge, installEdge, voiceConverters, volcanoResourceFor, volcanoSynth, systemVoiceEngine } from './tts/index.ts'
 import { fishBalances, fishPrimary } from './tts/fish.ts'
 import { runCloud } from './tts/index.ts'
+import { createKeyRouter } from '../../../src/core/config/state/key-pool.ts'
+import { configForBot, type BotRef } from '../../../src/core/config/bot-overrides.ts'
 import { VOLCANO_VOICES } from './tts/volcano-voices.ts'
 import { breezeBalance, breezeClaim, breezeSession, autoClaimOnce, breezeVoices } from './asr/breeze.ts'
 import { createSongVoice } from './audio/rvc.ts'
@@ -40,7 +42,7 @@ import { mergeFromPanel, normalize } from '../../../src/core/config/index.ts'
 import { findFfmpeg } from '../../../src/core/message/media/img.ts'
 
 type AsPcmWavOptions = Partial<Record<'platform' | 'findFfmpegFn' | 'runFn', any>>
-type SpeakOptions = Partial<Record<'useLocal', any>>
+type SpeakOptions = { useLocal?: boolean; bot?: BotRef }
 
 export const name = '语音'
 export const usage = '选择语音合成服务和音色，测试试听效果。关闭语音后，原本要朗读的回复会以文字发送。'
@@ -56,24 +58,54 @@ export function apply(ctx, config) {
   const { server: http } = ctx
   const local = ctx.get('local-scripts')
 
-  async function speak(text, voice = ctx.root.config.voice, { useLocal = true } : SpeakOptions = {}) {
-    if (useLocal && local.active('tts')) {
-      const file = fileOf(await local.call('tts', { text }))
-      if (!file || !existsSync(file)) throw Error('本地语音脚本没有返回音频文件')
-      return { file, engine: 'local' }
+  const isSpeakOptionsBag = (value: unknown): value is SpeakOptions =>
+    Boolean(
+      value &&
+        typeof value === 'object' &&
+        !('engine' in value) &&
+        ('bot' in value || 'useLocal' in value),
+    )
+
+  const readVoiceConfig = (bot?: BotRef) =>
+    typeof ctx.configForBot === 'function'
+      ? ctx.configForBot(bot)
+      : configForBot(ctx.root.config, 'voice', bot)
+
+  async function speak(text: string, voiceOrOpts?: any, opts: SpeakOptions = {}) {
+    const options: SpeakOptions = isSpeakOptionsBag(voiceOrOpts) ? { ...voiceOrOpts, ...opts } : opts
+    const explicitVoice = voiceOrOpts && !isSpeakOptionsBag(voiceOrOpts) ? voiceOrOpts : undefined
+    const useLocal = options.useLocal !== false
+    const botRef = options.bot
+    const runTask = async (runtime?: { outDir?: string; runCloud?: ReturnType<typeof createKeyRouter> }) => {
+      const voice = explicitVoice ?? readVoiceConfig(botRef)
+      if (useLocal && local?.active?.('tts')) {
+        const file = fileOf(await local.call('tts', { text, bot: botRef }))
+        if (!file || !existsSync(file)) throw Error('本地语音脚本没有返回音频文件')
+        return { file, engine: 'local' }
+      }
+      if (voice.engine === 'fish-free' && !voice.fishApiKey) {
+        const fishApiKey = await fishPrimary(voice, () => ctx.harness?.get?.('credentials'))
+        return textToSpeech(text, { ...voice, fishApiKey }, ctx.logger, ctx.python, runtime)
+      }
+      return textToSpeech(text, voice, ctx.logger, ctx.python, runtime)
     }
-    if (voice.engine === 'fish-free' && !voice.fishApiKey) {
-      const fishApiKey = await fishPrimary(voice, () => ctx.harness?.get?.('credentials'))
-      return textToSpeech(text, { ...voice, fishApiKey }, ctx.logger, ctx.python)
+    if (typeof ctx.botScope === 'function') {
+      const scope = ctx.botScope(botRef)
+      const scopedCloud = scope.state('cloud-router', () => createKeyRouter())
+      return scope.enqueue(
+        () => runTask({ outDir: scope.tempDir('tts'), runCloud: scopedCloud }),
+        { queue: 'tts' },
+      )
     }
-    return textToSpeech(text, voice, ctx.logger, ctx.python)
+    return runTask()
   }
 
   /** 试听用：把面板上「还没保存」的语音草稿合并进当前配置；空着的 Key 沿用已保存的。 */
   function voiceFromBody(body) {
     const saved = ctx.root.config
-    if (!body || !body.voice || typeof body.voice !== 'object') return saved.voice
-    try { return normalize(mergeFromPanel(saved, { voice: body.voice })).voice } catch (error) { return saved.voice }
+    const baseVoice = body?.bot ? readVoiceConfig(body.bot) : saved.voice
+    if (!body || !body.voice || typeof body.voice !== 'object') return baseVoice
+    try { return normalize(mergeFromPanel({ ...saved, voice: baseVoice }, { voice: body.voice })).voice } catch (error) { return baseVoice }
   }
 
   const songVoice = createSongVoice({ getConfig: () => ctx.root.config, getSong: () => ctx.get('convertSpeech') || ctx.get('sing'), dataDir: ctx.dataDir, log: ctx.logger })
@@ -99,7 +131,7 @@ export function apply(ctx, config) {
   ctx.server.post('/voice/test', async (req) => {
     const b = await http.body(req)
     const voice = voiceFromBody(b)
-    const { file, engine } = await speak(String(b.text || '你好呀，我是大肥鱼'), voice, { useLocal: false })
+    const { file, engine } = await speak(String(b.text || '你好呀，我是大肥鱼'), voice, { useLocal: false, bot: b.bot })
     const buf = readFileSync(file)
     return { ok: true, engine, mime: file.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg', data: buf.toString('base64') }
   })
@@ -215,7 +247,7 @@ ctx.server.post('/voice/breeze-claim', async () => {
 ctx.setInterval(() => autoClaimOnce(ctx.root.config, { log: ctx.logger }), 3600_000, '领 Breeze 额度')
 
 ctx.provide('voice', { speak, edgeInstalled })
-ctx.provide('tts', { speak: async (text: string) => String((await speak(text))?.file ?? '') })
+ctx.provide('tts', { speak: async (text: string, opts?: SpeakOptions) => String((await speak(text, opts))?.file ?? '') })
   const checkService = () => {
     if (local.active('tts') || systemVoiceEngine() || edgeInstalled()) return true
     const voice = ctx.root.config.voice

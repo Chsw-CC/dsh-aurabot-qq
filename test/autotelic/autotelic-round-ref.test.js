@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 import { apply, config } from '../../packages/modules/autotelic/index.ts'
 import { cleanupDir } from '../helpers/cleanup.js'
 
@@ -16,7 +17,7 @@ test('runRound 真实回路：观察窗口足够时走到决策环，不因 plan
   t.after(() => cleanupDir(root))
   let modelCalls = 0
   const api = {
-    config: config.defaults(), root: { config:{} },
+    config: schemaDefaults(config), root: { config:{} },
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
     chat: { runSystemTurn: async () => { modelCalls++; return '今天天气不错。' } },
     get() {}, provide() {}, server: {get(){}, post(){}}, setInterval(){}, tool(){},

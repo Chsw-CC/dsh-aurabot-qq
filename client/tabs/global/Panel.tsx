@@ -1,6 +1,6 @@
 import { GITHUB_MIRRORS } from '../../../src/core/config/github-mirrors.ts'
 import React from '../../core/ui/react.ts'
-import { Schema } from '../../../src/core/config/shape/schema.ts'
+import { Schema, schemaToField } from '../../../src/core/config/shape/schema.ts'
 import { SchemaField } from '../system/schema-field.ts'
 import { GlobalModel } from '../../../packages/modules/llm/web/client.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
@@ -9,10 +9,12 @@ import { getPath, setPath } from '../../core/ui/format.ts'
 import { Btn, Card, Choices, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
 import { PocketLanPin } from './PocketLanPin.tsx'
-const prefixField = Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') }))
-  .default([{ prefix: '' }, { prefix: '/' }])
-  .role('table')
-  .toField('commandPrefixes')
+const prefixField = schemaToField(
+  Schema.array(Schema.object({ prefix: Schema.string().title('指令前缀（空白为无前缀）') }))
+    .default([{ prefix: '' }, { prefix: '/' }])
+    .role('table'),
+  'commandPrefixes',
+)
 
 function OwnersField({ draft, setDraft, go }) {
   const rows = draft.owners || []
@@ -228,7 +230,10 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         >
           {f.sw('middlewareAfterCommand')}
         </Row>
-        <Row label="群聊唤醒词" hint="每行一个称呼，所有平台共用。留空可关闭按称呼唤醒。">
+        <Row
+          label="全局唤醒词（旧人格卡回退用）"
+          hint="仅当当前会话绑定的人格卡未配置唤醒词时回退使用；每行一个称呼，留空可关闭回退唤醒。"
+        >
           {f.list('wakeWords', { placeholder: '主人' })}
         </Row>
         <Row label="ta怎么称呼你" className="ab-tour-setting">{f.text('ownerName', { placeholder: '主人' })}</Row>

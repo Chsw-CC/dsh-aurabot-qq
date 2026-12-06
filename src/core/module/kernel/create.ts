@@ -11,7 +11,7 @@ import { ModuleRoutes } from './routes.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, watch } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
-import { isSchema, Schema } from '../../config/shape/schema.ts'
+import { isSchema, Schema, schemaDefaults, schemaToSettings } from '../../config/shape/schema.ts'
 import { h } from '../../message/element/element.ts'
 
 // 宿主把 h 挂到全局：插件里直接写 `h('text', { content })`，不用 import。
@@ -41,7 +41,9 @@ import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader
 
 export * from './util.ts'
 import { createApi } from './api.ts'
-import { canRunWithSettings, normalizePluginEdit, PluginConfigError } from './settings.ts'
+import { canRunWithSettings, normalizeBotOverrideEdit, normalizePluginEdit, PluginConfigError } from './settings.ts'
+import { configForBot, type BotOverrideTable, type BotRef } from '../../config/bot-overrides.ts'
+import type { BotScopeMatcher } from '../context/bot-scope.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import { createDocs } from './docs.ts'
 import { createModuleEvents } from './events.ts'
@@ -59,7 +61,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const builtinDefs = new Map<string, ModuleDef>((builtins as ModuleDef[]).map((d) => [d.id, prepareDef(d)]))
   const fields = new Map<string, SettingsField[]>()
   for (const [id, def] of builtinDefs) {
-    if (isSchema(def.config)) fields.set(id, def.config.toSettings())
+    if (isSchema(def.config)) fields.set(id, schemaToSettings(def.config))
   }
   const definitions = new Map<string, ModuleDef>()
   const live = new Map<string, ModuleRecord>() // id → 运行中的模块（见 start）
@@ -104,7 +106,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const availableServices = applicationServices(hostContext)
   const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
 
-  const coreModules = new Set(['chat-tools', 'image-recovery'])
+  const coreModules = new Set(['chat-tools', 'image-recovery', 'voice', 'mood', 'memory'])
   const externalAdapter = (def?: { id?: string; kind?: string }) => def?.kind === 'adapter' && def.id !== sandboxAdapterId
   const pausedAdapter = (def?: { id?: string; kind?: string }) => getConfig().enabled === false && externalAdapter(def)
   const modCfg = (id: string) => {
@@ -197,11 +199,21 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     return { revision: healthRevision, entries }
   }
   const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
-  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, serviceError: probes.reason, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
+  const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, serviceError: probes.reason, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isCoreModule: (id) => coreModules.has(id), isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
 
-  const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx })
+  const botScopeDisposers = new Set<(matcher?: BotScopeMatcher) => void>()
+  const registerScopeDisposer = (fn: (matcher?: BotScopeMatcher) => void) => {
+    botScopeDisposers.add(fn)
+    return () => { botScopeDisposers.delete(fn) }
+  }
+  const disposeBotScopes = (matcher?: BotScopeMatcher) => {
+    for (const fn of [...botScopeDisposers]) {
+      try { fn(matcher) } catch {}
+    }
+  }
+  const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx, registerScopeDisposer })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
 
   /** 插件在面板侧栏注册的页面：路径唯一，模块卸载一起撤。 */
@@ -280,7 +292,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
 
   function prepareDef(def) {
     return isSchema(def.config)
-      ? { ...def, settings: def.config.toSettings(), defaults: def.config.defaults() }
+      ? { ...def, settings: schemaToSettings(def.config), defaults: schemaDefaults(def.config) }
       : def
   }
 
@@ -325,7 +337,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     generation++ // 新实例：会话里的工具要在下一轮重挂
     try {
       const api = makeApi(id, source, rec)
-      const config = api.settings()
+      const rawConfig = api.settings()
       for (const [name, meta] of dependencyEntries(def.inject)) {
         if (meta.required && !availableServices.has(name)) throw new ServiceError(name, true, '缺少服务「' + name + '」')
       }
@@ -346,6 +358,29 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
           ? (read) => api.onDispose(personaMemoryRuntime.registerNativePreview(read))
           : undefined,
       })
+      const config = def.kind !== 'adapter' && !instance
+        ? new Proxy({} as Record<string, any>, {
+            get(_target, prop) {
+              return Reflect.get(ctx.config, prop)
+            },
+            has(_target, prop) {
+              return Reflect.has(ctx.config, prop)
+            },
+            ownKeys() {
+              return Reflect.ownKeys(ctx.config)
+            },
+            getOwnPropertyDescriptor(_target, prop) {
+              const desc = Reflect.getOwnPropertyDescriptor(ctx.config, prop)
+              return desc ? { ...desc, configurable: true } : undefined
+            },
+            set(_target, prop, value) {
+              return Reflect.set(ctx.config, prop, value)
+            },
+            deleteProperty(_target, prop) {
+              return Reflect.deleteProperty(ctx.config, prop)
+            },
+          })
+        : rawConfig
       if (typeof def.apply !== 'function') throw new Error('模块没有 apply(ctx, config)')
       const r = def.apply(ctx, config)
       const exports = (r && typeof r.then === 'function' ? await r : r) ?? {}
@@ -563,7 +598,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
             const imported = await loadDefinition(importer, u)
             def = prepareDef(imported.def)
             definitions.set(id, def)
-            if (isSchema(def.config)) fields.set(id, def.config.toSettings())
+            if (isSchema(def.config)) fields.set(id, schemaToSettings(def.config))
             else if (u.manifest) fields.set(id, u.manifest.settings)
             userSeen.set(id, { ...u, stamp: imported.stamp })
             clearInstanceSeen(id)
@@ -951,11 +986,33 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     hasListeners: events.has,
     isBuiltinAdapter: (id: string) => builtinDefs.get(id)?.kind === 'adapter',
     failedAdapters: () => [...errors].filter(([key, error]) => error.adapter && isEnabled(key.split('@')[0])).map(([instance, error]) => ({ instance, reason: error.message })),
-    normalizeSettings(previous: Record<string, RawConfig>, next: Record<string, RawConfig>, patch: unknown) {
-      if (!isObj(patch)) return
-      for (const id of Object.keys(patch)) {
-        const def = definitions.get(id) ?? builtinDefs.get(id)
-        if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
+    configForBot<T extends RawConfig = RawConfig>(pluginId: string, bot?: BotRef): T {
+      const def = definitions.get(pluginId) ?? builtinDefs.get(pluginId)
+      const resolvedFields = fields.get(pluginId) ?? def?.settings ?? []
+      return configForBot<T>(getConfig(), pluginId, bot, { defaults: def?.defaults, fields: resolvedFields })
+    },
+    isCoreModule: (id: string) => coreModules.has(id),
+    disposeBotScopes,
+    normalizeSettings(
+      previous: Record<string, RawConfig>,
+      next: Record<string, RawConfig>,
+      patch: unknown,
+      nextBotOverrides?: BotOverrideTable,
+      botOverridePatch?: unknown,
+    ) {
+      if (isObj(patch)) {
+        for (const id of Object.keys(patch)) {
+          const def = definitions.get(id) ?? builtinDefs.get(id)
+          if (def && isObj(next[id])) next[id] = normalizePluginEdit(def, previous[id] ?? {}, next[id])
+        }
+      }
+      if (isObj(botOverridePatch) && isObj(nextBotOverrides)) {
+        for (const id of Object.keys(botOverridePatch)) {
+          const def = definitions.get(id) ?? builtinDefs.get(id)
+          if (def && isObj(nextBotOverrides[id])) {
+            nextBotOverrides[id] = normalizeBotOverrideEdit(def, next[id] ?? {}, nextBotOverrides[id])
+          }
+        }
       }
     },
     switchDatabase, toolCatalog: () => toolCatalog(core.bots?.list() || []), builtinInventory, setBuiltinInstalled, testService: probes.test, adapterCatalog, fields, boot, sync, reload, dispose, shutdown, status, create: createPlugin, remove: removeModule, promptFor, panelSource, reloadOnConfigChange,

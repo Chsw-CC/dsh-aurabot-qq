@@ -6,6 +6,18 @@ export * from './types/services.js'
 export * from './types/adapter.js'
 export * from './types/chat.js'
 export * from './types/context.js'
-export { h, Schema, type SchemaFactory } from './types/schema.js'
+export {
+  h,
+  Schema,
+  isSchema,
+  schemaDefaultValue,
+  schemaDefaults,
+  schemaToSettings,
+  schemaToField,
+  schemaToJSONSchema,
+  validateSchema,
+  resolveComputed,
+  type SchemaFactory,
+} from './types/schema.js'
 export * from './types/permissions.js'
 export * from './types/database.js'

@@ -1,0 +1,296 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { Script } from 'node:vm'
+import { clientBundleText, injectExports } from '../helpers/client-bundle.js'
+
+const flush = async () => {
+  for (let i = 0; i < 12; i++) await Promise.resolve()
+}
+
+function mountMarket(respond) {
+  let loader
+  const instances = new Map()
+  let active = null
+  let effects = []
+  const calls = []
+  const toasts = []
+  let reloads = 0
+  const React = {
+    createContext: (value) => ({ value }),
+    useContext: (context) => context.value,
+    Component: class {},
+    Fragment: 'fragment',
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(initial) {
+      const inst = active
+      const i = inst.cursor++
+      if (!(i in inst.cells)) inst.cells[i] = typeof initial === 'function' ? initial() : initial
+      return [inst.cells[i], (value) => { inst.cells[i] = typeof value === 'function' ? value(inst.cells[i]) : value }]
+    },
+    useRef(initial) {
+      const inst = active
+      const i = inst.cursor++
+      if (!(i in inst.cells)) inst.cells[i] = { current: initial }
+      return inst.cells[i]
+    },
+    useEffect(fn, deps) {
+      const inst = active
+      const i = inst.cursor++
+      const old = inst.cells[i]
+      if (!old || !deps || deps.some((value, n) => value !== old.deps[n])) {
+        effects.push(() => {
+          old?.cleanup?.()
+          inst.cells[i] = { deps, cleanup: fn() }
+        })
+      }
+    },
+    useLayoutEffect(fn, deps) {
+      return this.useEffect(fn, deps)
+    },
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    memo: (fn) => fn,
+  }
+  const source = injectExports(clientBundleText(), '{ Market }')
+  new Script(source).runInNewContext({
+    window: { __ModuleLoader__: { load: (v) => { loader = v } } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    fetch: async (url, init = {}) => {
+      const call = {
+        path: String(url).replace('/aurabot/api', ''),
+        method: (init.method || 'GET').toUpperCase(),
+        body: init.body ? JSON.parse(init.body) : undefined,
+      }
+      calls.push(call)
+      const reply = await respond(call)
+      return { json: async () => reply }
+    },
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval() {},
+  })
+  const { Market } = loader.factory(() => React)
+  function expand(node, path = 'root') {
+    if (!node || typeof node !== 'object') return node
+    if (Array.isArray(node)) return node.map((item, idx) => expand(item, `${path}[${idx}]`))
+    if (typeof node.type === 'function') {
+      const key = `${path}/${node.type.name || 'fn'}#${node.props?.key ?? ''}`
+      let inst = instances.get(key)
+      if (!inst) {
+        inst = { cells: [], cursor: 0 }
+        instances.set(key, inst)
+      }
+      const prev = active
+      active = inst
+      inst.cursor = 0
+      const kids = [].concat(node.children ?? []).filter((c) => c !== undefined)
+      const merged = Object.assign(
+        {},
+        node.props,
+        kids.length || !node.props.children ? { children: kids.length ? kids : node.props.children } : {},
+      )
+      const out = node.type(merged)
+      active = prev
+      return expand(out, key)
+    }
+    return {
+      ...node,
+      children: (node.children || []).map((c, idx) => expand(c, `${path}.${idx}`)),
+    }
+  }
+  const props = {
+    st: { modules: [], config: { persona: { current: 'dafeiyu' } } },
+    toast: (msg, kind) => toasts.push({ msg, kind }),
+    reload: async () => { reloads++ },
+    go() {},
+  }
+  const render = () => {
+    const tree = expand({ type: Market, props, children: [] })
+    const jobs = effects
+    effects = []
+    jobs.forEach((fn) => fn())
+    return tree
+  }
+  return { render, calls, toasts, get reloads() { return reloads } }
+}
+
+function findAll(node, pred, out = []) {
+  if (!node || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const item of node) findAll(item, pred, out)
+    return out
+  }
+  if (pred(node)) out.push(node)
+  for (const c of node.children || []) findAll(c, pred, out)
+  return out
+}
+
+function text(node) {
+  if (node == null) return ''
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(text).join('')
+  if (node.type === 'style') return ''
+  return (node.children || []).map(text).join('')
+}
+
+test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化展示、折叠原文与明显返回按钮', async () => {
+  const cards = [
+    {
+      id: 'seabreeze',
+      name: '海风',
+      description: '沿海旅行者',
+      tags: ['海边', '温柔'],
+      sha256: 'sha-sea',
+      installed: true,
+    },
+    {
+      id: 'quiet-cat',
+      name: '小猫',
+      description: '爱打盹',
+      tags: ['日常'],
+      sha256: 'sha-cat',
+      installed: false,
+    },
+  ]
+  const raws = {
+    seabreeze: [
+      '---',
+      'name: 海风',
+      'description: 沿海旅行者',
+      'tags: [海边, 温柔]',
+      'wakeWords: [海风, 风风]',
+      '---',
+      '',
+      '你喜欢听海浪声。',
+    ].join('\n'),
+    'quiet-cat': [
+      '---',
+      'name: 小猫',
+      'description: 爱打盹',
+      'tags: [日常]',
+      '---',
+      '',
+      '你是一只晒太阳的小猫。',
+    ].join('\n'),
+  }
+  const ui = mountMarket((call) => {
+    if (call.path.startsWith('/modules/community')) return { ok: true, items: [] }
+    if (call.path === '/modules/builtins') return { ok: true, list: [] }
+    if (call.path === '/modules/registry') return { ok: true, url: '', default: '', presets: [] }
+    if (call.path.startsWith('/persona/market/preview')) {
+      const id = new URLSearchParams(call.path.split('?')[1]).get('id')
+      return { ok: true, raw: raws[id] }
+    }
+    if (call.path.startsWith('/persona/market/install')) {
+      return { ok: true }
+    }
+    if (call.path === '/persona/use') {
+      return { ok: true, message: '已切换默认人格' }
+    }
+    if (call.path.startsWith('/persona/market')) {
+      return { ok: true, current: 'dafeiyu', cards }
+    }
+    return { ok: true }
+  })
+
+  // 1) Spec 65: 顶部大标题 role="tab" / aria-selected，不使用 Seg 控件切换
+  let tree = ui.render()
+  await flush()
+  tree = ui.render()
+  const tablist = findAll(tree, (n) => n.props?.role === 'tablist')[0]
+  assert.ok(tablist, '应存在 role="tablist"')
+  const tabs = findAll(tablist, (n) => n.props?.role === 'tab')
+  assert.deepEqual(tabs.map(text), ['插件市场', '人格市场'])
+  assert.equal(tabs[0].props['aria-selected'], true)
+  assert.equal(tabs[1].props['aria-selected'], false)
+
+  // 点击大标题切换到人格市场
+  tabs[1].props.onClick()
+  tree = ui.render()
+  await flush()
+  tree = ui.render()
+  const tabsAfter = findAll(tree, (n) => n.props?.role === 'tab')
+  assert.equal(tabsAfter[0].props['aria-selected'], false)
+  assert.equal(tabsAfter[1].props['aria-selected'], true)
+
+  // 人格市场内部不应有重复的 <h2>人格市场</h2>
+  const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')
+  assert.equal(duplicateHeadings.length, 0, '移除人格市场内部重复大标题')
+
+  // 2) Spec 64: 点击“查看原文”进入结构化详情页（含 wakeWords）
+  const viewBtns = findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')
+  assert.equal(viewBtns.length, 2)
+  await viewBtns[0].props.onClick()
+  await flush()
+  tree = ui.render()
+
+  const detail = findAll(tree, (n) => n.type === 'section' && String(n.props?.className || '').includes('ps-detail'))[0]
+  assert.ok(detail, '应渲染详情页')
+  const detailText = text(detail)
+  assert.match(detailText, /人格名称/)
+  assert.match(detailText, /海风/)
+  assert.match(detailText, /人格简介/)
+  assert.match(detailText, /沿海旅行者/)
+  assert.match(detailText, /标签/)
+  assert.match(detailText, /唤醒词/)
+  assert.match(detailText, /海风/)
+  assert.match(detailText, /风风/)
+  assert.match(detailText, /正文/)
+  assert.match(detailText, /你喜欢听海浪声。/)
+
+  // 原始 Markdown 保留在“查看原始 Markdown”折叠区
+  const rawBox = findAll(detail, (n) => n.type === 'details' && String(n.props?.className || '').includes('ps-raw-box'))[0]
+  assert.ok(rawBox, '应有原始 Markdown 折叠区')
+  assert.match(text(rawBox), /查看原始 Markdown/)
+  const pre = findAll(rawBox, (n) => n.type === 'pre')[0]
+  assert.equal(text(pre), raws.seabreeze)
+
+  // 左上角返回按钮为明显按钮（ps-button ps-back-btn），位于详情页顶部工具条中
+  const topBar = findAll(detail, (n) => String(n.props?.className || '').includes('ps-detail-bar'))[0]
+  assert.ok(topBar, '返回按钮应置于顶部工具条')
+  const backBtn = findAll(topBar, (n) => n.type === 'button' && text(n).includes('返回人格市场'))[0]
+  assert.ok(backBtn, '顶部应存在返回人格市场按钮')
+  assert.match(String(backBtn.props.className || ''), /\bps-button\b/)
+  assert.match(String(backBtn.props.className || ''), /\bps-back-btn\b/)
+
+  // 保留“使用本机人格”和“另存为新人格”按钮并正常工作
+  const useLocalBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '使用本机人格')[0]
+  const saveAsBtn = findAll(topBar, (n) => n.type === 'button' && text(n) === '另存为新人格')[0]
+  assert.ok(useLocalBtn, '应保留“使用本机人格”按钮')
+  assert.ok(saveAsBtn, '应保留“另存为新人格”按钮')
+
+  saveAsBtn.props.onClick()
+  tree = ui.render()
+  const saveCopyBtn = findAll(tree, (n) => n.type === 'button' && text(n) === '保存副本')[0]
+  assert.ok(saveCopyBtn, '点击另存为新人格应展开保存副本表单')
+  await saveCopyBtn.props.onClick()
+  await flush()
+  assert.ok(
+    ui.calls.some((c) => c.path === '/persona/market/install' && c.body?.localId === 'seabreeze-copy'),
+    '另存为新人格应调用 /persona/market/install',
+  )
+
+  // 3) 查看无唤醒词的卡片：唤醒词显示“未配置”，点击返回按钮回到市场列表
+  tree = ui.render()
+  const viewBtns2 = findAll(tree, (n) => n.type === 'button' && text(n) === '查看原文')
+  await viewBtns2[1].props.onClick()
+  await flush()
+  tree = ui.render()
+  const metaItems = findAll(tree, (n) => String(n.props?.className || '').includes('ps-meta-item'))
+  const wakeMeta = metaItems.find((item) => text(item).startsWith('唤醒词'))
+  assert.ok(wakeMeta, '应渲染唤醒词条目')
+  assert.match(text(wakeMeta), /未配置/, '唤醒词为空时显示“未配置”')
+
+  const backBtn2 = findAll(tree, (n) => n.type === 'button' && text(n).includes('返回人格市场'))[0]
+  backBtn2.props.onClick()
+  tree = ui.render()
+  assert.equal(findAll(tree, (n) => String(n.props?.className || '').includes('ps-detail')).length, 0, '点击返回后退出详情页')
+
+  // CSS 窄屏规则检查：允许换行且有顶部返回按钮样式
+  const css = readFileSync(new URL('../../client/tabs/system/personas.css', import.meta.url), 'utf8')
+  assert.match(css, /\.ab-market-tabs[\s\S]*flex-wrap:\s*wrap/)
+  assert.match(css, /\.ps-detail-bar[\s\S]*position:\s*sticky/)
+})

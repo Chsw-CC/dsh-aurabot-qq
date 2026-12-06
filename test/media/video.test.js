@@ -8,6 +8,7 @@ import { DeliveryError } from '../../src/core/bot/delivery.ts'
 import { memoryLine } from '../../packages/modules/memory/engine/index.ts'
 import { apply, videoFile, videoReady, minimaxBody, customRequestParts, clampResolution, fillJson, fillUrl } from '../../packages/modules/video/index.ts'
 import { SLOTS } from '../../src/local/index.ts'
+import { schemaToSettings } from '../../src/core/config/shape/schema.ts'
 import { readClientSource } from '../helpers/client-source.js'
 import { hostCtx } from '../helpers/chat-facade.js'
 
@@ -205,7 +206,7 @@ test('一次只跑一段', async () => {
 
 test('视频页使用同一份配置声明呈现接口分支和共用超时', async () => {
   const { config } = await import('../../packages/modules/video/config.ts')
-  const fields = config.toSettings()
+  const fields = schemaToSettings(config)
   const paths = (provider) => fields
     .filter(field => !field.when || field.when['video.provider'] === provider)
     .map(field => field.key)

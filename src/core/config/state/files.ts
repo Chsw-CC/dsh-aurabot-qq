@@ -51,12 +51,13 @@ function atomic(path: string, value: any) {
   renameSync(temp, path)
 }
 function split(cfg: Parts): Parts {
-  const { ext = {}, modules = {}, ...global } = cfg
+  const { ext = {}, modules = {}, botOverrides = {}, ...global } = cfg
   const parts: Parts = Object.create(null)
   parts.global = global
   for (const id of new Set([
     ...Object.keys(ext),
     ...Object.keys(modules),
+    ...Object.keys(botOverrides),
     ...Object.keys(sectionsByPlugin),
   ])) {
     const sections: Parts = {}
@@ -65,24 +66,27 @@ function split(cfg: Parts): Parts {
         sections[key] = global[key]
         delete global[key]
       }
-    if (Object.keys(sections).length || Object.hasOwn(ext, id) || Object.hasOwn(modules, id))
+    const hasOverrides = Object.hasOwn(botOverrides, id) && botOverrides[id] && Object.keys(botOverrides[id]).length > 0
+    if (Object.keys(sections).length || Object.hasOwn(ext, id) || Object.hasOwn(modules, id) || hasOverrides)
       parts['plugin-' + encodeURIComponent(id)] = {
         id,
         ...(Object.hasOwn(modules, id) && { state: modules[id] }),
         ...(Object.hasOwn(ext, id) && { settings: ext[id] }),
+        ...(hasOverrides && { botOverrides: botOverrides[id] }),
         sections,
       }
   }
   return parts
 }
 function combine(parts: Parts) {
-  const cfg = { ...parts.global, ext: Object.create(null), modules: Object.create(null) }
+  const cfg = { ...parts.global, ext: Object.create(null), modules: Object.create(null), botOverrides: Object.create(null) }
   for (const [key, part] of Object.entries(parts)) {
     if (key === 'global') continue
     if (key !== 'plugin-' + encodeURIComponent(part.id)) throw Error('插件配置名称不一致：' + key)
     Object.assign(cfg, part.sections)
     if (part.settings !== undefined) cfg.ext[part.id] = part.settings
     if (part.state !== undefined) cfg.modules[part.id] = part.state
+    if (part.botOverrides !== undefined) cfg.botOverrides[part.id] = part.botOverrides
   }
   return cfg
 }

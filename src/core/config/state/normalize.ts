@@ -9,6 +9,7 @@ import type { RawPools } from './key-pool.ts'
 import { normalizeMemberFilter } from '../../../chat/inbound/filter/member-filter.ts'
 import { normalizeChatEfforts } from '../chat-effort.ts'
 import { normalizeChatModels } from '../chat-model.ts'
+import { normalizeBotOverrides } from '../bot-overrides.ts'
 import { inputWaitLimit, normalizeRoomSettings } from '../../../chat/policy/room-settings.ts'
 import { DEFAULT_GROUP_POLICY } from '../../../chat/policy/rules/group.ts'
 import { LEVELS, PERM_LEVELS } from '../../../chat/policy/rules/access.ts'
@@ -633,6 +634,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     delete outbound.keywords
   }
   for (const k of Object.keys(c.ext)) if (!isObj(c.ext[k])) delete c.ext[k] // 传 null = 删掉这个模块的设置
+  c.botOverrides = normalizeBotOverrides(c.botOverrides)
   c.safeMode = bool(c.safeMode, false)
   c.bridge.dshTools = bool(c.bridge.dshTools, false)
   c.bridge.http = bool(c.bridge.http, false)

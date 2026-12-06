@@ -88,7 +88,7 @@ test('the host loader offers a read-only page to persona-memory and keeps native
   await native.add({ chatId: CHAT, about: '10000003', text: '别人的资料' })
   await native.add({ text: '还没有认领的资料' })
   await native.add({ chatId: CHAT, validUntil: Date.now() - 1000, text: '已经过期的记忆' })
-  await personaScope.run(OTHER_PERSONA, () => native.add({ chatId: CHAT, text: '同一聊天的另一个角色' }))
+  await native.add({ chatId: `private:${OWNER}#qq/other-bot`, text: '同一主人的另一个机器人' })
   assert.ok(first.id && second.id)
   for (const chatId of [OTHER_CHAT, GROUP, `qq:${CHAT}`, '', '../../memory.sqlite']) {
     assert.throws(() => bridge.readNativeMemory(chatId), /不在记忆预览范围/)

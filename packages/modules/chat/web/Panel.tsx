@@ -212,10 +212,14 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
             ['private', '私聊消息'],
             ['mention', '群里 @ 机器人'],
             ['quote', '群里引用机器人'],
-            ['name', '群里叫机器人名字'],
+            [
+              'name',
+              '群里叫人格卡唤醒词',
+              '使用当前会话绑定人格卡的唤醒词；人格卡未配置时回退到全局唤醒词。',
+            ],
             ['poke', '戳一戳机器人'],
-          ].map(([key, label]) => (
-            <Row key={key} label={label}>
+          ].map(([key, label, hint]) => (
+            <Row key={key} label={label} hint={hint}>
               {f.sw('chat.triggers.' + key, {
                 on: draft.chat?.triggers?.[key] ?? (key !== 'poke'),
                 title: label,
@@ -224,7 +228,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           ))}
           <Row
             label="@ 了别人时忽略名字唤醒"
-            hint="同时提到机器人名字并 @ 别人时，按普通群消息处理。"
+            hint="同时提到唤醒词并 @ 别人时，按普通群消息处理。"
           >
             {f.sw('group.ignoreAtOthers')}
           </Row>

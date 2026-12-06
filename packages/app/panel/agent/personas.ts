@@ -20,6 +20,7 @@ import {
   deletePersona,
   personaDataDir,
 } from '../../../../src/persona/personas.ts'
+import { isValidPersonaId } from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { linkSync, rmSync, writeFileSync } from 'node:fs'
@@ -146,6 +147,16 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
   route('/persona/save', async (req, res) => {
     if (!personaPost(req, res)) return
     const b = await readBody(req)
+    if (b.createOnly === true) {
+      const rawId = typeof b.id === 'string' ? b.id.trim() : ''
+      if (!isValidPersonaId(rawId)) {
+        return { ok: false, code: 'INVALID_PERSONA_ID', message: '人格 ID 只能使用 1~40 位英文字母、数字、- 或 _' }
+      }
+      if (readPersona(rawId)) {
+        return { ok: false, code: 'PERSONA_EXISTS', message: '本机已有这个 ID 的人格，请修改人格 ID 后再保存' }
+      }
+      b.id = rawId
+    }
     readLook(b.id)
     if (b.appearance !== undefined && typeof b.appearance !== 'string') throw new Error('外貌描述须为文字')
     const p = savePersona(b.id, b)

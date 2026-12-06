@@ -1,13 +1,21 @@
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
-import { accountName, isAccountEnabled, ownerChoices, platformLabel, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import { accountName, isAccountEnabled, platformLabel, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import {
+  buildBotMoodRows,
+  onlineOwnersForBot,
+  writeStoredMoodBotKey,
+  type BotMoodRow,
+  type BotOwnerOption,
+} from '../../core/ui/bot-mood.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
-import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
+import { timeAgo } from '../../core/ui/format.ts'
+import { modOn } from '../../core/nav.ts'
 import { LogLine } from '../../core/log.ts'
-import { Btn, Card, Empty, Select, Switch } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Switch } from '../../core/ui/ui.ts'
 import { avatarSrc } from '../workspace/client.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
@@ -108,28 +116,71 @@ function ClaimBanner({ st, toast }) {
   )
 }
 
-function Overview({ st, boot, toast, go, accountCards, runState, toggleRuntime }) {
+function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState, toggleRuntime }) {
   const cfg = st.config
-  const accounts = (st.connections || []).filter((row) => row.instanceId !== sandboxAdapterId)
-  const connected = (st.connections || []).filter((row) => row.stage === 'connected')
-  const targets = onlineOwnerTargets(cfg.owners || [], connected)
-  const [recipient, setRecipient] = useState('')
-  const [sending, setSending] = useState(false)
-  const choices = ownerChoices(targets, connected)
-  const destination = choices.some((option) => option.value === recipient) ? JSON.parse(recipient) : undefined
-  const hasOwner = targets.length > 0
-  const quick = (path) => async () => {
-    if (!destination || sending) return
-    setSending(true)
+  const moodEnabled = modOn(st, 'mood')
+  const [fetchedMoodBots, setFetchedMoodBots] = useState(null)
+  const [selectedOwners, setSelectedOwners] = useState({})
+  const [busyKey, setBusyKey] = useState('')
+
+  useEffect(() => {
+    if (!moodEnabled) return
+    let alive = true
+    get('/mood/bots')
+      .then((res) => {
+        if (alive && res?.ok && Array.isArray(res.bots)) setFetchedMoodBots(res.bots)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [moodEnabled, st.connections, st.mood, st.moodBots])
+
+  const botRows = buildBotMoodRows(st, cfg, fetchedMoodBots)
+  const handleAddBot = () => {
+    if (typeof onAddBot === 'function') onAddBot()
+    else go('bots')
+  }
+  const restartSessions = async (row: BotMoodRow) => {
+    if (!row.isOnline || busyKey) return
+    if (
+      !(await confirmAction(
+        '重新开始「' + row.displayName + '」的所有会话？该账号的旧会话会归档。',
+      ))
+    )
+      return
+    setBusyKey('reset:' + row.key)
     try {
-      const result = await post(path, { target: destination })
+      const result = await post('/sessions/reset', {
+        platform: row.platform,
+        botId: row.botId,
+        selfId: row.selfId,
+      })
+      toast(result.message || (result.ok ? '已重新开始会话' : '操作失败'), result.ok ? 'ok' : 'err')
+      if (result.ok && typeof reload === 'function') await reload()
+    } catch (error) {
+      toast(error.message || '操作失败', 'err')
+    } finally {
+      setBusyKey('')
+    }
+  }
+  const firePurpose = async (row: BotMoodRow, owner: BotOwnerOption | null) => {
+    if (!row.isOnline || !owner || cfg.debug || busyKey) return
+    setBusyKey('fire:' + row.key)
+    try {
+      const result = await post('/purpose/fire', { target: owner.target })
       toast(result.message || (result.ok ? '已发送' : '发送失败'), result.ok ? 'ok' : 'err')
     } catch (error) {
       toast(error.message || '发送失败', 'err')
     } finally {
-      setSending(false)
+      setBusyKey('')
     }
   }
+  const openBotMood = (row: BotMoodRow) => {
+    writeStoredMoodBotKey(row.key)
+    go('mood')
+  }
+  const sessionCount = Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length
   return (
     <div className="ab-ov">
       <style>{styles}</style>
@@ -169,51 +220,179 @@ function Overview({ st, boot, toast, go, accountCards, runState, toggleRuntime }
       {st.outbox && st.outbox.count ? (
         <div className="ab-note warn">{`网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`}</div>
       ) : null}
-      {/* 账号多了单独占一整行，免得旁边的快捷操作被撑出一大块空白 */}
-      <div className="ab-bento" data-many-accounts={(st.connections || []).filter(isAccountEnabled).length > 2 || undefined}>
-        <div className="ab-bento-accounts">{accountCards}</div>
-        <Card title="快捷操作" className="ab-bento-quick">
-          {!hasOwner ? (
-            <div className="ab-quick-empty">
-              <p className="ab-muted">
-                {!accounts.length
-                  ? '暂未接入任何平台。先添加适配器并登录机器人。'
-                  : !connected.length
-                    ? '机器人当前离线。连接后即可发送。'
-                    : '在机器人页面绑定主人后，即可发送自测消息。'}
-              </p>
-              <Btn small onClick={() => go('bots')}>
-                前往机器人页面
-              </Btn>
-            </div>
-          ) : (
-            <div className="ab-quick-actions">
-              <Select
-                ariaLabel="接收自测与主动消息的主人私聊"
-                value={destination ? recipient : ''}
-                onChange={setRecipient}
-                placeholder="选择机器人和主人"
-                options={choices}
-              />
-              <div className="ab-flex">
-                <Btn
-                  kind="primary"
-                  disabled={!destination || sending || cfg.debug}
-                  onClick={quick('/test-send')}
-                >
-                  给主人发一条自测
-                </Btn>
-                <Btn disabled={!destination || sending || cfg.debug} onClick={quick('/purpose/fire')}>
-                  让ta现在来找你
+      <div className="ab-bento">
+        <div className="ab-bento-bots">
+          <Card
+            title="机器人账号"
+            right={
+              <div className="ab-ov-bots-head">
+                {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
+                <Btn small kind="ghost" onClick={handleAddBot}>
+                  ＋ 添加机器人
                 </Btn>
               </div>
-            </div>
-          )}
-          <p className="ab-quick-hint">
-            {Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length +
-              ' 个聊天会话都在 DSH 侧栏「Aurabot」工作区里：点开能看ta和每个人聊了什么、调了什么工具，也可以直接插话。'}
-          </p>
-        </Card>
+            }
+          >
+            {botRows.length === 0 ? (
+              <div className="ab-quick-empty">
+                <p className="ab-muted">暂未接入任何平台机器人。先添加适配器并登录机器人。</p>
+                <Btn small kind="primary" onClick={handleAddBot}>
+                  添加机器人
+                </Btn>
+              </div>
+            ) : (
+              <div className="ab-ov-bot-list">
+                {botRows.map((row) => {
+                  const owners = onlineOwnersForBot(cfg, row)
+                  const pickedKey = selectedOwners[row.key]
+                  const selectedOwner = owners.find((item) => item.key === pickedKey) || owners[0] || null
+                  const pokeDisabledReason = row.isDisabled
+                    ? '机器人已停用'
+                    : !row.isOnline
+                      ? '机器人当前离线'
+                      : cfg.debug
+                        ? '调试模式下不发送主动消息'
+                        : !selectedOwner
+                          ? '没有在线主人私聊'
+                          : ''
+                  const resetDisabledReason = row.isDisabled
+                    ? '机器人已停用'
+                    : !row.isOnline
+                      ? '机器人当前离线'
+                      : ''
+                  const moodLevel = row.mood.value
+                  const moodTitle = [
+                    `${row.displayName} · ${row.mood.label}（${moodLevel} / 100）`,
+                    row.mood.reason ? `原因：${row.mood.reason}` : '',
+                    '点击查看该机器人的详细心情与历史',
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                  return (
+                    <div
+                      key={row.key}
+                      className="ab-ov-bot-row"
+                      data-offline={!row.isOnline || undefined}
+                    >
+                      <button
+                        type="button"
+                        className="ab-ov-bot-id"
+                        title="查看该机器人的连接配置"
+                        onClick={() => go(row.instanceId ? 'ext:' + row.instanceId : 'bots')}
+                      >
+                        <span className="ab-ov-bot-avatar" aria-hidden>
+                          <b>{Array.from(String(row.displayName))[0]}</b>
+                          {row.avatar ? (
+                            <img
+                              key={row.avatar}
+                              src={row.avatar}
+                              alt=""
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                e.currentTarget.hidden = true
+                              }}
+                            />
+                          ) : null}
+                          <i
+                            data-presence={
+                              row.isOnline ? 'online' : row.isDisabled ? 'disabled' : 'offline'
+                            }
+                          />
+                        </span>
+                        <span className="ab-ov-bot-info">
+                          <span className="ab-ov-bot-name-line">
+                            <b>{row.displayName}</b>
+                            <span
+                              className="ab-ov-bot-status"
+                              data-online={row.isOnline || undefined}
+                            >
+                              {row.statusText}
+                            </span>
+                          </span>
+                          <small>
+                            {[row.platformText, row.displayId, '人格：' + row.personaName]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </small>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ab-ov-bot-mood"
+                        title={moodTitle}
+                        onClick={() => openBotMood(row)}
+                      >
+                        <div
+                          className="ab-ov-mood-bar"
+                          role="meter"
+                          aria-label={`${row.displayName} 的心情值`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={moodLevel}
+                        >
+                          <i style={{ width: Math.max(4, moodLevel) + '%' }} />
+                          <span className="ab-ov-mood-value">{moodLevel + ' / 100'}</span>
+                        </div>
+                        <span className="ab-ov-mood-meta">
+                          <b>{row.mood.label}</b>
+                          {row.mood.reason ? <small>{row.mood.reason}</small> : null}
+                        </span>
+                      </button>
+                      <div className="ab-ov-bot-actions">
+                        {owners.length > 1 ? (
+                          <select
+                            className="ab-select ab-ov-owner-select"
+                            aria-label={`选择 ${row.displayName} 联系的主人`}
+                            value={selectedOwner?.key || ''}
+                            disabled={Boolean(busyKey)}
+                            onChange={(e) =>
+                              setSelectedOwners((prev) => ({ ...prev, [row.key]: e.target.value }))
+                            }
+                          >
+                            {owners.map((owner) => (
+                              <option key={owner.key} value={owner.key}>
+                                {owner.label}
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
+                        <div className="ab-ov-bot-btns">
+                          <Btn
+                            small
+                            disabled={!row.isOnline || Boolean(busyKey)}
+                            title={resetDisabledReason || '归档该机器人的旧会话并重新开始'}
+                            onClick={() => restartSessions(row)}
+                          >
+                            {busyKey === 'reset:' + row.key ? '处理中…' : '重新开始会话'}
+                          </Btn>
+                          <Btn
+                            small
+                            kind="primary"
+                            disabled={Boolean(pokeDisabledReason) || Boolean(busyKey)}
+                            title={
+                              pokeDisabledReason ||
+                              `通过 ${row.displayName} 主动找主人（${selectedOwner?.userId}）`
+                            }
+                            onClick={() => firePurpose(row, selectedOwner)}
+                          >
+                            {busyKey === 'fire:' + row.key ? '发送中…' : '让他现在来找你'}
+                          </Btn>
+                        </div>
+                        {pokeDisabledReason ? (
+                          <small className="ab-ov-bot-reason">{pokeDisabledReason}</small>
+                        ) : null}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <p className="ab-quick-hint">
+              {sessionCount +
+                ' 个聊天会话都在 DSH 侧栏「Aurabot」工作区里：点开能看ta和每个人聊了什么、调了什么工具，也可以直接插话。'}
+            </p>
+          </Card>
+        </div>
         <div className="ab-bento-usage">
           <UsageSummary />
         </div>
@@ -273,8 +452,6 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
   const ownPortrait = !row?.avatar && (slide.persona === cfg.persona?.current || !slide.persona)
   const rows = slides.map((item) => item.row).filter(Boolean)
   const online = rows.filter((item) => item.stage === 'connected').length
-  const mood = st.mood || { label: '平常', value: 50 }
-  const level = Math.max(0, Math.min(100, Number(mood.value) || 0))
   return (
     <section
       className="ab-stage"
@@ -370,21 +547,6 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
         ) : null}
       </div>
       <div className="ab-stage-foot">
-        <div className="ab-stage-mood" title="心情会随聊天起伏，过一阵子慢慢回到平常。">
-          <span>此刻心情</span>
-          <b>{mood.label}</b>
-          <div
-            className="ab-stage-meter"
-            role="meter"
-            aria-label="心情值"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={level}
-          >
-            <i style={{ width: Math.max(3, level) + '%' }} />
-          </div>
-          <small>{level + ' / 100'}</small>
-        </div>
         <dl className="ab-stage-stats" aria-label="今日消息">
           <div data-major>
             <dt>今天收到</dt>

@@ -73,7 +73,18 @@ ctx.command('weather <city:text>')
 
 基础类型支持 string、number、boolean、date、bitset、object、array、tuple 和 dict。String、Number、Boolean 是相应必填字段的简写。required、default、title、description、hidden、disabled 和 role 可用于嵌套字段。声明式配置使用控制台主题，自定义面板中的原生输入框也继承基础样式，可在面板 CSS 中覆盖。
 
-用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `Schema.resolve(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。
+用 `Schema.intersect([...])` 将对象分组。用 `Schema.union([...])` 声明单选项或不同类型，用 `Schema.const(value)` 作为标记字段控制分支。旧输入可通过 `Schema.transform(String, value => [value])` 在校验时转换。`Schema.computed(Number)` 接受数值或条件表。调用 `resolveComputed(value, { platform: session.platform })` 按顺序计算条件分支。AuraBot 支持会话字段的等值条件，例如 `{ $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 2 }], default: 1 } }`。
+
+`Schema` 基于 `@deepseek-ai/schemastery` 实现。需要从 Schema 派生默认值、面板字段、JSON Schema 或执行校验时，统一使用 `@aurabot/plugin-api` 导出的辅助函数：`schemaDefaults(schema)`、`schemaToSettings(schema)`、`schemaToField(schema, key)`、`schemaToJSONSchema(schema)`、`validateSchema(schema, value)`、`resolveComputed(value, session)`。自定义面板里的 `ui` 宿主对象同样提供 `ui.Schema`、`ui.schemaToField`、`ui.schemaToSettings`、`ui.schemaDefaults` 与 `ui.SchemaField`。
+
+### 按机器人配置覆盖与运行作用域隔离
+
+普通非适配器插件支持「全局默认配置 + 按机器人覆盖（`botOverrides`）」与基于 Cordis 的机器人级运行作用域隔离。覆盖项绑定适配器实例生命周期：停用或临时掉线会保留配置，只有显式删除适配器实例时才会清理对应覆盖并释放运行作用域。
+
+- `ctx.configForBot(bot)`：合并插件默认配置与目标机器人的覆盖项，返回生效配置；`bot` 可传 `{ platform, botId }`、`Session`、`Target` 或 `chatId`。
+- `ctx.botScope(bot)`：获取或创建目标机器人的隔离作用域 `BotScope`，提供实时 `scope.config`、串行队列 `scope.enqueue(task, { queue })`、按 bot 缓存 `scope.state(name, init, dispose)`、隔离目录 `scope.dataDir(...)` / `scope.tempDir(...)` 及生命周期清理 `scope.onDispose(fn)` / `scope.dispose()`。
+- `ctx.forBot(bot, factory, { key?, dispose? })`：`ctx.botScope(bot).state(...)` 的便捷封装，按机器人懒初始化并复用隔离状态或服务实例。
+- `ctx.botScopes()` / `ctx.disposeBotScope(bot)`：列举或手动释放当前插件已激活的机器人运行作用域。
 
 ### 动态单选候选项
 

@@ -19,7 +19,7 @@ export async function bundleSdk(root, target, { collectSources = false } = {}) {
   const types = await rollup({
     input: join(root, 'packages/sdk/types/platform.d.ts'),
     plugins: [dts({ tsconfig: join(root, 'tsconfig.json'), respectExternal: true })],
-    external: ['minato', 'cordis'],
+    external: ['minato', 'cordis', '@deepseek-ai/schemastery'],
   })
   try {
     await types.write({ file: join(target, 'types/platform.d.ts'), format: 'es' })

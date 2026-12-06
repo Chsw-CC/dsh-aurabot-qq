@@ -68,7 +68,7 @@ export async function apply(ctx:PluginContext) {
   },panel)
   ctx.server.post('/database/edit',async req=>{
     const {table,key,patch}=await ctx.server.body(req)
-    if (table === 'persona_memory' || table === 'chat_journal' || table === 'chat_journal_day_import') throw Error('此表由记忆或聊天服务维护')
+    if (table === 'bot_memory' || table === 'persona_memory' || table === 'chat_journal' || table === 'chat_journal_day_import') throw Error('此表由记忆或聊天服务维护')
     if (table === 'identity_subject') throw Error('请在用户或频道表修改身份')
     const info=tableInfo(table)
     if (!key || !patch || info.primary.some(k=>!Object.hasOwn(key,k)) ||

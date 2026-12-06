@@ -269,6 +269,15 @@ export async function createBackup ({ database, version = '', workspaceDir = '',
   const memoryRoots = ['', ...new Set(walked.map(({ rel }) => memoryPrefix(rel)).filter(Boolean))]
   for (const prefix of memoryRoots) for (const rel of MEMORY_FILES) checkPath(data, prefix + rel)
   const memoryFiles = new Map<string,Buffer>()
+  if (database?.tables.bot_memory) {
+    const rows = await database.get('bot_memory', {})
+    if (rows.length) {
+      memoryFiles.set(
+        'bot-memory-restore.json',
+        Buffer.from(JSON.stringify(rows.map(({ scope, state }) => ({ scope, state })))),
+      )
+    }
+  }
   if (database?.tables.persona_memory) {
     for (const {scope,state} of await database.get('persona_memory',{})) {
       if (scope && !safeName(scope) || scope.includes('/')) throw Error('无效的人格标识')

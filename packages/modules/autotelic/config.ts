@@ -1,4 +1,4 @@
-import { Schema, SchemaNode } from '../../../src/core/config/shape/schema.ts'
+import { Schema } from '../../../src/core/config/shape/schema.ts'
 
 export const config = Schema.object({
   awakeFrom: Schema.natural().max(24).default(8).title('醒着窗口 从（点）')
@@ -40,7 +40,7 @@ export const config = Schema.object({
   scriptTimeoutMs: Schema.natural().min(1000).max(600000).default(120000).title('脚本超时（毫秒）'),
   takeover: Schema.boolean().default(false).title('接管浏览模块')
     .description('手动接管已启用的浏览模块，关闭时恢复接管前的配置。'),
-  takenOver: new SchemaNode<Record<string, unknown>>('object').default({}).hidden(),
+  takenOver: Schema.dict(Schema.any()).default({}).hidden(),
   presetIdOverride: Schema.boolean().default(false).hidden(),
   takeoverExtra: Schema.array(Schema.object({ id: Schema.string(), key: Schema.string(), scope: Schema.string() })).hidden(),
 })

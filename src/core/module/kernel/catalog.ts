@@ -17,6 +17,7 @@ interface CatalogOptions {
   isUserOn: () => boolean
   routesAtRoot: (id: string) => boolean
   modCfg: (id: string) => { enabled?: boolean; useBuiltin?: boolean; forkedFrom?: string; removed?: boolean }
+  isCoreModule?: (id: string) => boolean
   revision: () => number
   registeredToolNames?: (rec: ModuleRecord, builder: unknown) => ReadonlySet<string> | undefined
   commandsOf: (id: string) => string[]
@@ -34,6 +35,7 @@ export function createModuleCatalog({
   isUserOn,
   routesAtRoot,
   modCfg,
+  isCoreModule = () => false,
   revision,
   commandsOf, registeredToolNames,
 }: CatalogOptions) {
@@ -86,6 +88,7 @@ export function createModuleCatalog({
         reusable: Boolean(def.reusable),
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         builtin: Boolean(b),
+        locked: isCoreModule(id),
         builtinVersion: b?.version || '',
         hasUser: Boolean(u),
         community: Boolean(u && existsSync(join(u.dir, '.aurabot-source.json'))),
@@ -201,6 +204,7 @@ export function createModuleCatalog({
         reusable: Boolean(def.reusable),
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         enabled,
+        locked: isCoreModule(id),
         running: rec ? rec.source : null, // 'builtin' | 'user' | null
         instanceCount: instanceRecs.length,
         platforms: Array.isArray(def.platforms) ? def.platforms.map(String) : [],

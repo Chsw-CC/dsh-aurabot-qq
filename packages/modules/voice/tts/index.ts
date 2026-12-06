@@ -1,6 +1,12 @@
 import { providerFetch } from '../../../../src/core/llm/usage/proxy.ts'
 import { createKeyRouter, rateMeta } from '../../../../src/core/config/state/key-pool.ts'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { mkdirSync } from 'node:fs'
 export const runCloud = createKeyRouter()
+const ttsRuntimeContext = new AsyncLocalStorage<{ outDir?: string; runCloud?: ReturnType<typeof createKeyRouter> }>()
+function activeRunCloud() {
+  return ttsRuntimeContext.getStore()?.runCloud ?? runCloud
+}
 // 文字 → 语音文件。
 //   首选：edge-tts（微软在线朗读，音色好），装在插件自己的 Python 虚拟环境 C:\Aurabot\pyenv 里，不污染系统。
 //   兜底：系统自带语音——Windows 用 System.Speech（Huihui 等中文音色）、macOS 用 say，什么都不装也能用。
@@ -58,6 +64,11 @@ function run(cmd, args, { timeoutMs = 60000, input, env } : RunOptions = {}): Pr
 
 let nextSweep = 0
 function outDir() {
+  const scopedDir = ttsRuntimeContext.getStore()?.outDir
+  if (scopedDir) {
+    mkdirSync(scopedDir, { recursive: true })
+    return scopedDir
+  }
   const d = cacheDirectory('voice')
   if (Date.now() < nextSweep) return d
   nextSweep = Date.now() + 3600_000
@@ -541,14 +552,17 @@ export const voiceConverters = []
 /**
  * @returns {Promise<{file:string, engine:string}>}
  */
-export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?, python: PluginContext['python'] = null) {
+export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?, python: PluginContext['python'] = null, runtime?: { outDir?: string; runCloud?: ReturnType<typeof createKeyRouter> }) {
+  if (runtime) {
+    return ttsRuntimeContext.run(runtime, () => textToSpeech(text, opt, log, python))
+  }
   const clean = String(text || '').trim()
   if (!clean) throw new Error('没有要念的文字')
   let file = ''
   let engine = ''
   const local = { cosyvoice: cosyvoiceSynth, gptsovits: gptsovitsSynth, http: httpSynth, volcano: volcanoSynth, breeze: breezeSynth, minimax: minimaxSynth }[opt.engine]
   if (opt.engine === 'fish-free') {
-    file = saveAudio(await runCloud('fish-free', opt.fishApiKey, opt.keyPools?.['fish-free'], key => fishSpeech(clean, key, undefined, opt.fishReferenceId)))
+    file = saveAudio(await activeRunCloud()('fish-free', opt.fishApiKey, opt.keyPools?.['fish-free'], key => fishSpeech(clean, key, undefined, opt.fishReferenceId)))
     engine = 'fish-free'
   } else if (local) {
     try {
@@ -557,10 +571,10 @@ export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?, p
         const origin = new URL(c.urlTemplate).origin
         const pool = opt.keyPools?.http
         const scoped = { ...pool, accounts: (pool?.accounts || []).filter(a => a.origin === origin) }
-        file = await runCloud('http:' + origin, '', scoped, key => httpSynth(clean, { ...c, accountKey: key, keyOrigin: origin }))
+        file = await activeRunCloud()('http:' + origin, '', scoped, key => httpSynth(clean, { ...c, accountKey: key, keyOrigin: origin }))
       } else if (['breeze', 'volcano', 'minimax'].includes(opt.engine) && !(opt.engine === 'breeze' && c.mode === 'local')) {
         const field = opt.engine === 'breeze' ? 'key' : 'apiKey'
-        file = await runCloud(opt.engine, c[field], opt.keyPools?.[opt.engine], key => local(clean, { ...c, [field]: key }))
+        file = await activeRunCloud()(opt.engine, c[field], opt.keyPools?.[opt.engine], key => local(clean, { ...c, [field]: key }))
       } else file = await local(clean, c)
       engine = opt.engine
     } catch (error) {

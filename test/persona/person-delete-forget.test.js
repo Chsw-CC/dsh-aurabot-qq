@@ -311,7 +311,7 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
   const effects = []
   t.after(() => effects.reverse().forEach(dispose => dispose()))
   const database = await testDatabase(t)
-  const state = async () => (await database.get('persona_memory', {scope:''}))[0].state
+  const state = async () => (await database.get('bot_memory', {scope:''}))[0].state
   await apply({ scope: { isActive: true }, database, chat: f.hub, config: {}, logger: log,
     root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
     private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},

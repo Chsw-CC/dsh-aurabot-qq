@@ -115,14 +115,16 @@ test('切到小星：新开会话，会话表和流水在 persona-data/xiaoxing�
   assert.ok(rowsOf(xiaoxingDir()).some((r) => r.who === 'bot'), '小星的回复记在小星的流水里')
 })
 
-test('记忆互不可见，切回后仍在', async () => {
-  const add = await fake.call('/memory/add', { text: '主人最近在学做草莓蛋糕' })
+test('记忆按机器人（platform + botId）隔离：不同机器人互不可见，同机器人切人格仍保留', async () => {
+  const add = await fake.call('/memory/add?platform=qq&botId=adapter-onebot', { text: '主人最近在学做草莓蛋糕' })
   assert.equal(add.json().ok, true, add.raw())
-  assert.ok((await memories()).some((m) => m.text.includes('草莓蛋糕')))
+  const listOf = async (botId) => (await fake.call(`/memories?platform=qq&botId=${botId}`)).json().items
+  assert.ok((await listOf('adapter-onebot')).some((m) => m.text.includes('草莓蛋糕')))
+  assert.ok(!(await listOf('bot-other')).some((m) => m.text.includes('草莓蛋糕')), '其他机器人看不到该记忆')
   await use('dafeiyu')
-  assert.ok(!(await memories()).some((m) => m.text.includes('草莓蛋糕')), '大肥鱼看不到小星的记忆')
+  assert.ok((await listOf('adapter-onebot')).some((m) => m.text.includes('草莓蛋糕')), '同一机器人切换人格后记忆仍在')
   await use('xiaoxing')
-  assert.ok((await memories()).some((m) => m.text.includes('草莓蛋糕')))
+  assert.ok((await listOf('adapter-onebot')).some((m) => m.text.includes('草莓蛋糕')))
 })
 
 test('切回大肥鱼继续原来的会话', async () => {

@@ -1,4 +1,5 @@
 import { publicPluginSettings, restorePluginSettings, type PluginFields } from './plugin-settings.ts'
+import { publicBotOverrides, restoreBotOverrides } from './bot-overrides.ts'
 import { maskPools, restorePoolKeys } from './state/key-pool.ts'
 import type { RawPools } from './state/key-pool.ts'
 import { normalize } from './state/normalize.ts'
@@ -16,6 +17,7 @@ export function publicConfig(cfg, schemas: PluginFields = new Map()) {
   // 旧配置里从派生值过来的情形，不额外造字段。
   if (c.memory?.vector && cfg?.memory?.vector?.mode) c.memory.vector.mode = cfg.memory.vector.mode
   c.ext = publicPluginSettings(c.ext || {}, schemas)
+  c.botOverrides = publicBotOverrides(c.botOverrides, schemas)
   delete c.ownerAuthorization
   // 面板要能显示/修改「单个聊天的思考档位」（chatEfforts），所以回传这份配置；
   // 它本来就不含敏感内容，只是「聊天 → 模型 → 档位」的映射。
@@ -34,6 +36,7 @@ export function publicConfig(cfg, schemas: PluginFields = new Map()) {
 export function mergeFromPanel (current: AurabotConfig, incoming: RawConfig | null | undefined, schemas: PluginFields = new Map()): AurabotConfig {
   const next = deepMerge<AurabotConfig>(current, incoming || {})
   restorePluginSettings(next.ext, current.ext, incoming?.ext, schemas)
+  restoreBotOverrides(next, current, incoming?.botOverrides, schemas)
   const incomingVoice = isObj(incoming?.voice) ? incoming.voice : {} as RawConfig
   if (incomingVoice.keyPools) {
     next.voice.keyPools = { ...next.voice.keyPools }

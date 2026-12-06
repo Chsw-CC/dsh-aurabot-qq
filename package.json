@@ -83,6 +83,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0",
     "@minatojs/driver-memory": "^4.0.0",
     "@minatojs/driver-sqlite": "^5.0.3",
     "@tencent-connect/qqbot-connector": "^1.2.0",

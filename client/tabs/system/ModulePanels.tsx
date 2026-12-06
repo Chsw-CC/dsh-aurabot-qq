@@ -1,4 +1,5 @@
 import { SchemaRows } from './SchemaRows.tsx'
+import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
@@ -7,7 +8,7 @@ import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
 import { confirmAction, confirmRemoval } from '../../core/ui/dialog.ts'
-import { Schema } from '../../../src/core/config/shape/schema.ts'
+import { Schema, schemaDefaults, schemaToField, schemaToSettings } from '../../../src/core/config/shape/schema.ts'
 import { SatoriAccount } from '../overview/satori-account.ts'
 import { SchemaField, fieldVisible } from './schema-field.ts'
 import React, { useState, useEffect, useRef } from '../../core/ui/react.ts'
@@ -201,12 +202,18 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
             {saving}
           </span>
         )}
-        <Switch
-          disabled={Boolean(saving)}
-          on={m.enabled}
-          onChange={(v) => setMod({ enabled: v })}
-          title={m.enabled ? '关掉这个模块' : '打开这个模块'}
-        />
+        {m.locked ? (
+          <span className="ab-badge" title="主框架内置核心模块，不允许关闭">
+            内置核心
+          </span>
+        ) : (
+          <Switch
+            disabled={Boolean(saving)}
+            on={m.enabled}
+            onChange={(v) => setMod({ enabled: v })}
+            title={m.enabled ? '关掉这个模块' : '打开这个模块'}
+          />
+        )}
         {m.builtin && m.hasUser ? (
           <label className="ab-small ab-muted" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             用内置的
@@ -291,10 +298,44 @@ const marketName = (m) =>
 
 function Market(props) {
   const [section, setSection] = useState('modules')
-  return <div className="ab-grid">
-    <Seg value={section} onChange={setSection} options={[{ value: 'modules', label: '插件市场' }, { value: 'personas', label: '人格市场' }]} />
-    {section === 'personas' ? <PersonaMarket toast={props.toast} reload={props.reload} /> : <PluginMarket {...props} />}
-  </div>
+  const tabs = [
+    { value: 'modules', label: '插件市场' },
+    { value: 'personas', label: '人格市场' },
+  ]
+  return (
+    <div className="ab-grid">
+      <div className="ab-market-tabs" role="tablist" aria-label="市场切换">
+        {tabs.map((tab) => {
+          const active = section === tab.value
+          return (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              id={'market-tab-' + tab.value}
+              aria-selected={active}
+              aria-controls={'market-panel-' + tab.value}
+              className={cx('ab-market-tab', active && 'on')}
+              onClick={() => setSection(tab.value)}
+            >
+              {tab.label}
+            </button>
+          )
+        })}
+      </div>
+      <div
+        role="tabpanel"
+        id={'market-panel-' + section}
+        aria-labelledby={'market-tab-' + section}
+      >
+        {section === 'personas' ? (
+          <PersonaMarket toast={props.toast} reload={props.reload} />
+        ) : (
+          <PluginMarket {...props} />
+        )}
+      </div>
+    </div>
+  )
 }
 
 function PluginMarket({ st, toast, reload, go }) {
@@ -986,6 +1027,9 @@ function ExtPanel({ m, settings, draftSettings, setSettings, toast, reload, go, 
           Seg,
           Range,
           Schema,
+          schemaDefaults,
+          schemaToField,
+          schemaToSettings,
           SchemaField,
         }
         const C = new Function('React', 'h', 'ui', 'call', src)(React, h, ui, call)
@@ -1043,16 +1087,79 @@ function ExtPage({
   instance = undefined,
   go = undefined,
   setVoiceView = undefined,
+  activeBotScope = null,
+}: {
+  st: any
+  boot?: any
+  draft: any
+  setDraft: any
+  toast: any
+  reload: any
+  mod: any
+  embedded?: boolean
+  instance?: string
+  go?: any
+  setVoiceView?: any
+  activeBotScope?: BotScopeOption | null
 }) {
   const m = (st.modules || []).find((x) => x.id === mod)
   if (!m) return <Empty icon="🧩" text="这个模块没在跑了" />
   const settings = { ...(m.defaults || {}), ...((st.config.ext || {})[m.id] || {}) }
   const draftSettings = { ...(m.defaults || {}), ...((draft.ext || {})[m.id] || {}) }
+  const supportsBotOverride = m.kind !== 'adapter' && !instance
+  const activeBot = supportsBotOverride ? activeBotScope || null : null
+  const savedBotOverride = activeBot ? st.config?.botOverrides?.[m.id]?.[activeBot.key]?.config || {} : {}
+  const draftBotOverride = activeBot ? draft.botOverrides?.[m.id]?.[activeBot.key]?.config || {} : {}
+  const effectiveDraftSettings = activeBot ? { ...draftSettings, ...draftBotOverride } : draftSettings
+  const effectiveSavedSettings = activeBot ? { ...settings, ...savedBotOverride } : settings
   const setSettings = (patch) =>
-    setDraft((previous) => ({
-      ...previous,
-      ext: { ...previous.ext, [m.id]: { ...(previous.ext || {})[m.id], ...patch } },
-    }))
+    setDraft((previous) => {
+      if (activeBot) {
+        const prevOverrides = previous.botOverrides || {}
+        const prevPlugin = prevOverrides[m.id] || {}
+        const prevEntry = prevPlugin[activeBot.key] || {}
+        const nextConfig = { ...(prevEntry.config || {}), ...patch }
+        return {
+          ...previous,
+          botOverrides: {
+            ...prevOverrides,
+            [m.id]: {
+              ...prevPlugin,
+              [activeBot.key]: {
+                ...(activeBot.adapterInstance ? { adapterInstance: activeBot.adapterInstance } : {}),
+                ...(activeBot.platform ? { platform: activeBot.platform } : {}),
+                ...(activeBot.botId ? { botId: activeBot.botId } : {}),
+                config: nextConfig,
+              },
+            },
+          },
+        }
+      }
+      return {
+        ...previous,
+        ext: { ...previous.ext, [m.id]: { ...(previous.ext || {})[m.id], ...patch } },
+      }
+    })
+  const resetBotField = (fieldKey: string) => {
+    if (!activeBot) return
+    setDraft((previous) => {
+      const prevOverrides = { ...(previous.botOverrides || {}) }
+      const prevPlugin = { ...(prevOverrides[m.id] || {}) }
+      const prevEntry = prevPlugin[activeBot.key]
+      if (!prevEntry) return previous
+      const nextConfig = { ...(prevEntry.config || {}) }
+      delete nextConfig[fieldKey]
+      delete nextConfig[fieldKey + 'Set']
+      if (Object.keys(nextConfig).length) {
+        prevPlugin[activeBot.key] = { ...prevEntry, config: nextConfig }
+      } else {
+        delete prevPlugin[activeBot.key]
+      }
+      if (Object.keys(prevPlugin).length) prevOverrides[m.id] = prevPlugin
+      else delete prevOverrides[m.id]
+      return { ...previous, botOverrides: prevOverrides }
+    })
+  }
   // 实例列表整块替换：数组用点路径写会变成 {"0":…} 对象，不能走 setPath
   const instances = Array.isArray((draft.ext || {})[m.id]?.instances) ? draft.ext[m.id].instances : []
   const setInstances = (next) =>
@@ -1099,15 +1206,21 @@ function ExtPage({
   }
   const field = (s) => (
     <SchemaField
-      moduleId={m.id} instanceId={instance} siblings={draftSettings}
+      moduleId={m.id} instanceId={instance} siblings={effectiveDraftSettings}
       field={installedField(m.id, s)}
       accounts={st.connections}
-      value={draftSettings[s.key]}
-      saved={settings[s.key + 'Set']}
+      value={activeBot && s.type === 'password' ? draftBotOverride[s.key] : effectiveDraftSettings[s.key]}
+      saved={activeBot && s.type === 'password' ? savedBotOverride[s.key + 'Set'] : effectiveSavedSettings[s.key + 'Set']}
+      modifiedOverride={
+        activeBot
+          ? Boolean(savedBotOverride[s.key + 'Set'] || Object.hasOwn(draftBotOverride, s.key))
+          : undefined
+      }
+      onReset={activeBot ? () => resetBotField(s.key) : undefined}
       onChange={(value) => setSettings({ [s.key]: value })}
     />
   )
-  const visible = (m.settings || []).filter((s) => fieldVisible(s, draftSettings))
+  const visible = (m.settings || []).filter((s) => fieldVisible(s, effectiveDraftSettings))
   return (
     <div className="ab-grid">
       {embedded && m.usage && <PluginUsage usage={m.usage} />}
@@ -1157,10 +1270,10 @@ function ExtPage({
       {m.panel ? (
         <ExtPanel
           accounts={st.connections}
-          key={m.id + m.startedAt}
+          key={m.id + m.startedAt + (activeBot ? ':' + activeBot.key : '')}
           m={m}
-          settings={settings}
-          draftSettings={draftSettings}
+          settings={effectiveSavedSettings}
+          draftSettings={effectiveDraftSettings}
           setSettings={setSettings}
           toast={toast}
           reload={reload}

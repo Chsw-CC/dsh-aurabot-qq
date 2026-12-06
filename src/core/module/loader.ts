@@ -198,7 +198,7 @@ export function checkDef(def, id) {
   // 带 scope 的安装目录是 modules/<owner>/<name>，入口里写 <name> 就行
   if (id && def.id && def.id !== id && def.id !== String(id).split('/').pop()) return `模块 id「${def.id}」要和文件夹名「${id}」一样`
   if (def.inject !== undefined && !validDependencies(def.inject)) return 'inject 应为服务名称数组或包含依赖要求的对象'
-  if (def.config !== undefined && (!isSchema(def.config) || !['object','intersect'].includes(def.config.kind))) return 'config 应使用 Schema.object() 声明'
+  if (def.config !== undefined && (!isSchema(def.config) || !['object','intersect'].includes(def.config.type))) return 'config 应使用 Schema.object() 声明'
   const want = Number(def.api ?? API_VERSION)
   if (want > API_VERSION) return `这个模块要扩展接口 v${want}，现在的插件只有 v${API_VERSION}，先更新插件`
   if (want < MIN_API_VERSION) return `这个模块是按扩展接口 v${want} 写的，现在最低支持 v${MIN_API_VERSION}，按更新说明改一下`

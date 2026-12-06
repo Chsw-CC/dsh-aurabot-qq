@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Schema, validPickerPath } from '../../src/core/config/shape/schema.ts'
+import { Schema, resolveComputed, schemaDefaults, schemaToField, schemaToSettings, validateSchema, validPickerPath } from '../../src/core/config/shape/schema.ts'
 import { DynamicSchemas } from '../../src/core/module/context/dynamic-schema.ts'
 import { registerSchemaFiles } from '../../packages/app/panel/system/schema-files.ts'
 import { dataDir } from '../../src/core/store/index.ts'
@@ -24,8 +24,8 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
     'data/files/a.mp3',
     '',
   ])
-    assert.equal(s.validate({ path }).ok, false, path)
-  const r = s.validate({
+    assert.equal(validateSchema(s, { path }).ok, false, path)
+  const r = validateSchema(s, {
     path: 'data/files/样本.WAV',
     slots: { a: ['点', 4] },
     mask: ['read', 'write'],
@@ -34,12 +34,12 @@ test('路径限定、嵌套项、日期、位集和构造函数简写', () => {
   assert.ok(r.ok, r.error)
   assert.equal(r.value.mask, 3)
   assert.ok(r.value.at instanceof Date)
-  assert.equal(s.validate({ path: 'data/files/a.wav', slots: { bad: ['点'] } }).ok, false)
-  assert.equal(s.toSettings()[3].disabled, true)
+  assert.equal(validateSchema(s, { path: 'data/files/a.wav', slots: { bad: ['点'] } }).ok, false)
+  assert.equal(schemaToSettings(s)[3].disabled, true)
   assert.equal(validPickerPath('data/files/demo/file.wav'), true)
-  assert.equal(Schema.path({ filters: ['directory'] }).validate('data/files').ok, true)
-  assert.equal(Schema.path().validate('data/files').ok, false)
-  assert.equal(s.validate({ path: 'data/files' }).ok, false)
+  assert.equal(validateSchema(Schema.path({ filters: ['directory'] }), 'data/files').ok, true)
+  assert.equal(validateSchema(Schema.path(), 'data/files').ok, false)
+  assert.equal(validateSchema(s, { path: 'data/files' }).ok, false)
 })
 
 test('草稿允许嵌套必填值留空，保留其他字段的校验及未完成的转换输入', () => {
@@ -51,12 +51,12 @@ test('草稿允许嵌套必填值留空，保留其他字段的校验及未完�
     })),
   })
   const raw = { entries: [{ transcript: '  ', count: '', code: '' }] }
-  assert.deepEqual(schema.validate(raw, undefined, 'draft').value, raw)
-  assert.equal(schema.validate(raw).ok, false)
+  assert.deepEqual(validateSchema(schema, raw, undefined, 'draft').value, raw)
+  assert.equal(validateSchema(schema, raw).ok, false)
   raw.entries[0].count = -1
-  assert.match(schema.validate(raw, undefined, 'draft').error, /count/)
+  assert.match(validateSchema(schema, raw, undefined, 'draft').error, /count/)
   Object.assign(raw.entries[0], { transcript: '原话', count: 0, code: 'ok' })
-  assert.deepEqual(schema.validate(raw, undefined, 'draft'), schema.validate(raw))
+  assert.deepEqual(validateSchema(schema, raw, undefined, 'draft'), validateSchema(schema, raw))
 })
 
 test('条件分组、联合类型、旧配置转换、按会话求值', () => {
@@ -70,15 +70,15 @@ test('条件分组、联合类型、旧配置转换、按会话求值', () => {
       }),
     ]),
   ])
-  assert.deepEqual(config.defaults(), { type: 'a', n: 4 })
-  assert.deepEqual(config.validate({ type: 'b', words: '你好' }).value, { type: 'b', words: ['你好'] })
-  assert.deepEqual(config.toSettings().find((f) => f.key === 'words').when, { type: 'b' })
-  assert.deepEqual(Schema.union([Number, String]).validate('10').value, '10')
+  assert.deepEqual(schemaDefaults(config), { type: 'a', n: 4 })
+  assert.deepEqual(validateSchema(config, { type: 'b', words: '你好' }).value, { type: 'b', words: ['你好'] })
+  assert.deepEqual(schemaToSettings(config).find((f) => f.key === 'words').when, { type: 'b' })
+  assert.deepEqual(validateSchema(Schema.union([Number, String]), '10').value, '10')
   const rule = { $switch: { branches: [{ case: { $eq: [{ $: 'platform' }, 'qq'] }, then: 5 }], default: 2 } }
   const s = Schema.computed(Number)
-  assert.deepEqual(s.validate(rule).value, rule)
-  assert.equal(Schema.resolve(rule, { platform: 'qq' }), 5)
-  assert.equal(Schema.resolve(rule, { platform: 'sandbox' }), 2)
+  assert.deepEqual(validateSchema(s, rule).value, rule)
+  assert.equal(resolveComputed(rule, { platform: 'qq' }), 5)
+  assert.equal(resolveComputed(rule, { platform: 'sandbox' }), 2)
 })
 
 test('真实文件选择器按字段和实例处理上传、目录、过滤与同名文件', async (t) => {
@@ -92,10 +92,10 @@ test('真实文件选择器按字段和实例处理上传、目录、过滤与�
   })
   const id = 'schema-file-test'
   // Use the same data root resolver the plugin context uses.
-  const fields = Schema.object({
+  const fields = schemaToSettings(Schema.object({
     audio: Schema.path({ filters: ['.wav', 'directory'], allowCreate: true }),
     read: Schema.path(),
-  }).toSettings()
+  }))
   let run
   registerSchemaFiles(
     {
@@ -135,10 +135,10 @@ test('删除字典键、重命名与切换分支后不会继承旧键', async ()
   const { mergePluginSettings, instanceSettings, restorePluginSettings } = await import(
     '../../src/core/config/plugin-settings.ts'
   )
-  const fields = Schema.object({
+  const fields = schemaToSettings(Schema.object({
     nested: Schema.object({ names: Schema.dict(String) }),
     mode: Schema.union([Schema.object({ first: String }), Schema.object({ second: String })]),
-  }).toSettings()
+  }))
   const old = { nested: { names: { old: '旧' } }, mode: { first: '第一种' } }
   const edit = { nested: { names: { current: '新' } }, mode: { second: '第二种' } }
   assert.deepEqual(mergePluginSettings(old, edit, fields), edit)
@@ -156,10 +156,10 @@ test('删除字典键、重命名与切换分支后不会继承旧键', async ()
 
 test('动态单选保留配置值，支持替换来源、异步草稿和卸载', async () => {
   const field = Schema.dynamic('fonts').default('old')
-  assert.equal(field.validate(undefined).value, 'old')
-  assert.equal(field.validate('custom').value, 'custom')
-  assert.equal(field.validate([]).ok, false)
-  assert.deepEqual(field.toField('font').dynamic, { source: 'fonts' })
+  assert.equal(validateSchema(field, undefined).value, 'old')
+  assert.equal(validateSchema(field, 'custom').value, 'custom')
+  assert.equal(validateSchema(field, []).ok, false)
+  assert.deepEqual(schemaToField(field, 'font').dynamic, { source: 'fonts' })
   const registry = new DynamicSchemas()
   const cleanups = []
   const plugin = registry.forPlugin({}, fn => cleanups.push(fn))

@@ -5,9 +5,10 @@ import { createSendEvents } from '../../src/core/bot/send-events.ts'
 import { normalize } from '../../src/core/config/state/normalize.ts'
 import { config } from '../../packages/modules/outbound-filter/config.ts'
 import { apply } from '../../packages/modules/outbound-filter/filter.ts'
+import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 
 test('出站正文、链接和附件名在实际投递前过滤，修改规则后立即生效', async () => {
-  const settings = config.defaults()
+  const settings = schemaDefaults(config)
   const warnings = []
   const events = createModuleEvents((owner, event, error) => { throw error })
   events.subscribe('observer', 'before-send', () => true)
@@ -47,7 +48,7 @@ test('出站正文、链接和附件名在实际投递前过滤，修改规则�
 })
 
 test('原样保存的旧默认规则升级，自定义和空规则保留', () => {
-  const legacy = [...config.defaults().patterns]
+  const legacy = [...schemaDefaults(config).patterns]
   legacy[2] = String.raw`\b(?:sk-[\w-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[A-Z0-9]{16})\b`
   const rules = patterns => normalize({ ext: { 'outbound-filter': { patterns } } }).ext['outbound-filter'].patterns
   assert.equal(rules(legacy), undefined)

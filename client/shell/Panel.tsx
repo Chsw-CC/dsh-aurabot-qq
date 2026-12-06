@@ -61,6 +61,15 @@ import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
+import {
+  AdapterScopeBanner,
+  applyScopedDraftUpdate,
+  buildScopedDraft,
+  buildScopedFieldDefaults,
+  collectBotScopeOptions,
+  supportsAdapterScope,
+  type BotScopeOption,
+} from '../tabs/system/BotScopeBar.tsx'
 import { PluginPageFrame } from '../tabs/system/page.ts'
 import { moodPages } from '../../packages/modules/mood/web/client.ts'
 import { browserPages } from '../../packages/modules/browser/web/client.ts'
@@ -305,6 +314,8 @@ function AurabotPage() {
   const [toastMsg, setToastMsg] = useState(null)
   const [voiceView, pickVoiceView] = usePanelSubview('aurabot.voice-view', 'send', ['listen', 'services'])
   const [memoryView, pickMemoryView] = usePanelSubview('aurabot.memory-view', 'person', ['entries', 'sharing'])
+  const [botScopes, setBotScopes] = useState({} as Record<string, string>)
+  const [pendingBotScopes, setPendingBotScopes] = useState({} as Record<string, string[]>)
   const [boot, setBoot] = useState(null) // /panel/bootstrap 成功摘要
   const [bootErr, setBootErr] = useState(null) // { code, message }：TIMEOUT / BOOTSTRAPPING / CONNECT / AUTH / STATE / CONFIG
   const [ready, setReady] = useState(false) // bootstrap + /state 水合 + /panel/config 草稿全部就绪
@@ -642,6 +653,7 @@ function AurabotPage() {
   const discardDraft = () => {
     dirtyRef.current = false
     setSaveConflict('')
+    setPendingBotScopes({})
     if (draftBaseRef.current) setDraft(clone(draftBaseRef.current))
     loadConfigDraft() // 顺手把基线对齐到最新权威快照（没在编辑时直接采纳）
   }
@@ -654,8 +666,15 @@ function AurabotPage() {
     const expected: any = {}
     const body: any = {}
     for (const k of Object.keys(rest)) {
-      if (k === 'group' || k === 'memory') continue // 这几个有单独的基线比对，见下
+      if (k === 'group' || k === 'memory' || k === 'botOverrides') continue // 这几个有单独的基线比对，见下
       if (changed(rest[k], baseline ? baseline[k] : undefined)) body[k] = rest[k]
+    }
+    if (changed(rest.botOverrides || {}, baseline?.botOverrides || {})) {
+      const nextOverrides: Record<string, any> = clone(rest.botOverrides || {})
+      for (const pluginId of Object.keys(baseline?.botOverrides || {})) {
+        if (!Object.hasOwn(nextOverrides, pluginId)) nextOverrides[pluginId] = null
+      }
+      body.botOverrides = nextOverrides
     }
     // 未编辑的群设置不回写；编辑过的带上草稿基线，避免悄悄撤销聊天命令。
     if (changed(rest.inboundAccess, baseline.inboundAccess)) expected.inboundAccess = baseline.inboundAccess
@@ -943,6 +962,7 @@ function AurabotPage() {
     }
   }
   const changePlugin = async (mod, enabled) => {
+    if (mod?.locked && enabled === false) throw Error(`${mod.name || mod.id} 是主框架内置核心模块，不允许关闭。`)
     if (savingRef.current) throw Error('配置正在保存，请稍后重试。')
     savingRef.current = true
     try {
@@ -1140,6 +1160,72 @@ function AurabotPage() {
   )
   const curTab = tabs.find((t) => t.id === tab) || tabs[0]
   const pageMod = mods.find((m) => m.id === (curTab.page?.moduleId || curTab.ext || pagePlugin(curTab.id)))
+  const pageSupportsBotScope = supportsAdapterScope(pageMod, curTab.instance)
+  const pageScopeOptions = pageSupportsBotScope
+    ? collectBotScopeOptions(st, draft, pageMod.id, pendingBotScopes[pageMod.id] || [])
+    : []
+  const selectedBotScopeKey = pageSupportsBotScope ? botScopes[pageMod.id] || '' : ''
+  const activeBotScope = pageSupportsBotScope
+    ? pageScopeOptions.find((opt) => opt.key === selectedBotScopeKey) || null
+    : null
+  const activeBotOverrideCount = activeBotScope
+    ? Object.keys(draft.botOverrides?.[pageMod.id]?.[activeBotScope.key]?.config || {}).length
+    : 0
+  const onSelectBotScope = (key: string) => {
+    if (!pageMod) return
+    setBotScopes((prev) => ({ ...prev, [pageMod.id]: key }))
+  }
+  const onAddBotScope = (opt: BotScopeOption) => {
+    if (!pageMod) return
+    setPendingBotScopes((prev) => {
+      const list = prev[pageMod.id] || []
+      return list.includes(opt.key) ? prev : { ...prev, [pageMod.id]: [...list, opt.key] }
+    })
+    setBotScopes((prev) => ({ ...prev, [pageMod.id]: opt.key }))
+  }
+  const onRemoveBotScope = (key: string) => {
+    if (!pageMod) return
+    setPendingBotScopes((prev) => {
+      const list = (prev[pageMod.id] || []).filter((item) => item !== key)
+      if (list.length === (prev[pageMod.id] || []).length) return prev
+      const next = { ...prev }
+      if (list.length) next[pageMod.id] = list
+      else delete next[pageMod.id]
+      return next
+    })
+    setBotScopes((prev) => (prev[pageMod.id] === key ? { ...prev, [pageMod.id]: '' } : prev))
+    setD((previous) => {
+      const prevOverrides = { ...(previous.botOverrides || {}) }
+      const prevPlugin = { ...(prevOverrides[pageMod.id] || {}) }
+      if (!Object.hasOwn(prevPlugin, key)) return previous
+      delete prevPlugin[key]
+      if (Object.keys(prevPlugin).length) prevOverrides[pageMod.id] = prevPlugin
+      else delete prevOverrides[pageMod.id]
+      return { ...previous, botOverrides: prevOverrides }
+    })
+  }
+  const scopedPageDraft = activeBotScope && !curTab.ext
+    ? buildScopedDraft(draft, pageMod.id, activeBotScope)
+    : draft
+  const scopedPageSt = activeBotScope && !curTab.ext
+    ? { ...st, config: buildScopedDraft(st.config, pageMod.id, activeBotScope) }
+    : st
+  const scopedPageSetDraft = activeBotScope && !curTab.ext
+    ? (updater: any) =>
+        setD((current) => {
+          const nextScoped = typeof updater === 'function'
+            ? updater(buildScopedDraft(current, pageMod.id, activeBotScope))
+            : updater
+          return applyScopedDraftUpdate(current, nextScoped, pageMod.id, activeBotScope)
+        })
+    : setD
+  const pageViewProps = activeBotScope && !curTab.ext
+    ? { ...props, st: scopedPageSt, draft: scopedPageDraft, setDraft: scopedPageSetDraft }
+    : props
+  const baseFieldDefaults = { ...defaultsRef.current, ext: Object.fromEntries(mods.map((m) => [m.id, m.defaults])) }
+  const pageFieldDefaults = activeBotScope && !curTab.ext
+    ? buildScopedFieldDefaults(baseFieldDefaults, draft, pageMod.id, activeBotScope)
+    : baseFieldDefaults
   const contributions = curTab.instance
     ? pageMod?.instances?.find((row) => row.id === curTab.instance)
     : pageMod
@@ -1210,10 +1296,13 @@ function AurabotPage() {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
     const base = draftBaseRef.current || cfg
+    const botOverridesDirty = (pluginId: string | undefined) =>
+      Boolean(pluginId) && !settingsEqual(draft.botOverrides?.[pluginId!] || {}, base.botOverrides?.[pluginId!] || {})
     if (id === 'output-style' || id.startsWith('ext:')) {
       const k = id === 'output-style' ? id : id.slice(4).split('@')[0]
-      return !settingsEqual(draft.ext?.[k], base.ext?.[k])
+      return !settingsEqual(draft.ext?.[k], base.ext?.[k]) || botOverridesDirty(k)
     }
+    if (botOverridesDirty(pagePlugin(id))) return true
     // 「聊天」页的旁听名单存于 memory，也需要显示未保存标记。
     if (
       id === 'group' &&
@@ -1410,9 +1499,27 @@ function AurabotPage() {
             <div className="ab-view-heading">
               <h2 className="ab-view-title">{pageTitle}</h2>
               {pageMod && (
-                <PluginControls key={pageMod.id} mod={pageMod} instance={curTab.instance} {...props} />
+                <PluginControls
+                  key={pageMod.id}
+                  mod={pageMod}
+                  instance={curTab.instance}
+                  {...props}
+                  botScopeOptions={pageScopeOptions}
+                  botScopeKey={selectedBotScopeKey}
+                  onSelectBotScope={onSelectBotScope}
+                  onAddBotScope={onAddBotScope}
+                  onRemoveBotScope={onRemoveBotScope}
+                />
               )}
             </div>
+          )}
+          {!curTab.page && activeBotScope && (
+            <AdapterScopeBanner
+              activeBot={activeBotScope}
+              overrideCount={activeBotOverrideCount}
+              onSelectAll={() => onSelectBotScope('')}
+              onRemove={() => onRemoveBotScope(activeBotScope.key)}
+            />
           )}
           {!curTab.page && (pageMod || newAdapter)?.usage && <PluginUsage usage={(pageMod || newAdapter).usage} />}
           {startingAdapter && startingAdapter === pageMod?.id && (
@@ -1480,12 +1587,17 @@ function AurabotPage() {
               <CapabilityNotice title="已提供工具" usage="由 AI 调用" names={contributions?.tools} />
             </div>
           )}
-          <FieldDefaults.Provider
-            value={{ ...defaultsRef.current, ext: Object.fromEntries(mods.map((m) => [m.id, m.defaults])) }}
-          >
+          <FieldDefaults.Provider value={pageFieldDefaults}>
             <TabBoundary onHome={() => go('overview')}>
               <PageView
-                {...props}
+                {...pageViewProps}
+                activeBotScope={activeBotScope}
+                lastSyncAt={lastSyncAt}
+                onAddBot={() =>
+                  st.connections?.some((row) => row.instanceId !== sandboxAdapterId)
+                    ? go('bots')
+                    : setGuide('open')
+                }
                 openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
                 accountCards={accountCards}
                 toggleRuntime={toggleRuntime}

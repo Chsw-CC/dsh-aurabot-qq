@@ -17,9 +17,10 @@ import { wrapAdapterBot } from '../../../src/core/bot/instance/bot.ts'
 import { BotRegistry } from '../../../src/core/bot/instance/registry.ts'
 import { Pipeline } from '../../../src/core/pipeline/index.ts'
 import { commandPrefixesOf } from '../../../src/core/config/global.ts'
+import { targetOfBot } from '../../../src/core/bot/index.ts'
 import { inboundSession } from '../../../src/core/pipeline/session.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
-import { personaScope } from '../../../src/persona/personas.ts'
+import { personaScope, sessionWakeWords } from '../../../src/persona/personas.ts'
 import type { InboundMessage } from '../../../src/types/adapter/adapter.ts'
 import type { ConnectedBot as BotLike } from '../../../src/types/adapter/protocol.ts'
 import type { LlmHandler } from '../../../src/types/plugin/pipeline.ts'
@@ -100,7 +101,16 @@ export function createTransport({
       const membership = listMembership(gate ?? defaultInboundAccess, bot, message)
       if (membership !== 'whitelisted') {
         if (membership === 'blacklisted') await directory.observe(scope, message)
-        else if (addressedToBot(bot, message, getConfig().wakeWords) && directory.authority(scope, message) >= 4) {
+        else if (
+          addressedToBot(
+            bot,
+            message,
+            getConfig().chat?.triggers?.name === false
+              ? []
+              : sessionWakeWords(getConfig(), targetOfBot(bot, message.type, message.type === 'private' ? message.userId : message.channelId), message.userId),
+          ) &&
+          directory.authority(scope, message) >= 4
+        ) {
           const preview = redact(code).replace(/[\r\n\t]+/g, ' ').slice(0, 160)
           log.warn(`未回复管理员：会话不在白名单 · ${bot.platform}/${bot.id} · ${message.type === 'private' ? '私聊' : '群组/频道'} ${message.channelId} · 发送者 ${message.userId}`, preview)
         }

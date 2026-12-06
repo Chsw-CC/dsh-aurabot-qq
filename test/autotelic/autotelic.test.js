@@ -1,6 +1,7 @@
 // 自驱引擎 P0 地基：机械审计（哈希链 / 会话过滤 / 永远放行）+ 模块壳状态路由。
 // 方案见 docs/AUTOTELIC-PLAN.md §3 P0、§4.1；验收场景 §5（重点：9 对账、23 只记她的会话、24 删了会断链）。
 import { normalize } from '../../src/core/config/index.ts'
+import { schemaDefaults, schemaToSettings } from '../../src/core/config/shape/schema.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
@@ -266,7 +267,7 @@ function contextFor(root, routes, enabled = false) {
   const route = (path, handler) => { routes[path] = handler }
   return {
     dataDir: (...parts) => join(root, 'modules-data', 'autotelic', ...parts),
-    config: { ...config.defaults(), enabled, allowPython: false },
+    config: { ...schemaDefaults(config), enabled, allowPython: false },
     server: { get: route, post: route }, root: { config: rootConfig, read: () => rootConfig },
     ...hostCtx({ autotelicAuditOn: enabled }), setInterval() {}, tool() {}, provide() {},
     logger: { debug() {}, info() {}, warn() {} },
@@ -308,22 +309,22 @@ test('模块壳：host 接线后状态路由显示「审计已开启」与当日
 })
 
 test('声明式配置：settings 覆盖所有用户可见键，内部键不进面板', () => {
-  const keys = config.toSettings().filter(field => !field.hidden).map((s) => s.key)
+  const keys = schemaToSettings(config).filter(field => !field.hidden).map((s) => s.key)
   // 内部状态键：不进 settings 数组，面板不展示表单，只在状态里只读展示
   // （takenOver = 接管原值备份；presetIdOverride = hub 的 presetId 覆盖总闸，hub.js 直读）
   const INTERNAL = ['takenOver', 'takeoverExtra', 'presetIdOverride']
-  const visible = Object.keys(config.defaults()).filter((k) => !INTERNAL.includes(k)).sort()
+  const visible = Object.keys(schemaDefaults(config)).filter((k) => !INTERNAL.includes(k)).sort()
   assert.deepEqual(keys.sort(), visible, 'settings 数组与 defaults 对齐（内部键除外；面板按数组生成）')
   for (const k of INTERNAL) assert.equal(keys.includes(k), false, `内部键 ${k} 不该出现在面板表单里`)
   assert.equal(normalize({}).modules.autotelic.enabled, true, '默认启动自主计划')
   assert.equal(normalize({ modules:{autotelic:{enabled:false}} }).modules.autotelic.enabled, false, '保留显式停用')
-  assert.equal(config.defaults().presetIdOverride, false, 'presetId 覆盖开关默认关（§9）')
-  assert.equal(config.defaults().takeover, false, '接管默认关（主人手动点才生效，TAKEOVER §3）')
-  assert.equal(config.defaults().constraintRules, '', '强制约束规则默认空（主人没写约束=她只有代码层硬禁区）')
-  assert.equal(config.defaults().autoConfirmOwner, false, 'touch-owner 默认全要确认（§3.5）')
+  assert.equal(schemaDefaults(config).presetIdOverride, false, 'presetId 覆盖开关默认关（§9）')
+  assert.equal(schemaDefaults(config).takeover, false, '接管默认关（主人手动点才生效，TAKEOVER §3）')
+  assert.equal(schemaDefaults(config).constraintRules, '', '强制约束规则默认空（主人没写约束=她只有代码层硬禁区）')
+  assert.equal(schemaDefaults(config).autoConfirmOwner, false, 'touch-owner 默认全要确认（§3.5）')
   // v3 退役键不许回魂（D1：打分器整层删除）
   for (const retired of ['minCuriosity', 'maxCandidates', 'allowFreeTasks', 'evalModel', 'allowAct']) {
     assert.equal(keys.includes(retired), false, `${retired} 已随 v3 决策管线退役`)
-    assert.equal(retired in config.defaults(), false, `${retired} 不再有默认值`)
+    assert.equal(retired in schemaDefaults(config), false, `${retired} 不再有默认值`)
   }
 })

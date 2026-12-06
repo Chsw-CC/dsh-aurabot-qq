@@ -11,6 +11,7 @@ import { startMockOneBot } from '../helpers/mock-onebot.js'
 import { createFakeDsh } from '../helpers/fake-dsh.js'
 import { rowsOfRoot } from '../helpers/chatlog.mjs'
 import { cleanupDir } from '../helpers/cleanup.js'
+import { personaWakeWords } from '../../src/persona/personas.ts'
 let storeDir
 
 const OWNER = '10000001'
@@ -302,7 +303,7 @@ test('群聊：没叫她不回；@她必回（群聊 preset，只有主人那一
 
 test('群聊：叫名字（唤醒词）必回', async () => {
   const n = sentTo('group', '555').length
-  mock.push(grp('555', '778', text(api.getConfig().wakeWords[0] + ' 在吗')))
+  mock.push(grp('555', '778', text(personaWakeWords(api.getConfig())[0] + ' 在吗')))
   await until(() => sentTo('group', '555').length > n)
 })
 
@@ -479,7 +480,7 @@ test('群聊刹车：主动接话才歇着，群友 @ / 叫名字 / 追问都能
   // 等她的回复真的发出去（groupSaid 记上时间），「最近一条是不是她说的」才准
   let sends = sentTo('group', '559').length
   turns = fake.turns.length
-  mock.push(grp('559', '712', text(api.getConfig().wakeWords[0] + '，你刚才说的是什么意思？')))
+  mock.push(grp('559', '712', text(personaWakeWords(api.getConfig())[0] + '，你刚才说的是什么意思？')))
   await until(() => fake.turns.length > turns, 20000)
   await until(() => sentTo('group', '559').length > sends, 20000)
   // 等这一轮的发送彻底安静下来：她要先说完，「最近一条是不是她说的」才稳定

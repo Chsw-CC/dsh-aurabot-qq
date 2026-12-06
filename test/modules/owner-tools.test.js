@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { apply, Config } from '../../packages/modules/owner-commands/index.ts'
+import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 
 test('主人命令默认只提供工具，执行时重新校验当前权限', async () => {
   const registered = []
   let build
-  const ctx = {config:Config.defaults(), provide(){}, command(name){registered.push(name)},
+  const ctx = {config:schemaDefaults(Config), provide(){}, command(name){registered.push(name)},
     tool: fn => { build=fn }, defineTool: tool=>tool, turnFromOwner:()=>true,
     bots:{get:()=>({id:'sandbox-bot', selfId:'sandbox-bot'})},root:{config:{}},get:()=>null}
   apply(ctx)

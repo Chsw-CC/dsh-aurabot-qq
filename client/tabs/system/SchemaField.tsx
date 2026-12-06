@@ -50,6 +50,8 @@ interface Props {
   instanceId?: string
   stepKey?: string | number | null
   saved?: boolean
+  modifiedOverride?: boolean
+  onReset?: () => void
 }
 
 export function fieldVisible(
@@ -91,18 +93,22 @@ export function SchemaField({
   instanceId,
   stepKey,
   siblings,
+  modifiedOverride = undefined,
+  onReset = undefined,
 }: Props) {
   const parent = React.useContext(PickerScope)
   const scope = moduleId
     ? { id: moduleId, instance: instanceId, trail: [field.key] }
     : parent && { ...parent, trail: [...parent.trail, stepKey === undefined ? field.key : stepKey] }
-  const reset = () => onChange(saved ? null : initial(field))
+  const reset = () => (onReset ? onReset() : onChange(saved ? null : initial(field)))
   const control = (
     <ResetValue
       label={field.label || field.key}
       onReset={reset}
       modified={
-        saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
+        modifiedOverride !== undefined
+          ? modifiedOverride
+          : saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
       }
     >
       <FieldInput siblings={siblings} field={field} value={value} onChange={onChange} saved={saved} accounts={accounts} />

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createSandboxServer } from '../../packages/adapters/sandbox/server.ts'
+import { schemaDefaults } from '../../src/core/config/shape/schema.ts'
 import { PAGE_SIZE } from '../../packages/adapters/sandbox/history.ts'
 import { startAdapter } from '../../src/core/bot/adapter/contract.ts'
 import { BotRegistry } from '../../src/core/bot/instance/registry.ts'
@@ -239,9 +240,9 @@ test('沙盒网页实时及历史 Markdown、语音录制与附件回放', async
 
 test('聊天沙盒：网页能拿到状态', async (t) => {
   assert.equal(sandboxModule.name, 'adapter-sandbox')
-  assert.equal(sandboxModule.Config.defaults().sandbox, undefined)
-  assert.equal(sandboxModule.Config.defaults().portStart, undefined)
-  assert.equal(sandboxModule.Config.defaults().portEnd, undefined)
+  assert.equal(schemaDefaults(sandboxModule.Config).sandbox, undefined)
+  assert.equal(schemaDefaults(sandboxModule.Config).portStart, undefined)
+  assert.equal(schemaDefaults(sandboxModule.Config).portEnd, undefined)
   const server = createSandboxServer({ storage: await testDatabase(t), port: 0 })
   await server.start()
   t.after(() => server.close())

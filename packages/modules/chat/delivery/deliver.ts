@@ -7,6 +7,7 @@ import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
 import { personaNow } from '../../../../src/persona/personas.ts'
+import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { failStore } from '../context/context.ts'
 
 /** 一条回复的调用参数：字段名固定，值由调用方传。 */
@@ -193,16 +194,17 @@ export function createDeliver(deps: DeliverDeps) {
     }
     // 含代码块的回复不走自动语音：代码字面量不能被语音兜底/自动语音的重拼改坏。
     const hasCodeBlock = /```|~~~/.test(text)
+    const voiceCfg = configForBot<typeof cfg.voice>(cfg, 'voice', chatId)
     // 对方明确要语音、她却只打了字：整段改成语音发（模型偶尔会忘，这里兜底）
-    if (!interim && !hasCodeBlock && opts.wantVoice && cfg.voice.enabled && !items.some((i) => i.kind === 'voice')) {
+    if (!interim && !hasCodeBlock && opts.wantVoice && voiceCfg.enabled && !items.some((i) => i.kind === 'voice')) {
       const spoken = joinSpoken(items.filter((i) => i.kind === 'text').map((i) => i.value))
       if (spoken && spoken.length <= 300) items = [{ kind: 'voice', value: spoken }, ...items.filter((i) => i.kind !== 'text')]
     }
     // 短回复按概率整条变语音
     const texts = items.filter((i) => i.kind === 'text')
-    if (!interim && !hasCodeBlock && cfg.voice.enabled && items.length === texts.length && texts.length > 0) {
+    if (!interim && !hasCodeBlock && voiceCfg.enabled && items.length === texts.length && texts.length > 0) {
       const all = joinSpoken(texts.map((t) => t.value))
-      if (all.length <= cfg.voice.autoMaxChars && Math.random() < cfg.voice.autoChance * mood().voice) items = [{ kind: 'voice', value: all }]
+      if (all.length <= voiceCfg.autoMaxChars && Math.random() < voiceCfg.autoChance * mood().voice) items = [{ kind: 'voice', value: all }]
     }
     items = limitReplyStickers(items)
     const inGroup = isSharedRoom(chatId)
@@ -289,7 +291,7 @@ export function createDeliver(deps: DeliverDeps) {
           if (words) sentTexts.push(words)
         } else if (it.kind === 'text') await sendText(chatId, it.value, replyId, missedAt, userId, { literal: opts.modelReply })
         else if (it.kind === 'voice') {
-          const asVoice = cfg.voice.enabled
+          const asVoice = voiceCfg.enabled
           if (asVoice) await sendVoice(chatId, it.value, replyId, userId, opts)
           else await sendText(chatId, it.value, replyId, missedAt, userId)
           // 手机客户端渲染媒体比文字慢，紧跟着发配文会被压到语音条上面。语音发完先停一下再发下一条。

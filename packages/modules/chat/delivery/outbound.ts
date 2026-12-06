@@ -10,6 +10,7 @@ import { expandMentions, hasMention } from '../format/mentions.ts'
 import { activeCapture, failStore, workspaceDirOf } from '../context/context.ts'
 import type { OutputScope } from '../context/context.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
+import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { assertPublicUrl, fetchImage } from '../../../../src/core/net/index.ts'
 import { isLanFile } from '../../../../src/core/net/lan-file.ts'
 import { sharedRoomId, isSharedRoom, roomOf } from '../../../../src/core/bot/room.ts'
@@ -226,12 +227,14 @@ export function createOutbound(deps: OutboundDeps) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
     if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false) return Boolean(await sendText(chatId, body, replyId, undefined, userId))
+    const botRef = roomOf(chatId) ?? botOf()
+    const voiceCfg = configForBot(getConfig(), 'voice', botRef)
     let b64, engine, extras
     try {
       const split = splitSpeakable(body)
       extras = split.extras
       if (!split.spoken) throw new Error('这条语音里只有表情/符号，没有能念的字')
-      const voice = await tts.speak(split.spoken)
+      const voice = await tts.speak(split.spoken, { bot: botRef })
       engine = voice.engine
       b64 = readFileSync(voice.file).toString('base64')
     } catch (error) {
@@ -243,7 +246,7 @@ export function createOutbound(deps: OutboundDeps) {
     try {
       const r = await sendSegments(chatId, [voicePart(b64)], `[语音·${engine}] ${body.slice(0, 40)}`, { throwOnError: true, timeoutMs: FILE_TIMEOUT_MS })
       if (r || !getConfig().enabled) {
-        if (extras && getConfig().voice.emojiSeparate !== false) {
+        if (extras && voiceCfg.emojiSeparate !== false) {
           try {
             if (getConfig().enabled && !opts.simulate) await pause(1200)
             const sent = await sendText(chatId, extras, undefined, undefined, undefined, { quiet: true })

@@ -11,6 +11,8 @@ import type { Element, ElementFactory, ElementSource } from '../core/element.ts'
 import type { CommandInfo, CommandOptions, Middleware, MiddlewareOptions, PipelineSession, SessionFilter } from './pipeline.ts'
 import type { SessionLike } from '../core/session.ts'
 import type { Target } from '../core/target.ts'
+import type { BotRef } from '../../core/config/bot-overrides.ts'
+import type { BotScope } from '../../core/module/context/bot-scope.ts'
 
 /** 一条广播的结果：谁发成了、谁没发成、为什么。 */
 export interface ModuleSendOptions extends SendOptions {
@@ -372,6 +374,20 @@ export interface PluginContext extends ScopeFactory {
   readonly pluginDir: string
   /** 本插件的配置对象（活值）。 */
   readonly config: Record<string, any>
+  /** 读取指定机器人在此插件下的有效配置（bot 覆盖优先于全局默认）。 */
+  configForBot<C extends Record<string, any> = Record<string, any>>(bot?: BotRef): C
+  /** 获取或创建指定机器人的 Cordis 隔离作用域（队列、状态、目录均按 bot 隔离）。 */
+  botScope<C extends Record<string, any> = Record<string, any>>(bot?: BotRef): BotScope<C>
+  /** 在指定机器人的隔离作用域内按需创建或读取隔离状态/服务。 */
+  forBot<T, C extends Record<string, any> = Record<string, any>>(
+    bot: BotRef,
+    factory: (scope: BotScope<C>) => T,
+    options?: { key?: string; dispose?: (value: T) => unknown },
+  ): T
+  /** 列出本插件当前活跃的全部机器人作用域。 */
+  botScopes(): BotScope[]
+  /** 释放指定机器人的作用域及其状态。 */
+  disposeBotScope(bot: BotRef): boolean
   /** 全局配置。 */
   readonly app: this['root']
   readonly options: Record<string, any>

@@ -2,7 +2,9 @@ import { canCollectSticker } from '../../../../src/chat/policy/rules/sticker.ts'
 import { chatSettingsScope } from '../context/settings.ts'
 import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
-import { personaScope } from '../../../../src/persona/personas.ts'
+import { boundPersona } from '../../../../src/persona/bindings.ts'
+import { personaScope, sessionWakeWords } from '../../../../src/persona/personas.ts'
+import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { parseInbound } from './parse.ts'
 import { checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../src/chat/policy/rules/access.ts'
 import { chatMessageOrigin } from '../../../../src/chat/receipts.ts'
@@ -50,7 +52,11 @@ export function createIncomingMessages({
   const { stats, logChat, refreshFriends, repliedToBot, sendSegments } = conversation
 
   function onMessage(session, quoteDeleted = false) {
-    const run = () => personaScope.run(pnow(), () => onPersonaMessage(session, quoteDeleted))
+    const personaId =
+      personaScope.getStore() ||
+      (session.target ? boundPersona(getConfig(), session.target, session.userId) : '') ||
+      pnow()
+    const run = () => personaScope.run(personaId, () => onPersonaMessage(session, quoteDeleted))
     return session.target ? chatSettingsScope.run(chatSettingsKey(session.target), run) : run()
   }
 
@@ -79,7 +85,8 @@ export function createIncomingMessages({
     let groupEntry = null
     if (allowed.allowed && msg.kind === 'group') {
       const buf = groupBuf.get(msg.chatId) || []
-      const entryText = msg.text || (!cfg.voice.asr && msg.records.length ? '[发来一条语音]' : '')
+      const voiceCfg = configForBot(cfg, 'voice', msg.chatId)
+      const entryText = msg.text || (!voiceCfg.asr && msg.records.length ? '[发来一条语音]' : '')
       groupEntry = {
         t: now,
         sentAt: session.timestamp || now,
@@ -203,7 +210,7 @@ export function createIncomingMessages({
       msg.kind === 'group' &&
       groupResponseMode(getConfig(), msg.groupId, msg) === 'chat' &&
       groupEntry &&
-      cfg.voice.asr &&
+      configForBot(cfg, 'voice', msg.chatId).asr &&
       msg.records.length
     ) {
       groupEntry.voicePromise = transcribe(msg)
@@ -246,7 +253,8 @@ export function createIncomingMessages({
     }
     let mode = 'must'
     if (msg.kind === 'group') {
-      const basePolicy = policyFor({ ...cfg.group, wakeWords: cfg.wakeWords }, cfg.group.overrides, msg.groupId)
+      const effectiveWakeWords = sessionWakeWords(cfg, session.target, msg.userId)
+      const basePolicy = policyFor({ ...cfg.group, wakeWords: effectiveWakeWords }, cfg.group.overrides, msg.groupId)
 
       const pol0 = pace === 'quiet' ? {...basePolicy, interjectChance:0, proactiveEnabled:false, engagedEnabled:false}
         : pace === 'chatty' ? {...basePolicy, interjectChance:0.4, minRelevance:0.1, proactiveEnabled:true, engagedEnabled:true} : basePolicy
@@ -333,7 +341,7 @@ export function createIncomingMessages({
     if (msg.kind === 'private') void maybeReact(msg)
     let text = msg.text
     const voiceText =
-      cfg.voice.asr && msg.records.length
+      configForBot(cfg, 'voice', msg.chatId).asr && msg.records.length
         ? groupEntry?.voicePromise
           ? await groupEntry.voicePromise
           : await transcribe(msg)

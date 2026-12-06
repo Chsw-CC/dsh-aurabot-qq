@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import { dataDir } from '../../store/index.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { instanceSettings, mergePluginSettings } from '../../config/plugin-settings.ts'
-import { isSchema, Schema } from '../../config/shape/schema.ts'
+import type { BotOverrideEntry } from '../../config/bot-overrides.ts'
+import { isSchema, Schema, validateSchema } from '../../config/shape/schema.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
 import type { ModuleDef } from '../loader.ts'
 
@@ -14,7 +15,7 @@ const commandFlag = Schema.boolean().default(false)
 function normalized(def: ModuleDef, input: RawConfig, instance: string | undefined, purpose: 'read' | 'start' | 'save'): RawConfig {
   const merged = mergePluginSettings(def.defaults ?? {}, input, def.settings ?? [])
   if (!isSchema(def.config)) return merged
-  const checked = def.config.validate(merged, purpose !== 'read' ? (path, options) => {
+  const checked = validateSchema(def.config, merged, purpose !== 'read' ? (path, options) => {
     const home = realpathSync(dataDir('modules-data', def.id, ...(instance ? ['instances',instance] : [])))
     const file = join(home,path.slice('data/'.length))
     if (realpathSync(file) !== file) throw Error('路径包含目录链接')
@@ -28,7 +29,7 @@ function normalized(def: ModuleDef, input: RawConfig, instance: string | undefin
   if (!checked.ok || !isObj(checked.value)) throw new TypeError(checked.error || '插件配置应为对象')
   const value = checked.value
   if (def.settings?.some(field => field.key === 'registerCommands') && !Object.hasOwn(value, 'registerCommands')) {
-    const flag = commandFlag.validate(merged.registerCommands)
+    const flag = validateSchema(commandFlag, merged.registerCommands)
     if (!flag.ok) throw new TypeError('registerCommands 应为布尔值')
     value.registerCommands = flag.value
   }
@@ -38,7 +39,7 @@ function normalized(def: ModuleDef, input: RawConfig, instance: string | undefin
 export function canRunWithSettings(def: ModuleDef, input: RawConfig): boolean {
   if (!isSchema(def.config)) return true
   const base = instanceSettings(input, def.settings ?? [])
-  return def.config.validate(mergePluginSettings(def.defaults ?? {}, base, def.settings ?? [])).ok
+  return validateSchema(def.config, mergePluginSettings(def.defaults ?? {}, base, def.settings ?? [])).ok
 }
 
 function normalizedOverrides(own: RawConfig, effective: RawConfig): RawConfig {
@@ -67,6 +68,30 @@ export function normalizePluginEdit(def: ModuleDef, previous: RawConfig, next: R
     })
   }
   return result
+}
+
+export function normalizeBotOverrideEdit(
+  def: ModuleDef,
+  baseSettings: RawConfig,
+  entries: Record<string, BotOverrideEntry>,
+): Record<string, BotOverrideEntry> {
+  if (def.kind === 'adapter') {
+    throw new TypeError('适配器插件按实例复用，不支持按机器人覆盖配置')
+  }
+  if (!isSchema(def.config)) return entries
+  const fields = def.settings ?? []
+  const base = instanceSettings(baseSettings, fields)
+  const out: Record<string, BotOverrideEntry> = {}
+  for (const [key, entry] of Object.entries(entries)) {
+    if (!isObj(entry) || !isObj(entry.config)) continue
+    const candidate = mergePluginSettings(base, entry.config, fields)
+    const resolved = normalized(def, candidate, undefined, 'save')
+    out[key] = {
+      ...entry,
+      config: normalizedOverrides(entry.config, resolved),
+    }
+  }
+  return out
 }
 
 export function pluginSettings(def: ModuleDef, instance: string | undefined, read: () => RawConfig, warn: (message: string) => void) {

@@ -1,6 +1,7 @@
 // 陪伴类小功能：心情、主动搭话。
 
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
 import { askModel } from '../../../src/core/llm/index.ts'
 import { cleanText, clipText } from '../../../src/core/support/util/text.ts'
@@ -80,22 +81,51 @@ export function parseMoodJudge(out) {
   }
 }
 
-export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh), generate = options => askModel(dsh, options), active = () => true }) {
-  // 心情是她自己的，跟着人格走（根目录人格还是老位置，见 personas.js）；主动搭话的次数是对主人的打扰频率，仍共用
-  const file = () => personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json')
+export function createMood({
+  getConfig,
+  getMoodConfig = () => getConfig().mood,
+  filePath = undefined as (() => string) | undefined,
+  legacyFilePath = undefined as (() => string) | undefined,
+  dsh = undefined,
+  log = undefined,
+  available = () => Boolean(dsh),
+  generate = options => askModel(dsh, options),
+  active = () => true,
+}: Record<string, any>) {
+  const file = () => (filePath ? filePath() : personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json'))
   /** 当前配置的基线：衰减、初始值、兜底、判断提示词四处统一读它。 */
   const base = () => {
-    const v = Number(getConfig().mood?.base)
+    const v = Number(getMoodConfig()?.base)
     return Number.isFinite(v) ? Math.min(90, Math.max(10, v)) : MOOD_BASE // 面板是 10~90，手写超出时夹到边上，别退回默认
   }
-  const load = () => readJson(file(), () => ({ value: base(), at: Date.now(), reason: '', history: [], emotions: {}, emotionsAt: 0 }))
+  let migratedPath = ''
+  const defaultState = () => ({ value: base(), at: Date.now(), reason: '', history: [], emotions: {}, emotionsAt: 0 })
+  const load = () => {
+    const target = file()
+    if (filePath && legacyFilePath && migratedPath !== target) {
+      migratedPath = target
+      if (!existsSync(target)) {
+        const legacy = legacyFilePath()
+        if (legacy && legacy !== target && existsSync(legacy)) {
+          const snapshot = readJson(legacy, null)
+          if (snapshot && typeof snapshot === 'object') {
+            try {
+              writeJson(target, snapshot)
+            } catch {}
+            return { ...defaultState(), ...snapshot }
+          }
+        }
+      }
+    }
+    return readJson(target, defaultState)
+  }
   const save = (s) => writeJson(file(), s)
   const current = () => {
     const s = load()
-    return Math.round(decayed(s.value, s.at, getConfig().mood.halfLifeHours, Date.now(), base()))
+    return Math.round(decayed(s.value, s.at, getMoodConfig().halfLifeHours, Date.now(), base()))
   }
   /** 心情项配置：面板随时可改，读写都按当下配置走，不缓存（改完立刻生效，与标量同口径）。 */
-  const emotions = () => normalizeEmotions(getConfig().mood?.emotions)
+  const emotions = () => normalizeEmotions(getMoodConfig()?.emotions)
   /**
    * 当前的情绪向量（已衰减、按当下心情项裁剪）。
    * 只算不写：state() 是纯读，面板轮询不该产生落盘。
@@ -106,7 +136,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
     const { vector, at } = deriveEmotionVector({
       vector: s.emotions,
       at: s.emotionsAt,
-      halfLifeHours: getConfig().mood?.halfLifeHours,
+      halfLifeHours: getMoodConfig()?.halfLifeHours,
       now,
       emotions: list,
     })
@@ -119,7 +149,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
    */
   function nudge(d, reason, chatId = '') {
     if (getConfig().debug) return // 调试模式不动心情：心情是持久状态，调试不该留下痕迹
-    if (!active() || !getConfig().mood.enabled || !d) return
+    if (!active() || !getMoodConfig().enabled || !d) return
     const s = load()
     const before = current()
     s.value = Math.max(5, Math.min(100, before + d))
@@ -145,8 +175,9 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
    */
   function feel(emotion, { weight = 0.45, now = Date.now(), silent = false } : FeelOptions = {}) {
     const cfg = getConfig()
+    const moodCfg = getMoodConfig()
     if (cfg.debug) return null
-    if (!cfg.mood?.enabled) return null
+    if (!moodCfg?.enabled) return null
     const list = emotions()
     const s = load()
     const boost = typeof emotion === 'object' && emotion !== null && !Array.isArray(emotion)
@@ -156,7 +187,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
       vector: s.emotions,
       at: s.emotionsAt,
       boost,
-      halfLifeHours: cfg.mood?.halfLifeHours,
+      halfLifeHours: moodCfg?.halfLifeHours,
       now,
       emotions: list,
     })
@@ -210,7 +241,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
         emotionTop: es.top,
       }
     },
-    effects: () => (getConfig().mood.enabled ? moodEffects(current()) : moodEffects(base())),
+    effects: () => (getMoodConfig().enabled ? moodEffects(current()) : moodEffects(base())),
     nudge,
     feel,
     importEmotions,
@@ -227,7 +258,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
      * chatId = 这句话来自哪个聊天：心情原因只在同一个聊天里展示，避免串聊。
      */
     observe(text, who, { direct = true, owner = false, silent = false, chatId = '' } : ObserveOptions = {}) {
-      const modelJudge = getConfig().mood.judge && available()
+      const modelJudge = getMoodConfig().judge && available()
       if (silent ? !modelJudge : modelJudge) return
       const d0 = scoreText(text)
       if (!d0) return
@@ -239,7 +270,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
      * origin：user = 有人在跟她说话；speak-up = 她自己主动找人（判她自己的心意，不是被叫来干活）。
      */
     async judge({ userText, reply, who = '对方', origin = 'user', chatId = '' }) {
-      const cfg = getConfig().mood
+      const cfg = getMoodConfig()
       if (getConfig().debug) return null // 调试模式不判心情（省一次模型调用，也不留下状态）
       if (!active() || !cfg.enabled || !cfg.judge || !available()) return null
       const v = current()
@@ -255,7 +286,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
         })
         const r = parseMoodJudge(out)
         if (!r) return null
-        if (getConfig().mood.judge && r.confidence >= 0.6 && Math.abs(r.delta) >= 2) nudge(r.delta, r.reason || '刚才那一下', chatId)
+        if (getMoodConfig().judge && r.confidence >= 0.6 && Math.abs(r.delta) >= 2) nudge(r.delta, r.reason || '刚才那一下', chatId)
         return r
       } catch (error) {
         return null
@@ -266,7 +297,7 @@ export function createMood({ getConfig, dsh, log, available = () => Boolean(dsh)
      * chat 传了聊天信息时，只有原因也来自这个聊天才带上「因为…」；旧存档没记来源就只报心情，不猜是谁。
      */
     contextLine(chat) {
-      if (!getConfig().mood.enabled) return ''
+      if (!getMoodConfig().enabled) return ''
       const s = load()
       const v = current()
       const label = moodLabel(v)

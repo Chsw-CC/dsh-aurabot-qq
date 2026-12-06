@@ -143,6 +143,17 @@ export function apply(ctx) {
     for (const pool of Object.values(cfg.voice?.keyPools || {})) {
       for (const account of pool.accounts || []) registerSecret(account.apiKey)
     }
+    for (const entry of Object.values(cfg.botOverrides?.voice || {})) {
+      const vc: Record<string, any> = entry?.config || {}
+      registerSecret(vc.fishApiKey)
+      registerSecret(vc.volcano?.apiKey)
+      registerSecret(vc.minimax?.apiKey)
+      registerSecret(vc.breeze?.key)
+      registerSecret(vc.breeze?.password)
+      for (const pool of Object.values<any>(vc.keyPools || {})) {
+        for (const account of pool?.accounts || []) registerSecret(account?.apiKey)
+      }
+    }
     registerSecret(cfg.imageGen.apiKey); for (const e of cfg.imageGen.fallbacks || []) registerSecret(e.apiKey); registerSecret(cfg.bridge.token); registerSecret(cfg.backup?.remote?.token); registerSecret(cfg.backup?.remote?.webdav?.password) } // backup 令牌/WebDAV 密码也按密钥脱敏（云备份）
   let pluginConfigApplied: Promise<void> = Promise.resolve()
   const setConfig = (next) => {
@@ -281,10 +292,10 @@ export function apply(ctx) {
     }
   }
   const tts = {
-    speak: async (text) => {
+    speak: async (text, opts?) => {
       const v = mods?.services.get('voice')
       if (!v?.speak) throw new Error('没有插件提供 voice 服务（语音插件关着？）')
-      return v.speak(text)
+      return v.speak(text, opts)
     },
   }
 
@@ -372,6 +383,7 @@ export function apply(ctx) {
   const qqScans = qqScanSessions()
   const biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage)
   const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, biliScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  mods.services.provide('bot-connections', { list: () => connectionRows(Boolean(cfg.enabled), configuredConnections()) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
   panelCoreReady = true
@@ -505,15 +517,17 @@ export function apply(ctx) {
   // ---------- 面板接口 ----------
   async function overview(includeDiagnostics = true) {
     const memory = use('memory')
+    const connections = connectionRows(Boolean(cfg.enabled), configuredConnections())
     const moodState = use('mood')?.state?.() ?? { value: 0, label: '心情模块关着', reason: '', history: [] }
     const { history: _moodHistory, ...moodSummary } = moodState
+    const moodBots = use('mood')?.listBots?.(connections) ?? []
     return {
       ok: true,
       version: VERSION,
       startedAt: STARTED_AT,
       apiVersion: API_VERSION,
       config: publicConfig(cfg, mods?.fields),
-      connections: connectionRows(Boolean(cfg.enabled), configuredConnections()),
+      connections,
       faceMaps: adapterRegistry.connections().filter(row => row.status === 'online' && mods?.services.has(faceService(row.platform, row.instance))).map(row => {
         const [moduleId, instance] = row.instance.split('@')
         return { label: row.nickname || row.selfId || row.id, platform: row.platform, route: '/ext/' + moduleId + (instance ? '/i/' + instance : '') + '/faces' }
@@ -522,6 +536,7 @@ export function apply(ctx) {
       stats: { ...messageCounts.stats.value, errors: hub.stats().errors || 0 },
       // 模块关着时给个空壳，面板照常显示
       mood: moodSummary,
+      moodBots,
       stickers: { count: use('stickers')?.count?.() ?? 0 },
       // 今日次数改读目的引擎（主动搭话已并入 purpose；speakup 策略源不再注册）
       speakUp: use('purpose')?.state?.() ?? { count: 0 },
