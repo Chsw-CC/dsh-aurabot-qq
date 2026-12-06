@@ -1966,7 +1966,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       const wallSrc = 'https://contrib.rocks/image?repo=aureth-labs/dsh-aurabot-qq&v=' + new Date().toISOString().slice(0, 10)
       const kv = (rows) => h('div', { className: 'ab-kv' }, rows.flatMap(([k, v]) => [h('span', { key: k }, k), h('span', { key: k + '-v' }, v)]))
       const qqGroup = '1129642702'
-      const contactEmail = 'help@aureth.org'
+      const contactEmail = 'support@aureth.org'
       const copyChip = (text) => (e) => { try { navigator.clipboard.writeText(text); const btn = e.currentTarget; btn.textContent = '已复制'; setTimeout(() => { btn.textContent = '复制' }, 1500) } catch (error) {} }
       const copyGroup = copyChip(qqGroup)
       const copyEmail = copyChip(contactEmail)
