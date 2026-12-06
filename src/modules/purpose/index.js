@@ -140,6 +140,7 @@ export default {
       const r = await purpose.fire('手动')
       if (!r) return { ok: false, message: '没有结果' }
       if (r.outcome === 'sent') return { ok: true, message: '已经去找你了' }
+      if (r.outcome === 'interrupted') return { ok: false, reason: r.reason || 'unknown', message: '本次送达结果待确认，已重新排程' }
       if (r.outcome === 'deferred') return {
         ok: false, deferred: true, retryable: r.retryable === true, reason: r.reason || '',
         message: r.error || '主账号和备用账号当前都不可用，本次主动搭话已暂缓',

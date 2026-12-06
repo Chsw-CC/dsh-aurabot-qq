@@ -21,7 +21,7 @@ function textOf(at) {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
 }
 
-function setup({ remind = {}, onTurnEnd = () => ({ ok: true }), pushed = [] } = {}) {
+function setup({ remind = {}, onTurnEnd = () => ({ ok: true, delivered: true }), pushed = [] } = {}) {
   process.env.AURABOT_DATA_DIR = mkdtempSync(join(tmpdir(), 'aurabot-reminder-'))
   const cfg = normalize({
     enabled: true,
