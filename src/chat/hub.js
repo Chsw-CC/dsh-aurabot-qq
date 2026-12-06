@@ -535,8 +535,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
   // MCP（fastctx 的 run / replace 就是），名单里没有就漏出去。
   // web_search 只把查询词发出去，动不了这台机器，留下；web_fetch 能访问内网地址、也能读 file://
   // 把本地文件内容带出去，所以收着。
+  // 镇服（浮岛小镇）MCP 也留下：鱼在群里要能自己进镇、说话、垂钓。服务端鉴权是角色令牌，
+  // 群友这一轮只能动那只鱼的角色，碰不到本机文件与命令。
   const GROUP_GUEST_SAFE = [/^ask_user_question$/, /^present$/, /^skill$/, /^todo_write$/, /^recall_memory$/,
-    /^unlag_refresh$/, /^mcp_probe$/, /^list_mcp_resource/, /^read_mcp_resource$/, /^web_search$/, /^mcp__Akasha/]
+    /^unlag_refresh$/, /^mcp_probe$/, /^list_mcp_resource/, /^read_mcp_resource$/, /^web_search$/, /^mcp__Akasha/,
+    /^mcp__floating-isle-town/]
   const groupGates = new Map() // sessionKey → { agent, off }
   // 宿主认哪些全局工具名：拿一个肯定不存在的名字去问，restrict 会在校验阶段就抛错并列出全表。
   function knownGlobalNames(agent) {

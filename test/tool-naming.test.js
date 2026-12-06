@@ -52,6 +52,7 @@ const MODULE_FILES = new Map([
   ['image-recovery', 'src/modules/image-recovery/index.js'],
   ['input-rejection-notice', 'src/modules/input-rejection-notice/index.js'],
   ['video-understand', 'src/modules/video-understand/index.js'],
+  ['town-fish', 'src/modules/town-fish/index.js'],
 ])
 
 const REGEX_PRECEDING_KEYWORDS = new Set([
