@@ -88,8 +88,14 @@ async function brain({ preset, text, images, callTool }) {
     const r = await callTool('send_file', { file: sendFilePath, name: '发个文件.txt' })
     return r && r.ok ? '文件发出去啦' : '发文件失败：' + (r ? r.message : '没有这个工具')
   }
-  if (text.includes('跑个慢任务')) { slowTaskEntered++; await new Promise((r) => setTimeout(r, 1500)); return '慢任务跑完了' }
-  if (text.includes('改成快的')) return '好 改成快的'
+  const slowCmd = ['不插改快的', '不插慢任务', '改成快的', '跑个慢任务']
+    .map((k) => [k, text.lastIndexOf(k)])
+    .filter(([, i]) => i >= 0)
+    .sort((a, b) => b[1] - a[1])[0]?.[0]
+  if (slowCmd === '不插改快的') return '好 不插改快的'
+  if (slowCmd === '不插慢任务') { slowTaskEntered++; await new Promise((r) => setTimeout(r, 1500)); return '不插慢任务跑完了' }
+  if (slowCmd === '改成快的') return '好 改成快的'
+  if (slowCmd === '跑个慢任务') { slowTaskEntered++; await new Promise((r) => setTimeout(r, 1500)); return '慢任务跑完了' }
   if (text.includes('语音说你好')) return '你好呀'
   if (text.includes('表情语音测试') || text.includes('表情补发失败测试')) return '<voice>晚安<face:呲牙>😁</voice>'
   if (text.includes('语音带引用')) return '<voice>晚安啦 做个好梦</voice>'
@@ -253,6 +259,45 @@ test('群聊：叫名字（唤醒词）必回', async () => {
   const n = sentTo('group', '555').length
   mock.push(grp('555', '778', text('肥鱼 在吗')))
   await until(() => sentTo('group', '555').length > n)
+})
+
+test('群聊点名轮：默认关闭 groupSteer 时再被 @ 不插进当前轮，等这轮结束再开下一轮', async () => {
+  await until(() => !api.hub.busy())
+  const sid = api.hub.sessions()['group:555'].sessionId
+  const agent = fake.agents.get(sid)
+  const steeredBefore = agent.steered.length
+  const sentBefore = sentTo('group', '555').length
+  const startedBefore = slowTaskEntered
+  const at = (t) => [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: ' ' + t } }]
+  mock.push(grp('555', OWNER, at('不插慢任务'), 'xiaoming'))
+  await until(() => slowTaskEntered > startedBefore)
+  mock.push(grp('555', '778', at('不插改快的')))
+  await until(() => sentTo('group', '555').slice(sentBefore).some((c) => JSON.stringify(c.params.message).includes('好 不插改快的')), 8000)
+  assert.equal(agent.steered.length, steeredBefore)
+  assert.ok(sentTo('group', '555').slice(sentBefore).some((c) => JSON.stringify(c.params.message).includes('不插慢任务跑完了')))
+})
+
+test('群聊点名轮：开启 groupSteer 且还在跑时再被 @，直接 steer 进去并对齐私聊合并等待', async () => {
+  await until(() => !api.hub.busy())
+  const sid = api.hub.sessions()['group:555'].sessionId
+  const agent = fake.agents.get(sid)
+  const before = agent.steered.length
+  const sentBefore = sentTo('group', '555').length
+  const startedBefore = slowTaskEntered
+  const at = (t) => [{ type: 'at', data: { qq: BOT } }, { type: 'text', data: { text: ' ' + t } }]
+  mock.push(grp('555', OWNER, at('跑个慢任务'), 'xiaoming'))
+  await until(() => slowTaskEntered > startedBefore)
+  // 故意把 groupWaitSec 拉大到 5s、保持 waitSec=0.2s：若错误走了 groupWaitSec 就不会在慢任务结束前 steer
+  await fake.call('/save', { merge: { enabled: true, waitSec: 0.2, maxSec: 2, groupWaitSec: 5, groupMaxSec: 10, groupSteer: true } })
+  try {
+    mock.push(grp('555', '778', at('改成快的')))
+    await until(() => agent.steered.length > before, 5000)
+    const steered = agent.steered.at(-1).content.filter((c) => c.type === 'text').map((c) => c.text).join('')
+    assert.match(steered, /改成快的/)
+    await until(() => sentTo('group', '555').slice(sentBefore).some((c) => JSON.stringify(c.params.message).includes('好 改成快的')), 8000)
+  } finally {
+    await fake.call('/save', { merge: { enabled: true, waitSec: 0.4, maxSec: 3, groupWaitSec: 0.4, groupMaxSec: 3, groupSteer: false } })
+  }
 })
 
 test('群聊插话：她可以选择不说话', async () => {
