@@ -53,11 +53,33 @@
 
 /* ---------------- 导航（抽屉） ---------------- */
 .ab-root[data-scheme] .ab-wrap{position:relative;grid-template-columns:248px minmax(0,1fr);gap:10px;padding:10px}
+.ab-root[data-scheme] .ab-wrap:has(>.v2-nav[data-collapsed]){grid-template-columns:0 minmax(0,1fr);gap:0}
 .ab-root .v2-nav{
   box-sizing:border-box;padding:12px 10px 4px;
   background:color-mix(in srgb,var(--panel) 75%,var(--surface));border:1px solid var(--t-line);border-radius:18px;
   box-shadow:0 1px 2px color-mix(in srgb,var(--ink) 5%,transparent),0 14px 32px -22px color-mix(in srgb,var(--ink) 35%,transparent);
+  animation:t-dock 240ms var(--t-ease);
 }
+@keyframes t-dock{from{opacity:.4;transform:translateX(-18px)}to{opacity:1;transform:none}}
+.ab-root .v2-nav[data-collapsed]{
+  position:absolute;z-index:40;top:10px;bottom:10px;left:10px;width:248px;animation:none;
+  transform:translateX(calc(-100% - 24px));visibility:hidden;
+  box-shadow:0 0 0 1px var(--t-line),0 28px 64px -18px rgb(0 0 0 / .42),0 6px 16px -8px rgb(0 0 0 / .18);
+  transition:transform 260ms var(--t-ease),visibility 0s linear 260ms;
+}
+/* 点了左边把手：抽屉浮出来盖在内容上（带阴影），把手先让开，右边缘换成图钉 */
+.ab-root .v2-nav[data-collapsed][data-peek]{transform:none;visibility:visible;transition:transform 260ms var(--t-ease),visibility 0s}
+.ab-root .ab-wrap:has(>.v2-nav[data-peek])>.v2-pull{opacity:0;pointer-events:none}
+.ab-root .v2-nav[data-peek] .v2-tuck svg{width:16px;height:16px}
+.ab-root .v2-pull{
+  position:absolute;z-index:35;left:0;top:50%;width:24px;height:84px;margin-top:-42px;padding:0;
+  display:grid;place-items:center;border:1px solid var(--t-line);border-left:0;border-radius:0 12px 12px 0;
+  background:var(--surface);color:var(--sub);cursor:pointer;
+  box-shadow:6px 0 18px -8px color-mix(in srgb,var(--ink) 30%,transparent);transition:transform 160ms var(--t-ease),color 120ms,opacity 160ms;
+}
+.ab-root .v2-pull:hover,.ab-root .v2-pull:focus-visible{color:var(--acc);transform:translateX(3px)}
+.ab-root .v2-pull:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ab-root .v2-pull svg{width:16px;height:16px}
 .ab-root .v2-drawer .v2-nav{border:0;border-radius:0;box-shadow:none;animation:none}
 .ab-root .v2-nav>header{gap:10px;padding:4px 4px 14px}
 .ab-root .v2-nav>header>b{color:var(--ink);font:700 16.5px/1 var(--t-display);letter-spacing:-.025em}
@@ -88,6 +110,18 @@
 .ab-root .ab-eyes[data-mood=sleep] .ab-eyes-sleep{display:inline}
 .ab-root .ab-eyes[data-mood=worried]{--rest:1.8px}
 .ab-root .ab-eyes[data-mood=worried] .ab-eyes-open rect{transform:scale(1,.82)}
+/* 收起把手：常驻在导航右边缘的小舌头，和收起后左边缘的展开把手一个样子；平时淡一点，鼠标进导航时提亮 */
+.ab-root .v2-tuck{
+  position:absolute;z-index:2;left:calc(100% - 1px);top:50%;width:18px;height:64px;margin-top:-32px;padding:0;
+  display:grid;place-items:center;border:1px solid var(--t-line);border-left:0;border-radius:0 12px 12px 0;
+  background:color-mix(in srgb,var(--panel) 75%,var(--surface));color:var(--dim);cursor:pointer;
+  box-shadow:6px 0 16px -8px color-mix(in srgb,var(--ink) 28%,transparent);
+  transition:transform 160ms var(--t-ease),color 120ms;
+}
+.ab-root .v2-nav:is(:hover,:focus-within) .v2-tuck{color:var(--sub)}
+.ab-root .v2-tuck:hover,.ab-root .v2-tuck:focus-visible{color:var(--acc);transform:translateX(2px)}
+.ab-root .v2-tuck:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ab-root .v2-tuck svg{width:14px;height:14px}
 .ab-root .v2-search{
   display:flex;align-items:center;gap:8px;width:100%;height:34px;margin:0 0 4px;padding:0 10px;box-sizing:border-box;
   border:1px solid var(--t-line);border-radius:10px;background:color-mix(in srgb,var(--surface) 65%,transparent);
