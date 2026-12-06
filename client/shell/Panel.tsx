@@ -15,6 +15,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../
 import { WelcomeAppearance } from './WelcomeAppearance.tsx'
 import { LayoutTour, tourSection } from './LayoutTour.tsx'
 import { RuntimeStatus } from './runtime-status.ts'
+import { LivingEyes } from '../core/ui/brand-mark.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
 import {
   get,
@@ -815,23 +816,19 @@ function AurabotPage() {
       >
         {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
         <PanelLayout navigation={<NavBar tabs={shellTabs} cur={shellCur} go={go} mark={() => null} />}>
-          <div className="ab-hero">
-            <div className="ab-avatar" style={{ display: 'grid', placeItems: 'center', fontSize: 34 }}>
-              🐋
-            </div>
-            <div className="ab-hero-main">
+          <section className="ab-boot" aria-label="正在连接">
+            <span className="ab-boot-mark" aria-hidden>
+              <LivingEyes size={84} />
+            </span>
+            <div>
+              <small>{boot && boot.version ? 'AuraBot v' + boot.version : 'AuraBot'}</small>
               <h1>AuraBot</h1>
-              <div className="ab-sub">
-                {boot && boot.version ? 'Aurabot v' + boot.version + ' · 正在读取面板…' : '正在读取面板…'}
-              </div>
-              <div className="ab-pills">
-                <span className="ab-pill">
-                  <i className="ab-dot" />
-                  {bootErr ? '还没就绪' : '读取中'}
-                </span>
-              </div>
+              <p>
+                <i data-state={bootErr ? 'err' : ''} aria-hidden />
+                {(bootErr ? '还没就绪' : '读取中') + ' · 正在读取面板…'}
+              </p>
             </div>
-          </div>
+          </section>
           <div className="ab-boot-note">
             {bootErr ? (
               <Fragment>
@@ -1282,6 +1279,7 @@ function AurabotPage() {
             rename={rename}
             toast={toast}
             runtimeStatus={<RuntimeStatus rows={rows} />}
+            mood={!cfg.enabled ? 'sleep' : !conn ? 'worried' : ''}
             remove={async (m) => {
               if (dirty) return toast('请先保存或撤销当前更改', 'err')
               const instance = m.instance ? m.id + '@' + m.instance : m.id

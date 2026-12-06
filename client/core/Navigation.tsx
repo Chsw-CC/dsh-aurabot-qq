@@ -5,7 +5,7 @@ import { icon as databaseIcon } from '../../packages/modules/database/client.ts'
 import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { settingsIcon } from '../../packages/app/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
-import { BrandMark } from './ui/brand-mark.ts'
+import { LivingEyes } from './ui/brand-mark.ts'
 import { ordered, collapsedFor } from './nav-order.ts'
 import { MoreApps } from './nav-more.ts'
 import { useNavOrdering } from './nav-drag.ts'
@@ -211,7 +211,7 @@ const readFolded = (): string[] => {
   }
 }
 
-function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, add, remove, toast }: any) {
+function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], rename, add, remove, toast, mood = '' }: any) {
   const root = useRef(null),
     drawer = useRef(null),
     launcher = useRef(null),
@@ -460,7 +460,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           aria-label={collapsed ? '展开导航' : '收起导航'}
           onClick={() => (narrow ? drawer.current.close() : setManual(!collapsed))}
         >
-          <BrandMark />
+          <LivingEyes size={34} mood={mood} />
         </button>
         <b>AuraBot</b>
       </header>

@@ -61,6 +61,33 @@
 .ab-root .v2-drawer .v2-nav{border:0;border-radius:0;box-shadow:none;animation:none}
 .ab-root .v2-nav>header{gap:10px;padding:4px 4px 14px}
 .ab-root .v2-nav>header>b{color:var(--ink);font:700 16.5px/1 var(--t-display);letter-spacing:-.025em}
+/* 品牌：一双活的眼睛。底色跟主题强调色走，眼睛用强调色上的前景色 */
+.ab-root .v2-nav>header>button:first-child,
+.ab-root .v2-nav>header>button:first-child:hover{
+  flex:none;width:34px;height:34px;padding:0;border-radius:11px;color:var(--acc-ink);overflow:hidden;
+  background:
+    radial-gradient(120% 90% at 30% 10%,rgb(255 255 255 / .28),transparent 55%),
+    linear-gradient(160deg,color-mix(in srgb,var(--acc-fill) 82%,#fff),var(--acc-fill) 55%,color-mix(in srgb,var(--acc-fill) 82%,#000));
+  box-shadow:0 1px 2px color-mix(in srgb,var(--acc-fill) 45%,transparent),0 6px 14px -8px color-mix(in srgb,var(--acc-fill) 70%,transparent),inset 0 1px 0 rgb(255 255 255 / .25);
+}
+.ab-root .ab-eyes{display:block;fill:currentColor;overflow:visible}
+.ab-root .ab-eyes-look{transform:translate(var(--x,0px),calc(var(--y,0px) + var(--rest,0px)));transition:transform 110ms ease-out}
+.ab-root .ab-eyes[data-glance] .ab-eyes-look{transition:transform 520ms var(--t-ease)}
+.ab-root .ab-eyes-open rect{transform-box:fill-box;transform-origin:50% 55%;transition:transform 140ms var(--t-ease)}
+.ab-root .ab-eyes[data-blink] .ab-eyes-open rect{animation:t-blink 170ms ease-in-out}
+.ab-root .ab-eyes[data-blink=double] .ab-eyes-open rect{animation:t-blink 170ms ease-in-out 2 alternate-reverse}
+@keyframes t-blink{0%,100%{transform:none}50%{transform:scale(1.08,.1)}}
+.ab-root .ab-eyes :is(.ab-eyes-happy,.ab-eyes-sleep){display:none;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+/* 悬停睁大一点，按下眯一下，保存成功笑成弯弯的 */
+.ab-root .v2-nav>header>button:first-child:hover .ab-eyes-open rect{transform:scale(1.08,1.12)}
+.ab-root .v2-nav>header>button:first-child:active .ab-eyes-open rect{transform:scale(1.12,.42)}
+.ab-root:has(.v2-saved) .v2-nav .ab-eyes-open{display:none}
+.ab-root:has(.v2-saved) .v2-nav .ab-eyes-happy{display:inline}
+/* 总开关关着：闭眼休息；没有机器人在线：眼神往下 */
+.ab-root .ab-eyes[data-mood=sleep] .ab-eyes-open{display:none}
+.ab-root .ab-eyes[data-mood=sleep] .ab-eyes-sleep{display:inline}
+.ab-root .ab-eyes[data-mood=worried]{--rest:1.8px}
+.ab-root .ab-eyes[data-mood=worried] .ab-eyes-open rect{transform:scale(1,.82)}
 .ab-root .v2-search{
   display:flex;align-items:center;gap:8px;width:100%;height:34px;margin:0 0 4px;padding:0 10px;box-sizing:border-box;
   border:1px solid var(--t-line);border-radius:10px;background:color-mix(in srgb,var(--surface) 65%,transparent);
@@ -237,6 +264,22 @@
 .ab-root[data-scheme] .ab-account-add b{color:var(--ink)}
 
 /* ---------------- 启动中 ---------------- */
+.ab-root[data-scheme] .ab-boot{
+  display:flex;align-items:center;gap:22px;padding:26px 28px;border:1px solid var(--t-line);border-radius:22px;
+  background:radial-gradient(90% 120% at 100% 0%,color-mix(in srgb,var(--acc) 12%,transparent),transparent 60%),color-mix(in srgb,var(--acc) 3%,var(--surface));
+}
+.ab-root .ab-boot-mark{
+  flex:none;display:grid;place-items:center;width:96px;height:96px;border-radius:28px;color:var(--acc-ink);
+  background:
+    radial-gradient(120% 90% at 30% 10%,rgb(255 255 255 / .28),transparent 55%),
+    linear-gradient(160deg,color-mix(in srgb,var(--acc-fill) 82%,#fff),var(--acc-fill) 55%,color-mix(in srgb,var(--acc-fill) 82%,#000));
+  box-shadow:0 14px 30px -14px color-mix(in srgb,var(--acc-fill) 60%,transparent);
+}
+.ab-root .ab-boot small{color:var(--acc);font-size:12px;font-weight:600;letter-spacing:.08em}
+.ab-root .ab-boot h1{margin:4px 0 6px;color:var(--ink);font:750 clamp(26px,3vw,34px)/1.1 var(--t-display);letter-spacing:-.035em}
+.ab-root .ab-boot p{display:flex;align-items:center;gap:8px;margin:0;color:var(--sub);font-size:13px}
+.ab-root .ab-boot p>i{width:7px;height:7px;border-radius:50%;background:var(--off)}
+.ab-root .ab-boot p>i[data-state=err]{background:var(--err)}
 .ab-root[data-scheme] .ab-boot-note{
   display:flex;align-items:center;gap:10px;margin:16px 0;padding:12px 16px;border:1px solid var(--t-line);border-radius:12px;
   background:var(--surface);color:var(--sub);font-size:13px;
