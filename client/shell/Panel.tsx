@@ -121,18 +121,7 @@ const nativePages = {
 
 function PanelLayout({ navigation, children }) {
   return (
-    <div
-      className="ab-wrap"
-      onPointerMove={(event) => {
-        const tile =
-          event.target instanceof Element &&
-          event.target.closest<HTMLElement>('.ab-account-card,[data-attention]')
-        if (!tile || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-        const bounds = tile.getBoundingClientRect()
-        tile.style.setProperty('--pointer-x', event.clientX - bounds.left + 'px')
-        tile.style.setProperty('--pointer-y', event.clientY - bounds.top + 'px')
-      }}
-    >
+    <div className="ab-wrap">
       <a
         className="ab-skip-content"
         href="#aurabot-content"
