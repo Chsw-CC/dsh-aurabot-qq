@@ -112,6 +112,46 @@ One DSH persona can live on several platforms at once. Each adapter declares its
 
 ### 1. Install the plugin
 
+#### Option 1: Install from the DSH UI (easiest, recommended)
+
+1. Open **Plugins** in the DeepSeek Harness sidebar (or *Settings → Plugin Manager*).
+2. Click **Add plugin** and enter the npm package name:
+   - Stable release: `@aureth-labs/dsh-aurabot-qq`
+   - Beta pre-release: `@aureth-labs/dsh-aurabot-qq@beta`
+3. DSH automatically probes the official npm registry and `registry.npmmirror.com` to pick the faster source. Click install, then click **Enable now**.
+
+> **Why npm is recommended:** installs pre-packaged files directly without Git build-script approval, and supports in-UI version checks and one-click updates in the DSH **Plugins** page.
+
+#### Option 2: Install from npm via CLI
+
+> **Windows desktop note:** launch Desktop once to initialize its profile, then **fully quit Desktop** (including from the system tray) before running the CLI command below. If you registered `dsh` via *App → Manage dsh Command…*, you can run `dsh` directly instead of the full path.
+
+**Windows desktop:**
+
+```powershell
+# Stable release
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @aureth-labs/dsh-aurabot-qq
+
+# Beta pre-release
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @aureth-labs/dsh-aurabot-qq@beta
+```
+
+**Linux / macOS / Docker** (replace `<profile>` with yours, e.g. `web`; run inside the container if applicable):
+
+```bash
+# Stable release
+dsh plugin --profile <profile> add @aureth-labs/dsh-aurabot-qq
+
+# Beta pre-release
+dsh plugin --profile <profile> add @aureth-labs/dsh-aurabot-qq@beta
+```
+
+> **Optional mirror (Mainland China):** append `--registry=https://registry.npmmirror.com/` (use the `=` form, e.g. `... add @aureth-labs/dsh-aurabot-qq --registry=https://registry.npmmirror.com/`).
+
+#### Option 3: Install from GitHub (alternative)
+
+To install directly from the GitHub repository (append `#beta` for the beta branch):
+
 **Windows desktop:**
 
 ```powershell
@@ -124,7 +164,7 @@ One DSH persona can live on several platforms at once. Each adapter declares its
 dsh plugin --profile <profile> add github:aureth-labs/dsh-aurabot-qq
 ```
 
-Restart DSH; **Aurabot** appears in the sidebar under *Automation*.
+Once installed and enabled (or after restarting DSH), **Aurabot** appears in the sidebar under *Automation*.
 
 ### 2. Follow the setup wizard
 
@@ -139,7 +179,10 @@ Restart DSH; **Aurabot** appears in the sidebar under *Automation*.
 
 ### 3. Upgrade
 
-Re-run the install command and restart DSH — settings, persona and memory are preserved. Enable *subscribe to unstable versions* in the panel for beta/rc update notices.
+- **Installed via npm:** use the **Versions** section on the **Plugins → @aureth-labs/dsh-aurabot-qq** page in DSH to check and update, or re-run the install command with `@aureth-labs/dsh-aurabot-qq` (`@latest`) / `@aureth-labs/dsh-aurabot-qq@beta` and restart DSH.
+- **Installed via GitHub:** re-run the install command (or update from Aurabot’s *System → Updates* page) and restart DSH.
+
+Settings, persona, and memory are preserved across upgrades. Enable *subscribe to unstable versions* in the Aurabot panel for beta/rc update notices.
 
 ## 🧩 Module system
 
