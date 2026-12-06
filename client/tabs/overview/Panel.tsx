@@ -1,12 +1,14 @@
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import React from '../../core/ui/react.ts'
-import { ownerChoices } from '../../core/ui/bot-account.ts'
+import { accountName, isAccountEnabled, ownerChoices, platformLabel, STATUS_TEXT } from '../../core/ui/bot-account.ts'
+import { boundPersona } from '../../../src/persona/bindings.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { onlineOwnerTargets } from '../../../src/core/bot/owner-targets.ts'
 import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { LogLine } from '../../core/log.ts'
-import { Btn, Card, Empty, Select } from '../../core/ui/ui.ts'
+import { Btn, Card, Empty, Select, Switch } from '../../core/ui/ui.ts'
+import { avatarSrc } from '../workspace/client.ts'
 import { UsageSummary } from './usage.ts'
 import { DebugChat } from '../system/system.ts'
 import styles from './panel.css'
@@ -106,9 +108,8 @@ function ClaimBanner({ st, toast }) {
   )
 }
 
-function Overview({ st, toast, go, accountCards }) {
+function Overview({ st, boot, toast, go, accountCards, runState, toggleRuntime }) {
   const cfg = st.config
-  const s = st.stats || {}
   const accounts = (st.connections || []).filter((row) => row.instanceId !== sandboxAdapterId)
   const connected = (st.connections || []).filter((row) => row.stage === 'connected')
   const targets = onlineOwnerTargets(cfg.owners || [], connected)
@@ -130,79 +131,9 @@ function Overview({ st, toast, go, accountCards }) {
     }
   }
   return (
-    <div className="ab-grid">
+    <div className="ab-ov">
       <style>{styles}</style>
-      <div className="ab-grid ab-g2">
-        {accountCards}
-        <Card title="快捷操作">
-          {!hasOwner ? (
-            <div className="ab-grid">
-              <p className="ab-muted">
-                {!accounts.length
-                  ? '暂未接入任何平台。先添加适配器并登录机器人。'
-                  : !connected.length
-                    ? '机器人当前离线。连接后即可发送。'
-                    : '在机器人页面绑定主人后，即可发送自测消息。'}
-              </p>
-              <Btn small onClick={() => go('bots')}>
-                前往机器人页面
-              </Btn>
-            </div>
-          ) : (
-            <div className="ab-flex">
-              <Select
-                ariaLabel="接收自测与主动消息的主人私聊"
-                value={destination ? recipient : ''}
-                onChange={setRecipient}
-                placeholder="选择机器人和主人"
-                options={choices}
-              />
-              <Btn
-                kind="primary"
-                disabled={!destination || sending || cfg.debug}
-                onClick={quick('/test-send')}
-              >
-                给主人发一条自测
-              </Btn>
-              <Btn disabled={!destination || sending || cfg.debug} onClick={quick('/purpose/fire')}>
-                让ta现在来找你
-              </Btn>
-            </div>
-          )}
-          <p className="ab-muted ab-small" style={{ marginTop: 12, marginBottom: 0 }}>
-            想看ta和每个人聊了什么、调了什么工具：点 DSH
-            侧栏「Aurabot」工作区里对应的会话，也可以直接在会话里插话。
-          </p>
-        </Card>
-      </div>
-      <div className="ab-grid ab-g2">
-        <UsageSummary />
-        <Card title="今日消息">
-          <dl className="ab-overview-counts">
-            <div>
-              <dt>今天收到</dt>
-              <dd><Counter value={s.received || 0} /></dd>
-            </div>
-            <div>
-              <dt>今天发出</dt>
-              <dd><Counter value={s.sent || 0} delay={40} /></dd>
-            </div>
-          </dl>
-          <dl className="ab-overview-media" aria-label="今天发出的媒体">
-            {[
-              ['语音', s.voice],
-              ['表情包', s.stickers],
-              ['图片', s.images],
-              ['视频', s.videos],
-            ].map(([label, count]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{count || 0}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      </div>
+      <Stage st={st} version={st.version || boot?.version} go={go} runState={runState} toggleRuntime={toggleRuntime} />
       <UpdateNotes st={st} />
       <ClaimBanner st={st} toast={toast} />
       {!cfg.enabled ? (
@@ -238,32 +169,249 @@ function Overview({ st, toast, go, accountCards }) {
       {st.outbox && st.outbox.count ? (
         <div className="ab-note warn">{`网关还没就绪：已有 ${st.outbox.count} 条消息排队，连接后会自动补发。`}</div>
       ) : null}
-      <div className="ab-grid ab-g2">
-        <Card title="ta现在" desc="心情会随聊天起伏，过一阵子慢慢回到平常。">
-          <div className="ab-flex" style={{ marginBottom: 8 }}>
-            <b>{st.mood.label}</b>
-            <span className="ab-muted">{st.mood.value + ' / 100'}</span>
-          </div>
-          <div className="ab-mood">
-            <i style={{ width: Math.max(4, st.mood.value) + '%' }} />
-          </div>
-          <div className="ab-kv" style={{ marginTop: 14 }}>
-            <span>表情库</span>
-            <span>{st.stickers.count + ' 张'}</span>
-            <span>人格</span>
-            <span>
-              {(st.personas.find((p) => p.id === cfg.persona.current) || {}).name || cfg.persona.current}
-            </span>
-            <span>聊天会话</span>
-            <span>
-              {Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length +
-                ' 个（在侧栏「Aurabot」工作区里）'}
-            </span>
-          </div>
+      {/* 账号多了单独占一整行，免得旁边的快捷操作被撑出一大块空白 */}
+      <div className="ab-bento" data-many-accounts={(st.connections || []).filter(isAccountEnabled).length > 2 || undefined}>
+        <div className="ab-bento-accounts">{accountCards}</div>
+        <Card title="快捷操作" className="ab-bento-quick">
+          {!hasOwner ? (
+            <div className="ab-quick-empty">
+              <p className="ab-muted">
+                {!accounts.length
+                  ? '暂未接入任何平台。先添加适配器并登录机器人。'
+                  : !connected.length
+                    ? '机器人当前离线。连接后即可发送。'
+                    : '在机器人页面绑定主人后，即可发送自测消息。'}
+              </p>
+              <Btn small onClick={() => go('bots')}>
+                前往机器人页面
+              </Btn>
+            </div>
+          ) : (
+            <div className="ab-quick-actions">
+              <Select
+                ariaLabel="接收自测与主动消息的主人私聊"
+                value={destination ? recipient : ''}
+                onChange={setRecipient}
+                placeholder="选择机器人和主人"
+                options={choices}
+              />
+              <div className="ab-flex">
+                <Btn
+                  kind="primary"
+                  disabled={!destination || sending || cfg.debug}
+                  onClick={quick('/test-send')}
+                >
+                  给主人发一条自测
+                </Btn>
+                <Btn disabled={!destination || sending || cfg.debug} onClick={quick('/purpose/fire')}>
+                  让ta现在来找你
+                </Btn>
+              </div>
+            </div>
+          )}
+          <p className="ab-quick-hint">
+            {Object.keys(st.sessions || {}).filter((k) => !k.startsWith('system:')).length +
+              ' 个聊天会话都在 DSH 侧栏「Aurabot」工作区里：点开能看ta和每个人聊了什么、调了什么工具，也可以直接插话。'}
+          </p>
         </Card>
-        <RecentLogs go={go} />
+        <div className="ab-bento-usage">
+          <UsageSummary />
+        </div>
+        <div className="ab-bento-logs">
+          <RecentLogs go={go} />
+        </div>
       </div>
     </div>
+  )
+}
+
+// 概览开场：她是谁、现在怎么样、今天忙了多少。
+// 多开时按已启用的机器人实例轮播，每张是这个实例绑定的人格；只有一个（或一个都没接）时就不转。
+function stageSlides(st) {
+  const cfg = st.config
+  const fallback = cfg.persona?.current || ''
+  const rows = (st.connections || []).filter((row) => row.instanceId !== sandboxAdapterId && isAccountEnabled(row))
+  if (!rows.length) return [{ key: 'default', persona: fallback, row: null }]
+  return rows.map((row) => {
+    // 和后端 boundPersona 同一套规则：只看机器人级别的绑定（不带具体会话），没有就用默认人格
+    const target = { platform: row.platform, botId: row.instanceId, type: 'group' as const, id: '' }
+    let persona = boundPersona(cfg, target)
+    if (persona === fallback && row.id && row.id !== row.instanceId) persona = boundPersona(cfg, { ...target, botId: row.id })
+    return { key: JSON.stringify([row.instanceId, row.platform, row.id]), persona, row }
+  })
+}
+
+function slideState(cfg, row, runState) {
+  if (!cfg.enabled) return { state: 'off', text: '休息中', presence: 'resting' }
+  if (!row) return { state: runState?.cls || 'err', text: runState?.text || '没有机器人在线', presence: runState?.cls === 'ok' ? 'online' : 'offline' }
+  if (row.stage === 'connected')
+    return cfg.debug ? { state: 'warn', text: '在线 · 调试', presence: 'debug' } : { state: 'ok', text: '在线', presence: 'online' }
+  if (row.stage === 'connecting') return { state: 'warn', text: STATUS_TEXT[row.status] || '连接中', presence: 'debug' }
+  return { state: 'err', text: row.reason || STATUS_TEXT[row.status] || '未连接', presence: 'offline' }
+}
+
+function Stage({ st, version, go, runState, toggleRuntime }) {
+  const cfg = st.config
+  const s = st.stats || {}
+  const personas = st.personas || []
+  const slides = stageSlides(st)
+  const count = slides.length
+  const [picked, pick] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const at = picked % count
+  useEffect(() => {
+    if (count < 2 || paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    // 窗口在后台时不换，免得回来一眼看不出转到了哪
+    const timer = setInterval(() => document.visibilityState !== 'hidden' && pick((i) => (i % count) + 1), 6500)
+    return () => clearInterval(timer)
+  }, [at, count, paused])
+  const slide = slides[at]
+  const row = slide.row
+  const name = personas.find((p) => p.id === slide.persona)?.name || slide.persona || 'AuraBot'
+  const look = slideState(cfg, row, runState)
+  // 头像：账号自带的平台头像优先；默认人格用面板头像；其他人格先用名字首字，不借别人的脸
+  const ownPortrait = !row?.avatar && (slide.persona === cfg.persona?.current || !slide.persona)
+  const rows = slides.map((item) => item.row).filter(Boolean)
+  const online = rows.filter((item) => item.stage === 'connected').length
+  const mood = st.mood || { label: '平常', value: 50 }
+  const level = Math.max(0, Math.min(100, Number(mood.value) || 0))
+  return (
+    <section
+      className="ab-stage"
+      aria-label="机器人概况"
+      aria-roledescription={count > 1 ? '轮播' : undefined}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPaused(false)}
+    >
+      <div className="ab-stage-top">
+        <div className="ab-stage-lead">
+          <div className="ab-stage-id" key={slide.key} aria-live={paused ? 'polite' : 'off'}>
+            <button
+              type="button"
+              className="ab-stage-portrait"
+              data-default={(ownPortrait && !st.avatar?.custom) || undefined}
+              title={row ? '打开这个机器人的配置' : '打开人格设置'}
+              aria-label={row ? '打开「' + name + '」所在机器人的配置' : '打开「' + name + '」的人格设置'}
+              onClick={() => go(row?.instanceId ? 'ext:' + row.instanceId : 'character')}
+            >
+              <span>
+                <b aria-hidden>{Array.from(String(name))[0]}</b>
+                {row?.avatar ? (
+                  <img
+                    src={row.avatar}
+                    alt=""
+                    draggable={false}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.hidden = true
+                    }}
+                  />
+                ) : ownPortrait ? (
+                  <img src={avatarSrc(st)} alt="" draggable={false} />
+                ) : null}
+              </span>
+              <i data-presence={look.presence} aria-hidden />
+            </button>
+            <div className="ab-stage-who">
+              <span className="ab-stage-eyebrow">
+                {row
+                  ? [platformLabel(row.platform), accountName(row, rows)].filter(Boolean).join(' · ')
+                  : version
+                    ? 'AuraBot v' + version
+                    : 'AuraBot'}
+              </span>
+              <h1>{name}</h1>
+              <p className="ab-stage-line">
+                <span className="ab-stage-state" data-state={look.state} title={look.text}>
+                  <i aria-hidden />
+                  {look.text}
+                </span>
+                <span>
+                  {rows.length ? online + ' / ' + rows.length + ' 个平台账号在线' : '还没接入平台账号'}
+                </span>
+              </p>
+            </div>
+          </div>
+          {count > 1 && (
+            <div className="ab-stage-dots" role="tablist" aria-label="切换机器人">
+              {slides.map((item, i) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === at}
+                  aria-label={'第 ' + (i + 1) + ' 个机器人'}
+                  data-running={(i === at && !paused) || undefined}
+                  onClick={() => pick(i)}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+        {toggleRuntime ? (
+          <div className="ab-stage-controls">
+            <label className="ab-stage-switch">
+              <span>
+                <b>机器人总开关</b>
+                <small>{cfg.enabled ? '正常收发消息' : '平台已断开，沙盒可用'}</small>
+              </span>
+              <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => toggleRuntime('enabled', v)} />
+            </label>
+            <label className="ab-stage-switch">
+              <span>
+                <b>调试日志</b>
+                <small>{cfg.debug ? '回复只进日志，不发出' : '关闭'}</small>
+              </span>
+              <Switch on={cfg.debug} title="调试日志" onChange={(v) => toggleRuntime('debug', v)} />
+            </label>
+          </div>
+        ) : null}
+      </div>
+      <div className="ab-stage-foot">
+        <div className="ab-stage-mood" title="心情会随聊天起伏，过一阵子慢慢回到平常。">
+          <span>此刻心情</span>
+          <b>{mood.label}</b>
+          <div
+            className="ab-stage-meter"
+            role="meter"
+            aria-label="心情值"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={level}
+          >
+            <i style={{ width: Math.max(3, level) + '%' }} />
+          </div>
+          <small>{level + ' / 100'}</small>
+        </div>
+        <dl className="ab-stage-stats" aria-label="今日消息">
+          <div data-major>
+            <dt>今天收到</dt>
+            <dd>
+              <Counter value={s.received || 0} />
+            </dd>
+          </div>
+          <div data-major>
+            <dt>今天发出</dt>
+            <dd>
+              <Counter value={s.sent || 0} delay={40} />
+            </dd>
+          </div>
+          {[
+            ['语音', s.voice],
+            ['表情包', s.stickers],
+            ['图片', s.images],
+            ['视频', s.videos],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{(value || 0).toLocaleString()}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
   )
 }
 
@@ -293,7 +441,8 @@ function RecentLogs({ go }) {
     let alive = true
     const load = () => get('/logs?limit=8&level=info').then((r) => alive && setItems(r.entries || []))
     load()
-    const t = setInterval(load, 5000)
+    // 面板不在前台时不刷，切回来下一拍就补上
+    const t = setInterval(() => document.visibilityState !== 'hidden' && load(), 5000)
     return () => {
       alive = false
       clearInterval(t)
@@ -309,7 +458,7 @@ function RecentLogs({ go }) {
       }
     >
       {items === null ? (
-        <Empty icon="⏳" text="加载中…" />
+        <Empty text="加载中…" />
       ) : items.length === 0 ? (
         <Empty text="还没有动静" />
       ) : (

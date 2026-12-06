@@ -1236,20 +1236,17 @@ function AurabotPage() {
       toast={toast}
       reload={reload}
       right={
-        <div className="ab-account-controls">
-          {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
-          <label>
-            机器人总开关
-            <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => quickToggle('enabled', v)} />
-          </label>
-          <label>
-            调试日志
-            <Switch on={cfg.debug} title="调试日志" onChange={(v) => toggleRun('debug', v)} />
-          </label>
-        </div>
+        lastSyncAt ? (
+          <div className="ab-account-controls">
+            <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small>
+          </div>
+        ) : null
       }
     />
   )
+  // 总开关 / 调试日志：立刻生效，不经过底部保存条。界面由各页自己画，这里只给动作
+  const toggleRuntime = (key: 'enabled' | 'debug', value: boolean) =>
+    key === 'enabled' ? quickToggle('enabled', value) : toggleRun('debug', value)
   return (
     <div
       className="ab-root"
@@ -1488,6 +1485,8 @@ function AurabotPage() {
                 {...props}
                 openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
                 accountCards={accountCards}
+                toggleRuntime={toggleRuntime}
+                runState={status}
                 appearance={appearance}
                 systemDark={systemDark}
                 changeAppearance={changeAppearance}
