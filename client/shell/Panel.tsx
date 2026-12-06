@@ -1353,13 +1353,12 @@ function AurabotPage() {
       >
         <div className="ab-topbar">
           <nav className="ab-crumbs" aria-label="位置">
-            {group && (
-              <Fragment>
-                <span>{group.label}</span>
-                <span aria-hidden>›</span>
-              </Fragment>
-            )}
-            <b aria-current="page">{pageTitle}</b>
+            {group && <span>{group.label}</span>}
+            {group && curTab.page && <span aria-hidden>›</span>}
+            {/* 有大标题的页面，面包屑只留分组当眉标；当前页名留给读屏 */}
+            <b aria-current="page" className={curTab.page ? undefined : 'v2-sr'}>
+              {pageTitle}
+            </b>
           </nav>
           <div className="ab-spacer" />
           {curTab.id !== 'global' ? null : (

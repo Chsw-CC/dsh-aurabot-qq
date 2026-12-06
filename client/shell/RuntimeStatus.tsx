@@ -104,6 +104,7 @@ export function RuntimeStatus({ rows }) {
           ))}
         <i className={cx('ab-dot', online && 'ok')} />
         <b>{online}</b>
+        <span>在线</span>
       </button>
       {open && (
         <section className="ab-runtime-pop" ref={pop} popover="manual" aria-label="运行状态">

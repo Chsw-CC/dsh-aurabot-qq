@@ -357,6 +357,8 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     控制台: '⌘',
   }
   const workbenchIcons = {
+    appearance: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 3v18M12 8h5.5M12 12h7M12 16h5.5',
+    about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
     overview: overviewIcon,
     global: settingsIcon,
     group: chatIcon,
@@ -461,10 +463,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           <BrandMark />
         </button>
         <b>AuraBot</b>
-        <button type="button" title="查找功能" onClick={openPalette}>
-          ⌕
-        </button>
       </header>
+      <button type="button" className="v2-search" title="查找功能（Ctrl K）" aria-label="查找功能" onClick={openPalette}>
+        {navIcon('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8')}
+        <span>查找页面或设置</span>
+        <kbd>Ctrl K</kbd>
+      </button>
       <div className="v2-nav-scroll">
         <section data-region="workbench">
           {indicator('workbench')}
@@ -509,7 +513,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
                       {navIcon(NAV_GROUPS.find((group) => group.id === key)?.icon)}
                     </span>
                     <b className="v2-label">{g}</b>
-                    <small>{open ? '⌃' : '⌄'}</small>
+                    <small aria-hidden>{navIcon('M9.5 6.5 15 12l-5.5 5.5')}</small>
                   </button>
                   {grip}
                 </div>
@@ -566,7 +570,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
               setDrawer(true)
             }}
           >
-            ☰
+            {navIcon('M4 7h16M4 12h16M4 17h10')}
           </button>
           <dialog
             ref={drawer}
