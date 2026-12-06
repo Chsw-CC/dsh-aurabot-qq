@@ -7,6 +7,7 @@ import { mergeFromPanel, normalize } from '../src/core/config.js'
 import { createHub } from '../src/chat/hub.js'
 import { createConversationArchive } from '../src/chat/conversation-context.js'
 import { createGateway } from '../src/gateway/index.js'
+import { makeSendError } from '../src/gateway/errors.js'
 import { createIdentity } from '../src/gateway/identity.js'
 import { createSharedPrivateSessions, selectSharedBase, sharedQuietHistory, sharedRetiredAuditPage } from '../src/chat/shared-private-sessions.js'
 import { createMemoryStore } from '../src/features/memory.js'
@@ -1021,12 +1022,12 @@ async function setupSharedProactiveHarness(t, {
               async () => ({ kind: 'allow', messages: [msg] }),
             )
           }
-          if (onGenerate) await onGenerate({ agent, session, msg, myTurn })
+          const reply = await onGenerate?.({ agent, session, msg, myTurn })
           const endSeq = seqCounter++
           lastTurnEndSeq = endSeq
           session.seq = endSeq + 1
           session.events[endSeq] = { type: 'turn/end', seq: endSeq, data: { turn: myTurn, reason: { kind: 'completed' } } }
-          emit('session/event', session, { type: 'assistant/message', data: { turn: myTurn, message: { content: [{ type: 'text', text: `主动搭话-${myTurn}` }] } } })
+          emit('session/event', session, { type: 'assistant/message', data: { turn: myTurn, message: { content: [{ type: 'text', text: reply ?? `主动搭话-${myTurn}` }] } } })
           emit('session/event', session, session.events[endSeq])
         })
         return idleChain
@@ -1115,6 +1116,58 @@ async function setupSharedProactiveHarness(t, {
     stats: () => ({ createCount, flushCount, lastTurnEndSeq }),
   }
 }
+
+for (const [reason, reply, transportError] of [
+  ['silent', '[沉默]', null],
+  ['not-sent', '', null],
+  ['not-sent', '可以发送的正文', 'not-sent'],
+  ['unknown', '可以发送的正文', 'unknown'],
+]) {
+  test(`共享提醒保留${reason}回执（${transportError || '模型结果'}）`, async (t) => {
+    const { hub, qq } = await setupSharedProactiveHarness(t, { fallback: false, async onGenerate() { return reply } })
+    let attempted = 0
+    if (transportError) {
+      t.mock.method(qq, 'send', async () => {
+        attempted++
+        throw makeSendError(transportError, 'mock-send-failure', 'qq', '合成网关拒绝或未确认')
+      })
+    }
+    const route = hub.resolveSharedProactiveRoute({ record: false })
+    const result = await hub.pushProactiveToSession(null, [{ type: 'text', text: '合成提醒' }], '', {
+      route, proactiveCause: 'reminder',
+    })
+    assert.equal(result.reason, reason)
+    assert.equal(result.silent === true, reason === 'silent')
+    assert.notEqual(result.delivered, true)
+    assert.equal(qq.sent.length, 0)
+    if (transportError) assert.equal(attempted, 1)
+  })
+}
+
+test('共享提醒先确认一段后遇到异常，仍报告已部分送达', async (t) => {
+  const { hub, qq } = await setupSharedProactiveHarness(t, {
+    fallback: false,
+    async onGenerate() { return '合成提醒的第一段|||合成提醒的后续段' },
+  })
+  const send = qq.send.bind(qq)
+  let attempted = 0
+  let confirmed = 0
+  t.mock.method(qq, 'send', async (message) => {
+    attempted++
+    if (attempted === 1) return send(message)
+    assert.equal(confirmed, 1, '第一段的回执在下一段发出前已经用于防重')
+    throw makeSendError('unknown', 'mock-send-failure', 'qq', '后续段回执待确认')
+  })
+  const route = hub.resolveSharedProactiveRoute({ record: false })
+  const outcome = await hub.pushProactiveToSession(null, [{ type: 'text', text: '合成提醒' }], '', {
+    route, proactiveCause: 'reminder', onDelivered() { confirmed++ },
+  })
+  assert.equal(outcome.delivered, true)
+  assert.equal(outcome.ok, false)
+  assert.equal(confirmed, 1)
+  assert.equal(attempted, 2)
+  assert.equal(qq.sent.length, 1)
+})
 
 test('共享主动回退 P2 #1：目标 connected 但 whoami 未完成时拒绝选择与投递，重连验号期间同样暂缓', async (t) => {
   let feishuGate = Promise.withResolvers()

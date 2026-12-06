@@ -29,7 +29,7 @@ function textOf(at) {
 const remindersPath = () => join(process.env.AURABOT_DATA_DIR, 'purpose', 'reminders.json')
 const legacyRemindersPath = () => join(process.env.AURABOT_DATA_DIR, 'speakup-reminders.json')
 
-function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) } = {}) {
+function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true, delivered: true }) } = {}) {
   const cfg = normalize({
     enabled: true,
     ownerQQ: OWNER,
@@ -45,6 +45,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0, ...extPurpose } },
   })
   const pushed = []
+  const logged = []
   const hub = {
     lastOwnerChatAt: 0,
     lastChatAt: 0,
@@ -53,7 +54,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     chatLogOf: () => [],
     pushToSession: async (chat, content, sender, opts) => {
       pushed.push({ chat, text: content[0].text })
-      await opts?.onTurnEnd?.(onTurnEnd())
+      opts?.onTurnEnd?.(await onTurnEnd(opts))
     },
     async runSystemTurn() { return '嗯' },
     async deliver(chatId, text, opts = {}) { pushed.push({ chatId, text }); return { missedAt: [], failed: 0, errors: [], sent: text } },
@@ -65,7 +66,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     hub,
     identity,
     routeOwner: identity.routeOwner,
-    log: { info() {}, warn() {} },
+    log: { info(message) { logged.push(message) }, warn() {} },
     isMuted: () => false,
     mood: () => null,
     memory: () => ({ list: () => [] }),
@@ -73,7 +74,7 @@ function setup({ remind = {}, extPurpose = {}, onTurnEnd = () => ({ ok: true }) 
     use: () => null,
     pet: () => null,
   })
-  return { p, cfg, pushed }
+  return { p, cfg, pushed, logged }
 }
 
 /** 造一条已到点的闹钟：先正常设定，再把文件里的时间拨到过去。 */
@@ -153,6 +154,97 @@ test('触发失败保留 15 分钟；重试开关关闭时直接丢弃', async (
   await p.tick()
   assert.equal(p.state().reminders.length, 0)
 })
+
+for (const [label, callback, expected] of [
+  ['模型选择沉默', { ok: true, silent: true, reason: 'silent' }, 'silent'],
+  ['空回复', { ok: true, silent: true }, 'retry'],
+  ['意外抑制', { ok: true, suppressed: true }, 'retry'],
+  ['只收到回合完成', { ok: true }, 'retry'],
+  ['部分送达', { ok: false, delivered: true, reason: 'unknown' }, 'delivered'],
+  ['回执待确认', { ok: false, reason: 'unknown' }, 'unknown'],
+]) {
+  test(`小闹钟回执区分${label}`, async () => {
+    const { p, logged } = setup({ onTurnEnd: () => callback })
+    await makeDue(p)
+    await p.tick()
+    const records = JSON.parse(readFileSync(remindersPath(), 'utf8'))
+    if (expected === 'retry') {
+      assert.equal(records.length, 1)
+      assert.equal(records[0].attempts, 1)
+      assert.ok(records[0].nextAt > Date.now())
+      assert.equal(records[0].deliveryStatus, undefined)
+    } else if (expected === 'unknown') assert.equal(records[0].deliveryStatus, 'unknown')
+    else assert.equal(records.length, 0)
+    assert.equal(logged.some(message => message.startsWith('小闹钟已送达')), expected === 'delivered')
+    assert.equal(logged.some(message => message.startsWith('小闹钟未发送：模型选择沉默')), expected === 'silent')
+  })
+}
+
+test('降级后不重发新版已有回执的提醒，普通旧提醒和写盘仍照常', async () => {
+  const { p, pushed } = setup({ remind: { reminderLimit: 3 } })
+  await makeDue(p, '普通旧提醒')
+  const file = remindersPath()
+  const [ordinary] = JSON.parse(readFileSync(file, 'utf8'))
+  const receipts = ['sending', 'unknown', 'confirmed'].map((deliveryStatus) => ({
+    ...ordinary, id: deliveryStatus, note: '已有回执的提醒', nextAt: ordinary.nextAt - 1000, deliveryStatus,
+  }))
+  writeFileSync(file, JSON.stringify([...receipts, ordinary]))
+
+  await p.tick()
+  assert.equal(pushed.length, 1)
+  assert.match(pushed[0].text, /普通旧提醒/)
+  const next = p.addReminder(textOf(Date.now() + 3600_000), '新的提醒')
+  assert.equal(next.ok, true, '确认送达的旧记录不占提醒上限')
+  assert.equal(p.closeReminder(next.id).ok, true)
+
+  const { p: restarted, pushed: afterRestart } = setup()
+  assert.deepEqual(restarted.reminders().map(row => [row.id, row.deliveryStatus]), [
+    ['sending', 'unknown'], ['unknown', 'unknown'],
+  ])
+  await restarted.tick()
+  assert.equal(afterRestart.length, 0)
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map(row => [row.id, row.deliveryStatus]), [
+    ['sending', 'unknown'], ['unknown', 'unknown'], ['confirmed', 'confirmed'],
+  ])
+  assert.equal(restarted.closeReminder('confirmed').ok, true)
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).some(row => row.id === 'confirmed'), false)
+})
+
+for (const confirmed of [false, true]) {
+  test(`旧宿主路径在${confirmed ? '确认送达后' : '等待回执时'}重启不补发小闹钟`, async () => {
+    const started = Promise.withResolvers()
+    const outcome = Promise.withResolvers()
+    const { p } = setup({
+      onTurnEnd(opts) {
+        if (confirmed) opts.onDelivered()
+        started.resolve()
+        return outcome.promise
+      },
+    })
+    const { id } = await makeDue(p)
+    const file = remindersPath()
+    const pending = p.tick()
+    try {
+      await started.promise
+      const [row] = JSON.parse(readFileSync(file, 'utf8'))
+      assert.equal(row.id, id)
+      assert.equal(row.deliveryStatus, confirmed ? 'confirmed' : 'sending')
+
+      const { p: restarted, pushed } = setup()
+      await restarted.tick()
+      assert.equal(pushed.length, 0)
+    } finally {
+      outcome.resolve({ ok: false, reason: 'unknown' })
+      await pending
+    }
+
+    const stored = JSON.parse(readFileSync(file, 'utf8'))
+    assert.deepEqual(stored.map(row => row.deliveryStatus), confirmed ? [] : ['unknown'])
+    const { p: restarted, pushed } = setup()
+    await restarted.tick()
+    assert.equal(pushed.length, 0)
+  })
+}
 
 test('可以手动关闭指定提醒', () => {
   const { p } = setup()

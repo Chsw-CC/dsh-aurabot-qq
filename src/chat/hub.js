@@ -2547,7 +2547,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const task = {
         proactive: true,
         chat: { ...chatFromId(scope.binding.chatId), instance: scope.binding.instance, ...(chat?.nickname && { nickname: chat.nickname }) },
-        delivery, scope, content, userText: textOf({ content }), onDelivered: opts.onDelivered,
+        delivery, scope, content, userText: textOf({ content }), deliveryReceipt: { onDelivered: opts.onDelivered },
         transformReply, noTools, proactiveCause: opts.proactiveCause,
         routingRevision: state.routingRevision, generation: state.sessions[scope.mode].generation,
       }
@@ -2562,7 +2562,12 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           return await executeShared(task, scope, selected)
         } catch (error) {
           log.warn('共享主动搭话失败：', error.message)
-          return task.started ? { ok: false, error: error.message } : deferredProactive('session-unavailable', '共享会话暂不可用，本次主动搭话已暂缓')
+          if (task.started) {
+            if (task.deliveryReceipt.confirmed) return { ok: false, delivered: true, error: error.message }
+            const reason = task.deliveryReceipt.unknown ? 'unknown' : 'not-sent'
+            return { ok: false, delivered: false, reason, error: error.message }
+          }
+          return deferredProactive('session-unavailable', '共享会话暂不可用，本次主动搭话已暂缓')
         }
       })
     }
@@ -2727,7 +2732,8 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
 
   async function deliverSharedProactive(turn, isCurrent) {
     const { task, scope, branch, sources } = turn
-    if (!turn.finished || !isCurrent()) return { ok: false, error: '共享主动搭话未完成' }
+    if (!turn.finished || !isCurrent()) return { ok: false, reason: 'not-sent', error: '共享主动搭话未完成' }
+    const explicitlySilent = String(turn.finalText || '').trim() === SILENCE
     if (turn.finalText && typeof task.transformReply === 'function') {
       try {
         const transformed = task.transformReply(turn.finalText)
@@ -2735,31 +2741,35 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         turn.finalText = transformed.trim()
       } catch {
         turn.finalText = ''
-        return { ok: false, delivered: false, error: '共享主动搭话清洗失败' }
+        return { ok: false, delivered: false, reason: 'not-sent', error: '共享主动搭话清洗失败' }
       }
     }
-    if (scope.mode === 'debug' || !turn.finalText) return { ok: true, delivered: false }
+    if (scope.mode === 'debug') return { ok: true, delivered: false, reason: 'not-sent' }
+    const silentOutcome = explicitlySilent
+      ? { ok: true, delivered: false, silent: true, reason: 'silent' }
+      : { ok: true, delivered: false, reason: 'not-sent' }
+    if (!turn.finalText) return silentOutcome
     const { binding, fallbackUsed } = task.delivery
     const canDeliver = () => isCurrent() && sharedProactiveDeliveryCurrent(task)
     if (!canDeliver()) return deferredProactive()
     const delivered = await withPromptCapture(sources, () => deliver(binding.chatId, turn.finalText, {
       own: true, proactive: true, proactiveCause: task.proactiveCause || 'speakup', isCurrent: canDeliver,
-      userText: task.userText, preserveReceipts: true,
+      userText: task.userText, preserveReceipts: true, deliveryReceipt: task.deliveryReceipt,
     }))
-    if (delivered?.sentCount > 0) {
+    if (task.deliveryReceipt.confirmed) {
       const { platform, instance, account } = binding
       if (sharedAuthorized(turn) && identity.lookup(platform, account) === task.scope.ownerPersonId) {
         sharedProactiveDeliveries.set(branch.sessionId, { at: Date.now(), platform, instance, account, fallbackUsed })
       }
       if (fallbackUsed) log.info(`共享主动搭话已按接收优先级改发 ${platform}/${instance}/${account}`)
-      try { task.onDelivered?.() } catch (error) { log.warn('发送回执处理出错：', error.message) }
-      return delivered.failed
+      return delivered?.failed
         ? { ok: false, delivered: true, error: '共享主动搭话已送达部分内容，后续消息未发出' }
         : { ok: true, delivered: true }
     }
+    if (task.deliveryReceipt.unknown) return { ok: false, delivered: false, reason: 'unknown', error: '共享主动搭话送达待确认' }
     if (!canDeliver()) return deferredProactive()
-    if (delivered?.failed) return { ok: false, delivered: false, error: '共享主动搭话投递失败' }
-    return { ok: true, delivered: false }
+    if (delivered?.failed) return { ok: false, delivered: false, reason: 'not-sent', error: '共享主动搭话投递失败' }
+    return silentOutcome
   }
 
   async function executeShared(task, latest, { agent, branch }) {
@@ -3439,6 +3449,19 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     for (const segment of message) types?.add(segment.type)
   }
 
+  function recordTurnDelivery(chatId, result, error) {
+    const output = outputScope.getStore()
+    const receipt = output?.deliveryReceipt
+    if (!receipt || !sameChat(output.chatId, chatId)) return
+    if (!reallySent(result)) {
+      if (error?.certainty !== 'not-sent' && !isDefiniteFailure(error)) receipt.unknown = true
+      return
+    }
+    if (receipt.confirmed) return
+    receipt.confirmed = true
+    try { receipt.onDelivered?.() } catch (error) { log.warn('发送回执处理出错：', error.message) }
+  }
+
   function reportDelivery(chatId, result, scope, isCurrent) {
     if (!scope || !hooks?.delivery || disposed || result?.queued) return
     try {
@@ -3580,6 +3603,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     // G3：有网关且由网关托管该实例时走网关（多平台、降级、补发队列统一处理）；
     // 宿主直连 OneBot 托管 qq 或无网关时保留原直连路径——见包-G3「只搬不改」。
     if (useGatewaySeg) {
+      let attempted = false
       try {
         let parts
         let replyTo
@@ -3602,8 +3626,10 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           list.push({ chatId: normSegId, parts, replyTo, note, timeoutMs })
           passivePending.set(chatId, list.slice(-20))
           log.info(`发到 ${chatId} 的结果已过回复窗口，先存着等下一句带出`)
+          recordTurnDelivery(chatId, { queued: true })
           return { queued: true, passive: true }
         }
+        attempted = true
         const sent = await gateway.send({
           chatId: normSegId,
           parts,
@@ -3615,6 +3641,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           inResponseTo: responseTo,
           timeoutMs,
         }, gatewaySendGuard(opts))
+        recordTurnDelivery(chatId, sent)
         if (opts.textOnly && !reallySent(sent)) {
           throw makeSendError('unknown', 'missing-send-receipt', addrSeg?.instance, '平台未确认发送结果')
         }
@@ -3634,6 +3661,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (sent?.queued) return { queued: true, queuedId: sent.messageId || '' }
         return { message_id: sent?.messageId ?? '', degraded: sent?.degraded }
       } catch (error) {
+        if (attempted) recordTurnDelivery(chatId, null, error)
         // 入队/补发已经由网关负责，这里不再自己入队（避免重复补发）
         bump('errors')
         const detail = (sharedReply && opts.onSharedDeliveryError?.(error)) || (sensitive ? '敏感命令回执发送失败' : error.message)
@@ -3654,6 +3682,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       : null
     try {
       const r = await client.call(action, params, timeoutMs ? { timeoutMs } : undefined)
+      recordTurnDelivery(chatId, r)
       if (r && r.message_id !== undefined) {
         addSentId(normSegId || chatId, r.message_id)
         const { parts: sentParts } = segmentsToGatewayParts(message)
@@ -3681,11 +3710,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         if (q.ok) {
           log.warn(`发到 ${chatId} 时网关还没就绪，已排队补发：${note || error.message}`)
           recordDeliveryTypes(chatId, message, true)
+          recordTurnDelivery(chatId, { queued: true })
           return { queued: true, queuedId: q.id }
         }
         log.warn(`发到 ${chatId} 失败，且无法入队（${q.message}）：`, error.message)
       }
       bump('errors')
+      recordTurnDelivery(chatId, null, error)
       const detail = sensitive ? '敏感命令回执发送失败' : error.message
       log.warn(`发到 ${chatId} 失败：`, detail)
       // 结果不确定（超时 / 断线）时按 uncertain 结算：可能已经发出去了，不能当没发去退款重发
@@ -3926,11 +3957,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       log.info(`试运行（没真发）→ ${normId}：${note}`)
       return settleOutboundFailed(verdict)
     }
+    let attempted = false
     try {
       const sendCaps = gateway.caps?.(normId)
       const outboundParts = sendCaps?.voice === 'native' && addr.platform !== defaultPlatform()
         ? await nativeVoiceParts(cleaned, addr.platform)
         : cleaned
+      attempted = true
       const sent = await gateway.send({
         chatId: normId,
         parts: outboundParts,
@@ -3942,6 +3975,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
         sensitive: Boolean(sensitive),
         timeoutMs,
       }, gatewaySendGuard(opts))
+      recordTurnDelivery(normId, sent)
       if (opts.proactiveGuard && (!sent?.messageId || sent.queued)) throw new Error('主动搭话未获得发送回执')
       if (sent?.messageId && !sent?.queued) {
         addSentId(normId, sent.messageId)
@@ -3954,6 +3988,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (sent?.queued) return { messageId: '', queued: true, queuedId: sent.messageId || '' }
       return { messageId: sent?.messageId ?? '', message_id: sent?.messageId ?? '', degraded: sent?.degraded }
     } catch (error) {
+      if (attempted) recordTurnDelivery(normId, null, error)
       bump('errors')
       const detail = (sharedReply && opts.onSharedDeliveryError?.(error)) || (sensitive ? '敏感命令回执发送失败' : error.message)
       log.warn(`发到 ${normId} 失败（网关）：`, detail)
@@ -4398,7 +4433,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
     const active = currentPromptSources()
     const current = active || outputSources.get(chatId)
     const sources = current && { ...current, system: new Map(current.system), memory: [...current.memory] }
-    return outputScope.run({ chatId, sources, incomingReply: Boolean(opts.incomingReply), sent: 0, sentTypes: new Set(), queuedTypes: new Set(), blocked: false, allowPromptEcho: false, shared: opts.shared,
+    return outputScope.run({ chatId, sources, incomingReply: Boolean(opts.incomingReply), sent: 0, sentTypes: new Set(), queuedTypes: new Set(), blocked: false, allowPromptEcho: false, shared: opts.shared, deliveryReceipt: opts.deliveryReceipt,
       proactiveGuard: opts.proactive && opts.isCurrent }, () => deliverWithEnginePolicy(chatId, text, opts))
   }
 
@@ -4885,7 +4920,7 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       groupSaid.set(gid, said)
       groupEngaged.set(gid, Date.now() + ENGAGE_MS) // 在群里说了话 = 加入了话题
     }
-    if (sentTexts.length && typeof opts.onDelivered === 'function') {
+    if (!opts.deliveryReceipt && sentTexts.length && typeof opts.onDelivered === 'function') {
       try { opts.onDelivered() } catch (error) { log.warn('发送回执处理出错：', error.message) }
     }
     // #349：只把真的发出去的条目记成「她说过的话」。一条都没发出去时上面已经 return，这里不会再写空流水。
@@ -5008,7 +5043,14 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
           const onDelivered = st.onDelivered
           const replyRefs = st.replyRefs
           const incomingReply = Boolean(st.turnToken)
-          chainSend(chatId, () => deliver(chatId, prev, { own: true, interim: true, onDelivered, replyRefs, incomingReply }), '分条发送出错：')
+          const receipt = st.interimReceipt?.turn === d.turn
+            ? st.interimReceipt : { turn: d.turn, pending: 0, onDelivered }
+          st.interimReceipt = receipt
+          receipt.pending++
+          const sending = chainSend(chatId, () => deliver(chatId, prev, {
+            own: true, interim: true, deliveryReceipt: receipt, replyRefs, incomingReply,
+          }), '分条发送出错：')
+          sending.then(() => { receipt.pending-- })
         }
       }
       return
@@ -5022,6 +5064,11 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       stopTyping(key)
       const d = event.data || {}
       const completed = d.reason && d.reason.kind === 'completed'
+      const receipt = st.interimReceipt?.turn === d.turn ? st.interimReceipt : { onDelivered: st.onDelivered }
+      if (st.interimReceipt?.turn === d.turn) st.interimReceipt = null
+      const deliveryOutcome = (reason) => receipt.confirmed
+        ? { delivered: true }
+        : { reason: receipt.unknown || receipt.pending > 0 ? 'unknown' : reason }
       let text = st.lastTurn === d.turn ? st.text : ''
       st.mergedText = '' // 本轮攒下的段落已交给 text，清掉免得带进下一轮
       let fromThinking = false
@@ -5131,7 +5178,6 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       const wantVoice = Boolean(st.wantVoice)
       const autoReply = st.autoReply
       const replyRefs = st.replyRefs
-      const onDelivered = st.onDelivered
       st.onDelivered = st.pendingOnDelivered || null
       st.pendingOnDelivered = null
       const suppressDelivery = Boolean(st.suppressDelivery)
@@ -5167,13 +5213,13 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       if (!completed) {
         const detail = String(d.reason?.error?.message || d.reason?.failure?.message || '').replace(/\s+/g, ' ').slice(0, 180)
         log.warn(`${chatId} 这一轮没正常结束（${d.reason?.kind || '?'}${detail ? '：' + redact(detail) : ''}），不发`)
-        try { onTurnEnd?.({ ok: false, error: detail || String(d.reason?.kind || '这一轮没正常结束') }) } catch (error) { log.debug('本轮失败回执出错：', error.message) }
+        try { onTurnEnd?.({ ok: false, ...deliveryOutcome('not-sent'), error: detail || String(d.reason?.kind || '这一轮没正常结束') }) } catch (error) { log.debug('本轮失败回执出错：', error.message) }
         release(chatId, turnToken)
         return
       }
       if (chatId.startsWith('system:')) return // 已超时的后台轮次不能误发到 QQ
       if (!text) {
-        try { onTurnEnd?.({ ok: true, silent: true, text: '' }) } catch (error) { log.debug('本轮结束回执出错：', error.message) }
+        try { onTurnEnd?.({ ok: true, silent: true, text: '', ...deliveryOutcome('not-sent') }) } catch (error) { log.debug('本轮结束回执出错：', error.message) }
         return release(chatId, turnToken)
       }
       // suppressDelivery：这一轮原文交给调用方，不发 QQ（目的回合要自己清洗掉内部备忘再选载体）。
@@ -5181,26 +5227,29 @@ export function createHub({ dsh, getConfig, log, onebot, outbox, stickers, tts, 
       // 所以这里连 archive 也不写（上面那段 archive 只认 completed && text，已在下面之前执行过一次，
       // 用 suppress 标记跳过它由调用方自己决定）。这里只做「放开轮次 + 交回原文」。
       if (suppressDelivery) {
-        try { onTurnEnd?.({ ok: true, silent: false, text, result: null, suppressed: true }) } catch (error) { log.debug('本轮结束回执出错：', error.message) }
+        try { onTurnEnd?.({ ok: true, silent: false, text, result: null, suppressed: true, ...deliveryOutcome('not-sent') }) } catch (error) { log.debug('本轮结束回执出错：', error.message) }
         return release(chatId, turnToken)
       }
+      const explicitlySilent = String(text).trim() === SILENCE
       // 发完再放开：发送期间来的消息也攒到下一段。
       // 没有中间段在发的时候就走原来的路径（同步开始、release 跟着这一条走），时序和以前一模一样；
       // 只有前面真有中间段没发完时才排队，保证最后一段一定是最后一条（#214 review）。
-      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, replyRefs, userText: st.lastText || '', own: true, onDelivered, fromThinking, incomingReply: Boolean(turnToken), ...(proactive ? { proactive: true, origin: 'speak-up' } : {}) })
+      const sendLast = () => deliver(chatId, text, { wantVoice, autoReply, replyRefs, userText: st.lastText || '', own: true, deliveryReceipt: receipt, fromThinking, incomingReply: Boolean(turnToken), ...(proactive ? { proactive: true, origin: 'speak-up' } : {}) })
         .then((result) => {
           try {
             onTurnEnd?.({
               ok: Boolean(result?.silent || (result && !result.failed && result.sent)),
-              silent: Boolean(result?.silent),
+              silent: explicitlySilent || Boolean(result?.silent),
               error: result?.errors?.[0] || '',
               result,
+              ...deliveryOutcome(explicitlySilent ? 'silent' : 'not-sent'),
             })
           } catch (error) { log.debug('本轮投递回执出错：', error.message) }
         })
         .catch((error) => {
           log.warn('发送出错：', error.message)
-          try { onTurnEnd?.({ ok: false, error: error.message }) } catch (e) { log.debug('本轮失败回执出错：', e.message) }
+          const reason = error?.certainty === 'not-sent' ? 'not-sent' : 'unknown'
+          try { onTurnEnd?.({ ok: false, ...deliveryOutcome(reason), error: error.message }) } catch (e) { log.debug('本轮失败回执出错：', e.message) }
         })
         .finally(() => release(chatId, turnToken))
       const pending = sendChain.get(chatId)

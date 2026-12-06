@@ -18,7 +18,7 @@ const OWNER = '10000001'
 const CHAT = `private:${OWNER}`
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate) }
 
-function setup(t, { brain, dryRun = false, review } = {}) {
+function setup(t, { brain, dryRun = false, review, onActivity, reply, call = async () => ({ message_id: 1 }) } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'aurabot-nudge-session-'))
   const old = process.env.AURABOT_DATA_DIR
   process.env.AURABOT_DATA_DIR = dir
@@ -30,10 +30,11 @@ function setup(t, { brain, dryRun = false, review } = {}) {
     dsh: fake.ctx,
     getConfig: () => cfg,
     log: Object.fromEntries(['info', 'warn', 'debug', 'error'].map((k) => [k, () => {}])),
-    onebot: { async call() { return { message_id: 1 } } },
+    onebot: { call },
     // 挂一个「本机工具」：noTools 那一轮它必须被收走
     buildTools: () => [{ name: 'local-probe', execute: async () => ({ ok: true }) }],
-    hooks: { send: async (segments) => { sent.push(segments); return segments } },
+    onActivity,
+    hooks: { reply, send: async (segments) => { sent.push(segments); return segments } },
   })
   // 真实宿主里这条线是 host.js 接的（src/host.js 的 ctx.on('session/event')）。
   // 测试直接建 hub，必须自己接上，否则 turn/end 永远不到、轮次不会结束。
@@ -60,6 +61,91 @@ test('runTurnInChat：在目标私聊里生成一轮，回复由 turn/end 自己
   // 回复落地走 deliver（不是调用方自己发）
   assert.ok(s.sent.length >= 1, '回复由 turn/end 正常落地')
   assert.match(JSON.stringify(s.sent), /在呢在呢/)
+})
+
+test('普通回合取得平台回执后抛错仍确认送达', async (t) => {
+  const failure = new Error('测试中的投递后异常')
+  const outcome = Promise.withResolvers()
+  const s = setup(t, {
+    brain: async () => '提醒你喝水',
+    onActivity(activity) { if (activity.kind === 'out') throw failure },
+  })
+  const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  await s.hub.pushToSession(chat, [{ type: 'text', text: '合成提醒输入' }], '', { onTurnEnd: outcome.resolve })
+  assert.deepEqual(await outcome.promise, { ok: false, delivered: true, error: failure.message })
+  assert.equal(s.sent.length, 1)
+})
+
+test('普通回合没有取得平台回执时保留未知', async (t) => {
+  const outcome = Promise.withResolvers()
+  const s = setup(t, {
+    brain: async () => '提醒你喝水',
+    async call(action) {
+      if (action === 'send_private_msg') throw new Error('模拟平台未回执')
+      return { message_id: 1 }
+    },
+  })
+  const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  await s.hub.pushToSession(chat, [{ type: 'text', text: '合成提醒输入' }], '', { onTurnEnd: outcome.resolve })
+  const result = await outcome.promise
+  assert.equal(result.reason, 'unknown')
+  assert.notEqual(result.delivered, true)
+  assert.equal(s.sent.length, 1)
+})
+
+test('普通提醒区分已送达、显式沉默与空正文，保留原回复钩子', async (t) => {
+  let response = '[沉默]'
+  const replies = []
+  const s = setup(t, { brain: async () => response, async reply(text) { replies.push(text); return text } })
+  const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  for (const [text, reason] of [['[沉默]', 'silent'], ['', 'not-sent'], ['提醒你喝水', undefined]]) {
+    response = text
+    const callback = Promise.withResolvers()
+    await s.hub.pushToSession(chat, [{ type: 'text', text: '合成提醒输入' }], '', { onTurnEnd: callback.resolve })
+    const result = await callback.promise
+    assert.equal(result.reason, reason)
+    assert.equal(result.delivered === true, reason === undefined)
+  }
+  assert.deepEqual(replies, ['提醒你喝水'])
+  assert.equal(s.sent.length, 1)
+})
+
+test('同一聊天的旧分段仍在发送时，本轮生成失败仍属于明确未发', { timeout: 2000 }, async (t) => {
+  const modelStarted = Promise.withResolvers()
+  const modelRelease = Promise.withResolvers()
+  const sendStarted = Promise.withResolvers()
+  const sendRelease = Promise.withResolvers()
+  t.after(() => { modelRelease.resolve(''); sendRelease.resolve({ message_id: 1 }) })
+  const s = setup(t, {
+    async brain() { modelStarted.resolve(); return modelRelease.promise },
+    async call(action) {
+      if (action !== 'send_private_msg') return { message_id: 1 }
+      sendStarted.resolve()
+      return sendRelease.promise
+    },
+  })
+  s.cfg.chat.everyStep = true
+  const chat = { kind: 'private', chatId: CHAT, userId: OWNER, groupId: '', nickname: '主人' }
+  const prior = Promise.withResolvers()
+  const firstPush = s.hub.pushToSession(chat, [{ type: 'text', text: '前一轮' }], '', { onTurnEnd: prior.resolve })
+  await modelStarted.promise
+  const { session } = [...s.fake.agents.values()].at(-1)
+  for (const [step, text] of [[1, '上一轮正在发送的第一段'], [2, '完全不同的第二个主题']]) {
+    s.fake.emit('session/event', session, { type: 'assistant/message', data: { turn: 1, step, message: { content: [{ type: 'text', text }] } } })
+  }
+  await sendStarted.promise
+  s.fake.emit('session/event', session, { type: 'turn/end', data: { turn: 1, reason: { kind: 'failed' } } })
+  assert.equal((await prior.promise).reason, 'unknown')
+
+  const current = Promise.withResolvers()
+  const secondPush = s.hub.pushToSession(chat, [{ type: 'text', text: '当前尚未发送的提醒' }], '', { onTurnEnd: current.resolve })
+  await settle()
+  s.fake.emit('session/event', session, { type: 'turn/end', data: { turn: 2, reason: { kind: 'failed' } } })
+  assert.equal((await current.promise).reason, 'not-sent')
+  assert.equal(s.sent.length, 1, '只有上一轮发起过平台调用')
+  sendRelease.resolve({ message_id: 1 })
+  modelRelease.resolve('')
+  await Promise.all([firstPush, secondPush])
 })
 
 test('runTurnInChat：noTools 收走全局工具，轮次结束后还回来', async (t) => {

@@ -195,6 +195,100 @@ test('重启不补发：上次在途（pending）改判 interrupted，归零重�
   assert.equal(hub.delivered.length, deliveredBefore, '不补发')
 })
 
+function sharedPurpose(pushProactiveToSession) {
+  const hub = makeHub()
+  hub.resolveSharedProactiveRoute = () => ({ chatId: `qq:private:${OWNER}` })
+  hub.pushProactiveToSession = pushProactiveToSession
+  return makePurpose(hub, {
+    speakUp: { enabled: false, awakeFrom: 0, awakeTo: 24, idleMinutes: 0, minIntervalMinutes: 60, maxIntervalMinutes: 60 },
+  }).p
+}
+
+test('共享主动搭话在已投递但未结算时重启，待确认轮次不立即再投递', async (t) => {
+  const now = new Date('2026-12-05T12:00:00').getTime()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const accepted = Promise.withResolvers()
+  const simulatedPlatform = []
+  const first = sharedPurpose(async () => {
+    const disk = JSON.parse(readFileSync(stateFile(), 'utf8'))
+    assert.equal(disk.lastOutcome, 'pending')
+    assert.equal(disk.pendingSharedDelivery, true)
+    assert.equal(disk.countToday, 0)
+    simulatedPlatform.push('测试消息')
+    accepted.resolve()
+    // 模拟进程在返回平台回执之前退出，旧调度不再结算。
+    return new Promise(() => {})
+  })
+  await first.tick()
+  dueNow()
+  const inFlight = first.tick()
+  await Promise.race([accepted.promise, inFlight.then(() => assert.fail('原轮次不该先结算'))])
+
+  const restarted = sharedPurpose(async () => assert.fail('未核验旧回执，不应重发'))
+  await restarted.tick()
+  const disk = JSON.parse(readFileSync(stateFile(), 'utf8'))
+  assert.equal(disk.lastOutcome, 'interrupted')
+  assert.equal(disk.pendingSharedDelivery, undefined)
+  assert.equal(disk.countToday, 0)
+  assert.ok(disk.nextFireAt >= now + 60 * MIN)
+  assert.equal(simulatedPlatform.length, 1)
+})
+
+for (const [caseName, receipt, outcome, count] of [
+  ['确认送达', { ok: true, delivered: true }, 'sent', 1],
+  ['回执未知', { ok: false, reason: 'unknown' }, 'interrupted', 0],
+  ['明确未发', { ok: false, reason: 'not-sent' }, 'delivery-failed', 0],
+]) {
+  test(`共享主动搭话回执 ${caseName} 落盘后重启，按结算状态恢复`, async (t) => {
+    const now = new Date('2026-12-05T12:00:00').getTime()
+    t.mock.timers.enable({ apis: ['Date'], now })
+    let requests = 0
+    const first = sharedPurpose(async (_chat, _content, _sender, options) => {
+      requests++
+      options.transformReply('主人，今天想到一件事想跟你说')
+      return receipt
+    })
+    await first.tick()
+    dueNow()
+    await first.tick()
+    const disk = JSON.parse(readFileSync(stateFile(), 'utf8'))
+    assert.equal(disk.lastOutcome, outcome)
+    assert.equal(disk.countToday, count)
+    assert.equal(disk.pendingSharedDelivery, undefined)
+    assert.equal(disk.nextFireAt, now + (outcome === 'delivery-failed' ? engine.DEFAULT_PURPOSE_CONFIG.retryMs : 60 * MIN))
+
+    const restarted = sharedPurpose(async () => {
+      requests++
+      return { ok: true, delivered: true }
+    })
+    await restarted.tick()
+    assert.equal(requests, 1)
+    assert.equal(restarted.state().lastOutcome, outcome)
+    if (outcome === 'delivery-failed') {
+      t.mock.timers.setTime(disk.nextFireAt)
+      await restarted.tick()
+      assert.equal(requests, 2)
+      assert.equal(restarted.state().lastOutcome, 'sent')
+      assert.equal(restarted.state().count, 1)
+    }
+  })
+}
+
+test('共享主动搭话明确暂缓时清除在途标记，保留此前排程', async (t) => {
+  const now = new Date('2026-12-05T12:00:00').getTime()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const p = sharedPurpose(async () => ({ deferred: true, reason: 'session-unavailable', retryable: true }))
+  await p.tick()
+  const scheduled = p.state().nextFireAt
+  const result = await p.fire()
+  const disk = JSON.parse(readFileSync(stateFile(), 'utf8'))
+  assert.equal(result.outcome, 'deferred')
+  assert.equal(disk.pendingSharedDelivery, undefined)
+  assert.equal(disk.lastOutcome, '')
+  assert.equal(disk.countToday, 0)
+  assert.equal(disk.nextFireAt, scheduled)
+})
+
 // ---------- 状态（host.js / 概览页依赖，同步返回） ----------
 
 test('state() 同步返回且含 count；count 跟今日次数走', async () => {
