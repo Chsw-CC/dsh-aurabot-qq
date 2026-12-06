@@ -1248,8 +1248,8 @@ function AurabotPage() {
     />
   )
   // 总开关 / 调试日志：立刻生效，不经过底部保存条。界面由各页自己画，这里只给动作
-  const toggleRuntime = (key: 'enabled' | 'debug', value: boolean) =>
-    key === 'enabled' ? quickToggle('enabled', value) : toggleRun('debug', value)
+  const toggleRuntime = (key: 'enabled' | 'debug', v: boolean) =>
+    key === 'enabled' ? quickToggle('enabled', v) : toggleRun('debug', v)
   return (
     <div
       className="ab-root"
