@@ -98,7 +98,8 @@ test('接线契约：preset、人格变量、闸门、面板开关都在', () =>
     'mcp__fastctx__run', 'mcp__fastctx__run_background', 'mcp__fastctx__replace', 'mcp__fastctx__inspect_local_file']
   for (const bad of dangerous) assert.ok(!patterns.some((re) => re.test(bad)), `白名单不能匹配 ${bad}`)
   // 该留的还在
-  for (const ok of ['todo_write', 'ask_user_question', 'recall_memory', 'web_search', 'mcp__AkashaTerminal_mihoyoAll__akasha_search']) {
+  for (const ok of ['todo_write', 'ask_user_question', 'recall_memory', 'web_search', 'mcp__AkashaTerminal_mihoyoAll__akasha_search',
+    'mcp__floating-isle-town__town_enter', 'mcp__floating-isle-town__town_say']) {
     assert.ok(patterns.some((re) => re.test(ok)), `白名单应当留下 ${ok}`)
   }
   assert.ok(hub.includes("level === 'group-full'"), 'mount 没给 group-full 登记闸门')

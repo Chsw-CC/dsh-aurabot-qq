@@ -23,5 +23,6 @@ import groupAdmin from './group-admin/index.js'
 import imageRecovery from './image-recovery/index.js'
 import inputRejectionNotice from './input-rejection-notice/index.js'
 import videoUnderstand from './video-understand/index.js'
+import townFish from './town-fish/index.js'
 
-export const BUILTINS = [stickers, voice, mood, memory, chatTools, qqTools, qqApi, imagegen, diary, qzoneSocial, purpose, autotelic, bili, song, profile, contacts, video, groupAdmin, imageRecovery, inputRejectionNotice, videoUnderstand]
+export const BUILTINS = [stickers, voice, mood, memory, chatTools, qqTools, qqApi, imagegen, diary, qzoneSocial, purpose, autotelic, bili, song, profile, contacts, video, groupAdmin, imageRecovery, inputRejectionNotice, videoUnderstand, townFish]
