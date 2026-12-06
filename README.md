@@ -112,6 +112,46 @@ QQ 官方机器人 / 飞书 / 微信 / 企业微信 / 钉钉
 
 ### 1. 安装插件
 
+#### 方式一：在 DSH 界面安装（最简单，推荐）
+
+1. 打开 DeepSeek Harness 左侧栏的 **「插件」**（或「设置 → 插件管理」）。
+2. 点击 **「添加插件」**，输入 npm 包名：
+   - 正式版：`@aureth-labs/dsh-aurabot-qq`
+   - 抢先测试版（beta）：`@aureth-labs/dsh-aurabot-qq@beta`
+3. DSH 会自动测速选择较快的安装源（npm 官方源或国内镜像 `registry.npmmirror.com`），点击安装，完成后点 **「立即启用」** 即可。
+
+> **为什么推荐 npm 安装：** 直接下载打包好的版本，不需要批准 Git 构建脚本，也支持在 DSH「插件」页直接检测并更新版本。
+
+#### 方式二：通过命令行从 npm 安装
+
+> **Windows 桌面版前置注意：** 首次请先打开一次桌面端让它初始化，然后**完全退出桌面端**（包括系统托盘），再执行下面的命令行；如果在菜单「应用 → 管理 dsh 命令…」中注册过 `dsh`，后面也可以直接用 `dsh` 代替长路径。
+
+**Windows 桌面版：**
+
+```powershell
+# 正式版
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @aureth-labs/dsh-aurabot-qq
+
+# 抢先测试版（beta）
+& "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add @aureth-labs/dsh-aurabot-qq@beta
+```
+
+**Linux / macOS / Docker（把 `<profile>` 换成你在用的 profile，如 `web`；容器里就进容器执行）：**
+
+```bash
+# 正式版
+dsh plugin --profile <profile> add @aureth-labs/dsh-aurabot-qq
+
+# 抢先测试版（beta）
+dsh plugin --profile <profile> add @aureth-labs/dsh-aurabot-qq@beta
+```
+
+> **网络较慢可加国内镜像：** 在上面的命令末尾加上 `--registry=https://registry.npmmirror.com/`（注意这里要用 `=` 号，例如 `... add @aureth-labs/dsh-aurabot-qq --registry=https://registry.npmmirror.com/`）。
+
+#### 方式三：从 GitHub 安装（备选）
+
+如果希望直接拉取 GitHub 源码（想装 `beta` 分支可在末尾加上 `#beta`）：
+
 **Windows 桌面版：**
 
 ```powershell
@@ -124,7 +164,7 @@ QQ 官方机器人 / 飞书 / 微信 / 企业微信 / 钉钉
 dsh plugin --profile <profile> add github:aureth-labs/dsh-aurabot-qq
 ```
 
-装好后重启 DSH，左侧栏「自动化任务」下面会出现 **Aurabot**。
+装好并启用（或重启 DSH）后，左侧栏「自动化任务」下面会出现 **Aurabot**。
 
 ### 2. 跟着设置向导走
 
@@ -139,7 +179,10 @@ dsh plugin --profile <profile> add github:aureth-labs/dsh-aurabot-qq
 
 ### 3. 升级
 
-重新跑一遍安装命令，然后重启 DSH。设置、人格、记忆都会保留；有新版本面板里也会提示。想尝鲜可在面板打开「订阅不稳定版本」，会收到 beta/rc 更新提示。
+- **通过 npm 安装的用户**：可以在 DSH「插件 → @aureth-labs/dsh-aurabot-qq」详情页的「版本」区一键检查并更新，或者重新跑一遍对应标签的安装命令（`@aureth-labs/dsh-aurabot-qq` 或 `@aureth-labs/dsh-aurabot-qq@beta`）再重启 DSH。
+- **通过 GitHub 安装的用户**：重新跑一遍原来的安装命令，或者在 Aurabot 面板「系统 → 更新」里按提示更新，然后重启 DSH。
+
+升级后设置、人格、记忆都会保留；在 Aurabot 面板打开「订阅不稳定版本」还会收到 beta/rc 更新提示。
 
 ## 🧩 模块系统
 
