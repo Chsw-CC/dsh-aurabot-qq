@@ -21,6 +21,16 @@ test('四类 Token 不重叠相加；命中率按输入总量加权，不平均�
  assert.equal(r.totalTokens,2030);assert.equal(r.cacheHitRate,0.4);assert.equal(r.cacheWriteTokens,100)
  assert.equal(r.byChat[0].totalTokens,2030);assert(!Object.hasOwn(r,'cost'))
 })
+test('逐日汇总按北京日期分组、日期升序，合计与区间一致', async () => {
+ const day = 24 * 3600 * 1000
+ u.recordUsage({chat:'group:1',usage:{inputTokens:10},at:now - day})
+ u.recordUsage({chat:'group:1',usage:{inputTokens:5,outputTokens:5},at:now})
+ u.recordUsage({chat:'group:2',usage:{outputTokens:7},at:now})
+ const r=(await report()).current
+ assert.deepEqual(r.byDay.map(x=>x.key),[...new Set([now - day, now].map(t=>new Date(t+8*3600*1000).toISOString().slice(0,10)))])
+ assert.equal(r.byDay.reduce((sum,x)=>sum+x.totalTokens,0),r.totalTokens)
+ assert.equal(r.byDay.at(-1).totalTokens,17)
+})
 test('纯缓存用量不丢失；错误数值不会污染统计', async () => {
  u.recordUsage({usage:{cacheReadTokens:80},at:now})
  u.recordUsage({usage:{cacheWriteTokens:20},at:now})

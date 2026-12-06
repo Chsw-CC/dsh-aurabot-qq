@@ -280,6 +280,8 @@ export async function usageReport({ now = Date.now(), range = '7', from = '', to
       byChat: groupBy(rows.filter(conversation), row => row.chat), background: totalsOf(rows.filter(row => !conversation(row))),
       byModule: groupBy(rows, moduleOf), byMemoryTask: groupBy(rows.filter(row => moduleOf(row) === '记忆'), row => row.task || '未细分'),
       byModel: groupBy(rows, row => [row.provider, row.model].filter(Boolean).join(' / ') || '未记录模型'),
+      // 按北京时间逐日汇总（只含有记录的日子，按日期升序），面板画柱状图用
+      byDay: groupBy(rows, row => beijingDayKey(row.at)).sort((a, b) => a.key.localeCompare(b.key)),
     },
   }
 }

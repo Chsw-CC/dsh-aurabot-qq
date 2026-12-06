@@ -15,6 +15,7 @@ import {
   adapterAccountName,
   adapterLabel,
   isAccountEnabled,
+  platformLabel,
   STATUS_DOT,
   STATUS_TEXT,
 } from '../../core/ui/bot-account.ts'
@@ -70,8 +71,6 @@ function useAdapters() {
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
 const steps = ['选择平台', '选择适配器', '连接参数', '绑定人格', '验证主人账号']
-const platformLabel = (id: string) =>
-  ({ qq: 'QQ', telegram: 'Telegram', discord: 'Discord', satori: 'Satori', yunhu: '云湖', iirose: '蔷薇花园', bilibili: '哔哩哔哩' })[id] || id
 
 export function ConnectGuide({
   adapters,

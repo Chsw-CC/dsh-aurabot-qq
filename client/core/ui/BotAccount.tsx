@@ -30,6 +30,20 @@ const protocolLabels: Record<string, string> = {
   'adapter-telegram': 'Telegram Bot API',
 }
 
+const platformLabels: Record<string, string> = {
+  qq: 'QQ',
+  telegram: 'Telegram',
+  discord: 'Discord',
+  satori: 'Satori',
+  yunhu: '云湖',
+  iirose: '蔷薇花园',
+  bilibili: '哔哩哔哩',
+}
+
+export function platformLabel(id: string) {
+  return platformLabels[id] || id
+}
+
 export function adapterLabel(adapter: { id: string; name: string }) {
   return protocolLabels[adapter.id] || adapter.name
 }

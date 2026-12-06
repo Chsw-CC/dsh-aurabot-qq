@@ -3,7 +3,7 @@ import { Btn } from '../core/ui/ui.ts'
 import styles from './layout-tour.css'
 
 const steps = [
-  { id: 'navigation', title: '展开与收起导航', desktop: '点击左上角的机器人图标，可以收起侧边栏。再点一次即可展开。', mobile: '点左上角的菜单按钮打开导航。在菜单中点机器人图标，就能回到当前页面。' },
+  { id: 'navigation', title: '展开与收起导航', desktop: '点导航右边缘的箭头，导航会像抽屉一样收到左边。收起后点左边缘的箭头，抽屉会浮出来；点抽屉边上的图钉就固定回去。', mobile: '点左上角的菜单按钮打开导航。在菜单中点机器人图标，就能回到当前页面。' },
   { id: 'entries', title: '插件和页面入口', desktop: '工作台里可以打开沙盒和日志等页面。下方的设置按平台、服务和插件分组，展开分组即可选择。', mobile: '打开菜单后，上方是常用页面，下方是分组的插件设置。轻点入口就会回到内容页。' },
   { id: 'global', title: '全局设置', desktop: '工作台里的「全局设置」管理整个机器人的共用选项。', mobile: '菜单工作台里的「全局设置」管理机器人的共用选项。' },
   { id: 'footer', title: '面板设置', desktop: '左下角可以更换控制台外观，也可以从「关于」重新打开这份导览。', mobile: '菜单底部可以更换外观，也可以从「关于」重新打开导览。' },
@@ -44,7 +44,7 @@ export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
     }
     document.addEventListener('keydown', escape)
     const selectors = {
-      navigation: '.v2-nav header button',
+      navigation: mobile ? '.v2-nav header button' : '.v2-nav .v2-tuck',
       entries: '.v2-nav [data-region="workbench"]',
       global: '.v2-nav [data-tab="global"]',
       footer: '.v2-foot-actions',

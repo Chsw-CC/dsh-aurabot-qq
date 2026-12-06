@@ -15,6 +15,7 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from '../
 import { WelcomeAppearance } from './WelcomeAppearance.tsx'
 import { LayoutTour, tourSection } from './LayoutTour.tsx'
 import { RuntimeStatus } from './runtime-status.ts'
+import { LivingEyes } from '../core/ui/brand-mark.ts'
 import { PluginControls } from '../core/ui/reset-settings.ts'
 import {
   get,
@@ -121,18 +122,7 @@ const nativePages = {
 
 function PanelLayout({ navigation, children }) {
   return (
-    <div
-      className="ab-wrap"
-      onPointerMove={(event) => {
-        const tile =
-          event.target instanceof Element &&
-          event.target.closest<HTMLElement>('.ab-account-card,[data-attention]')
-        if (!tile || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-        const bounds = tile.getBoundingClientRect()
-        tile.style.setProperty('--pointer-x', event.clientX - bounds.left + 'px')
-        tile.style.setProperty('--pointer-y', event.clientY - bounds.top + 'px')
-      }}
-    >
+    <div className="ab-wrap">
       <a
         className="ab-skip-content"
         href="#aurabot-content"
@@ -555,6 +545,9 @@ function AurabotPage() {
   useEffect(() => {
     const target = focusAfterNavigation.current
     focusAfterNavigation.current = ''
+    // 所有页面共用一个滚动容器：换页从顶上开始，不接着上一页滚到的位置
+    const content = document.getElementById?.('aurabot-content')
+    if (content) content.scrollTop = 0
     if (target) document.getElementById(target)?.focus()
   }, [tab])
   const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
@@ -826,23 +819,19 @@ function AurabotPage() {
       >
         {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
         <PanelLayout navigation={<NavBar tabs={shellTabs} cur={shellCur} go={go} mark={() => null} />}>
-          <div className="ab-hero">
-            <div className="ab-avatar" style={{ display: 'grid', placeItems: 'center', fontSize: 34 }}>
-              🐋
-            </div>
-            <div className="ab-hero-main">
+          <section className="ab-boot" aria-label="正在连接">
+            <span className="ab-boot-mark" aria-hidden>
+              <LivingEyes size={84} />
+            </span>
+            <div>
+              <small>{boot && boot.version ? 'AuraBot v' + boot.version : 'AuraBot'}</small>
               <h1>AuraBot</h1>
-              <div className="ab-sub">
-                {boot && boot.version ? 'Aurabot v' + boot.version + ' · 正在读取面板…' : '正在读取面板…'}
-              </div>
-              <div className="ab-pills">
-                <span className="ab-pill">
-                  <i className="ab-dot" />
-                  {bootErr ? '还没就绪' : '读取中'}
-                </span>
-              </div>
+              <p>
+                <i data-state={bootErr ? 'err' : ''} aria-hidden />
+                {(bootErr ? '还没就绪' : '读取中') + ' · 正在读取面板…'}
+              </p>
             </div>
-          </div>
+          </section>
           <div className="ab-boot-note">
             {bootErr ? (
               <Fragment>
@@ -1250,20 +1239,17 @@ function AurabotPage() {
       toast={toast}
       reload={reload}
       right={
-        <div className="ab-account-controls">
-          {lastSyncAt ? <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small> : null}
-          <label>
-            机器人总开关
-            <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => quickToggle('enabled', v)} />
-          </label>
-          <label>
-            调试日志
-            <Switch on={cfg.debug} title="调试日志" onChange={(v) => toggleRun('debug', v)} />
-          </label>
-        </div>
+        lastSyncAt ? (
+          <div className="ab-account-controls">
+            <small className="ab-muted">{timeAgo(lastSyncAt) + '更新'}</small>
+          </div>
+        ) : null
       }
     />
   )
+  // 总开关 / 调试日志：立刻生效，不经过底部保存条。界面由各页自己画，这里只给动作
+  const toggleRuntime = (key: 'enabled' | 'debug', v: boolean) =>
+    key === 'enabled' ? quickToggle('enabled', v) : toggleRun('debug', v)
   return (
     <div
       className="ab-root"
@@ -1293,6 +1279,7 @@ function AurabotPage() {
             rename={rename}
             toast={toast}
             runtimeStatus={<RuntimeStatus rows={rows} />}
+            mood={!cfg.enabled ? 'sleep' : !conn ? 'worried' : ''}
             remove={async (m) => {
               if (dirty) return toast('请先保存或撤销当前更改', 'err')
               const instance = m.instance ? m.id + '@' + m.instance : m.id
@@ -1364,13 +1351,12 @@ function AurabotPage() {
       >
         <div className="ab-topbar">
           <nav className="ab-crumbs" aria-label="位置">
-            {group && (
-              <Fragment>
-                <span>{group.label}</span>
-                <span aria-hidden>›</span>
-              </Fragment>
-            )}
-            <b aria-current="page">{pageTitle}</b>
+            {group && <span>{group.label}</span>}
+            {group && curTab.page && <span aria-hidden>›</span>}
+            {/* 有大标题的页面，面包屑只留分组当眉标；当前页名留给读屏 */}
+            <b aria-current="page" className={curTab.page ? undefined : 'v2-sr'}>
+              {pageTitle}
+            </b>
           </nav>
           <div className="ab-spacer" />
           {curTab.id !== 'global' ? null : (
@@ -1502,6 +1488,8 @@ function AurabotPage() {
                 {...props}
                 openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
                 accountCards={accountCards}
+                toggleRuntime={toggleRuntime}
+                runState={status}
                 appearance={appearance}
                 systemDark={systemDark}
                 changeAppearance={changeAppearance}
