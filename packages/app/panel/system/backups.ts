@@ -17,12 +17,19 @@ import {
   listWebdavBackups,
   downloadWebdavBackup,
 } from '../../backup/backup-push.ts'
+import {
+  createFullSnapshot,
+  listHistorySnapshots,
+  rollbackPending,
+  snapshotsParentDir,
+} from '../../backup/reset.ts'
 
 export function registerBackups({ database, http, VERSION, getConfig, log, openFolder, isUnloaded, setConfig }) {
   const { route, readRaw, readBody } = http
   let gitProbe: Promise<boolean> | undefined
   const localGit = () => gitProbe ??= hasLocalGit()
   let backupJob = null,
+    zipJob = null,
     pushJob = null,
     pushTimer: ReturnType<typeof setTimeout> | undefined
   const dispose = () => {
@@ -36,26 +43,61 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       return { ok: false, message: '请从面板发起操作' }
     return run(req)
   }
-  route('/backup/state', async () => ({
-    ok: true,
-    job: backupJob,
-    list: listBackups(),
-    localGit: await localGit(),
-    pending: pendingRestore(),
-    modules: pendingModules(),
-    dir: dataDir('backups'),
-  }))
+  route('/backup/state', async () => {
+    let snapshotsDir = dataDir('backups')
+    try {
+      snapshotsDir = snapshotsParentDir()
+    } catch {}
+    return {
+      ok: true,
+      job: backupJob,
+      zipJob,
+      snapshots: listHistorySnapshots(),
+      snapshotsDir,
+      rollbackPending: rollbackPending(),
+      list: listBackups(),
+      localGit: await localGit(),
+      pending: pendingRestore(),
+      modules: pendingModules(),
+      dir: dataDir('backups'),
+    }
+  })
   route(
     '/backup/create',
     backupAction(async () => {
-      if (backupJob?.running) return { ok: false, message: '上一个备份还在打包' }
-      backupJob = { running: true, done: 0, total: 0 }
+      if (backupJob?.running) return { ok: false, message: '上一个完整备份还在进行' }
+      backupJob = { running: true, kind: 'snapshot', done: 0, total: 0 }
+      Promise.resolve()
+        .then(() =>
+          createFullSnapshot({
+            kind: 'backup',
+            onProgress: (p) => {
+              backupJob = { ...backupJob, ...p }
+            },
+          }),
+        )
+        .then((snapshot) => {
+          backupJob = { running: false, kind: 'snapshot', snapshot }
+          log.info(`完整数据备份完成：${snapshot.id}，${snapshot.files} 个文件`)
+        })
+        .catch((error) => {
+          backupJob = { running: false, kind: 'snapshot', error: error.message }
+          log.error('完整数据备份失败：', error.message)
+        })
+      return { ok: true, message: '开始创建完整备份…' }
+    }),
+  )
+  route(
+    '/backup/create-zip',
+    backupAction(async () => {
+      if (zipJob?.running) return { ok: false, message: '上一个 ZIP 备份还在打包' }
+      zipJob = { running: true, kind: 'zip', done: 0, total: 0 }
       createBackup({
-        database:database?.(),
+        database: database?.(),
         version: VERSION,
         workspaceDir: workspaceDirOf(getConfig()),
         onProgress: (p) => {
-          backupJob = { ...backupJob, ...p }
+          zipJob = { ...zipJob, ...p }
         },
       })
         .then(async (result) => {
@@ -64,19 +106,27 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
             try { revision = await recordLocalBackup(result) }
             catch (error) { gitError = String(error?.message || error) }
           }
-          backupJob = { running: false, result, revision, gitError }
-          log.info(`备份完成：${result.name}，${result.files} 个文件`)
+          zipJob = { running: false, kind: 'zip', result, revision, gitError }
+          log.info(`ZIP 备份完成：${result.name}，${result.files} 个文件`)
         })
         .catch((error) => {
-          backupJob = { running: false, error: error.message }
-          log.error('备份失败：', error.message)
+          zipJob = { running: false, kind: 'zip', error: error.message }
+          log.error('ZIP 备份失败：', error.message)
         })
-      return { ok: true, message: '开始打包了' }
+      return { ok: true, message: '开始打包 ZIP 备份…' }
     }),
   )
   route(
     '/backup/open',
-    backupAction(async () => openFolder(dataDir('backups'))),
+    backupAction(async (req) => {
+      const body = await readBody(req).catch(() => ({}))
+      if (body?.target === 'zip') return openFolder(dataDir('backups'))
+      try {
+        return openFolder(snapshotsParentDir())
+      } catch {
+        return openFolder(dataDir('backups'))
+      }
+    }),
   )
   route(
     '/backup/upload',

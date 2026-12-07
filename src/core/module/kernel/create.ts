@@ -41,7 +41,7 @@ import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader
 
 export * from './util.ts'
 import { createApi } from './api.ts'
-import { canRunWithSettings, normalizeBotOverrideEdit, normalizePluginEdit, PluginConfigError } from './settings.ts'
+import { canRunWithSettings, missingRequiredFields, normalizeBotOverrideEdit, normalizePluginEdit, PluginConfigError } from './settings.ts'
 import { configForBot, type BotOverrideTable, type BotRef } from '../../config/bot-overrides.ts'
 import type { BotScopeMatcher } from '../context/bot-scope.ts'
 import { isObj, type RawConfig } from '../../config/state/shared.ts'
@@ -1007,6 +1007,11 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     },
     isCoreModule: (id: string) => coreModules.has(id),
     disposeBotScopes,
+    missingRequired(id: string, input?: RawConfig, instance?: string) {
+      const def = definitions.get(id) ?? builtinDefs.get(id)
+      if (!def) return []
+      return missingRequiredFields(def, isObj(input) ? input : {}, instance)
+    },
     normalizeSettings(
       previous: Record<string, RawConfig>,
       next: Record<string, RawConfig>,

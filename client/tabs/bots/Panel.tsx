@@ -16,6 +16,7 @@ import {
   adapterAccountName,
   adapterLabel,
   isAccountEnabled,
+  platformHomepage,
   platformLabel,
   STATUS_DOT,
   STATUS_TEXT,
@@ -190,17 +191,34 @@ export function ConnectGuide({
     submitted.current = true
     void advance()
   }, [])
-  const option = (id, title, selected, choose) => (
-    <label key={id} className="ab-guide-option">
-      <input
-        type="radio"
-        name={'ab-guide-' + step}
-        value={id}
-        checked={selected === id}
-        onChange={() => choose(id)}
-      />
-      {title}
-    </label>
+  const option = (id, title, selected, choose, href = '') => (
+    <div
+      key={id}
+      className={cx('ab-guide-option', selected === id && 'is-selected')}
+      onClick={() => choose(id)}
+    >
+      <label className="ab-guide-option-main" onClick={(event) => event.stopPropagation()}>
+        <input
+          type="radio"
+          name={'ab-guide-' + step}
+          value={id}
+          checked={selected === id}
+          onChange={() => choose(id)}
+        />
+        <span>{title}</span>
+      </label>
+      {href ? (
+        <a
+          className="ab-guide-option-link"
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => event.stopPropagation()}
+        >
+          跳转到该平台
+        </a>
+      ) : null}
+    </div>
   )
   return (
     <div className="ab-connect ab-guide">
@@ -219,7 +237,9 @@ export function ConnectGuide({
         </h3>
         {step === 0 && (
           <div className="ab-guide-fields">
-            {platformIds.map((id) => option(id, platformLabel(id), platform, setPlatform))}
+            {platformIds.map((id) =>
+              option(id, platformLabel(id), platform, setPlatform, platformHomepage(id)),
+            )}
             {!platformIds.length && <p className="ab-muted">请先在模块市场安装声明了平台的适配器。</p>}
           </div>
         )}

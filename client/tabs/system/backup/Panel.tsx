@@ -2,7 +2,7 @@ import { PasswordInput } from '../../../core/ui/PasswordInput.tsx'
 import React from '../../../core/ui/react.ts'
 import { confirmAction } from '../../../core/ui/dialog.ts'
 import { useState, useEffect, useRef } from '../../../core/ui/react.ts'
-import { API, get } from '../../../core/api/api.ts'
+import { API, get, post } from '../../../core/api/api.ts'
 import { copy, setPath } from '../../../core/ui/format.ts'
 import { Btn, Card, Seg, cx } from '../../../core/ui/ui.ts'
 import styles from './panel.css'
@@ -413,13 +413,15 @@ function Backup({ toast, st }) {
   const [s, setS] = useState(null)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
+  const [rollbackBusyId, setRollbackBusyId] = useState('')
+  const [restarting, setRestarting] = useState(false)
   const [over, setOver] = useState(false)
   const fileRef = useRef(null)
   const load = () => get('/backup/state').then(setS)
   useEffect(() => {
     load()
   }, [])
-  const running = Boolean(s && s.job && s.job.running)
+  const running = Boolean((s && s.job && s.job.running) || (s && s.zipJob && s.zipJob.running))
   useEffect(() => {
     if (!running) return
     const t = setInterval(load, 1000)
@@ -463,29 +465,65 @@ function Backup({ toast, st }) {
       setBusy(false)
     }
   }
+  const rollbackTo = async (snap) => {
+    const atText = new Date(snap.createdAt).toLocaleString('zh-CN')
+    const ok = await confirmAction(
+      `确定回滚到「${snap.label}（${atText}）」吗？\n\n系统会先将你当前正在使用的全部数据自动备份为一条新快照，再恢复所选备份；原备份目录不会被删除或修改。`,
+    )
+    if (!ok) return
+    setRollbackBusyId(snap.id)
+    try {
+      const r = await post('/data/rollback', { snapshotId: snap.id })
+      if (!r.ok) return toast(r.message || '回滚失败', 'err')
+      if (r.restarting) {
+        sessionStorage.setItem('aurabot.reset-boot', r.bootId)
+        setRestarting(true)
+        window.dispatchEvent(new Event('aurabot:reset'))
+        toast('正在重新加载 AuraBot 并恢复备份…', 'ok')
+      } else {
+        toast('已预约恢复该备份，重启 DSH 后自动生效', 'ok')
+      }
+      load()
+    } finally {
+      setRollbackBusyId('')
+    }
+  }
+  const cancelRollback = async () => {
+    setRollbackBusyId('__cancel__')
+    try {
+      const r = await post('/data/rollback', { cancel: true })
+      toast(r.ok ? '已取消回滚' : r.message || '取消失败', r.ok ? 'ok' : 'err')
+      load()
+    } finally {
+      setRollbackBusyId('')
+    }
+  }
   const size = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.ceil(n / 1024) + ' KB')
   const job = s && s.job
+  const zipJob = s && s.zipJob
+  const snapshots = Array.isArray(s?.snapshots) ? s.snapshots : []
   return (
     <div className="ab-grid">
       <style>{styles}</style>
-      <Card title="备份" desc="把配置、记忆、人设、表情、模块和ta的数据打成一个文件，放到新电脑上恢复。">
+      <Card
+        title="完整数据备份"
+        desc="与「全局设置」重置前保留备份共用同一套完整目录快照逻辑，完整保留配置、数据库、记忆、人格、表情、模块与全部数据。"
+      >
         <div className="ab-note warn" style={{ marginBottom: 10 }}>
-          备份文件里有账号凭证和聊天记录，别发给别人，也别传到公开的地方。
+          备份目录里包含账号凭证和聊天记录，请妥善保管，切勿上传到公开位置。
         </div>
-        <div className="ab-flex">
+        <div className="ab-flex" style={{ flexWrap: 'wrap' }}>
           <Btn
             small
             kind="primary"
-            disabled={running}
+            disabled={Boolean(job?.running) || restarting}
             onClick={async () => {
               after(await call('/backup/create'))
             }}
           >
-            {running
-              ? '打包中 ' + (job.done || 0) + ' / ' + (job.total || '…')
-              : s?.localGit
-                ? '备份到本地 Git'
-                : '创建 ZIP 备份'}
+            {job?.running
+              ? '备份中 ' + (job.done || 0) + ' / ' + (job.total || '…')
+              : '立即完整备份'}
           </Btn>
           <Btn
             small
@@ -496,39 +534,104 @@ function Backup({ toast, st }) {
           >
             打开备份文件夹
           </Btn>
+          <Btn
+            small
+            kind="ghost"
+            disabled={Boolean(zipJob?.running)}
+            onClick={async () => {
+              after(await call('/backup/create-zip'))
+            }}
+          >
+            {zipJob?.running
+              ? '打包 ZIP ' + (zipJob.done || 0) + ' / ' + (zipJob.total || '…')
+              : '导出 ZIP（换机迁移）'}
+          </Btn>
         </div>
-        {job?.revision ? (
-          <div className="ab-small ab-muted" role="status">
-            {'本地 Git 已保存 · ' + job.revision}
-          </div>
-        ) : null}
-        {job?.gitError ? (
-          <div className="ab-note warn" role="status">
-            {'ZIP 已保存，本地 Git 提交失败：' + job.gitError}
-          </div>
-        ) : null}
         {job && job.error ? (
           <div className="ab-note err" style={{ marginTop: 10 }}>
-            {'备份失败：' + job.error}
+            {'完整备份失败：' + job.error}
           </div>
         ) : null}
-        {job && job.result ? (
+        {job && job.snapshot ? (
           <div className="ab-small ab-muted" style={{ marginTop: 10 }}>
-            {'刚生成：' +
-              job.result.name +
-              '，' +
-              job.result.files +
-              ' 个文件' +
-              (job.result.skipped.length
-                ? '；有 ' +
-                  job.result.skipped.length +
-                  ' 个文件没能带上：' +
-                  job.result.skipped.slice(0, 5).join('、')
+            {'刚备份：' +
+              job.snapshot.id +
+              '，共 ' +
+              job.snapshot.files +
+              ' 个文件（' +
+              size(job.snapshot.sizeBytes) +
+              '）' +
+              (job.snapshot.skipped?.length
+                ? '；跳过 ' + job.snapshot.skipped.length + ' 个被占用文件'
                 : '')}
           </div>
         ) : null}
+        {zipJob && zipJob.error ? (
+          <div className="ab-note err" style={{ marginTop: 10 }}>
+            {'ZIP 导出失败：' + zipJob.error}
+          </div>
+        ) : null}
+        {zipJob && zipJob.result ? (
+          <div className="ab-small ab-muted" style={{ marginTop: 10 }}>
+            {'已导出 ZIP：' + zipJob.result.name + '，' + zipJob.result.files + ' 个文件'}
+          </div>
+        ) : null}
+        {s?.rollbackPending ? (
+          <div className="ab-note warn" style={{ marginTop: 10 }}>
+            {restarting ? '正在重新加载 AuraBot 并恢复所选快照…' : '已预约回滚历史备份，重启 DSH 后自动恢复。'}
+            {!restarting && (
+              <div style={{ marginTop: 8 }}>
+                <Btn small kind="ghost" disabled={Boolean(rollbackBusyId)} onClick={cancelRollback}>
+                  取消回滚
+                </Btn>
+              </div>
+            )}
+          </div>
+        ) : null}
+        {snapshots.length ? (
+          <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+            {snapshots.slice(0, 10).map((snap) => (
+              <div
+                key={snap.id}
+                className="ab-flex"
+                style={{
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 10,
+                  border: '1px solid var(--t-line, var(--ab-hair))',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div className="ab-small">
+                    <b>{snap.label}</b>
+                    {' · ' + new Date(snap.createdAt).toLocaleString('zh-CN')}
+                  </div>
+                  <div className="ab-small ab-muted" style={{ wordBreak: 'break-all' }}>
+                    {snap.id + ' · ' + snap.files + ' 个文件 · ' + size(snap.sizeBytes)}
+                  </div>
+                </div>
+                <Btn
+                  small
+                  disabled={Boolean(rollbackBusyId) || restarting || Boolean(s?.rollbackPending)}
+                  onClick={() => rollbackTo(snap)}
+                >
+                  {rollbackBusyId === snap.id ? '准备中…' : '恢复此备份'}
+                </Btn>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="ab-small ab-muted" style={{ marginTop: 10 }}>
+            还没有完整备份。点击上方「立即完整备份」即可创建一份与重置前备份完全一致的数据目录快照。
+          </div>
+        )}
         {s && s.list.length ? (
           <div style={{ marginTop: 10 }}>
+            <div className="ab-small ab-muted" style={{ marginBottom: 4 }}>
+              已导出的换机 ZIP 归档（位于 backups 文件夹）：
+            </div>
             {s.list.slice(0, 8).map((b) => (
               <div key={b.name} className="ab-small">
                 {b.name + ' · ' + size(b.bytes)}

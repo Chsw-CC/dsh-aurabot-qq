@@ -40,8 +40,22 @@ const platformLabels: Record<string, string> = {
   bilibili: '哔哩哔哩',
 }
 
+const platformHomepages: Record<string, string> = {
+  qq: 'https://im.qq.com/',
+  telegram: 'https://telegram.org/',
+  discord: 'https://discord.com/',
+  satori: 'https://satori.chat/',
+  yunhu: 'https://www.yhchat.com/',
+  iirose: 'https://iirose.com/',
+  bilibili: 'https://www.bilibili.com/',
+}
+
 export function platformLabel(id: string) {
   return platformLabels[id] || id
+}
+
+export function platformHomepage(id: string) {
+  return platformHomepages[id] || ''
 }
 
 export function adapterLabel(adapter: { id: string; name: string }) {

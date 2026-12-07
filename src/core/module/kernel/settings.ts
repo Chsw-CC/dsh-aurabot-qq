@@ -10,6 +10,43 @@ import type { ModuleDef } from '../loader.ts'
 
 export class PluginConfigError extends TypeError {}
 
+function fieldVisibleForValues(
+  field: { when?: Record<string, unknown>; hidden?: boolean; visibleWhen?: string },
+  values: RawConfig,
+): boolean {
+  return (
+    !field.hidden &&
+    Object.entries(field.when || {}).every(([k, v]) => values[k] === v) &&
+    (!field.visibleWhen || values[field.visibleWhen] === true)
+  )
+}
+
+function isSettingValueEmpty(field: { type?: string; item?: unknown }, value: unknown): boolean {
+  if (field.item) return !Array.isArray(value) || value.length === 0
+  if (field.type === 'dict') return !isObj(value) || Object.keys(value).length === 0
+  if (field.type === 'number') return value === undefined || value === null || value === '' || Number.isNaN(Number(value))
+  if (field.type === 'boolean' || field.type === 'switch' || field.type === 'constant' || field.type === 'bitset') return false
+  return value === undefined || value === null || String(value).trim() === ''
+}
+
+export function missingRequiredFields(
+  def: ModuleDef,
+  input: RawConfig,
+  instance?: string,
+): Array<{ key: string; label: string }> {
+  const fields = def.settings ?? []
+  if (!fields.length) return []
+  const merged = mergePluginSettings(def.defaults ?? {}, instanceSettings(input, fields, instance), fields)
+  const missing: Array<{ key: string; label: string }> = []
+  for (const field of fields) {
+    if (!field.required || !fieldVisibleForValues(field, merged)) continue
+    if (isSettingValueEmpty(field, merged[field.key])) {
+      missing.push({ key: field.key, label: field.label || field.key })
+    }
+  }
+  return missing
+}
+
 const commandFlag = Schema.boolean().default(false)
 
 function normalized(def: ModuleDef, input: RawConfig, instance: string | undefined, purpose: 'read' | 'start' | 'save'): RawConfig {

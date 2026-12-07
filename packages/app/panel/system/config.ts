@@ -255,6 +255,48 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     } catch (error) {
       return saveEnvelope({ ok: false, code: 'invalid_plugin_settings', message: String(error.message || error) })
     }
+    if (body.modules && mods.missingRequired) {
+      const statuses = mods.status()
+      for (const [id, patch] of Object.entries<any>(body.modules)) {
+        if (patch?.enabled !== true) continue
+        const mod = statuses.find(m => m.id === id)
+        if (mod?.kind === 'adapter' && Array.isArray(next.ext?.[id]?.instances) && next.ext[id].instances.length > 0) continue
+        const missing = mods.missingRequired(id, next.ext?.[id] ?? {})
+        if (missing.length) {
+          return saveEnvelope({
+            ok: false,
+            code: 'missing_required_config',
+            moduleId: id,
+            missingFields: missing,
+            message: `插件启动失败：必填配置项「${missing.map(f => f.label).join('」「')}」未填写，无法启动。`,
+          })
+        }
+      }
+    }
+    if (body.ext && mods.missingRequired) {
+      for (const [id, extPatch] of Object.entries<any>(body.ext)) {
+        if (!Array.isArray(extPatch?.instances)) continue
+        const prevInstances = Array.isArray(base.ext?.[id]?.instances) ? base.ext[id].instances : []
+        const nextInstances = Array.isArray(next.ext?.[id]?.instances) ? next.ext[id].instances : []
+        for (const inst of nextInstances) {
+          const instId = inst?.id ?? inst?.name
+          if (!instId || inst.enabled === false) continue
+          const prev = prevInstances.find(row => (row?.id ?? row?.name) === instId)
+          if (prev && prev.enabled !== false) continue
+          const missing = mods.missingRequired(id, next.ext?.[id] ?? {}, String(instId))
+          if (missing.length) {
+            return saveEnvelope({
+              ok: false,
+              code: 'missing_required_config',
+              moduleId: id,
+              instance: String(instId),
+              missingFields: missing,
+              message: `插件启动失败：必填配置项「${missing.map(f => f.label).join('」「')}」未填写，无法启动。`,
+            })
+          }
+        }
+      }
+    }
     setConfig(next)
     const committed = getConfig()
     // committed/unchanged 分类必须在提交之后：commitConfig 返回新的归一化对象（变化时），
