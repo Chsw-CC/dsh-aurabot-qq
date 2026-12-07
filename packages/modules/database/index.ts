@@ -4,6 +4,7 @@ import { drainUsage } from '../../../src/core/llm/usage/usage.ts'
 import { openDatabase } from './transfer.ts'
 import { dataDir } from '../../../src/core/store/index.ts'
 import type { IdentityDirectory } from '../../../src/core/store/identity.ts'
+import type { BotProfiles } from '../../../src/core/store/bot-profiles.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { DatabaseBackend } from './engine.ts'
 import { openIdentityGroups } from './store.ts'
@@ -11,6 +12,7 @@ import { roomOf } from '../../../src/core/bot/room.ts'
 import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 
 export const name = '数据库'
+export const botScoped = false
 export const usage = '选择数据表并使用筛选条件查找记录。编辑前可先确认平台、账号及记录所属的插件。'
 export const description = '查看、筛选和编辑平台身份与插件数据。'
 export const inject = ['identity-directory', 'database-backend']
@@ -19,7 +21,9 @@ export const kind = 'service'
 export async function apply(ctx:PluginContext) {
   const directory = ctx.require<IdentityDirectory>('identity-directory')
   const {service, migrate, close} = await openDatabase(ctx.require<DatabaseBackend>('database-backend'), dataDir('identity.sqlite'), directory)
-  ctx.on('dispose', async () => { await drainUsage(); await close() })
+  const botProfiles = ctx.services.get('bot-profiles') as BotProfiles | undefined
+  const detachBotProfiles = botProfiles ? await botProfiles.attach(service) : undefined
+  ctx.on('dispose', async () => { detachBotProfiles?.(); await drainUsage(); await close() })
   const database = await openIdentityGroups(service, dataDir('identity.sqlite'))
   for (const {id} of personaDataRoots(ctx.root.config)) {
     const directory = personaDataDir(ctx.root.config,id,'chatlog')
@@ -108,7 +112,7 @@ export async function apply(ctx:PluginContext) {
         return {ok:true,accounts,message:accounts.map(a=>a.platform+' · '+a.id).join('、') || '尚未关联此平台的账号'}
       }}))
     return tools
-  })
+  }, ['set_my_nickname', 'resolve_linked_account'])
   return { migrate, async deletePersonaJournal(id:string) {
     const directory = personaDataDir(ctx.root.config,id,'chatlog')
     if (!id || directory === dataDir('chatlog')) throw Error('不能删除共享聊天流水')

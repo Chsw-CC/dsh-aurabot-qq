@@ -12,25 +12,14 @@ import {
 } from '../../../../client/core/ui/bot-mood.ts'
 import { StyleEditor } from '../../memory/web/MemoryCards.tsx'
 
-// 心情项默认十项（与 src/features/mood-emotions.js 的 DEFAULT_EMOTIONS 对齐）：
+// 心情项默认五项（与 src/persona/emotions.ts 的 DEFAULT_EMOTIONS 对齐）：
 // 只在草稿里还没有这个键时用来画「出厂长什么样」，真正的默认值由后端 normalize 补。
 const EMOTION_DEFAULTS = [
-  { key: 'curious', label: '好奇', icon: '🤔', valence: 0.3, arousal: 0.6 },
-  { key: 'excited', label: '兴奋', icon: '🤩', valence: 0.8, arousal: 0.9 },
-  { key: 'lonely', label: '寂寞', icon: '😔', valence: -0.6, arousal: 0.3 },
-  { key: 'envious', label: '羡慕', icon: '😒', valence: -0.4, arousal: 0.5 },
-  { key: 'worried', label: '担心', icon: '😟', valence: -0.5, arousal: 0.6 },
-  { key: 'proud', label: '得意', icon: '😌', valence: 0.6, arousal: 0.5 },
-  {
-    key: 'affectionate',
-    label: '亲近',
-    icon: '🥰',
-    valence: 0.7,
-    arousal: 0.4,
-  },
-  { key: 'bored', label: '无聊', icon: '😐', valence: -0.2, arousal: 0.2 },
-  { key: 'amused', label: '好笑', icon: '😄', valence: 0.6, arousal: 0.7 },
-  { key: 'content', label: '平静', icon: '😊', valence: 0.2, arousal: 0.3 },
+  { key: 'happy', label: '开心', icon: '😄', valence: 0.8, arousal: 0.8 },
+  { key: 'warm', label: '亲近', icon: '🥰', valence: 0.7, arousal: 0.4 },
+  { key: 'calm', label: '平静', icon: '😊', valence: 0.1, arousal: 0.3 },
+  { key: 'down', label: '低落', icon: '😔', valence: -0.6, arousal: 0.25 },
+  { key: 'annoyed', label: '烦躁', icon: '😠', valence: -0.7, arousal: 0.75 },
 ]
 
 // 心情项的键名规则与后端 EMOTION_KEY_RE 一致：小写字母开头，1~24 位
@@ -189,7 +178,7 @@ function EmotionEditor({ value, onChange, disabled }) {
             onChange(EMOTION_DEFAULTS.map((item) => ({ ...item })))
           }
         >
-          恢复出厂十项
+          恢复出厂五项
         </Btn>
       </div>
     </div>
@@ -424,7 +413,7 @@ function Mood({ st, draft, setDraft, toast, activeBotScope = null }) {
     <Card
       title="心情"
       right={f.sw('mood.enabled')}
-      desc="被夸、被哄、被凶都会影响ta的心情（对ta说的话、主人的话影响更大），过一阵子慢慢回到平常。心情好时ta话多、更爱发表情和语音、回得快、群里更爱插话；心情差时话少、回得慢、少发表情，还会带点小脾气。"
+      desc="由对话主模型在回复末尾自动附带内部 <mood ... /> 标签实时更新一维心情分与五个主情绪态（零额外回合、不发给对方），随时间按半衰期慢慢回到平常。心情好时话多、更爱发表情和语音；低落或烦躁时话少、回得慢。"
     >
       <div className="ab-flex summary">
         <b>{emotionSource.label || '平平常常'}</b>
@@ -461,12 +450,6 @@ function Mood({ st, draft, setDraft, toast, activeBotScope = null }) {
           hint="同一个人名下说的是一件事的条目并成一条。每个人多一次模型调用，默认关"
         >
           {f.sw('memory.mergeGroups')}
-        </Row>
-        <Row
-          label="用模型判断心情"
-          hint="每轮回复后用一次简短的模型调用判断语气和说话对象。关闭后仅匹配关键词，可能把对别人的夸奖或玩笑记成自己的心情。"
-        >
-          {f.sw('mood.judge')}
         </Row>
       </div>
       {historyBlock}

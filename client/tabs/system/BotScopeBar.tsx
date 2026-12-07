@@ -147,6 +147,135 @@ export function AdapterScopePicker({
   )
 }
 
+export function AdapterScopeStrip({
+  options,
+  selectedKey,
+  overrideCount = 0,
+  disabled = false,
+  onSelect,
+  onAdd,
+  onRemove,
+}: {
+  options: BotScopeOption[]
+  selectedKey: string
+  overrideCount?: number
+  disabled?: boolean
+  onSelect: (key: string) => void
+  onAdd: (opt: BotScopeOption) => void
+  onRemove: (key: string) => void
+}) {
+  const [addOpen, setAddOpen] = useState(false)
+  const configuredScopes = options.filter((opt) => opt.added || opt.hasOverride)
+  const addableScopes = options.filter((opt) => !opt.added && !opt.hasOverride)
+  const active = options.find((opt) => opt.key === selectedKey) || null
+
+  return (
+    <div className="ab-scope-strip" role="region" aria-label="配置作用域">
+      <div className="ab-scope-strip-row">
+        <div className="ab-scope-tabs" role="tablist" aria-label="适配器作用域切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!selectedKey}
+            className={'ab-scope-tab' + (!selectedKey ? ' is-active' : '')}
+            disabled={disabled}
+            onClick={() => onSelect('')}
+          >
+            全部适配器
+          </button>
+          {configuredScopes.map((opt) => (
+            <div
+              key={opt.key}
+              className={'ab-scope-tab-pill' + (selectedKey === opt.key ? ' is-active' : '')}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedKey === opt.key}
+                className="ab-scope-tab-btn"
+                title={opt.label}
+                disabled={disabled}
+                onClick={() => onSelect(opt.key)}
+              >
+                <span>{opt.shortLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="ab-scope-tab-remove"
+                title={`移除 ${opt.shortLabel} 的单独配置`}
+                aria-label={`移除 ${opt.shortLabel} 的单独配置`}
+                disabled={disabled}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onRemove(opt.key)
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+        <div
+          className="ab-scope-add-wrap"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAddOpen(false)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setAddOpen(false)
+              e.currentTarget.querySelector<HTMLElement>('.ab-scope-add-trigger')?.focus()
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="ab-btn sm ab-scope-add-trigger"
+            aria-haspopup="menu"
+            aria-expanded={addOpen}
+            disabled={disabled || addableScopes.length === 0}
+            title={
+              addableScopes.length > 0
+                ? '为某一个适配器单独覆盖配置'
+                : options.length > 0
+                  ? '所有已添加的适配器均已单独配置'
+                  : '请先在「平台机器人」中添加适配器'
+            }
+            onClick={() => setAddOpen((prev) => !prev)}
+          >
+            ＋ 为适配器单独配置
+          </button>
+          {addOpen && addableScopes.length > 0 && (
+            <div className="ab-field-menu ab-scope-add-menu" role="menu">
+              {addableScopes.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  role="menuitem"
+                  className="ab-field-menu-item"
+                  onClick={() => {
+                    onAdd(opt)
+                    setAddOpen(false)
+                  }}
+                >
+                  <span className="ab-scope-plus" aria-hidden>+</span>
+                  <span className="ab-scope-item-label">{opt.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      {active ? (
+        <p className="ab-scope-strip-hint" role="status">
+          正在编辑「{active.label}」的单独配置
+          {overrideCount > 0 ? `（已覆盖 ${overrideCount} 项）` : ''}
+          ，未单独修改的项沿用「全部适配器」的默认配置。
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 export function AdapterScopeBanner({
   activeBot,
   overrideCount,

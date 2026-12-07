@@ -230,7 +230,7 @@ export function createAuditor({ dir, chatOfSession, isOwnedSession, log, now = (
   /** 她的会话里直接拒掉的工具（第二道门）：shell / 进程级动作不在她的动作菜单里。
    *  第一道门在 preset 工具清单（aurabot-autotelic 不带 shell），这里是万一拿到时的兜底。 */
   const DENY_TOOLS = new Set([
-    'bash', 'pwsh', 'sh', 'cmd', 'zsh', 'spawn_teammate', 'send_message', 'task_board_run',
+    'bash', 'pwsh', 'sh', 'cmd', 'zsh', 'spawn_teammate', 'send_message', 'aura-tool-send_message', 'task_board_run',
     // 2026-11-05 真机审计实证补拦：她在自己的会话里实际调到了这些「不该有」的手
     // （76 条：browser_navigate / browser_snapshot / browser_find / team_task_list / task_board_list /
     //  list_agents）。根因是 MCP 工具是**进程级全局注入**，preset 插件清单管不住它；

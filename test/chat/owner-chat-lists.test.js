@@ -52,7 +52,7 @@ test('真实入站管线用同一份名单处理绑定、跨会话授权、黑�
   }
   const pm = sender => send('private', sender, sender)
   const group = sender => send('group', 'room', sender)
-  const tool = name => tools.find(item => item.name === name)
+  const tool = name => tools.find(item => item.name === name || item.name === `aura-tool-${name}`)
   const allow = (kind,id,action='add') => tool('chat_whitelist').execute({ action, kind, id })
   const block = (kind,id,action='add') => tool('chat_blacklist').execute({ action, kind, id })
   assert.equal(await pm('boss'), false)
@@ -157,7 +157,7 @@ test('沙盒的 5 级账号可经已加载的插件管理名单，重载后仍�
   const target = {type:'group',id:'test-room',platform:'sandbox',botId:'sandbox-bot'}
   const session = {authority:5}
   const where = { target, chat:{kind:'group',chatId:'group:test-room#sandbox/sandbox-bot'}, actors:()=>['admin'], session, sessionId:'sandbox-test' }
-  const whitelist = app.modules.buildTools(where).find(row => row.name === 'chat_whitelist')
+  const whitelist = app.modules.buildTools(where).find(row => row.name === 'aura-tool-chat_whitelist')
   const panel = async () => (await host.call('/panel/config')).json().config.inboundAccess
   const save = async (inboundAccess, base) => (await host.call('/save', { inboundAccess, _groupSettingsBase: { inboundAccess: base } })).json()
   const initial = await panel()
@@ -174,7 +174,7 @@ test('沙盒的 5 级账号可经已加载的插件管理名单，重载后仍�
   assert.deepEqual(await panel(), updated)
   assert.equal((await save(initial, updated)).ok, true)
   assert.equal((await add('chat-group')).message, '已加入白名单。')
-  const tool = app.modules.buildTools(where).find(row => row.name === 'chat_blacklist')
+  const tool = app.modules.buildTools(where).find(row => row.name === 'aura-tool-chat_blacklist')
   assert.ok(tool)
   assert.equal((await tool.execute({action:'add',kind:'private',id:'test-guest'})).ok,true)
   host.dispose()
@@ -182,7 +182,7 @@ test('沙盒的 5 级账号可经已加载的插件管理名单，重载后仍�
   const directory = restarted.modules.services.get('identity-directory')
   const message = {type:'group',channelId:'test-room',userId:'test-guest'}
   assert.equal(directory.authority(target,message),0)
-  const unblock = restarted.modules.buildTools(where).find(row => row.name === 'chat_blacklist')
+  const unblock = restarted.modules.buildTools(where).find(row => row.name === 'aura-tool-chat_blacklist')
   assert.equal((await unblock.execute({action:'remove',kind:'private',id:'test-guest'})).ok,true)
   assert.equal(directory.authority(target,message),1)
 })

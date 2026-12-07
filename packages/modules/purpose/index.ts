@@ -71,7 +71,7 @@ export function apply(ctx, config) {
         },
       }),
     ]
-  })
+  }, ['purpose_set_reminder', 'purpose_list_reminders', 'purpose_close_reminder'])
   ctx.prompt(where => {
     const engine = ownerEngine(where)
     if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''

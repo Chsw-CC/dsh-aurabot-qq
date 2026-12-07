@@ -2,6 +2,7 @@ import { migrateSessionTitles } from '../modules/chat/session/ownership.ts'
 import { botAccountKey } from '../../src/core/bot/account-key.ts'
 import { createOwnerPairing } from '../../src/core/bot/owner-pairing.ts'
 import { createIdentityDirectory } from '../../src/core/store/identity.ts'
+import { createBotProfiles } from '../../src/core/store/bot-profiles.ts'
 import { createChatEngines, createChatHub } from './runtime/chat-engine.ts'
 import { createPluginJournal } from './runtime/journal.ts'
 import { createOutboundRuntime } from './runtime/outbound.ts'
@@ -70,7 +71,7 @@ import { createApprovalRelay } from '../../src/security/approval.ts'
 import { captureSystemPrompt } from '../../src/security/leak-guard.ts'
 import { pauseSessionOpening, resumeSessionOpening } from '../modules/chat/session/reset-guard.ts'
 import { archiveMappedSessions } from '../modules/chat/session/ownership.ts'
-import { applyPendingReset } from './backup/reset.ts'
+import { applyPendingReset, applyPendingRollback } from './backup/reset.ts'
 import { applyPendingRestore, pendingModules, setPendingModules } from './backup/backup.ts'
 import { cleanText } from '../../src/core/support/util/text.ts'
 import { createBridge } from '../../src/core/runtime/bridge.ts'
@@ -94,8 +95,12 @@ const PREFIX = '/aurabot/api'
 
 export function apply(ctx) {
   let previousData: string | undefined
+  let rolledBack: { snapshotId: string; archivedCurrent: string } | undefined
   let resetError = ''
-  try { previousData = applyPendingReset() }
+  try {
+    previousData = applyPendingReset()
+    rolledBack = applyPendingRollback()
+  }
   catch (error) { resetError = error instanceof Error ? error.message : String(error) }
   if (!resetError) { prepareStorage(); resumeSessionOpening(ctx) }
   const debugSwitch = { on: false }
@@ -103,6 +108,7 @@ export function apply(ctx) {
   const log = logger.child('core')
   if (resetError) log.error('数据重置未完成：' + resetError)
   if (previousData) log.info('数据已重置，原目录已归档：' + previousData)
+  if (rolledBack) log.info('已回滚至历史快照：' + rolledBack.snapshotId + (rolledBack.archivedCurrent ? '（当前数据已自动备份至 ' + rolledBack.archivedCurrent + '）' : ''))
   ensureDevBuild(log)
   const bootId = randomUUID()
   // 核心配置与面板路由就绪前，三条轻量 GET（/panel/bootstrap|pulse|config）回 503 BOOTSTRAPPING。
@@ -216,6 +222,7 @@ export function apply(ctx) {
   let approvalRelay = null
   const directory = createIdentityDirectory(() => { ensureDir(dataDir()); return dataDir('identity.sqlite') }, getConfig,
     owners => setConfig({...getConfig(), owners}))
+  const botProfiles = createBotProfiles()
   const pairing = createOwnerPairing(getConfig, setConfig)
   const gateway = createChatGateway({
     directory, ctx, logger, getConfig, personaMemoryRuntime,
@@ -241,12 +248,14 @@ export function apply(ctx) {
   })
   // 向导首次登录和旧版本只记了适配器实例；拿到实际账号后只迁移一次。
   ctx.effect(() => adapterRegistry.onChange(() => {
+    const liveConnections = adapterRegistry.connections()
+    void botProfiles.sync(liveConnections)
     const models = cfg.chatModels
     if (!models || !Object.keys(models.pendingBots).length) return
     const pendingBots = { ...models.pendingBots }
     const bots = { ...models.bots }
     let bound = false
-    for (const row of adapterRegistry.connections()) {
+    for (const row of liveConnections) {
       const account = botAccountKey(row)
       if (row.status !== 'online' || !account || !Object.hasOwn(pendingBots, row.instance)) continue
       bots[account] ??= pendingBots[row.instance]
@@ -365,7 +374,7 @@ export function apply(ctx) {
     generate: (prompt, turn) => generate({ ...prompt, module: 'chat', turn }),
   })
   mods = createModules({ ctx, core, deliverModule, chatLog: createPluginJournal(hub), getConfig, setConfig, logger, version: VERSION,
-    builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'identity-directory': directory, 'log-stream': logger, 'local-scripts': local } })
+    builtins: BUILTINS, personaMemoryRuntime, initialServices: { dialogue, 'room-timeline': engines.timeline, 'identity-directory': directory, 'bot-profiles': botProfiles, 'log-stream': logger, 'local-scripts': local } })
   const mediaServices = localMediaServices(local, getConfig)
   function refreshLocalServices() {
     // Keep existing configuration readers in sync with the files used for dispatch.
@@ -382,7 +391,7 @@ export function apply(ctx) {
   core.modules = mods
   const qqScans = qqScanSessions()
   const biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage)
-  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, qqScans, biliScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
+  const configuredConnections = registerConnectionRoutes({ pairing, http, mods, adapterRegistry, botProfiles, getConfig, setConfig, qqScans, biliScans, onReloadError: error => log.warn('重试平台连接失败', error.message) })
   mods.services.provide('bot-connections', { list: () => connectionRows(Boolean(cfg.enabled), configuredConnections()) })
   registerBootstrap({ getConfig, connections: configuredConnections, mods, coreIsReady: () => panelCoreReady, http, bootId, VERSION, areModulesReady: () => modsReady, adapterRegistry })
   // 配置已加载、上述路由已注册：之后轻量读接口直接回 200（503 只覆盖装配早期）。
@@ -635,12 +644,6 @@ export function apply(ctx) {
   registerPermissionRoutes({ http, logger, pipeline, directory, getConfig, setConfig, bots: botRegistry })
   registerUpdateRoutes({ PKG, log, getConfig, http, ROOT, VERSION })
   const { connectionProblem } = registerDiagnostics({ http, getConfig, connections: () => adapterRegistry.connections(), mods, hub })
-  registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community })
-
-  route('/permissions/groups', async () => {
-    const groups = await Promise.all(cfg.allow.groups.map(async groupId => ({ groupId, name: await hub.groupName(groupId) })))
-    return { ok: true, groups }
-  })
 
   // 本地接口
   const openFolder = (dir) => {
@@ -653,6 +656,12 @@ export function apply(ctx) {
       child.once('spawn', () => { child.unref(); resolve({ ok: true, message: `已请求打开 ${dir}` }) })
     })
   }
+  registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community, openFolder })
+
+  route('/permissions/groups', async () => {
+    const groups = await Promise.all(cfg.allow.groups.map(async groupId => ({ groupId, name: await hub.groupName(groupId) })))
+    return { ok: true, groups }
+  })
   backup = registerBackups({ database:()=>mods?.services.get('database'),http, VERSION, getConfig, log, openFolder, isUnloaded: () => unloaded, setConfig })
   registerLocalRoutes({ http, local, openFolder, getConfig })
   registerContributors({ http, log })

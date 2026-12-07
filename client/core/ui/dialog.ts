@@ -35,11 +35,17 @@ export function askDialog(options: DialogOptions): Promise<{ action: string; che
     }
     const actions = add('div', '')
     actions.className = 'ab-dialog-actions'
-    for (const [action, label] of [['cancel', options.discard ? '留在此页' : '取消'], ['discard', options.discard], ['accept', options.accept || '确定']]) {
+    const buttons: Array<[string, string | undefined]> = options.discard
+      ? [['discard', options.discard], ['accept', options.accept || '确定'], ['cancel', '留在此页']]
+      : [['cancel', '取消'], ['accept', options.accept || '确定']]
+    const primaryAction = options.discard ? 'cancel' : 'accept'
+    let primaryButton: HTMLElement | null = null
+    for (const [action, label] of buttons) {
       if (!label) continue
       const button = add('button', label, actions)
-      button.className = 'ab-btn' + (action === 'accept' ? ' primary' : '')
+      button.className = 'ab-btn' + (action === primaryAction ? ' primary' : '')
       button.onclick = () => dialog.close(action)
+      if (action === primaryAction) primaryButton = button
     }
     dialog.onclose = () => {
       dialog.remove()
@@ -49,7 +55,7 @@ export function askDialog(options: DialogOptions): Promise<{ action: string; che
     root.append(dialog)
     dialog.showModal()
     if (options.input !== undefined) { input.focus(); input.select() }
-    else actions.querySelector('button')?.focus()
+    else (primaryButton || actions.querySelector('button'))?.focus()
   })
 }
 export async function confirmAction(message: string) {
@@ -62,4 +68,89 @@ export async function askText(message: string, input: string) {
 export async function confirmRemoval(name: string, message: string) {
   const result = await askDialog({ title: '卸载' + name, message, accept: '确认卸载', check: '同时清除插件数据和设置' })
   return result.action === 'accept' ? result.checked : null
+}
+
+export function editJsonDialog(title: string, initialValue: unknown): Promise<{ ok: true; value: unknown } | null> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement('dialog')
+    dialog.className = 'ab-dialog ab-json-dialog'
+    dialog.setAttribute('aria-label', title ? `编辑 JSON · ${title}` : '编辑 JSON')
+
+    const head = document.createElement('div')
+    head.className = 'ab-json-dialog-head'
+    const h3 = document.createElement('h3')
+    h3.textContent = '编辑 JSON'
+    const closeBtn = document.createElement('button')
+    closeBtn.type = 'button'
+    closeBtn.className = 'ab-json-dialog-close'
+    closeBtn.setAttribute('aria-label', '关闭')
+    closeBtn.textContent = '×'
+    closeBtn.onclick = () => dialog.close('cancel')
+    head.append(h3, closeBtn)
+    dialog.append(head)
+
+    const textarea = document.createElement('textarea')
+    textarea.className = 'ab-textarea ab-json-editor'
+    textarea.spellcheck = false
+    textarea.rows = 6
+    try {
+      textarea.value = JSON.stringify(initialValue === undefined ? null : initialValue, null, 2)
+    } catch {
+      textarea.value = String(initialValue ?? '')
+    }
+    dialog.append(textarea)
+
+    const err = document.createElement('p')
+    err.className = 'ab-json-dialog-err'
+    err.setAttribute('role', 'alert')
+    dialog.append(err)
+
+    const actions = document.createElement('div')
+    actions.className = 'ab-dialog-actions'
+
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'ab-btn'
+    copyBtn.textContent = '复制到剪贴板'
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard?.writeText(textarea.value)
+        copyBtn.textContent = '已复制'
+        setTimeout(() => { copyBtn.textContent = '复制到剪贴板' }, 1400)
+      } catch {
+        err.textContent = '复制失败，请手动选中复制。'
+      }
+    }
+
+    let parsedResult: unknown = undefined
+    let committed = false
+    const saveBtn = document.createElement('button')
+    saveBtn.type = 'button'
+    saveBtn.className = 'ab-btn primary'
+    saveBtn.textContent = '保存更改'
+    saveBtn.onclick = () => {
+      try {
+        parsedResult = JSON.parse(textarea.value)
+        committed = true
+        dialog.close('accept')
+      } catch (error: any) {
+        err.textContent = 'JSON 格式不正确：' + (error?.message || '无法解析')
+      }
+    }
+
+    textarea.oninput = () => { err.textContent = '' }
+    actions.append(copyBtn, saveBtn)
+    dialog.append(actions)
+
+    dialog.onclose = () => {
+      dialog.remove()
+      resolve(committed ? { ok: true, value: parsedResult } : null)
+    }
+
+    const root = document.activeElement?.closest('.ab-root') || document.querySelector('.ab-root') || document.body
+    root.append(dialog)
+    dialog.showModal()
+    textarea.focus()
+    textarea.select()
+  })
 }

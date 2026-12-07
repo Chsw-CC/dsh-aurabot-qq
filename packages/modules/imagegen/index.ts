@@ -47,7 +47,7 @@ export function apply(ctx, config) {
   const acceptsImage = target => target && ctx.bots.get(target.botId, target.platform)?.supports('image', target.type)
   ctx.prompt(({ chat, target }) => {
     if (!acceptsImage(target) || !gen.enabled() || !privateCapabilityAllowed(ctx.root.config, chat, 'image')) return ''
-    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 draw_image；之前说过的权限限制已更新，以当前授权为准。'
+    return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 aura-tool-draw_image；之前说过的权限限制已更新，以当前授权为准。'
   })
   const accountAction = (fn) => async (req) => {
     if (req?.method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(String(req.headers?.['content-type'] || ''))) return { ok: false, message: '账号操作需要 POST JSON 请求' }
@@ -279,7 +279,7 @@ export function apply(ctx, config) {
       if (shown && saved.length) out.message += `\n已保存到本机：${saved.join('、')}（要收录表情包、存素材时可以用这个路径）`
       return out
     },
-  }) : []))
+  }) : []), ['draw_image'])
   return { ...gen, listPaintings, paintingPath, checkService: gen.enabled, async testService() {
     const images = await ctx.llm.generateImage('白色背景上的蓝色圆点', { count: 1 })
     if (!images?.length) throw Error('没有收到生成的图片')

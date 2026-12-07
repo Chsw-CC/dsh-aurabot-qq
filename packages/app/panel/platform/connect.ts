@@ -16,6 +16,7 @@ import type { createHttp } from '../../http.ts'
 import type { AdapterRegistry } from '../../../../src/core/bot/adapter/registry.ts'
 import type { createModules } from '../../../../src/core/module/kernel/create.ts'
 import type { AurabotConfig } from '../../../../src/core/config/shape/defaults.ts'
+import type { BotProfiles } from '../../../../src/core/store/bot-profiles.ts'
 import { mergeFromPanel } from '../../../../src/core/config/panel.ts'
 import { instanceSettings, publicPluginSettings } from '../../../../src/core/config/plugin-settings.ts'
 import { INSTANCE_RE, instanceKey } from '../../../../src/core/module/loader.ts'
@@ -27,6 +28,7 @@ interface Options {
   http: ReturnType<typeof createHttp>
   mods: ReturnType<typeof createModules>
   adapterRegistry: AdapterRegistry
+  botProfiles?: BotProfiles
   getConfig: () => AurabotConfig
   setConfig: (next: AurabotConfig) => unknown
   onReloadError: (error: Error) => void
@@ -35,11 +37,12 @@ function record(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Data) : {}
 }
 const fail = (message: string) => ({ ok: false, message })
-export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, getConfig, setConfig, onReloadError, qqScans = qqScanSessions(), biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage) }: Options) {
+export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry, botProfiles, getConfig, setConfig, onReloadError, qqScans = qqScanSessions(), biliScans = qqScanSessions(startBiliQr, biliQrFailureMessage) }: Options) {
   let catalogRevision = -1
   let catalog: ReturnType<typeof mods.adapterCatalog.list> = []
   function connections() {
     const rows = adapterRegistry.connections()
+    void botProfiles?.sync(rows)
     for (const { instance, reason } of mods.failedAdapters()) {
       if (!rows.some((row) => row.instance === instance))
         rows.push({ instance, platform: '', id: '', selfId: '', status: 'error', reason: redact(reason).slice(0, 400) })
@@ -75,7 +78,22 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
     }
     return rows.map(row => {
       const appId = appIds.get(row.instance)
-      return { ...row, ...(appId && { appId, nickname: row.nickname === row.selfId ? undefined : row.nickname }), instanceScoped: cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true, adapterEnabled: !disabled.has(row.instance), configured: configured.has(row.instance) || row.status === 'online' }
+      const cached = botProfiles?.get(row.instance)
+      const selfId = row.selfId || cached?.selfId || ''
+      const platform = row.platform || cached?.platform || ''
+      const nickname = row.nickname || cached?.name || undefined
+      const avatar = row.avatar || cached?.avatar || undefined
+      return {
+        ...row,
+        platform,
+        selfId,
+        ...(nickname ? { nickname } : {}),
+        ...(avatar ? { avatar } : {}),
+        ...(appId && { appId, nickname: nickname === selfId ? undefined : nickname }),
+        instanceScoped: cfg.modules[row.instance.split('@')[0]]?.instanceBotIds?.includes(row.instance) === true,
+        adapterEnabled: !disabled.has(row.instance),
+        configured: configured.has(row.instance) || row.status === 'online',
+      }
     })
   }
   http.route('/panel/connections', () => ({ ok: true, connections: connections() }))
@@ -179,6 +197,7 @@ export function registerConnectionRoutes({ pairing, http, mods, adapterRegistry,
         blockedUsers: cfg.inboundAccess.blockedUsers.filter(row => !removedScope(row)), blockedGroups: cfg.inboundAccess.blockedGroups?.filter(row => !removedScope(row)) } }),
       owners: cfg.owners.filter(owner => !removedScope(owner)) })
     mods.disposeBotScopes?.({ adapterInstance: instance, matchesScope: removedScope })
+    void botProfiles?.remove(instance)
     if (id === 'adapter-bilibili') {
       const uid = suffix ? record(rows.find(r => String(r.id ?? r.name) === suffix)?.config).selfId ?? old.selfId : old.selfId
       if (uid) rmSync(accountSessionFile(suffix || '', String(uid)), { force: true })

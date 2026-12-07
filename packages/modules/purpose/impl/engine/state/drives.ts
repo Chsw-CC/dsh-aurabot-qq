@@ -36,7 +36,9 @@ export function emotionProfile(emotion, emotions = DEFAULT_EMOTIONS) {
 export function emotionLabelFor(emotions, emotion) {
   if (!emotion) return '';
   const labels = emotionLabels(emotions);
-  return labels[emotion] || '';
+  if (labels[emotion]) return labels[emotion];
+  const resolved = resolveEmotion(emotions, emotion);
+  return resolved ? (labels[resolved] || '') : '';
 }
 
 export const DEFAULT_DRIVES = Object.freeze({

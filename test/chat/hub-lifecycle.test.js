@@ -247,10 +247,10 @@ test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收
   const fake = createFakeDsh({ brain: async ({ text, callTool }) => {
     const request = [...text.matchAll(/(放行|移除)联系人(\d+)/g)].at(-1)
     assert.ok(request, '当前群消息应包含名单请求')
-    const result = await callTool('chat_whitelist', {
+    const result = await callTool('aura-tool-chat_whitelist', {
       action: request[1] === '移除' ? 'remove' : 'add', kind: 'private', id: request[2],
     })
-    if (result?.ok) await callTool('collect_sticker', { index: 1, name: '新表情' })
+    if (result?.ok) await callTool('aura-tool-collect_sticker', { index: 1, name: '新表情' })
     return result?.ok ? '<message>名单已更新</message>' : '<message>无权修改</message>'
   } })
   t.after(async () => {
@@ -290,7 +290,7 @@ test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收
     assert.equal(listed(contact), !adding, '重载应保留上一轮的名单状态')
     const turn = await ask(OWNER, `${adding ? '放行' : '移除'}联系人${contact}。`, [image(round + 1)])
     for (const call of turn.toolCalls) assert.equal(call.result.ok, true, `${call.name}: ${call.result.message}`)
-    assert.deepEqual(turn.toolCalls.map(call => call.name), ['chat_whitelist', 'collect_sticker'])
+    assert.deepEqual(turn.toolCalls.map(call => call.name), ['aura-tool-chat_whitelist', 'aura-tool-collect_sticker'])
     assert.equal(listed(contact), adding, '主人工具必须写入当前实例的名单')
     const agent = fake.agents.get(turn.sessionId)
     if (round === 0) {
@@ -301,8 +301,8 @@ test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收
     }
     assert.equal(agent, originalAgent, '两次重载都应复用同一群会话')
     assert.ok(agent.contexts.has('aurabot-context'))
-    assert.ok(agent.denied.has('aurabot_qq_send'))
-    const currentTool = agent.tools.get('chat_whitelist')
+    assert.ok(agent.denied.has('aura-tool-aurabot_qq_send'))
+    const currentTool = agent.tools.get('aura-tool-chat_whitelist')
     assert.ok(currentTool)
     assert.notEqual(currentTool, previousTool, '必须绑定本次加载的工具')
     previousTool = currentTool
@@ -318,10 +318,10 @@ test('同一会话连续重载两轮：5 级主人仍能在群里改名单和收
     const deniedContact = '40000004'
     const guest = await ask(OTHER, `放行联系人${deniedContact}。`)
     assert.equal(guest.sessionId, turn.sessionId)
-    assert.deepEqual(guest.toolCalls.map(call => call.name), ['chat_whitelist'])
+    assert.deepEqual(guest.toolCalls.map(call => call.name), ['aura-tool-chat_whitelist'])
     assert.equal(guest.toolCalls[0].args.id, deniedContact)
     assert.equal(guest.toolCalls[0].result.ok, false)
-    assert.ok(!agent.tools.has('chat_whitelist'), '切回普通成员时应撤下主人的工具')
+    assert.ok(!agent.tools.has('aura-tool-chat_whitelist'), '切回普通成员时应撤下主人的工具')
     assert.ok(!listed(deniedContact))
     fake.dispose()
     assert.deepEqual([...agent.tools.keys()], ['external-tool'])

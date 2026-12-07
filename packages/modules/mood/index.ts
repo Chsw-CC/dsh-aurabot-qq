@@ -1,22 +1,9 @@
-import { isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { join } from 'node:path'
 import { sandboxAdapterId } from '../../../src/core/bot/sandbox.ts'
 import { configForBot, resolveBotRef, type BotRef } from '../../../src/core/config/bot-overrides.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { listPersonas, personaDataDir, personaNow } from '../../../src/persona/personas.ts'
 import { createMood } from './state.ts'
-
-/**
- * 事件里的说话人标签：主人用主人名，其他人用「群名片/昵称(QQ)」。
- * QQ 号能区分同名/改过群名片的群友，避免心情记录把「谁干的」记混。
- */
-function speakerLabel(a, cfg) {
-  if (a.owner) return cfg.ownerName || a.nickname || '主人'
-  const nick = String(a.nickname || '').trim()
-  const qq = String(a.userId || '').trim()
-  if (nick && qq) return `${nick}(${qq})`
-  return nick || (qq ? `QQ ${qq}` : '有人')
-}
 
 export const name = '心情'
 export const usage = '在这里查看机器人的当前心情，并调整心情对表情、语音和回复节奏的影响。'
@@ -57,9 +44,7 @@ export function apply(ctx, config) {
             legacyFilePath,
             dsh: ctx.harness,
             log: ctx.logger,
-            generate: ctx.ask,
             active: () => ctx.scope.isActive && !scope.signal.aborted,
-            available: () => ctx.services.has('llm'),
           }),
         { key: 'mood-state' },
       )
@@ -74,9 +59,7 @@ export function apply(ctx, config) {
         ...(dir ? { filePath: () => join(dir, 'mood.json'), legacyFilePath } : {}),
         dsh: ctx.harness,
         log: ctx.logger,
-        generate: ctx.ask,
         active: () => ctx.scope?.isActive !== false,
-        available: () => ctx.services?.has?.('llm') ?? false,
       })
       fallbackStore.set(key, inst)
     }
@@ -183,15 +166,10 @@ export function apply(ctx, config) {
     return line ? [...content, { type: 'text', text: line }] : content
   })
   ctx.on('activity', (a) => {
-    const cfg = ctx.root.config
+    if (!a || String(a.chatId || '').startsWith('system:')) return
     const m = moodFor(a.chatId)
-    const moodCfg = typeof ctx.configForBot === 'function' ? ctx.configForBot(a.chatId) : configForBot(cfg, 'mood', a.chatId)
-    if (a.kind === 'in' && a.text) m.observe(a.text, speakerLabel(a, cfg), { direct: a.direct, owner: a.owner, chatId: a.chatId })
-    if (a.kind === 'silent' && a.text && moodCfg.judge) m.observe(a.text, speakerLabel(a, cfg), { silent: true, chatId: a.chatId })
-    // 模型判心情（开了才判）：系统提醒开头的是她自己主动找人
-    if (a.kind === 'out' && a.reply && !String(a.chatId).startsWith('system:')) {
-      const speakUp = String(a.userText).startsWith('【系统提醒')
-      m.judge({ userText: a.userText, reply: a.reply, who: /^(?:group|channel):/.test(String(a.chatId)) ? '群里的人' : isOwnerRoom(cfg, a.chatId) ? cfg.ownerName || '主人' : '对方', origin: speakUp ? 'speak-up' : 'user', chatId: a.chatId }).catch(() => {})
+    if ((a.kind === 'out' || a.kind === 'mood') && (a.rawReply || a.reply)) {
+      m.applyReplyTag(a.rawReply || a.reply, { chatId: a.chatId })
     }
   })
   // 心情历史单独取：/state 只带摘要，避免面板轮询把最多 200 条历史一起传
@@ -216,8 +194,7 @@ export function apply(ctx, config) {
     importEmotions: (raw, opts: Record<string, any> = {}) => moodFor(opts?.bot).importEmotions(raw, opts),
     emotions: (bot?: BotRef) => moodFor(bot).emotions(),
     emotionProfile: (key, bot?: BotRef) => moodFor(bot).emotionProfile(key),
-    observe: (text, who, opts: Record<string, any> = {}) => moodFor(opts?.bot ?? opts?.chatId).observe(text, who, opts),
-    judge: (args: Record<string, any>) => moodFor(args?.bot ?? args?.chatId).judge(args),
+    applyReplyTag: (rawReply: string, opts: Record<string, any> = {}) => moodFor(opts?.bot ?? opts?.chatId).applyReplyTag(rawReply, opts),
     contextLine: (chat) => moodFor(chat).contextLine(chat),
   }
 }

@@ -2,7 +2,7 @@ import styles from './panel.css'
 import React, { useState, useEffect, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath, timeAgo } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Empty, Row, Select, Switch, cx, useField } from '../../../../client/core/ui/ui.ts'
+import { BoundField, Btn, Card, Empty, FieldSaved, Row, Select, Switch, cx, useField } from '../../../../client/core/ui/ui.ts'
 
 // 「自主计划」独立页（少爷定的：不属于主动搭话，单独一页）。
 // P0 只有地基（审计哈希链 + 状态），引擎闭环（立项/做事/做梦）在 P1 之后逐期点亮；
@@ -264,6 +264,12 @@ function Autotelic({ st, draft, setDraft, toast }) {
     return { ...v[''], ...rest }
   }
   const aut = mergeLegacy(getPath(draft, A, {}))
+  const savedRoot = React.useContext(FieldSaved)
+  const savedAut = mergeLegacy(getPath(savedRoot, A, {}))
+  const savedDv = (k) => {
+    const v = savedAut[k]
+    return v == null ? AUTOTELIC_DEFAULTS[k] : v
+  }
   const ap = (patch) =>
     setDraft((previous) => {
       const cur = mergeLegacy(getPath(previous, A, {}))
@@ -275,7 +281,8 @@ function Autotelic({ st, draft, setDraft, toast }) {
   }
   // 数值双联：滑杆拖个大概，框里填精确值
   const NumRow = ({ label, hint, k, min, max, step = 1, suffix = '' }) => (
-    <Row label={label} hint={hint}>
+    <Row label={label} hint={hint} dirty={Number(dv(k)) !== Number(savedDv(k))}>
+      <BoundField path={A + '.' + k} draft={draft} setDraft={setDraft}>
       <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
         <input
           type="range"
@@ -305,11 +312,16 @@ function Autotelic({ st, draft, setDraft, toast }) {
           </span>
         ) : null}
       </div>
+      </BoundField>
     </Row>
   )
   // 时间对（起~止）：原生 time 控件；两格都空 = 该功能关闭
   const TimeRow = ({ label, hint, kf, kt, clearHint }) => (
-    <Row label={label} hint={hint}>
+    <Row
+      label={label}
+      hint={hint}
+      dirty={String(aut[kf] ?? '') !== String(savedAut[kf] ?? '') || String(aut[kt] ?? '') !== String(savedAut[kt] ?? '')}
+    >
       <div className="ab-flex" style={{ alignItems: 'center', gap: 8 }}>
         <input
           className="ab-input"

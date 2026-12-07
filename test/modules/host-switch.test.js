@@ -34,7 +34,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   writeFileSync(join(path, 'index.mjs'), `
     export const name = 'probe'
     export function apply(ctx) {
-      ctx.root.update(cfg => ({ ...cfg, modules: { ...cfg.modules, chat: { enabled: true } } }))
+      ctx.root.update(cfg => ({ ...cfg, modules: { ...cfg.modules, song: { enabled: true } } }))
       ctx.command('hostprobe', session => session.send('pong'))
       ctx.middleware(async (session, next) => session.content === 'hostmiddleware' ? session.send('middleware') : next())
     }
@@ -53,7 +53,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
     }
   `)
   writeFileSync(join(root, 'config.json'), JSON.stringify({ enabled: true, setupDone: true,
-    modules: { 'owner-commands': { enabled: false }, chat: { enabled: false } },
+    modules: { 'owner-commands': { enabled: false }, song: { enabled: false }, chat: { enabled: false } },
     ext: { 'owner-commands': {state:true}, sandbox: { platform: 'local-test' } } }))
   const app = (await import('../../packages/app/index.ts')).apply(fake.ctx)
   await app.ready
@@ -67,7 +67,9 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   await save({ modules: { [id]: { enabled: true }, 'transport-probe': { enabled: true }, 'owner-commands': { enabled: true } } })
   assert.deepEqual(cmds().filter(c => c.name === 'state').map(c => c.module), ['owner-commands'])
   await until(() => app.bots.get('bot', 'external'))
-  assert.equal(app.modules.has('chat'), false)
+  assert.equal(app.modules.has('song'), false)
+  assert.equal(app.modules.has('chat'), true)
+  assert.equal(app.modules.has('adapter-sandbox'), true)
   await save({ enabled: false, modules: { 'owner-commands': { enabled: false } } })
   assert.equal(app.bots.get('bot', 'external'), undefined)
   assert.equal(cmds().some(c => c.name === 'state'), false)
@@ -86,7 +88,7 @@ test('插件和机器人开关独立控制注册、外部连接与沙盒；卸�
   await send('/hostprobe'); await send('hostmiddleware'); await send('/state')
   await delay(120)
   assert.equal((await output()).length, before)
-  await save({ modules: { chat: { enabled: true } }, merge: { enabled: false } })
+  await save({ merge: { enabled: false } })
   await until(() => app.modules.has('chat'))
   assert.ok((await send('能收到我的消息吗', 'private')).ok)
   // A private turn waits for the chat module's normal input completion window.

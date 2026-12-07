@@ -742,16 +742,17 @@ test('前端适配器作用域入口：移除恢复默认按钮、替换为作�
   const panelSource = readFileSync(new URL('../../client/shell/Panel.tsx', import.meta.url), 'utf8')
   const botScopeSource = readFileSync(new URL('../../client/tabs/system/BotScopeBar.tsx', import.meta.url), 'utf8')
 
-  // 右上角已移除「恢复默认配置项」，改为适配器作用域选择器
+  // 右上角已移除「恢复默认配置项」，大标题下方提供醒目的作用域切换条 AdapterScopeStrip
   assert.ok(!pluginControlsSource.includes('恢复默认配置项'), 'PluginControls 不应保留「恢复默认配置项」按钮')
-  assert.ok(pluginControlsSource.includes('AdapterScopePicker'), 'PluginControls 应渲染 AdapterScopePicker')
-  assert.ok(botScopeSource.includes('作用于：所有适配器'), '默认选中应为「作用于：所有适配器」')
-  assert.ok(botScopeSource.includes('添加适配器配置'), '下拉菜单应支持为适配器添加单独配置')
-  assert.ok(panelSource.includes('AdapterScopeBanner'), 'Panel 应展示当前作用域编辑提示条')
+  assert.ok(!pluginControlsSource.includes('内置核心'), '内置锁定插件不显示「内置核心」文案')
+  assert.ok(panelSource.includes('AdapterScopeStrip'), 'Panel 应在大标题下方渲染 AdapterScopeStrip')
+  assert.ok(botScopeSource.includes('全部适配器'), '默认标签应为「全部适配器」')
+  assert.ok(botScopeSource.includes('为适配器单独配置'), '应支持为适配器添加单独配置')
 
   // 支持范围判定
   assert.equal(supportsAdapterScope({ id: 'bv-parse', kind: 'plugin' }), true)
   assert.equal(supportsAdapterScope({ id: 'voice', kind: 'plugin', locked: true }), true)
+  assert.equal(supportsAdapterScope({ id: 'persona', kind: 'plugin', botScoped: false }), false)
   assert.equal(supportsAdapterScope({ id: 'adapter-onebot', kind: 'adapter' }), false)
   assert.equal(supportsAdapterScope({ id: 'database-sqlite', databaseBackend: true }), false)
   assert.equal(supportsAdapterScope({ id: 'bv-parse', kind: 'plugin' }, 'inst1'), false)

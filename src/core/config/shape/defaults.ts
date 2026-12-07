@@ -73,7 +73,7 @@ export const DEFAULTS = {
   security: { dangerConfirm: true, ssrfMode: 'loose', lanFileDirectory: '' },
   // 浏览器（全局）：useDshSidebar = 需要浏览器的模块（逛网页 / 刷抖音 / 小红书 / 小黑盒验证）
   // 连 DSH 侧边浏览器的共享实例（ego，画面在 DSH 右侧实时可见），不为每个模块各开一个独立窗口。
-  browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10 },
+  browser: { useDshSidebar: false, executablePath: '', idleMinutes: 10, enableSearchTools: true },
   update: { unstable: false },
   modelConfirmed: false,
   setupGuideDismissed: false,
@@ -215,11 +215,9 @@ export const DEFAULTS = {
     awakeFrom: 8, // 醒着窗口起点（全天自动任务共用的作息真相；终点 awakeTo 默认 23）
     awakeTo: 23, // 醒着窗口终点：可设 24 = 到当天结束；from===to 视为全天（不启用安静时段）
   },
-  // 心情：单标量 0~100（base/半衰期/模型判定）+ 情绪向量（emotions 心情项可配，见 features/mood-emotions.js）。
-  // 向量 2026-11-17 从目的引擎下沉到这里：它是「她的心情」，不是「这一轮的目的」，也不该在目的引擎关掉时消失。
-  // judge：每轮聊完用模型判一次心情（更准，每轮多一次很短的调用）。默认开——关键词判断分不清「对别人说的」和
-  // 「对她说的」（群成员互相表白也会让她心情上涨），关掉会明显不准。base：心情基线（0~100 里算「平常」的值）。
-  mood: { enabled: true, halfLifeHours: 3, judge: true, base: 60, emotions: defaultEmotions() },
+  // 心情：一维心情分 0~100（base/半衰期）+ 五个主情绪态（happy/warm/calm/down/annoyed），
+  // 由主模型在回复末尾附带内联 `<mood ... />` 标签驱动，零额外模型轮次。
+  mood: { enabled: true, halfLifeHours: 3, base: 60, emotions: defaultEmotions() },
   // seedHistory：新会话第一次说话时先补最近几条历史（默认开）
   // everyStep 决定各生成步骤的正文分步投递还是轮末一起投递。
   // rescueFromThinking：整轮一段正文都没写时，从思考里捞出她自己定稿的那段（默认关，捞不到就不发）

@@ -3,6 +3,7 @@ import { dataDir } from '../../../src/core/store/index.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 
 export const name = 'database-sqlite'
+export const botScoped = false
 export const usage = '启用后按控制台提示确认切换驱动。迁移完成后，插件的数据会保存在本机 SQLite 数据库中。'
 export const description = '将插件数据保存在本机 SQLite 文件中。切换存储驱动时迁移并校验当前数据。'
 export const kind = 'service'

@@ -47,7 +47,7 @@ function setup(t, { beforeDraw } = {}) {
     const sid = [...fake.agents.keys()][0]
     await beforeDraw?.()
     snapshots.push({ allOwner: hub.turnSendersAllOwner(sid), directOwner: Boolean(hub.turnDirectFromOwner?.(sid)) })
-    await callTool('draw_image', { prompt: '测试图片' })
+    await callTool('aura-tool-draw_image', { prompt: '测试图片' })
     return ''
   } })
   hub = createHub({ dsh: fake.ctx, getConfig: () => cfg, log,
@@ -71,7 +71,7 @@ function setup(t, { beforeDraw } = {}) {
     for (const message of messages) await hub.onMessage(message)
     t.mock.timers.tick(15001)
     await until(() => fake.turns.length > before)
-    return fake.turns.at(-1).toolCalls.find(c => c.name === 'draw_image').result
+    return fake.turns.at(-1).toolCalls.find(c => c.name === 'aura-tool-draw_image').result
   } }
 }
 

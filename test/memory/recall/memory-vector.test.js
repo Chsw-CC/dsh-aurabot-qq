@@ -226,7 +226,7 @@ test('群聊的 recall_memory 工具也不能用向量翻出主人的记忆', as
   await mem.add({ text: '小明养了小猫', about: FRIEND, chatId: 'group:777#qq/adapter-onebot' })
   await mem.tick()
   const chat = { kind: 'group', chatId: 'group:777#qq/adapter-onebot', groupId: '777', userId: FRIEND }
-  const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'recall_memory')
+  const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'aura-tool-recall_memory')
   const response = await tool.execute({ query: '宠物' })
   assert.match(response.message, /小明养了小猫/)
   assert.doesNotMatch(response.message, /主人的小猫/)
@@ -392,7 +392,7 @@ test('自动回忆和 recall_memory 工具都使用向量，失败时保留关�
   const content = [{ type: 'text', text: '他有宠物吗' }]
   const injected = await prompt(content, { chat, queryText: '他有宠物吗' })
   assert.match(injected[0].text, /橘猫/)
-  const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'recall_memory')
+  const tool = builder({ chat, sessionId: 's' }).find((x) => x.name === 'aura-tool-recall_memory')
   assert.match((await tool.execute({ query: '谁在医院上班' })).message, /护士/)
   broken = true
   assert.match((await tool.execute({ query: '杭州' })).message, /护士/)

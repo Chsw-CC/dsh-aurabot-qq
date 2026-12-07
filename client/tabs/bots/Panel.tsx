@@ -6,6 +6,7 @@ import { QQScan, useQQScan } from './QQScan.tsx'
 import { confirmAction } from '../../core/ui/dialog.ts'
 import { useEffect, useRef, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
+import { copy } from '../../core/ui/format.ts'
 import { Btn, Card, Row, Select, cx } from '../../core/ui/ui.ts'
 import { SchemaField, fieldVisible } from '../system/schema-field.ts'
 
@@ -55,18 +56,25 @@ function useAdapters() {
     null as { adapters: Adapter[]; connections: Connection[]; owners: any[] } | null,
   )
   const [error, setError] = useState('')
-  const load = async () => {
+  const lastSnap = useRef('')
+  const load = async (force = false) => {
+    if (!force && document.hidden) return
     const r = await get('/panel/adapters')
     if (r.ok === false) return setError(String(r.message || '读不到适配器列表'))
     setError('')
-    setData({ adapters: r.adapters || [], connections: r.connections || [], owners: r.owners || [] })
+    const next = { adapters: r.adapters || [], connections: r.connections || [], owners: r.owners || [] }
+    const snap = JSON.stringify(next)
+    if (force || snap !== lastSnap.current) {
+      lastSnap.current = snap
+      setData(next)
+    }
   }
   useEffect(() => {
-    load()
-    const timer = setInterval(load, 4000)
+    load(true)
+    const timer = setInterval(() => load(false), 4000)
     return () => clearInterval(timer)
   }, [])
-  return { data, error, load }
+  return { data, error, load: () => load(true) }
 }
 
 const docsUrl = 'https://aureth-labs.github.io/dsh-aurabot-qq-docs/'
@@ -91,6 +99,7 @@ export function ConnectGuide({
   const [platform, setPlatform] = useState(initialPlatform || firstPlatform)
   const [adapterId, setAdapterId] = useState(initialId || '')
   const [created, setCreated] = useState('')
+  const [ownerBound, setOwnerBound] = useState(false)
   const [settings, setSettings] = useState(first ? { ...defaults(first.fields), ...initialSettings } : {})
   const cards = st.personas || []
   const visibleSteps = cards.length === 1 ? [0, 1, 2, 4] : [0, 1, 2, 3, 4]
@@ -219,7 +228,14 @@ export function ConnectGuide({
             {available.map((a) => option(a.id, adapterLabel(a), adapterId, changeAdapter))}
           </div>
         )}
-        {step === 4 && <PairNewBot instance={created} selfId={settings.selfId || ''} toast={toast} />}
+        {step === 4 && (
+          <PairNewBot
+            instance={created}
+            selfId={settings.selfId || ''}
+            toast={toast}
+            onBoundChange={setOwnerBound}
+          />
+        )}
         {step === 2 && (
           <div className="ab-schema-form">
             {officialQQ && <div className="ab-guide-fields" role="radiogroup" aria-label="连接方式">
@@ -307,7 +323,9 @@ export function ConnectGuide({
           {busy
             ? '正在保存…'
             : step === 4
-              ? '完成（可稍后绑定）'
+              ? ownerBound
+                ? '完成'
+                : '完成（可稍后绑定）'
               : step === 3 ? '保存人格' : step === 2 && !scanning ? '连接并继续' : '下一步'}
         </Btn>
       </div>
@@ -320,6 +338,24 @@ function ConnectionProgress({ instance, enabled }) {
   const [retrying, setRetrying] = useState(false)
   const [message, setMessage] = useState('')
   const row = data?.connections.find(bot => bot.instance === instance)
+  const lampState = !enabled
+    ? 'error'
+    : error || row?.status === 'error' || row?.status === 'offline'
+      ? 'error'
+      : row?.status === 'online'
+        ? 'online'
+        : 'connecting'
+  const displayName =
+    row?.nickname || accountNumber(row) || (row?.status === 'online' ? row.id : '正在获取机器人信息…')
+  const displayId = row?.selfId || row?.appId || row?.id || '等待获取账号 ID'
+  const statusText = !enabled
+    ? '已保存，开启机器人总开关后连接'
+    : error ||
+      (row?.status === 'online'
+        ? '机器人已上线'
+        : retrying
+          ? '正在重试连接…'
+          : message || row?.reason || '正在连接机器人…')
   async function reconnect() {
     setRetrying(true)
     try {
@@ -328,16 +364,50 @@ function ConnectionProgress({ instance, enabled }) {
       await load()
     } finally { setRetrying(false) }
   }
-  return <div>
-    <p role="status">{!enabled ? '已保存，开启机器人总开关后连接' :
-      error || (row?.status === 'online' ? '机器人已上线' : retrying ? '正在重试连接…' : message || row?.reason || '正在连接机器人…')}</p>
-    {enabled && (row?.status === 'error' || row?.status === 'offline') && <Btn small disabled={retrying} onClick={reconnect}>重试连接</Btn>}
-  </div>
+  return (
+    <div className="ab-connect-status-card" data-state={lampState}>
+      <span className="ab-bot-list-avatar ab-connect-avatar" aria-hidden="true">
+        <b>{Array.from(String(displayName))[0] || '🤖'}</b>
+        {row?.avatar ? (
+          <img
+            key={row.avatar}
+            src={row.avatar}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              e.currentTarget.hidden = true
+            }}
+          />
+        ) : null}
+        <i className="ab-conn-lamp" data-state={lampState} />
+      </span>
+      <div className="ab-connect-meta">
+        <div className="ab-connect-name-line">
+          <b>{displayName}</b>
+          <span className="ab-connect-id">{displayId}</span>
+        </div>
+        <p className="ab-connect-state-text" role="status" title={statusText}>
+          <i className="ab-conn-lamp-dot" data-state={lampState} aria-hidden="true" />
+          <span>{statusText}</span>
+        </p>
+      </div>
+      <div className="ab-connect-action">
+        {enabled && (row?.status === 'error' || row?.status === 'offline') ? (
+          <Btn small disabled={retrying} onClick={reconnect}>
+            重试连接
+          </Btn>
+        ) : null}
+      </div>
+    </div>
+  )
 }
 
-function PairNewBot({ instance, selfId, toast }) {
+function PairNewBot({ instance, selfId, toast, onBoundChange = undefined }) {
   const { data, error, load } = useAdapters()
   const row = data?.connections.find((bot) => bot.instance === instance)
+  useEffect(() => {
+    if (!row || row.status !== 'online') onBoundChange?.(false)
+  }, [row?.status])
   if (row?.status === 'online' && selfId && String(selfId) !== row.selfId)
     return (
       <p role="alert">{`实际登录的是 ${row.selfId}，与填写的 ${selfId} 不符。请返回修改账号或网关地址。`}</p>
@@ -346,16 +416,34 @@ function PairNewBot({ instance, selfId, toast }) {
     return (
       <p role="status">{error || row?.reason || '正在核对登录账号。可以返回修改连接参数，或稍后绑定。'}</p>
     )
-  return <BindOwner key={row.selfId} auto row={row} owners={data.owners} toast={toast} reload={load} />
+  return (
+    <BindOwner
+      key={row.selfId}
+      auto
+      row={row}
+      owners={data.owners}
+      toast={toast}
+      reload={load}
+      onBoundChange={onBoundChange}
+    />
+  )
 }
 
-function BindOwner({ row, owners, toast, reload, auto = false }) {
+function BindOwner({ row, owners, toast, reload, auto = false, onBoundChange = undefined }) {
   const [ticket, setTicket] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [copyWindow, setCopyWindow] = useState(false)
+  const copyTimer = useRef(null as ReturnType<typeof setTimeout> | null)
   const current = owners.filter(
     (o) => o.platform === row.platform && (o.botId === row.id || (!row.instanceScoped && !o.botId)),
   )
   const hasOwner = current.some((o) => (o.role ?? 5) === 5)
+  useEffect(() => {
+    onBoundChange?.(hasOwner)
+  }, [hasOwner])
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current)
+  }, [])
   const bind = async () => {
     setBusy(true)
     try {
@@ -370,6 +458,12 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
         return
       }
       setTicket({ ...result, count: current.length })
+      if (copyTimer.current) clearTimeout(copyTimer.current)
+      setCopyWindow(true)
+      copyTimer.current = setTimeout(() => {
+        copyTimer.current = null
+        setCopyWindow(false)
+      }, 6000)
       await reload()
     } finally {
       setBusy(false)
@@ -382,13 +476,14 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
       void bind()
     }
   }, [auto, hasOwner])
+  const activeTicket = ticket && ticket.count === current.length && ticket.expires > Date.now()
   return (
     <div className="ab-grid">
       <b>{row.platform + ' · ' + adapterAccountName(row, '', row.id)}</b>
       {current.map((o) => (
         <small key={o.userId}>{(o.role === 4 ? '管理员' : '拥有者') + ' · ' + o.userId}</small>
       ))}
-      {ticket && ticket.count === current.length && ticket.expires > Date.now() && (
+      {activeTicket && (
         <div className="ab-note" role="status">
           机器人已上线，请将此验证码私聊发送给机器人以绑定主人（五分钟有效）
           <code style={{ display: 'block', userSelect: 'all' }}>{ticket.code}</code>
@@ -396,9 +491,17 @@ function BindOwner({ row, owners, toast, reload, auto = false }) {
       )}
       {hasOwner ? (
         <small>主人可以在已放行的会话中授权管理员、管理名单。</small>
+      ) : activeTicket && copyWindow ? (
+        <Btn
+          small
+          kind="primary"
+          onClick={() => copy(ticket.code, toast, '验证码已复制，请私聊发送给机器人')}
+        >
+          一键复制
+        </Btn>
       ) : (
         <Btn small disabled={busy} onClick={bind}>
-          生成绑定验证码
+          {activeTicket ? '重新生成验证码' : '生成绑定验证码'}
         </Btn>
       )}
     </div>
@@ -489,48 +592,66 @@ function BotList({ rows, owners, toast, reload, go }) {
   if (!rows.length) return <div className="ab-muted ab-small">还没有机器人。</div>
   return (
     <div className="ab-list ab-bot-list">
-      {rows.map((row) => (
-        <div key={row.instance + ':' + row.platform + ':' + row.id} className="ab-list-row">
-          <i className={cx('ab-dot', STATUS_DOT[row.status])} />
-          <div className="ab-list-main">
-            <b>{row.nickname || accountNumber(row) || row.instance || '未登录'}</b>
-            <span className="ab-muted ab-small">
-              {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance].filter(Boolean).join(' · ')}
+      {rows.map((row) => {
+        const displayName = row.nickname || accountNumber(row) || row.instance || '未登录'
+        const presence = row.status === 'online' ? 'online' : row.status === 'connecting' || row.status === 'waiting' ? 'connecting' : 'offline'
+        return (
+          <div key={row.instance + ':' + row.platform + ':' + row.id} className="ab-list-row">
+            <span className="ab-account-avatar ab-bot-list-avatar" aria-hidden>
+              <b>{Array.from(String(displayName))[0]}</b>
+              {row.avatar ? (
+                <img
+                  key={row.avatar}
+                  src={row.avatar}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.hidden = true
+                  }}
+                />
+              ) : null}
+              <i className={cx('ab-dot', STATUS_DOT[row.status])} data-presence={presence} />
             </span>
-            {row.reason ? (
-              <span className="ab-small" style={{ color: 'var(--ab-err)' }}>
-                {row.reason}
+            <div className="ab-list-main">
+              <b>{displayName}</b>
+              <span className="ab-muted ab-small">
+                {[row.platform, accountNumber(row) || '未登录', !row.appId && row.instance].filter(Boolean).join(' · ')}
               </span>
+              {row.reason ? (
+                <span className="ab-small" style={{ color: 'var(--ab-err)' }}>
+                  {row.reason}
+                </span>
+              ) : null}
+            </div>
+            <span className="ab-small">{STATUS_TEXT[row.status] || row.status}</span>
+            {row.status === 'online' && row.instance !== sandboxAdapterId ? (
+              <BindOwner row={row} owners={owners} toast={toast} reload={reload} />
+            ) : null}
+            <Btn
+              small
+              kind="danger"
+              onClick={async () => {
+                if (!(await confirmAction('删除机器人 ' + row.instance + ' 并断开该连接？'))) return
+                const result = await post('/panel/connect/remove', { instance: row.instance })
+                toast(result.ok ? '机器人已移除' : result.message, result.ok ? 'ok' : 'err')
+                if (result.ok) await reload()
+              }}
+            >
+              删除机器人
+            </Btn>
+            {row.status !== 'online' && row.instance && (
+              <Btn small onClick={() => go('ext:' + row.instance)}>
+                编辑连接参数
+              </Btn>
+            )}
+            {row.status !== 'online' && row.instance ? (
+              <Btn small kind="ghost" onClick={() => reconnect(row.instance)}>
+                重连
+              </Btn>
             ) : null}
           </div>
-          <span className="ab-small">{STATUS_TEXT[row.status] || row.status}</span>
-          {row.status === 'online' && row.instance !== sandboxAdapterId ? (
-            <BindOwner row={row} owners={owners} toast={toast} reload={reload} />
-          ) : null}
-          <Btn
-            small
-            kind="danger"
-            onClick={async () => {
-              if (!(await confirmAction('删除机器人 ' + row.instance + ' 并断开该连接？'))) return
-              const result = await post('/panel/connect/remove', { instance: row.instance })
-              toast(result.ok ? '机器人已移除' : result.message, result.ok ? 'ok' : 'err')
-              if (result.ok) await reload()
-            }}
-          >
-            删除机器人
-          </Btn>
-          {row.status !== 'online' && row.instance && (
-            <Btn small onClick={() => go('ext:' + row.instance)}>
-              编辑连接参数
-            </Btn>
-          )}
-          {row.status !== 'online' && row.instance ? (
-            <Btn small kind="ghost" onClick={() => reconnect(row.instance)}>
-              重连
-            </Btn>
-          ) : null}
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

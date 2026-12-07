@@ -415,7 +415,7 @@ export interface PluginContext extends ScopeFactory {
   commands: (session?: SessionLike) => CommandInfo[]
   /** 注册给 AI 调用的工具：用户不能直接触发，得模型自己决定调用并传参。 */
   /** 动态工厂可声明所有可能返回的工具名，启用时即保留。 */
-  tool: (builder: unknown, names?: readonly string[]) => () => void
+  tool: (builder: unknown, names?: readonly string[] | (() => readonly string[])) => () => void
   /** 构建工具定义（纯构造，不注册）；多个工具用 ctx.tool(工厂函数) 一起挂。 */
   defineTool: (spec: any) => any
   /** 给面板加 HTTP 接口（`/aurabot/api/ext/<id>/…`）。 */

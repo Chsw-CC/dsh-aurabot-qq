@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ModuleDef, ModuleRecord, ModuleError, UserModule } from '../loader.ts'
 
 interface CatalogOptions {
@@ -86,6 +87,7 @@ export function createModuleCatalog({
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
         ...health(id, def.kind),
         reusable: Boolean(def.reusable),
+        botScoped: def.botScoped !== false,
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         builtin: Boolean(b),
         locked: isCoreModule(id),
@@ -151,17 +153,31 @@ export function createModuleCatalog({
   }
   function toolNames(rec: ModuleRecord) {
     const names = new Set<string>()
+    const probePlatform = (Array.isArray(rec.def.platforms) && rec.def.platforms.find(p => p !== '*')) || 'sandbox'
     for (const b of rec.tools) {
-      for (const name of b?.declaredNames || []) names.add(name)
+      if (typeof b?.declaredNames === 'function') {
+        try {
+          for (const name of b.declaredNames() || []) names.add(withAuraToolPrefix(name))
+        } catch {}
+        continue
+      }
+      for (const name of b?.declaredNames || []) names.add(withAuraToolPrefix(name))
       const registered = registeredToolNames?.(rec, b)
-      for (const name of registered || []) names.add(name)
+      for (const name of registered || []) names.add(withAuraToolPrefix(name))
       if (b.declaredNames?.length || registered?.size) continue
       try {
         const r =
           typeof b === 'function'
-            ? b({ chat: { chatId: 'private:0', kind: 'private', userId: '0' }, level: 'full', sessionId: '' })
+            ? b({
+                chat: { chatId: 'private:0', kind: 'private', userId: '0' },
+                target: { platform: probePlatform, botId: 'sandbox-bot', type: 'private', id: '0' },
+                level: 'full',
+                sessionId: '',
+                images: [],
+                actors: [],
+              })
             : b
-        for (const t of [].concat(r || [])) if (t?.name) names.add(t.name)
+        for (const t of [].concat(r || [])) if (t?.name) names.add(withAuraToolPrefix(t.name))
       } catch (error) {}
     }
     return [...names]
@@ -202,6 +218,7 @@ export function createModuleCatalog({
         navigationKind: (b ? def.kind : u?.manifest?.kind) || 'plugin',
         ...health(id, def.kind),
         reusable: Boolean(def.reusable),
+        botScoped: def.botScoped !== false,
         databaseBackend: typeof def.openDatabaseBackend === 'function' || id === 'shangxueink/database-jsonl',
         enabled,
         locked: isCoreModule(id),

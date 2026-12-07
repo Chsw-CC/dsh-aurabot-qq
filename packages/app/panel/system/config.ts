@@ -1,7 +1,15 @@
 import { registeredThemes } from '../../../../src/core/config/plugin-themes.ts'
 import { pluginPackage } from '../../../../src/core/store/plugin-package.ts'
 import { lanFileDirectory } from '../../../../src/core/net/lan-file.ts'
-import { resetPending, cancelReset, scheduleReset } from '../../backup/reset.ts'
+import {
+  resetPending,
+  cancelReset,
+  scheduleReset,
+  listHistorySnapshots,
+  rollbackPending,
+  scheduleRollback,
+  cancelRollback,
+} from '../../backup/reset.ts'
 import { resetModuleBase } from './module-defaults.ts'
 import { isChannelId } from '../../../../src/core/bot/id.ts'
 import { configRevision, mergeFromPanel } from '../../../../src/core/config/index.ts'
@@ -56,6 +64,55 @@ export function registerConfigRoutes({ listener = undefined, bootId, resetError 
     return { ok: true, bootId, pending: resetPending(), restarting }
   })
 
+  route('/data/history', async () => ({
+    ok: true,
+    bootId,
+    pending: rollbackPending(),
+    restarting,
+    snapshots: listHistorySnapshots(),
+  }))
+
+  route('/data/rollback', async (req, res) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const body = await readBody(req)
+    if (restarting) return { ok: true, bootId, pending: true, restarting }
+    if (archiving) return { ok: false, message: '正在归档 Harness 会话，请稍候' }
+    if (body?.cancel === true) {
+      cancelRollback()
+      resumeSessions()
+      log.info('已取消历史回滚')
+      return { ok: true, bootId, pending: rollbackPending(), restarting }
+    }
+    const snapshotId = String(body?.snapshotId || '').trim()
+    if (!snapshotId) return { ok: false, message: '请选择要恢复的历史快照' }
+    archiving = true
+    try {
+      await archiveSessions()
+      scheduleRollback(snapshotId)
+    } catch (error) {
+      if (!rollbackPending()) resumeSessions()
+      return { ok: false, message: '准备历史回滚失败：' + error.message }
+    } finally {
+      archiving = false
+    }
+    if (restart) {
+      restarting = true
+      let started = false
+      const run = () => {
+        if (started) return
+        started = true
+        Promise.resolve().then(restart).catch((error) => {
+          restarting = false
+          resetError = String(error?.message || error)
+          log.error('历史回滚重载 AuraBot 失败：' + resetError)
+        })
+      }
+      res.once('finish', run)
+      res.once('close', run)
+    }
+    log.info(restarting ? `已确认回滚到 ${snapshotId}，正在重新加载 AuraBot` : `已预约回滚到 ${snapshotId}`)
+    return { ok: true, bootId, pending: rollbackPending(), restarting }
+  })
   // JSON Pointer（RFC 6901）小工具：保存回执按 /voice/enabled 这类路径逐字段确认（方案 §2.2）。
   const pointerGet = (obj, pointer) =>
     String(pointer || '')

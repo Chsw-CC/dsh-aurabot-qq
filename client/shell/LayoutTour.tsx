@@ -3,11 +3,11 @@ import { Btn } from '../core/ui/ui.ts'
 import styles from './layout-tour.css'
 
 const steps = [
-  { id: 'navigation', title: '展开与收起导航', desktop: '点导航右边缘的箭头，导航会像抽屉一样收到左边。收起后点左边缘的箭头，抽屉会浮出来；点抽屉边上的图钉就固定回去。', mobile: '点左上角的菜单按钮打开导航。在菜单中点机器人图标，就能回到当前页面。' },
+  { id: 'navigation', title: '展开与收起侧边栏', desktop: '点左上角图标右侧的侧边栏按钮，可以收起或展开左侧导航，也可以按 Ctrl \\ 快速切换。', mobile: '点左上角的菜单按钮打开导航。在菜单中点机器人图标，就能回到当前页面。' },
   { id: 'entries', title: '插件和页面入口', desktop: '工作台里可以打开沙盒和日志等页面。下方的设置按平台、服务和插件分组，展开分组即可选择。', mobile: '打开菜单后，上方是常用页面，下方是分组的插件设置。轻点入口就会回到内容页。' },
   { id: 'global', title: '全局设置', desktop: '工作台里的「全局设置」管理整个机器人的共用选项。', mobile: '菜单工作台里的「全局设置」管理机器人的共用选项。' },
   { id: 'footer', title: '面板设置', desktop: '左下角可以更换控制台外观，也可以从「关于」重新打开这份导览。', mobile: '菜单底部可以更换外观，也可以从「关于」重新打开导览。' },
-  { id: 'content', title: '查看和修改配置', desktop: '这里可以设置机器人对你的称呼。修改后，页面底部会出现「保存设置」和「撤销」。', mobile: '轻点输入框可以修改机器人对你的称呼。有改动时，页面底部会出现「保存设置」和「撤销」。' },
+  { id: 'content', title: '查看和修改配置', desktop: '这里可以设置机器人对你的称呼。修改后，页面顶部会出现「保存设置」和「撤销」。', mobile: '轻点输入框可以修改机器人对你的称呼。有改动时，页面顶部会出现「保存设置」和「撤销」。' },
 ] as const
 
 export const tourSection = (step: number) => steps[step].id
@@ -44,7 +44,7 @@ export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
     }
     document.addEventListener('keydown', escape)
     const selectors = {
-      navigation: mobile ? '.v2-nav header button' : '.v2-nav .v2-tuck',
+      navigation: mobile ? '.v2-nav header button' : '.v2-nav .v2-sidebar-toggle',
       entries: '.v2-nav [data-region="workbench"]',
       global: '.v2-nav [data-tab="global"]',
       footer: '.v2-foot-actions',
@@ -75,7 +75,10 @@ export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
       const drawerClosed = mobile && !root.querySelector('.v2-drawer[open]')
       const selector = drawerClosed && current.id !== 'content' ? '.v2-launch' : selectors[current.id]
       const next = root.querySelector(selector)
-      if (next === target) return
+      if (next === target) {
+        measure()
+        return
+      }
       if (target) observer.unobserve(target)
       target = next
       if (target) {
@@ -83,6 +86,18 @@ export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
         observer.observe(target)
       }
       measure()
+    }
+    let rafId = 0
+    let trackUntil = 0
+    function trackAnimation(durationMs = 360) {
+      trackUntil = Math.max(trackUntil, performance.now() + durationMs)
+      if (rafId) return
+      const tick = () => {
+        rafId = 0
+        locate()
+        if (performance.now() < trackUntil) rafId = requestAnimationFrame(tick)
+      }
+      rafId = requestAnimationFrame(tick)
     }
     function measure() {
       const w = dialog.current.clientWidth, h = dialog.current.clientHeight
@@ -98,16 +113,38 @@ export function LayoutTour({ step, page, dirty, setStep, close, connect }) {
       const y = beside ? top : bottom + ch + 22 <= h ? bottom + 12 : top - ch - 12
       setPosition({ box: { left, top, width: right - left, height: bottom - top }, card: { left: x, top: Math.max(10, Math.min(h - ch - 10, y)) } })
     }
+    const wrap = root.querySelector('.ab-wrap')
+    const nav = root.querySelector('.v2-nav')
     const observer = new ResizeObserver(measure)
     observer.observe(card.current)
-    const changes = new MutationObserver(locate)
-    changes.observe(root.querySelector('.ab-wrap'), { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+    if (nav) observer.observe(nav)
+    if (wrap) observer.observe(wrap)
+    const changes = new MutationObserver(() => {
+      locate()
+      trackAnimation(360)
+    })
+    if (wrap) {
+      changes.observe(wrap, { subtree: true, childList: true, attributes: true, attributeFilter: ['open', 'data-collapsed'] })
+    }
+    const onTransition = () => trackAnimation(320)
+    const onTargetClick = (event: Event) => {
+      if (target && target.contains(event.target as Node)) trackAnimation(380)
+    }
+    wrap?.addEventListener('transitionrun', onTransition)
+    wrap?.addEventListener('transitionstart', onTransition)
+    wrap?.addEventListener('transitionend', measure)
+    document.addEventListener('click', onTargetClick, true)
     locate()
     window.addEventListener('resize', measure)
     window.addEventListener('scroll', measure, true)
     return () => {
+      if (rafId) cancelAnimationFrame(rafId)
       for (const type of guarded) document.removeEventListener(type, restrict, true)
       document.removeEventListener('keydown', cycleFocus, true)
+      document.removeEventListener('click', onTargetClick, true)
+      wrap?.removeEventListener('transitionrun', onTransition)
+      wrap?.removeEventListener('transitionstart', onTransition)
+      wrap?.removeEventListener('transitionend', measure)
       changes.disconnect()
       document.removeEventListener('keydown', escape)
       observer.disconnect()

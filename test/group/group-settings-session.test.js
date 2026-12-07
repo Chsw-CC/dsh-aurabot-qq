@@ -24,7 +24,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
     owners: [{ platform: 'qq', botId: adapter, userId: OWNER }], allow: { groups: [G] }, voice: { enabled: false },
     modules: { [adapter]: { enabled: true } }, ext: { [adapter]: { selfId: '20000002', wsUrl: gateway.wsUrl, wsToken: gateway.token } } }))
   const fake = createFakeDsh({ brain: async ({ text, callTool }) => {
-    const result = await callTool('group_settings', { action: 'set', group_id: G, proactive: false, engaged: true })
+    const result = await callTool('aura-tool-group_settings', { action: 'set', group_id: G, proactive: false, engaged: true })
     assert.equal(result.ok, !text.includes('不是主人'), result.message)
     return '' // 不发送 QQ 回复；这里只验证 Agent 工具链。
   } })
@@ -41,7 +41,7 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   assert.deepEqual(current.chatRooms[key]?.group, { proactiveEnabled: false, engagedEnabled: true })
   assert.deepEqual(current.allow, old.allow)
   assert.deepEqual(loadConfig().chatRooms, current.chatRooms)
-  assert.equal(fake.turns.at(-1).toolCalls[0].name, 'group_settings')
+  assert.equal(fake.turns.at(-1).toolCalls[0].name, 'aura-tool-group_settings')
   const conflict = (await fake.call('/save', { chatRooms: old.chatRooms, _groupSettingsBase: { chatRooms: old.chatRooms } })).json()
   assert.equal(conflict.code, 'group_settings_conflict')
   assert.deepEqual(app.getConfig().chatRooms, current.chatRooms)
@@ -60,6 +60,6 @@ test('主人会话工具修改可持久化、面板能读、旧草稿不能覆�
   assert.equal(readFileSync(dataDir('mutes.json'), 'utf8'), pausedFile, '查看不改暂停记录')
   for (const q of ['as=other&kind=private', 'as=owner&kind=group']) {
     const list = (await fake.call('/modules/tools?' + q)).json().list
-    assert.ok(!list.some(x => x.name === 'group_settings'))
+    assert.ok(!list.some(x => x.name === 'aura-tool-group_settings'))
   }
 })

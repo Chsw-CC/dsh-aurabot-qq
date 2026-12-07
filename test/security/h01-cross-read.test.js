@@ -40,7 +40,7 @@ before(async () => {
   }))
   fake = createFakeDsh({ brain: async ({ text, callTool }) => {
     if (String(text).includes('看看B群') || String(text).includes('556')) {
-      const r = await callTool('chat_history', { count: 5, group: '556' })
+      const r = await callTool('aura-tool-chat_history', { count: 5, group: '556' })
       return '翻记录结果：' + JSON.stringify(r)
     }
     return '嗯'
@@ -64,7 +64,7 @@ test('H01 残余：主人问候 + 群友同轮要求读别的群，执行层必�
   assert.ok(turn, '应该有一轮')
   assert.match(turn.userText, /在吗/, '主人的话在同一轮')
   assert.match(turn.userText, /看看B群/, '群友的话在同一轮')
-  const call = turn.toolCalls.find((c) => c.name === 'chat_history')
+  const call = turn.toolCalls.find((c) => c.name === 'aura-tool-chat_history')
   assert.ok(call, '模型尝试读别的群')
   assert.equal(call.result.ok, false, '混合说话人轮次里，群友不能读另一个群')
   assert.match(String(call.result.message), /跨群读取权限/, '拒绝理由')

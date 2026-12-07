@@ -1,6 +1,49 @@
 :root { --fg:var(--ab-ink); --dim:var(--ab-sub); --bg:var(--ab-bg); --card:var(--ab-card); --line:var(--ab-hair); --accent:var(--ab-sea) }
 * { box-sizing:border-box }
 body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; font:14px/1.55 system-ui,"Segoe UI","Microsoft YaHei UI",sans-serif; background:var(--bg); color:var(--fg) }
+.im-shell { flex:1; min-height:0; display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; overflow:hidden }
+.im-sidebar { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); background:var(--card) }
+.im-sidebar-head { flex:none; display:flex; align-items:baseline; justify-content:space-between; gap:8px; padding:14px 14px 12px; border-bottom:1px solid var(--line) }
+.im-sidebar-head strong { font-size:15px; font-weight:700 }
+.im-sidebar-sub { font-size:11.5px; color:var(--dim) }
+.im-conv-list { flex:1; min-height:0; overflow:auto; padding:8px; display:flex; flex-direction:column; gap:4px }
+.im-conv-item {
+  display:flex; align-items:center; gap:10px; width:100%; min-height:54px; padding:8px 10px;
+  border:1px solid transparent; border-radius:11px; background:transparent; color:var(--fg); text-align:left;
+  transition:background-color 120ms, border-color 120ms;
+}
+.im-conv-item:hover { background:var(--bg) }
+.im-conv-item.is-active { background:var(--ab-accent-wash); border-color:color-mix(in srgb, var(--accent) 32%, var(--line)) }
+.im-conv-avatar {
+  flex:none; width:36px; height:36px; border-radius:10px; display:grid; place-items:center;
+  font-size:14px; font-weight:700; color:var(--acc-ink, #fff); background:var(--acc-fill, var(--accent));
+}
+.im-conv-avatar.is-group { background:color-mix(in srgb, var(--accent) 82%, var(--fg)) }
+.im-conv-body { flex:1; min-width:0; display:grid; gap:2px }
+.im-conv-top { display:flex; align-items:center; justify-content:space-between; gap:6px; min-width:0 }
+.im-conv-top b { font-size:13.5px; font-weight:620; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.im-conv-badge { flex:none; font-size:10.5px; padding:1px 6px; border-radius:999px; background:var(--bg); color:var(--dim) }
+.im-conv-item.is-active .im-conv-badge { color:var(--accent) }
+.im-conv-sub { font-size:11.5px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.im-room { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden }
+.im-speakers {
+  flex:none; display:flex; align-items:center; gap:6px; flex-wrap:wrap;
+  padding:8px 16px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--card) 75%, var(--bg));
+}
+.im-speakers[hidden] { display:none }
+.im-speakers-label { font-size:12px; color:var(--dim); margin-right:2px }
+.im-speaker-chip {
+  min-height:26px; padding:2px 10px; border-radius:999px; font-size:12px;
+  border:1px solid var(--line); background:var(--card); color:var(--fg);
+}
+.im-speaker-chip:hover { border-color:var(--accent) }
+.im-speaker-chip.is-active { background:var(--acc-fill, var(--accent)); color:var(--acc-ink, #fff); border-color:transparent }
+@media(max-width:640px) {
+  .im-shell { grid-template-columns:1fr; grid-template-rows:auto minmax(0,1fr) }
+  .im-sidebar { border-right:0; border-bottom:1px solid var(--line); max-height:132px }
+  .im-conv-list { flex-direction:row; overflow-x:auto; overflow-y:hidden; padding:6px 8px }
+  .im-conv-item { width:auto; flex:none; min-width:146px; min-height:46px }
+}
 header { display:flex; align-items:center; gap:10px; padding:12px 18px; border-bottom:1px solid var(--line); background:var(--card) }
 header strong { font-weight:650 }
 header .grow { flex:1 }

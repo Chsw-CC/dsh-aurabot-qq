@@ -110,13 +110,15 @@ test('沙盒适配器产物可独立加载页面、收发消息并回放附件',
       await page.type('#text', '/')
       await page.waitForFunction(() => document.querySelector('#suggestions button')?.textContent === '/manage')
       await page.click('#add-user')
-      await page.waitForFunction(() => document.querySelector('#actor').value !== 'admin')
+      await page.waitForFunction(() => {
+        const active = document.querySelector('#conversations .im-conv-item.is-active')
+        return active && active.dataset.kind === 'private' && active.dataset.userId !== 'admin'
+      })
+      await online()
       await page.type('#text', '/')
       await page.waitForFunction(() => document.querySelector('#suggestions button')?.textContent === '/help')
       await page.focus('#text')
       await page.keyboard.press('Backspace')
-      await page.select('#kind', 'private')
-      await online()
       await send('private')
       await checkReply('private')
       await page.click('#record')

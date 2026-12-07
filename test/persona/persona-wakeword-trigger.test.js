@@ -116,7 +116,7 @@ function text(node) {
   return (node.children || []).map(text).join('')
 }
 
-test('Spec 63：配置页文案改为“群里叫人格卡唤醒词”与“全局唤醒词（旧人格卡回退用）”，默认开启', () => {
+test('Spec 63：配置页文案改为“群里叫人格卡唤醒词”，默认开启，全局设置已彻底移除全局唤醒词', () => {
   const cfg = normalize({})
   assert.equal(cfg.chat.triggers.name, true)
 
@@ -130,7 +130,7 @@ test('Spec 63：配置页文案改为“群里叫人格卡唤醒词”与“全�
   const groupText = text(groupTree)
   assert.match(groupText, /群里叫人格卡唤醒词/)
   assert.doesNotMatch(groupText, /群里叫机器人名字/)
-  assert.match(groupText, /使用当前会话绑定人格卡的唤醒词；人格卡未配置时回退到全局唤醒词/)
+  assert.match(groupText, /使用当前会话绑定人格卡里配置的唤醒词/)
   const nameSwitch = findAll(groupTree, (n) => n.props?.title === '群里叫人格卡唤醒词')[0]
   assert.ok(nameSwitch, '应存在“群里叫人格卡唤醒词”开关')
   assert.equal(nameSwitch.props['aria-checked'], true, '默认开启')
@@ -145,8 +145,8 @@ test('Spec 63：配置页文案改为“群里叫人格卡唤醒词”与“全�
     reloadAccounts() {},
   })
   const globalText = text(globalTree)
-  assert.match(globalText, /全局唤醒词（旧人格卡回退用）/)
-  assert.match(globalText, /仅当当前会话绑定的人格卡未配置唤醒词时回退使用/)
+  assert.doesNotMatch(globalText, /全局唤醒词/)
+  assert.doesNotMatch(globalText, /唤醒词/)
 })
 
 test('Spec 63：关闭 chat.triggers.name 后人格卡唤醒词不触发，@ 和引用开关不受影响', async (t) => {

@@ -6,6 +6,7 @@ import { GlobalModel } from '../../../packages/modules/llm/web/client.ts'
 import { useState, useEffect } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { getPath, setPath } from '../../core/ui/format.ts'
+import { confirmAction } from '../../core/ui/dialog.ts'
 import { Btn, Card, Choices, Row, Switch, cx, useField } from '../../core/ui/ui.ts'
 import styles from './panel.css'
 import { PocketLanPin } from './PocketLanPin.tsx'
@@ -47,6 +48,118 @@ function OwnersField({ draft, setDraft, go }) {
         通过机器人私聊验证绑定
       </Btn>
     </div>
+  )
+}
+
+function formatBytes(bytes: number) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
+  if (bytes < 1024) return bytes + ' B'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
+}
+
+function HistoryRollback({ toast }) {
+  const [snapshots, setSnapshots] = useState(null as any[] | null)
+  const [pending, setPending] = useState(false)
+  const [restarting, setRestarting] = useState(false)
+  const [busyId, setBusyId] = useState('')
+
+  const load = async () => {
+    try {
+      const r = await get('/data/history')
+      if (r.ok === false) return
+      setSnapshots(Array.isArray(r.snapshots) ? r.snapshots : [])
+      setPending(Boolean(r.pending))
+      setRestarting(Boolean(r.restarting))
+    } catch {
+      setSnapshots([])
+    }
+  }
+  useEffect(() => {
+    void load()
+  }, [])
+
+  const restore = async (snap) => {
+    const atText = new Date(snap.createdAt).toLocaleString('zh-CN')
+    const ok = await confirmAction(
+      `确定回滚到「${snap.label}（${atText}）」吗？\n\n系统会先将你当前正在使用的全部数据自动备份为一条新历史节点，再导入所选快照；原有历史快照不会被删除或修改。`,
+    )
+    if (!ok) return
+    setBusyId(snap.id)
+    try {
+      const r = await post('/data/rollback', { snapshotId: snap.id })
+      if (!r.ok) return toast(r.message || '回滚失败', 'err')
+      setPending(Boolean(r.pending))
+      if (r.restarting) {
+        sessionStorage.setItem('aurabot.reset-boot', r.bootId)
+        setRestarting(true)
+        window.dispatchEvent(new Event('aurabot:reset'))
+      }
+      toast(
+        r.restarting
+          ? '已备份当前数据，正在回滚并重新加载 AuraBot'
+          : '已预约历史回滚，等待宿主重新加载插件',
+        'ok',
+      )
+    } catch {
+      toast('历史回滚请求失败，请刷新后重试', 'err')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  const cancel = async () => {
+    setBusyId('__cancel__')
+    try {
+      const r = await post('/data/rollback', { cancel: true })
+      if (!r.ok) return toast(r.message || '取消失败', 'err')
+      setPending(false)
+      toast('已取消历史回滚', 'ok')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <Card
+      title="历史回滚"
+      desc="检测重置前或回滚前自动保留的本地历史快照。恢复某个节点时，系统会先自动备份当前正在使用的数据，原历史快照永不被改动或删除。"
+      right={
+        <Btn small kind="ghost" disabled={Boolean(busyId) || restarting} onClick={load}>
+          刷新列表
+        </Btn>
+      }
+    >
+      {restarting ? (
+        <p role="status">正在回滚并重新加载 AuraBot…</p>
+      ) : pending ? (
+        <Row label="有一条待执行的历史回滚任务">
+          <Btn small disabled={Boolean(busyId)} onClick={cancel}>
+            取消回滚
+          </Btn>
+        </Row>
+      ) : snapshots === null ? (
+        <p className="ab-muted ab-small">正在扫描历史快照…</p>
+      ) : snapshots.length === 0 ? (
+        <p className="ab-muted ab-small">
+          暂未检测到历史快照。执行“重置全部数据（勾选保留备份）”或历史回滚后，快照会出现在这里。
+        </p>
+      ) : (
+        <div className="ab-grid">
+          {snapshots.map((snap) => (
+            <Row
+              key={snap.id}
+              label={`${snap.label} · ${new Date(snap.createdAt).toLocaleString('zh-CN')}`}
+              hint={`${snap.files} 个文件 · ${formatBytes(snap.sizeBytes)} · ${snap.id}`}
+            >
+              <Btn small disabled={Boolean(busyId)} onClick={() => restore(snap)}>
+                {busyId === snap.id ? '正在准备回滚…' : '恢复到此节点'}
+              </Btn>
+            </Row>
+          ))}
+        </div>
+      )}
+    </Card>
   )
 }
 
@@ -230,12 +343,6 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         >
           {f.sw('middlewareAfterCommand')}
         </Row>
-        <Row
-          label="全局唤醒词（旧人格卡回退用）"
-          hint="仅当当前会话绑定的人格卡未配置唤醒词时回退使用；每行一个称呼，留空可关闭回退唤醒。"
-        >
-          {f.list('wakeWords', { placeholder: '主人' })}
-        </Row>
         <Row label="ta怎么称呼你" className="ab-tour-setting">{f.text('ownerName', { placeholder: '主人' })}</Row>
       </Card>
       <Card title="主人授权">
@@ -316,6 +423,7 @@ function GlobalAccess({ st, draft, setDraft, toast, save, go, reloadAccounts }) 
         </Row>
       </Card>
       <WhitelistLevel draft={draft} setDraft={setDraft} />
+      <HistoryRollback toast={toast} />
       <ResetData toast={toast} />
     </div>
   )

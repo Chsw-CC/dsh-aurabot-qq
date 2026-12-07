@@ -34,9 +34,9 @@ test('可只在窗口内接话，概率为零也能明确开启；窗口结束�
 
 test('可以只主动加入而不窗口接话；两个都关闭不影响明确被叫到', () => {
   assert.equal(decide({ engagedEnabled: false, proactiveEnabled: true }).mode, 'interject')
-  const off = { engagedEnabled: false, proactiveEnabled: false }
+  const off = { engagedEnabled: false, proactiveEnabled: false, wakeWords: ['大肥鱼'] }
   assert.equal(decide(off).reply, false)
-  for (const direct of [{ mentioned: true }, { repliedToBot: true }, { text: '主人在吗' }, { text: '人呢', lastIsBot: true, botReplyTimes: [now - 1000] }]) {
+  for (const direct of [{ mentioned: true }, { repliedToBot: true }, { text: '大肥鱼在吗' }, { text: '人呢', lastIsBot: true, botReplyTimes: [now - 1000] }]) {
     assert.equal(decide(off, direct).mode, 'must')
   }
 })

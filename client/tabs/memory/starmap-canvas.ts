@@ -181,22 +181,29 @@ export function smDraw(ctx, { W, H, stars, layout, stats, edges, view, opt, bgCa
       if (!p) continue
       if (p.x < -40 || p.x > W + 40 || p.y < -30 || p.y > H + 30) continue
       const b = smClamp(s.brightness, 0, 1)
+      const radius = 8 + b * 6
+      const grad = gc.createRadialGradient(p.x, p.y, 0, p.x, p.y, radius)
+      grad.addColorStop(0, colorOf(s))
+      grad.addColorStop(1, 'transparent')
       gc.globalAlpha = p.t * (0.22 + 0.55 * b)
-      gc.fillStyle = colorOf(s)
+      gc.fillStyle = grad
       gc.beginPath()
-      gc.arc(p.x, p.y, 2.4 + b * 1.6, 0, Math.PI * 2)
+      gc.arc(p.x, p.y, radius, 0, Math.PI * 2)
       gc.fill()
     }
-    gc.globalAlpha = 0.7
-    gc.fillStyle = '#9461ac'
+    const centerR = Math.max(22, Math.min(W, H) * 0.05)
+    const coreGrad = gc.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, centerR)
+    coreGrad.addColorStop(0, 'rgba(148, 97, 172, 0.7)')
+    coreGrad.addColorStop(1, 'rgba(148, 97, 172, 0)')
+    gc.globalAlpha = 1
+    gc.fillStyle = coreGrad
     gc.beginPath()
-    gc.arc(W / 2, H / 2, Math.max(10, Math.min(W, H) * 0.025), 0, Math.PI * 2)
+    gc.arc(W / 2, H / 2, centerR, 0, Math.PI * 2)
     gc.fill()
     gc.globalAlpha = 1
     ctx.save()
     ctx.globalCompositeOperation = 'source-over'
     ctx.globalAlpha = 0.85
-    ctx.filter = 'blur(6px)'
     ctx.drawImage(glowCanvas, 0, 0, W, H)
     ctx.restore()
   }

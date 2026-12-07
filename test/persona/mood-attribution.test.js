@@ -25,25 +25,28 @@ function setup(t, patch = {}, dsh) {
   return { mood: createMood({ getConfig: () => cfg, dsh }), cfg, file: join(dir, 'mood.json') }
 }
 
-test('关键词记下的心情原因只在产生它的聊天里出现', (t) => {
+test('内联心情标签记下的原因只在产生它的聊天里出现', (t) => {
   const { mood } = setup(t)
-  mood.observe('谢谢你，真棒', '小明(111)', { chatId: 'group:777#qq/adapter-onebot', direct: true })
+  const res = mood.applyReplyTag(
+    '<message>嘿嘿谢谢！</message>\n<mood delta="+12" mood="happy" reason="小明夸了我" />',
+    { chatId: 'group:777#qq/adapter-onebot' },
+  )
+  assert.ok(res)
   const state = mood.state()
   assert.equal(state.reasonChat, 'group:777#qq/adapter-onebot')
   assert.equal(state.history[0].chatId, 'group:777#qq/adapter-onebot')
-  assert.match(state.reason, /小明\(111\)说/)
-  assert.match(mood.contextLine({ kind: 'group', chatId: 'group:777#qq/adapter-onebot' }), /1 分钟前因为小明\(111\)说/)
+  assert.equal(state.reason, '小明夸了我')
+  assert.equal(state.emotionTop?.key, 'happy')
+  assert.match(mood.contextLine({ kind: 'group', chatId: 'group:777#qq/adapter-onebot' }), /1 分钟前因为小明夸了我/)
   assert.doesNotMatch(mood.contextLine({ kind: 'private', chatId: 'private:20002#qq/adapter-onebot' }), /因为|小明/)
   assert.match(mood.contextLine({ kind: 'private', chatId: 'private:20002#qq/adapter-onebot' }), /心情不错|超开心/)
 })
 
-test('模型判心情也把原因记在当前聊天，不串到别的私聊', async (t) => {
-  const dsh = { get: () => null, llm: { async *stream() {
-    yield { type: 'text-delta', text: '{"delta":10,"reason":"被主人夸了","confidence":0.9}' }
-    yield { type: 'finish', reason: { kind: 'completed' } }
-  } } }
-  const { mood } = setup(t, { judge: true }, dsh)
-  await mood.judge({ userText: '你真棒', reply: '嘿嘿', who: '主人', chatId: 'private:10001#qq/adapter-onebot' })
+test('不同聊天的内联心情标签各自归属，不串到别的私聊', (t) => {
+  const { mood } = setup(t)
+  mood.applyReplyTag('<message>嘿嘿</message><mood delta="+10" mood="warm" reason="被主人夸了" />', {
+    chatId: 'private:10001#qq/adapter-onebot',
+  })
   assert.equal(mood.state().reasonChat, 'private:10001#qq/adapter-onebot')
   assert.match(mood.contextLine({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /因为被主人夸了/)
   assert.doesNotMatch(mood.contextLine({ kind: 'private', chatId: 'private:20002#qq/adapter-onebot' }), /因为|被主人夸了/)
@@ -56,7 +59,7 @@ test('旧存档没有来源聊天：按聊天注入时不猜原因，面板/无 
   assert.doesNotMatch(mood.contextLine({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /因为|旧事/)
 })
 
-test('模块事件把聊天和带 QQ 的说话人传给心情：主人私聊的原因不会出现在别人的私聊或群里', (t) => {
+test('模块事件从模型原始回复读取内联心情标签：主人私聊的原因不会出现在别人的私聊或群里，且入站不再走正则匹配', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
   const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
@@ -66,18 +69,30 @@ test('模块事件把聊天和带 QQ 的说话人传给心情：主人私聊的�
   })
   const activity = handlers.get('activity')
   const promptOf = (chat) => handlers.get('prompt')([{ type: 'text', text: '你好' }], { chat }).at(-1).text
+  const initialValue = mood.current()
+  // 纯入站关键词不会再用正则改心情
   activity({ kind: 'in', chatId: 'private:10001#qq/adapter-onebot', userId: '10001', nickname: '若青木', text: '谢谢你，真棒', direct: true, owner: true })
-  assert.match(mood.state().reason, /若青木说/)
-  assert.match(promptOf({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /因为若青木说/)
-  assert.doesNotMatch(promptOf({ kind: 'private', chatId: 'private:20002#qq/adapter-onebot' }), /因为|若青木/)
-  assert.doesNotMatch(promptOf({ kind: 'group', chatId: 'group:888#qq/adapter-onebot' }), /因为|若青木/)
+  assert.equal(mood.current(), initialValue)
 
-  // 群友的事件只进这个群，且同名群友靠 QQ 区分。
-  activity({ kind: 'in', chatId: 'group:888#qq/adapter-onebot', userId: '222', nickname: '小明', text: '爱你', direct: true, owner: false })
-  assert.match(mood.state().reason, /小明\(222\)说/)
-  assert.match(promptOf({ kind: 'group', chatId: 'group:888#qq/adapter-onebot' }), /因为小明\(222\)说/)
-  assert.doesNotMatch(promptOf({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /小明\(222\)/)
+  // 主模型在出站回复末尾附带 <mood .../> 标签，原因归属到对应聊天
+  activity({
+    kind: 'out',
+    chatId: 'private:10001#qq/adapter-onebot',
+    rawReply: '<message>嘿嘿谢谢夸奖</message>\n<mood delta="+12" mood="happy" reason="被主人夸奖了" />',
+  })
+  assert.equal(mood.state().reason, '被主人夸奖了')
+  assert.match(promptOf({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /因为被主人夸奖了/)
+  assert.doesNotMatch(promptOf({ kind: 'private', chatId: 'private:20002#qq/adapter-onebot' }), /因为|被主人夸奖了/)
+  assert.doesNotMatch(promptOf({ kind: 'group', chatId: 'group:888#qq/adapter-onebot' }), /因为|被主人夸奖了/)
 
-  activity({ kind: 'in', chatId: 'group:888#qq/adapter-onebot', userId: '333', nickname: '小明', text: '真棒', direct: true, owner: false })
-  assert.match(mood.state().reason, /小明\(333\)说/)
+  // 静默轮次也能通过 kind='mood' 上报标签（如被惹烦选择沉默）
+  mood.nudge(-20, '铺垫低落', 'group:888#qq/adapter-onebot')
+  activity({
+    kind: 'mood',
+    chatId: 'group:888#qq/adapter-onebot',
+    rawReply: '[沉默]\n<mood delta="-15" mood="annoyed" reason="群里有人乱刷屏" />',
+  })
+  assert.equal(mood.state().reason, '群里有人乱刷屏')
+  assert.match(promptOf({ kind: 'group', chatId: 'group:888#qq/adapter-onebot' }), /因为群里有人乱刷屏/)
+  assert.doesNotMatch(promptOf({ kind: 'private', chatId: 'private:10001#qq/adapter-onebot' }), /乱刷屏/)
 })

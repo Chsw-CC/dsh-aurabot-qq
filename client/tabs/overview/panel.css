@@ -4,23 +4,27 @@
 /* ---------- 角色舞台 ---------- */
 .ab-root .ab-stage{
   position:relative;isolation:isolate;overflow:hidden;
+  contain:layout style;
   border:1px solid var(--t-line);border-radius:22px;
   background:
     radial-gradient(90% 120% at 100% 0%,color-mix(in srgb,var(--acc) 15%,transparent),transparent 60%),
     radial-gradient(60% 90% at 0% 100%,color-mix(in srgb,var(--eye) 9%,transparent),transparent 70%),
     color-mix(in srgb,var(--acc) 3%,var(--surface));
 }
-/* 声呐圈：一张静态背景，不动、不随指针重绘 */
+/* 轻量柔光背景：无 mask 合成开销 */
 .ab-root .ab-stage:before{
   content:"";position:absolute;z-index:-1;pointer-events:none;
-  right:-150px;top:-190px;width:560px;height:560px;border-radius:50%;
-  background:repeating-radial-gradient(circle,transparent 0 37px,color-mix(in srgb,var(--acc) 16%,transparent) 37px 38px);
-  -webkit-mask:radial-gradient(circle,#000 18%,transparent 66%);mask:radial-gradient(circle,#000 18%,transparent 66%);
+  right:-120px;top:-160px;width:440px;height:440px;border-radius:50%;
+  background:radial-gradient(circle,color-mix(in srgb,var(--acc) 14%,transparent) 0%,color-mix(in srgb,var(--acc) 5%,transparent) 42%,transparent 70%);
 }
 .ab-stage-top{display:flex;align-items:center;gap:22px;padding:26px 28px 24px}
 .ab-stage-lead{flex:1;min-width:0;display:grid;gap:12px}
+.ab-stage-lead[data-swipeable]{cursor:grab;touch-action:pan-y;user-select:none}
+.ab-stage-lead[data-dragging]{cursor:grabbing}
 .ab-stage-id{min-width:0;display:flex;align-items:center;gap:22px;animation:t-slide 320ms var(--t-ease) both}
+.ab-stage-id[data-dir=prev]{animation-name:t-slide-prev}
 @keyframes t-slide{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes t-slide-prev{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
 .ab-root .ab-stage-portrait{
   position:relative;flex:none;width:108px;height:108px;padding:0;border:0;border-radius:30px;cursor:pointer;
   background:#fff;box-shadow:0 0 0 1px var(--t-line),0 14px 30px -14px color-mix(in srgb,var(--acc) 55%,transparent);
@@ -58,8 +62,18 @@
 .ab-stage-state[data-state=err]{color:var(--err);background:var(--err-bg)}
 .ab-stage-state[data-state=err]>i{background:var(--err)}
 
-/* 轮播点：当前那颗拉长，里面一条进度跟着自动切换走；悬停或聚焦时停 */
-.ab-stage-dots{display:flex;align-items:center;gap:6px;padding-left:130px}
+/* 轮播切换：左右拨动 + 快捷按钮 + 进度点；悬停或聚焦时停 */
+.ab-stage-nav{display:flex;align-items:center;gap:8px;padding-left:130px}
+.ab-root .ab-stage-arrow{
+  display:grid;place-items:center;width:28px;height:28px;padding:0;border:1px solid var(--t-line);border-radius:999px;
+  background:color-mix(in srgb,var(--surface) 82%,transparent);color:var(--sub);font:600 17px/1 var(--t-display);cursor:pointer;
+  transition:border-color 140ms,background-color 140ms,color 140ms,transform 100ms;
+}
+.ab-root .ab-stage-arrow:hover{border-color:color-mix(in srgb,var(--acc) 45%,var(--t-line));color:var(--acc);background:var(--surface)}
+.ab-root .ab-stage-arrow:active{transform:scale(.94)}
+.ab-root .ab-stage-arrow:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ab-stage-counter{color:var(--sub);font-size:11.5px;font-variant-numeric:tabular-nums;margin-left:2px}
+.ab-stage-dots{display:flex;align-items:center;gap:6px;padding-left:0}
 .ab-root .ab-stage-dots button{position:relative;width:7px;height:7px;padding:0;border:0;border-radius:999px;overflow:hidden;cursor:pointer;
   background:color-mix(in srgb,var(--ink) 20%,transparent);transition:width 200ms var(--t-ease),background-color 200ms}
 .ab-root .ab-stage-dots button:hover{background:color-mix(in srgb,var(--ink) 35%,transparent)}
@@ -133,24 +147,31 @@
 .ab-ov-bot-status[data-online]{color:var(--ok);background:var(--ok-bg)}
 .ab-ov-bot-info small{color:var(--sub);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ab-ov-bot-mood{
-  display:grid;gap:5px;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer;
+  display:grid;gap:6px;min-width:0;padding:4px 0;border:0;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer;
+}
+.ab-ov-mood-head{
+  display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-width:0;
+}
+.ab-ov-mood-head b{
+  color:var(--ink);font-size:13px;font-weight:650;
+}
+.ab-ov-mood-value{
+  color:var(--ink);font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;
+  padding:1px 7px;border-radius:999px;
+  background:color-mix(in srgb,var(--acc) 14%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--acc) 26%,var(--t-line));
 }
 .ab-ov-mood-bar{
-  position:relative;height:24px;border-radius:999px;overflow:hidden;
-  background:var(--t-tint);border:1px solid var(--t-line);
+  position:relative;height:9px;border-radius:999px;overflow:hidden;
+  background:color-mix(in srgb,var(--ink) 14%,var(--surface));
+  border:1px solid var(--t-line-strong);
 }
 .ab-ov-mood-bar>i{
   display:block;height:100%;border-radius:inherit;
-  background:linear-gradient(90deg,var(--eye),var(--acc));
+  background:linear-gradient(90deg,var(--eye),var(--acc-fill));
   transition:width 240ms var(--t-ease);
 }
-.ab-ov-mood-value{
-  position:absolute;inset:0;display:grid;place-items:center;
-  color:var(--ink);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;
-  text-shadow:0 0 6px color-mix(in srgb,var(--surface) 92%,transparent);
-}
 .ab-ov-mood-meta{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12px}
-.ab-ov-mood-meta b{flex:none;color:var(--ink);font-weight:600}
 .ab-ov-mood-meta small{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ab-ov-bot-actions{display:grid;justify-items:end;gap:6px}
 .ab-ov-bot-btns{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
@@ -184,7 +205,7 @@
   .ab-root .ab-stage-portrait{width:84px;height:84px;border-radius:24px}
   .ab-stage-lead{flex:1 1 100%}
   .ab-stage-id{gap:18px}
-  .ab-stage-dots{padding-left:102px}
+  .ab-stage-nav{padding-left:102px}
   .ab-stage-portrait>span>b{font-size:34px}
   .ab-stage-controls{flex:1 1 100%;grid-template-columns:1fr 1fr}
   .ab-stage-foot{padding:16px 20px 18px}

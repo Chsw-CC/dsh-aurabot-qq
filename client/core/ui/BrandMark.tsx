@@ -17,12 +17,24 @@ export function BrandMark({ size = 30, interactive = false }) {
       timer,
       x = 0,
       y = 0
+    let centerX = 0,
+      centerY = 0,
+      hasRect = false
+    const measure = () => {
+      const el = face.current
+      if (!el) return
+      const b = el.getBoundingClientRect()
+      centerX = b.left + b.width / 2
+      centerY = b.top + b.height / 2
+      hasRect = true
+    }
     const center = () => {
       face.current?.style.removeProperty('--x')
       face.current?.style.removeProperty('--y')
     }
+    const reduced = () => media.matches || Boolean(face.current?.closest('.ab-root[data-reduced-motion]'))
     const track = (e) => {
-      if (media.matches) return
+      if (reduced()) return
       x = e.clientX
       y = e.clientY
       clearTimeout(timer)
@@ -32,20 +44,25 @@ export function BrandMark({ size = 30, interactive = false }) {
         frame = 0
         const el = face.current
         if (!el) return
-        const b = el.getBoundingClientRect(),
-          dx = x - b.left - b.width / 2,
-          dy = y - b.top - b.height / 2
+        if (!hasRect) measure()
+        const dx = x - centerX,
+          dy = y - centerY
         const scale = 8 / Math.max(100, Math.hypot(dx, dy))
         el.style.setProperty('--x', dx * scale + 'px')
         el.style.setProperty('--y', dy * scale + 'px')
       })
     }
-    window.addEventListener('pointermove', track)
+    const invalidate = () => { hasRect = false }
+    window.addEventListener('pointermove', track, { passive: true })
+    window.addEventListener('resize', invalidate, { passive: true })
+    window.addEventListener('scroll', invalidate, { passive: true, capture: true })
     media.addEventListener('change', center)
     return () => {
       clearTimeout(timer)
       cancelAnimationFrame(frame)
       window.removeEventListener('pointermove', track)
+      window.removeEventListener('resize', invalidate)
+      window.removeEventListener('scroll', invalidate, true)
       media.removeEventListener('change', center)
     }
   }, [])
@@ -118,7 +135,7 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
     const el = root.current
     if (!el) return
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const quiet = () => media.matches || document.visibilityState === 'hidden'
+    const quiet = () => media.matches || document.visibilityState === 'hidden' || Boolean(el.closest('.ab-root[data-reduced-motion]'))
     let frame = 0,
       x = 0,
       y = 0,
@@ -128,6 +145,15 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
       backTimer,
       clearTimer,
       centerTimer
+    let centerX = 0,
+      centerY = 0,
+      hasRect = false
+    const measure = () => {
+      const b = el.getBoundingClientRect()
+      centerX = b.left + b.width / 2
+      centerY = b.top + b.height / 2
+      hasRect = true
+    }
     const look = (ox: number, oy: number) => {
       el.style.setProperty('--x', ox.toFixed(2) + 'px')
       el.style.setProperty('--y', oy.toFixed(2) + 'px')
@@ -137,7 +163,7 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
       el.style.removeProperty('--y')
     }
     const track = (e: PointerEvent) => {
-      if (media.matches) return
+      if (quiet() || el.dataset.mood === 'sleep') return
       x = e.clientX
       y = e.clientY
       lastMove = Date.now()
@@ -147,9 +173,9 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
       if (frame) return
       frame = requestAnimationFrame(() => {
         frame = 0
-        const b = el.getBoundingClientRect(),
-          dx = x - b.left - b.width / 2,
-          dy = y - b.top - b.height / 2,
+        if (!hasRect) measure()
+        const dx = x - centerX,
+          dy = y - centerY,
           dist = Math.hypot(dx, dy) || 1
         // 离得越远看得越偏，最多偏 3.4 个单位（整块 40）
         const k = (Math.min(1, dist / 240) * 3.4) / dist
@@ -161,10 +187,11 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
       blinkTimer = setTimeout(() => {
         if (!quiet() && el.dataset.mood !== 'sleep') {
           el.removeAttribute('data-blink')
-          void el.getBoundingClientRect()
-          el.setAttribute('data-blink', Math.random() < 0.22 ? 'double' : '')
-          clearTimeout(clearTimer)
-          clearTimer = setTimeout(() => el.removeAttribute('data-blink'), 520)
+          requestAnimationFrame(() => {
+            el.setAttribute('data-blink', Math.random() < 0.22 ? 'double' : '')
+            clearTimeout(clearTimer)
+            clearTimer = setTimeout(() => el.removeAttribute('data-blink'), 520)
+          })
         }
         blink()
       }, 2400 + Math.random() * 4200)
@@ -187,7 +214,10 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
         glance()
       }, 6000 + Math.random() * 6000)
     }
+    const invalidate = () => { hasRect = false }
     window.addEventListener('pointermove', track, { passive: true })
+    window.addEventListener('resize', invalidate, { passive: true })
+    window.addEventListener('scroll', invalidate, { passive: true, capture: true })
     media.addEventListener('change', center)
     blink()
     glance()
@@ -195,6 +225,8 @@ export function LivingEyes({ size = 34, mood = '' }: { size?: number; mood?: str
       cancelAnimationFrame(frame)
       for (const t of [blinkTimer, glanceTimer, backTimer, clearTimer, centerTimer]) clearTimeout(t)
       window.removeEventListener('pointermove', track)
+      window.removeEventListener('resize', invalidate)
+      window.removeEventListener('scroll', invalidate, true)
       media.removeEventListener('change', center)
     }
   }, [])

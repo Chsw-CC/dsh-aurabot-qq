@@ -86,7 +86,7 @@ export function apply(ctx) {
         return request({ song, pitch, acapella, startSec: start_sec, durationSec: duration_sec }, target, permitted, chat?.userId)
       },
     })
-  })
+  }, ['song_cover'])
 
   ctx.command('sing <song:text>').alias('唱', '点歌', '翻唱').action(async ({ session, rawArgs: args }) => {
     const input = parseSingRequest(args)

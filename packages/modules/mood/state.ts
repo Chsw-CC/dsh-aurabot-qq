@@ -3,27 +3,22 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { dataDir, readJson, writeJson } from '../../../src/core/store/index.ts'
-import { askModel } from '../../../src/core/llm/index.ts'
-import { cleanText, clipText } from '../../../src/core/support/util/text.ts'
+import { cleanText } from '../../../src/core/support/util/text.ts'
+import { parseMoodTag } from '../../../src/chat/reply/format/mood-tag.ts'
 import { inHourWindow } from '../../../src/core/support/time/time-window.ts'
 import { moodReason } from './context.ts'
 import {
   DEFAULT_EMOTIONS, FALLBACK_EMOTION_ICON, deriveEmotionVector, emotionKeys,
   normalizeEmotionVector, normalizeEmotions, resolveEmotion, topEmotion,
 } from '../../../src/persona/emotions.ts'
-import { selfName, personaDataDir, personaNow } from '../../../src/persona/personas.ts'
+import { personaDataDir, personaNow } from '../../../src/persona/personas.ts'
 
 type FeelOptions = Partial<Record<'weight' | 'now' | 'silent', any>>
 type ImportEmotionsOptions = Partial<Record<'at' | 'now', any>>
-type ObserveOptions = Partial<Record<'direct' | 'owner' | 'silent' | 'chatId', any>>
 
 // ---------------- 心情 ----------------
-// 0~100，基线 60。聊天里的话按关键词推一推，随时间按半衰期回到基线。
-// 心情明显偏离平常时，每一轮都告诉她现在的状态和具体的说话方式；平平常常时不说（免得把性格念「定」住）。
-// 心情还会实际影响行为：发表情包 / 语音的概率、回复快慢、群里插话的积极程度。
-
-const UP = ['喜欢你', '爱你', '想你', '可爱', '好看', '漂亮', '聪明', '真棒', '厉害', '牛', '谢谢', '辛苦', '晚安', '早安', '抱抱', '摸摸', '贴贴', '乖', '宝贝', '爱了', '哈哈哈', '白米饭', '好吃', '请你吃']
-const DOWN = ['讨厌', '滚', '烦死', '闭嘴', '笨', '蠢', '傻', '丑', '垃圾', '废物', '恶心', '无聊', '走开', '别理我', '不理你', '别说话', '生气', '难过', '烦人']
+// 一维心情分 0~100（基线 60）+ 五个主情绪态（happy / warm / calm / down / annoyed），随时间按半衰期回到基线。
+// 零额外回合：由主模型在回复末尾附带内联 `<mood delta="+4" mood="happy" reason="简短原因" />` 标签驱动，彻底移除关键词正则。
 
 export function moodLabel(v) {
   if (v >= 85) return '超开心'
@@ -51,34 +46,12 @@ export function moodEffects(v) {
   return { sticker: 0.3, voice: 0.4, delay: 1.5, chatty: 0.4 }
 }
 
-export function scoreText(text) {
-  const t = String(text || '')
-  let d = 0
-  for (const w of UP) if (t.includes(w)) d += 6
-  for (const w of DOWN) if (t.includes(w)) d -= 8
-  return Math.max(-20, Math.min(20, d))
-}
-
 /** 心情基线的兜底值：没有配置时用它（和上游原来的 60 一致）。改基线只改配置项 mood.base。 */
 export const MOOD_BASE = 60
 
 export function decayed(value, at, halfLifeHours, now = Date.now(), base = MOOD_BASE) {
   const h = Math.max(0, (now - at) / 3600_000)
   return base + (value - base) * Math.pow(0.5, h / halfLifeHours)
-}
-
-/** 解析模型判心情的结果：{delta, reason, confidence}；解析不了返回 null。 */
-export function parseMoodJudge(out) {
-  const m = String(out || '').match(/\{[\s\S]*\}/)
-  if (!m) return null
-  try {
-    const j = JSON.parse(m[0])
-    const delta = Math.max(-15, Math.min(15, Math.round(Number(j.delta) || 0)))
-    const confidence = Math.max(0, Math.min(1, Number(j.confidence) || 0))
-    return { delta, reason: String(j.reason || '').slice(0, 40), confidence }
-  } catch (error) {
-    return null
-  }
 }
 
 export function createMood({
@@ -88,8 +61,6 @@ export function createMood({
   legacyFilePath = undefined as (() => string) | undefined,
   dsh = undefined,
   log = undefined,
-  available = () => Boolean(dsh),
-  generate = options => askModel(dsh, options),
   active = () => true,
 }: Record<string, any>) {
   const file = () => (filePath ? filePath() : personaDataDir(getConfig(), personaNow(getConfig()), 'mood.json'))
@@ -253,44 +224,24 @@ export function createMood({
       return item ? { valence: item.valence, arousal: item.arousal } : { valence: 0, arousal: 0.4 }
     },
     /**
-     * 聊天里的一句话。direct = 是对她说的（私聊、@她、叫她）；owner = 主人说的。
-     * 不是对她说的群聊只算三成，主人的话算 1.5 倍。
-     * chatId = 这句话来自哪个聊天：心情原因只在同一个聊天里展示，避免串聊。
+     * 消费主模型在回复末尾附带的内联 `<mood delta="..." mood="..." reason="..." />` 标签。
+     * 零额外模型回合：没写标签就保持现状，写了就同步更新一维心情分与主情绪态。
      */
-    observe(text, who, { direct = true, owner = false, silent = false, chatId = '' } : ObserveOptions = {}) {
-      const modelJudge = getMoodConfig().judge && available()
-      if (silent ? !modelJudge : modelJudge) return
-      const d0 = scoreText(text)
-      if (!d0) return
-      const d = Math.round(d0 * (direct ? 1 : 0.3) * (owner ? 1.5 : 1))
-      nudge(d, `${who || '有人'}说「${clipText(text, 20)}」`, chatId)
-    },
-    /**
-     * 模型判心情（可选）：一轮聊完，看「对方说的 + 她回的」判断心情往哪走。没把握的（confidence < 0.6）不算。
-     * origin：user = 有人在跟她说话；speak-up = 她自己主动找人（判她自己的心意，不是被叫来干活）。
-     */
-    async judge({ userText, reply, who = '对方', origin = 'user', chatId = '' }) {
-      const cfg = getMoodConfig()
-      if (getConfig().debug) return null // 调试模式不判心情（省一次模型调用，也不留下状态）
-      if (!active() || !cfg.enabled || !cfg.judge || !available()) return null
-      const v = current()
-      const scene = origin === 'speak-up' ? `这一轮是她自己想${who}了、主动去找${who}说话（不是被叫来干活）` : `这一轮是${who}在跟她说话`
-      try {
-        const out = await generate({
-        module: 'mood',
-          cfg: getConfig(),
-          system: `你在判断聊天角色「${selfName(getConfig())}」聊完一轮后的心情变化。她现在心情 ` + v + '/100（' + base() + ' 是平常）。' + scene + '。只看这一轮真正影响她心情的东西：被夸、被关心、被惦记会开心；被凶、被冷落、被嫌弃会难过。对方明显是在开玩笑、调侃、傲娇或亲昵称呼时（例如「讨厌~」「笨蛋」「坏蛋」「哼」），即使字面带负面词，也不要判成被嘲讽/被嫌弃，按轻松互动给 0 或轻微正向；只有明确恶意、攻击、羞辱或刻意冷落才降心情。只输出 JSON：{"delta": -15~15 的整数, "reason": "十几个字的理由", "confidence": 0~1 你有多确定}。没什么影响就 delta 为 0。',
-          text: `${origin === 'speak-up' ? '她主动说' : who + '说'}：${String(userText || '').slice(0, 600)}\n她回：${String(reply || '').slice(0, 600)}`,
-          maxTokens: 400,
-          temperature: 0.2,
-        })
-        const r = parseMoodJudge(out)
-        if (!r) return null
-        if (getMoodConfig().judge && r.confidence >= 0.6 && Math.abs(r.delta) >= 2) nudge(r.delta, r.reason || '刚才那一下', chatId)
-        return r
-      } catch (error) {
-        return null
+    applyReplyTag(rawReply, { chatId = '' } = {}) {
+      if (getConfig().debug) return null
+      if (!active() || !getMoodConfig()?.enabled) return null
+      const parsed = parseMoodTag(rawReply)
+      if (!parsed) return null
+      const key = parsed.mood ? resolveEmotion(emotions(), parsed.mood) : ''
+      if (parsed.delta === 0 && !key) return null
+      if (parsed.delta !== 0) {
+        nudge(parsed.delta, parsed.reason || '聊天互动', chatId)
       }
+      if (key) {
+        const weight = Math.min(1, Math.max(0.35, Math.abs(parsed.delta) / 15 || 0.45))
+        feel(key, { weight })
+      }
+      return parsed
     },
     /**
      * 给每一轮的上下文：心情明显偏离平常时，告诉她现在的状态和该怎么说话。
@@ -302,10 +253,15 @@ export function createMood({
       const v = current()
       const label = moodLabel(v)
       const style = MOOD_STYLE[label]
-      if (!style) return ''
       const chatId = typeof chat === 'string' ? chat : chat?.chatId
       const reason = chatId && s.reasonChat !== String(chatId) ? '' : moodReason(s, v, base())
-      return `（你现在${label}${reason}。这会自然地影响你说话：${style}。不用说出来自己心情如何。）`
+      const es = emotionState()
+      const moodKeys = es.list.map((item) => item.key).join('/')
+      const statePart = style
+        ? `你现在心情 ${v}/100（${label}${es.top ? `·偏${es.top.label}` : ''}${reason}），这会自然地影响你说话：${style}。不用刻意说出来。`
+        : ''
+      const tagGuide = `仅当本轮对话让你心情真的有变化时，在全部 </message> 之后另附一行 <mood delta="+4" mood="${es.list[0]?.key || 'happy'}" reason="简短原因" />（delta 取 -15~+15 整数，mood 从 ${moodKeys} 中选一；没明显波动就别写此标签，该标签不会发给对方）。`
+      return `（${statePart ? statePart + ' ' : ''}${tagGuide}）`
     },
   }
 }

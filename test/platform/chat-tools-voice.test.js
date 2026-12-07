@@ -38,7 +38,7 @@ function setup(t, { patch = {}, synthFails = false, sendFails = false, outbox, h
     moodEffects: () => ({ voice: 1, sticker: 1, delay: 0 }),
     tts: { async speak(text) { spoken.push(text); if (synthFails) throw new Error('secret/local/path'); return { file, engine: 'test' } } },
   })
-  const tool = chatToolsFor({ config: cfg, hub: scopeCoreForModule({ hub }, 'chat-tools').hub, where: { kind, level, id: kind === 'private' ? '1' : '8' } }).find(x => x.name === 'send_message')
+  const tool = chatToolsFor({ config: cfg, hub: scopeCoreForModule({ hub }, 'chat-tools').hub, where: { kind, level, id: kind === 'private' ? '1' : '8' } }).find(x => x.name === 'aura-tool-send_message')
   t.after(() => { hub.dispose(); if (old === undefined) delete process.env.AURABOT_DATA_DIR; else process.env.AURABOT_DATA_DIR = old; cleanupDir(dir) })
   return { tool, hub, calls, spoken }
 }
@@ -184,7 +184,7 @@ test('两个目标并发投递的回执不串台', async t => {
 test('跨聊天发送抛异常也不透传路径或代码，不自动重发',async()=>{
   let calls = 0
   const hub = { deliver: async () => { calls++; throw Error('ENOENT /home/private/voice.js at send()') } }
-  const tool = chatToolsFor({ config: normalize({ owners: [{ platform: 'qq', userId: '1' }], inboundAccess: access(['9']) }), hub, logger: { warn() {} } }).find(t => t.name === 'send_message')
+  const tool = chatToolsFor({ config: normalize({ owners: [{ platform: 'qq', userId: '1' }], inboundAccess: access(['9']) }), hub, logger: { warn() {} } }).find(t => t.name === 'aura-tool-send_message')
   const r=await tool.execute({target:'group:9#qq/adapter-onebot',text:'你好',voice:true})
   assert.equal(r.ok,false);assert.match(r.message,/发送结果未确认/);assert.doesNotMatch(r.message,/private|ENOENT|voice\.js|send\(\)/);assert.equal(calls,1)
 })
@@ -205,7 +205,7 @@ test('消息和文件只投递到当前账号白名单中的完整目标', async
     sendFile: async room => { sent.push(room); return true },
   }
   const tools = chatToolsFor({ config: cfg, hub })
-  for (const [name, payload] of [['send_message', { text: '问好' }], ['send_file', { file: 'notes.txt' }]]) {
+  for (const [name, payload] of [['aura-tool-send_message', { text: '问好' }], ['aura-tool-send_file', { file: 'notes.txt' }]]) {
     const tool = tools.find(t => t.name === name)
     for (const target of ['group:team:design', 'group:team%3Adesign#qq/adapter-onebot']) {
       assert.equal((await tool.execute({ ...payload, target })).ok, true)

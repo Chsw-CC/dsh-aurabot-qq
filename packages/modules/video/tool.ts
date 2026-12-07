@@ -124,7 +124,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
         } finally { preparing.delete(key) }
       },
     })
-  })
+  }, ['generate_video'])
 
   ctx.middleware(async (input, next) => {
     const session = input as SessionLike

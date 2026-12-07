@@ -168,7 +168,7 @@ export function apply(ctx, config) {
     }))
     if (session?.authority >= 4 && ctx.root.config.files?.enabled) tools.push(defineTool({
       name: 'import_workspace_file',
-      description: '按管理者要求，将任意目录中可读取的本地普通文件复制进工作区。需要发送时，用返回的 path 调用 send_file，可用 name 指定原文件名。',
+      description: '按管理者要求，将任意目录中可读取的本地普通文件复制进工作区。需要发送时，用返回的 path 调用 aura-tool-send_file，可用 name 指定原文件名。',
       properties: { file: str('要导入的源文件绝对路径') }, required: ['file'],
       execute: async ({ file }) => {
         if (!ctx.turnFromOwner(sessionId) || session.authority < 4) return { ok:false, message:'当前请求需要管理员权限' }
@@ -259,5 +259,5 @@ export function apply(ctx, config) {
     const groupSettings = groupSettingsTool(ctx, { chat, sessionId, bot, target })
     if (groupSettings) tools.push(groupSettings)
     return tools
-  })
+  }, ['chat_history', 'grant_user_authority', 'search_chatlog', 'read_file', 'import_workspace_file', 'send_file', 'send_message', 'group_settings', 'chat_whitelist', 'chat_blacklist'])
 }

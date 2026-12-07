@@ -439,13 +439,13 @@ test('概览页与心情页共用 bot 心情数据源：概览每 bot 一行、�
 
   const rows = findAll(ovTree, (n) => n.props?.className === 'ab-ov-bot-row')
   assert.equal(rows.length, 3, '概览页应每个机器人一行（包含离线机器人）')
-  assert.match(text(rows[0]), /大肥鱼A.*10001.*88 \/ 100.*超开心/)
-  assert.match(text(rows[1]), /大肥鱼B.*10002.*41 \/ 100.*有点低落/)
-  assert.match(text(rows[2]), /离线小鱼.*tg-999.*62 \/ 100.*平平常常/)
+  assert.match(text(rows[0]), /大肥鱼A.*10001.*超开心.*88 \/ 100/)
+  assert.match(text(rows[1]), /大肥鱼B.*10002.*有点低落.*41 \/ 100/)
+  assert.match(text(rows[2]), /离线小鱼.*tg-999.*平平常常.*62 \/ 100/)
 
-  // 进度条中央显示数字
-  const meters = findAll(ovTree, (n) => n.props?.className === 'ab-ov-mood-bar')
-  assert.deepEqual(meters.map((m) => text(m)), ['88 / 100', '41 / 100', '62 / 100'])
+  // 心情标签与数值独立展示在进度条上方（高对比度，不叠在彩条内部）
+  const scores = findAll(ovTree, (n) => n.props?.className === 'ab-ov-mood-value')
+  assert.deepEqual(scores.map((m) => text(m)), ['88 / 100', '41 / 100', '62 / 100'])
 
   // bot-a 有多个主人：默认选中主主人（role=5）且有行内选择器
   const ownerSelect = findAll(rows[0], (n) => n.type === 'select')[0]

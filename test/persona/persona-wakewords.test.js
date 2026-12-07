@@ -241,8 +241,8 @@ test('内置人格卡补齐默认唤醒词，且未修改旧卡可升级、已�
 
   const dafeiyu = readPersona('dafeiyu')
   const xiaohui = readPersona('xiaohui')
-  assert.deepEqual(dafeiyu.wakeWords, ['大肥鱼', '肥鱼', '鱼鱼'])
-  assert.deepEqual(xiaohui.wakeWords, ['小绘精灵', '小绘', '星绘'])
+  assert.deepEqual(dafeiyu.wakeWords, ['大肥鱼', '肥鱼', '鱼鱼', '鲸鱼', '小鲸鱼'])
+  assert.deepEqual(xiaohui.wakeWords, ['小绘精灵', '小绘', '星绘', '绘绘'])
 
   // 用户改过的旧卡不会被 seedPersonas 覆盖
   const customRaw = '---\nname: 大肥鱼\ntags: [自定义]\nwakeWords: [专属鱼]\n---\n\n我的自定义正文。\n'
@@ -252,7 +252,7 @@ test('内置人格卡补齐默认唤醒词，且未修改旧卡可升级、已�
   assert.equal(readFileSync(dafeiyuPath, 'utf8'), customRaw)
 })
 
-test('切换默认人格只识别当前人格唤醒词，旧卡无 wakeWords 回退全局唤醒词', async (t) => {
+test('切换默认人格只识别当前人格唤醒词，无 wakeWords 的人格卡返回空数组不再回退全局', async (t) => {
   withTempDataDir(t)
   savePersona('alpha', { name: '阿法', wakeWords: ['阿法', '阿尔法'], body: '你是阿法。' })
   savePersona('beta', { name: '贝塔', wakeWords: ['贝塔'], body: '你是贝塔。' })
@@ -297,17 +297,17 @@ test('切换默认人格只识别当前人格唤醒词，旧卡无 wakeWords 回
   await onMessage(makeGroupSession({ text: '贝塔 在吗' }))
   assert.equal(enqueued.length, 2)
 
-  // 切换为没有 wakeWords 字段的旧人格卡：回退全局 cfg.wakeWords
+  // 切换为没有 wakeWords 字段的人格卡：返回空数组，不再回退全局唤醒词
   cfg = {
     ...cfg,
     persona: { ...cfg.persona, current: 'legacy' },
     chat: { ...cfg.chat, triggers: { ...cfg.chat.triggers, name: true } },
   }
-  assert.deepEqual(personaWakeWords(cfg), ['老唤醒词'])
+  assert.deepEqual(personaWakeWords(cfg), [])
   await onMessage(makeGroupSession({ text: '贝塔 在吗' }))
   assert.equal(enqueued.length, 2)
   await onMessage(makeGroupSession({ text: '老唤醒词 在吗' }))
-  assert.equal(enqueued.length, 3)
+  assert.equal(enqueued.length, 2)
 })
 
 test('群聊按实际绑定人格解析唤醒词，两个 bot 绑定同一人格共享唤醒词但运行状态隔离', async (t) => {

@@ -55,6 +55,7 @@ const TABS: TabDef[] = [
   },
   { id: 'speakup', label: '主动私聊', flag: 'modules.purpose.enabled', flagDefault: true },
   { id: 'output-style', label: '输出风格控制', flag: 'modules.output-style.enabled', flagDefault: true },
+  { id: 'meme-wiki', label: '梗知识库', flag: 'modules.meme-wiki.enabled', flagDefault: true },
   { id: 'autotelic', label: '自主计划', flag: 'modules.autotelic.enabled', flagDefault: true },
   { id: 'mood', label: '心情', flag: 'mood.enabled' },
   { id: 'memory', label: '记忆', flag: 'memory.enabled' },
@@ -79,6 +80,7 @@ const TAB_MODS = {
   video: ['video'],
   speakup: ['speakup', 'purpose'],
   'output-style': ['output-style'],
+  'meme-wiki': ['meme-wiki'],
   mood: ['mood', 'memory'],
   memory: ['memory', 'persona'],
   song: ['song'],
@@ -92,6 +94,7 @@ const BUILTIN_PAGES = {
   llm: 'model',
   purpose: 'speakup',
   'output-style': 'output-style',
+  'meme-wiki': 'meme-wiki',
   logger: 'logs',
   database: 'database',
   voice: 'voice',
@@ -105,7 +108,8 @@ const BUILTIN_PAGES = {
 }
 export const pluginTab = (id) => BUILTIN_PAGES[id] || 'ext:' + id
 export function pluginSettingsTab(id, kind, state) {
-  if (id === sandboxAdapterId || kind !== 'adapter' || state.connections?.some((account) => account.instanceId === id))
+  if (id === sandboxAdapterId) return 'page:/sandbox'
+  if (kind !== 'adapter' || state.connections?.some((account) => account.instanceId === id))
     return pluginTab(id)
   const first = state.config?.ext?.[id]?.instances?.[0]
   return first?.id ? 'ext:' + id + '@' + first.id : 'new-bot:' + id
@@ -142,7 +146,7 @@ const NAV_GROUPS = [
     id: 'builtin',
     label: '内置插件',
     icon: 'M3 7.5 12 3l9 4.5-9 4.5z M3 12l9 4.5 9-4.5 M3 16.5l9 4.5 9-4.5',
-    tabs: ['character', 'group', 'model', 'stickers', 'memory', 'mood', 'speakup', 'output-style', 'autotelic'],
+    tabs: ['character', 'group', 'model', 'stickers', 'memory', 'mood', 'speakup', 'output-style', 'meme-wiki', 'ext:gif-to-grid', 'autotelic'],
   },
   {
     id: 'market',
@@ -156,7 +160,7 @@ const NAV_GROUPS = [
 const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 
 // 固定入口不进入目录分组。
-export const internalFeatures = new Set(['chat-tools', 'image-recovery'])
+export const internalFeatures = new Set(['chat-tools', 'image-recovery', sandboxAdapterId])
 const footer = ['appearance', 'about']
 const PINNED = ['global', ...footer]
 const navGroupOf = (t) =>
@@ -171,7 +175,7 @@ const navOrder = (g, t) => {
 
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
-  global: '主人 唤醒词 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
+  global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
   overview: '首页 状态',
   manage: '管理功能 开关 启用 停用 可选功能',
   bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人',
@@ -186,7 +190,8 @@ const NAV_ALIAS = {
   imagegen: '画图 图片',
   video: '视频 生视频 拍视频',
   speakup: '搭话 主动 目的引擎 目的 素材 立目标 小闹钟 追问',
-  'output-style': '输出 风格 人机味 语气 梗 知识库 主动推送 策略',
+  'output-style': '输出 风格 人机味 语气 主动推送 策略',
+  'meme-wiki': '梗 知识库 黑话 流行语 萌娘百科 cnmeme 拼音 查梗',
   autotelic: '自驱 自主 后台 账本 审计 做梦 立项',
   mood: '心情',
   memory: '记忆 星图 联想 翻一翻 向量 重排 人物 画像 小档案 群印象 梗概 时间轴 相处经验 说话方式',
@@ -219,8 +224,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     search = useRef(null)
   const [query, setQuery] = useState(''),
     [folded, setFolded] = useState(readFolded)
-  // 导航像抽屉一样收放。手动收起会记住（换页也不弹回来）；手动展开只在当前页有效，
-  // 换页后回到「宽页面自动收起、其余展开」。
+  // 导航只在用户主动点击收起/展开时切换，切页不自动收起。
   const [manual, setManualState] = useState(() => {
     try {
       return localStorage.getItem('aurabot.nav-stowed') === '1' ? true : null
@@ -236,35 +240,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     } catch {}
   }
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width:640px)').matches)
-  const [context, setContext] = useState(''),
-    [notice, setNotice] = useState('')
-  const wide = Boolean(cur.page) || cur.id === 'logs' || cur.id === 'database',
-    collapsed = collapsedFor(wide, narrow, manual)
+  const [context, setContext] = useState('')
+  const collapsed = collapsedFor(false, narrow, manual)
   const [openDrawer, setDrawer] = useState(false)
-  // 收放只认点击：左边还贴着 DSH 的侧栏，鼠标从那边扫过来时不能误弹出来。
-  // 收起后点左边的把手，抽屉浮出来盖在内容上（peek）；点图钉才固定回去，点外面、按 Esc 或选了页面就收回。
-  const [peek, setPeek] = useState(false)
   const dock = (open: boolean) => {
-    setPeek(false)
-    setManual(open ? (wide ? false : null) : true)
+    setManual(open ? null : true)
   }
-  useEffect(() => {
-    if (!collapsed) setPeek(false)
-  }, [collapsed])
-  useEffect(() => {
-    if (!peek) return
-    const away = (e: PointerEvent) => {
-      const target = e.target as Node
-      if (!root.current?.contains(target) && !(target as Element)?.closest?.('.v2-pull')) setPeek(false)
-    }
-    const escape = (e: KeyboardEvent) => e.key === 'Escape' && setPeek(false)
-    document.addEventListener('pointerdown', away, true)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', away, true)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [peek])
   React.useLayoutEffect(() => {
     if (!tour) return
     const showMenu = ['entries', 'global', 'footer'].includes(tour)
@@ -289,15 +270,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [])
-  useEffect(() => {
-    if (manual !== null || !wide || narrow) {
-      setNotice('')
-      return
-    }
-    setNotice('已为『' + cur.label + '』腾出空间 · Ctrl \\ 展开导航')
-    const timer = setTimeout(() => setNotice(''), 3500)
-    return () => clearTimeout(timer)
-  }, [cur.id, narrow, manual, wide])
   const toggle = (id) =>
     setFolded((prev) => {
       const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -306,11 +278,16 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
       } catch {}
       return next
     })
-  React.useLayoutEffect(() => {
-    setManualState((value) => (value === true ? true : null))
-  }, [cur.id])
+  const openGroup = (id) =>
+    setFolded((prev) => {
+      if (!prev.includes(id)) return prev
+      const next = prev.filter((x) => x !== id)
+      try {
+        localStorage.setItem('aurabot.nav-folded', JSON.stringify(next))
+      } catch {}
+      return next
+    })
   const select = (t) => {
-    setPeek(false)
     go(t.id)
     drawer.current?.close()
     palette.current?.close()
@@ -357,7 +334,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [collapsed, narrow, wide])
+  }, [collapsed, narrow])
   const [bars, setBars] = useState({})
   React.useLayoutEffect(() => {
     const el = root.current
@@ -491,19 +468,31 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
       aria-label="功能导航"
       ref={root}
       data-collapsed={collapsed || undefined}
-      data-peek={(collapsed && peek) || undefined}
       data-invalid={sorting.drag?.valid === false || undefined}
     >
       <header>
         <button
           type="button"
-          title={collapsed ? '展开导航' : '收起导航'}
-          aria-label={collapsed ? '展开导航' : '收起导航'}
-          onClick={() => (narrow ? drawer.current.close() : dock(collapsed))}
+          className="v2-brand-btn"
+          title={narrow ? '关闭导航' : '返回概览'}
+          aria-label={narrow ? '关闭导航' : '返回概览'}
+          onClick={() => (narrow ? drawer.current.close() : go('overview'))}
         >
           <LivingEyes size={34} mood={mood} />
         </button>
         <b>AuraBot</b>
+        {!narrow && (
+          <button
+            type="button"
+            className="v2-sidebar-toggle"
+            title={collapsed ? '展开侧边栏（Ctrl \\）' : '收起侧边栏（Ctrl \\）'}
+            aria-label={collapsed ? '展开侧边栏' : '收起侧边栏'}
+            aria-expanded={!collapsed}
+            onClick={() => dock(collapsed)}
+          >
+            {navIcon('M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM9.5 4v16')}
+          </button>
+        )}
       </header>
       <button type="button" className="v2-search" title="查找功能（Ctrl K）" aria-label="查找功能" onClick={openPalette}>
         {navIcon('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8')}
@@ -543,7 +532,14 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
                     title={g}
                     aria-expanded={open}
                     onContextMenu={(e) => toggleContext(e, g)}
-                    onClick={() => toggle(key)}
+                    onClick={() => {
+                      if (collapsed) {
+                        dock(true)
+                        openGroup(key)
+                      } else {
+                        toggle(key)
+                      }
+                    }}
                   >
                     <span className="v2-symbol" aria-hidden>
                       {navIcon(NAV_GROUPS.find((group) => group.id === key)?.icon)}
@@ -575,18 +571,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           {item('about')}
         </div>
       </footer>
-      {/* 右边缘的把手常驻：停靠时是收起箭头；抽屉浮出来时是图钉，点一下固定 */}
-      {!narrow && (!collapsed || peek) && (
-        <button
-          type="button"
-          className="v2-tuck"
-          title={collapsed ? '固定导航（Ctrl \\）' : '收起导航（Ctrl \\）'}
-          aria-label={collapsed ? '固定导航' : '收起导航'}
-          onClick={() => dock(collapsed)}
-        >
-          {navIcon(collapsed ? 'M9 4.5h6M10 4.5v5.5l-3 3.5h10l-3-3.5V4.5M12 14v5.5' : 'M14.5 6.5 9 12l5.5 5.5')}
-        </button>
-      )}
       {menu.content}
     </nav>
   )
@@ -658,26 +642,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           </dialog>
         </React.Fragment>
       ) : (
-        <React.Fragment>
-          {contents}
-          {collapsed && (
-            <button
-              type="button"
-              className="v2-pull"
-              title="浮出导航（Ctrl \ 直接固定）"
-              aria-label="浮出导航"
-              aria-expanded={peek}
-              onClick={() => setPeek((open) => !open)}
-            >
-              {navIcon('M9.5 6.5 15 12l-5.5 5.5')}
-            </button>
-          )}
-        </React.Fragment>
-      )}
-      {notice && (
-        <div className="v2-space-note" role="status">
-          {notice}
-        </div>
+        contents
       )}
       <span className="v2-sr" aria-live="polite">
         {sorting.announcement}

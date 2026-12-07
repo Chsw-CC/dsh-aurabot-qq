@@ -30,11 +30,21 @@ window.addEventListener('message', e => {
 const log = document.querySelector<HTMLElement>('#log')!
 const form = document.querySelector<HTMLFormElement>('#send')!
 const input = form.querySelector<HTMLInputElement>('#text')!
-const kind = document.querySelector<HTMLSelectElement>('#kind')!
-const actor = document.querySelector<HTMLSelectElement>('#actor')!
+const conversations = document.querySelector<HTMLElement>('#conversations')!
+const roomTitle = document.querySelector<HTMLElement>('#room-title')!
+const memberCount = document.querySelector<HTMLElement>('#member-count')!
+const groupSpeakers = document.querySelector<HTMLElement>('#group-speakers')!
 const addUser = document.querySelector<HTMLButtonElement>('#add-user')!
 const suggestions = document.querySelector<HTMLElement>('#suggestions')!
 const reply = document.querySelector<HTMLElement>('#reply')!
+
+type RoomKind = 'group' | 'private'
+type SandboxUser = { id: string; name: string }
+let usersList: SandboxUser[] = [{ id: 'admin', name: 'Admin' }]
+let activeKind: RoomKind = 'group'
+let activeUserId = 'admin'
+let groupSpeakerId = 'admin'
+
 function closeMenu() { document.querySelector('.message-menu')?.remove() }
 document.addEventListener('pointerdown', e => { if (!(e.target as Element).closest('.message-menu')) closeMenu() })
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu() })
@@ -46,7 +56,8 @@ function setQuote(id = '', summary = '') {
   reply.querySelector('span')!.textContent = summary
 }
 reply.querySelector('button')!.onclick = () => setQuote()
-function query() { return new URLSearchParams({kind: kind.value, userId: actor.value}).toString() }
+function currentActorId() { return activeKind === 'group' ? groupSpeakerId : activeUserId }
+function query() { return new URLSearchParams({ kind: activeKind, userId: currentActorId() }).toString() }
 
 const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!
 const status = document.querySelector<HTMLElement>('#status')!
@@ -85,7 +96,7 @@ const cancelRecording = microphoneButton(
 picker.onchange = () => { addFiles(picker.files); picker.value = '' }
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
 document.addEventListener('drop', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
-const suggest = () => { mention.hidden = kind.value !== 'group' || !self.id || !/@[^\s@]*$/.test(input.value.slice(0, input.selectionStart ?? 0)); mention.textContent = '@' + self.name }
+const suggest = () => { mention.hidden = activeKind !== 'group' || !self.id || !/@[^\s@]*$/.test(input.value.slice(0, input.selectionStart ?? 0)); mention.textContent = '@' + self.name }
 mention.onclick = () => { const at = input.selectionStart ?? input.value.length; input.setRangeText('@' + self.name + ' ', input.value.lastIndexOf('@', at - 1), at, 'end'); mention.hidden = true; input.focus() }
 let commandRequest = 0
 let catalog: { name: string; description?: string }[] = []
@@ -116,13 +127,128 @@ async function showCommands() {
   } catch { if (version === commandRequest) suggestions.textContent = '指令加载失败，请重新输入 /' }
 }
 input.oninput = () => { cursor = -1; suggest(); void showCommands() }
-try { if (sessionStorage.getItem('aurabot.sandbox.room') === 'private') kind.value = 'private' } catch {}
-kind.onchange = () => {
+try {
+  if (sessionStorage.getItem('aurabot.sandbox.room') === 'private') activeKind = 'private'
+} catch {}
+
+function renderConversationList() {
+  conversations.replaceChildren()
+  const adminUser = usersList.find(u => u.id === 'admin') || usersList[0] || { id: 'admin', name: 'Admin' }
+  const guests = usersList.filter(u => u.id !== adminUser.id)
+  memberCount.textContent = `共 ${usersList.length + 1} 个对话`
+
+  const addItem = (
+    itemKind: RoomKind,
+    userId: string,
+    title: string,
+    subtitle: string,
+    badge: string,
+    avatarText: string,
+    isGroup = false,
+  ) => {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.role = 'option'
+    const selected = itemKind === activeKind && (itemKind === 'group' || userId === activeUserId)
+    btn.className = 'im-conv-item' + (selected ? ' is-active' : '')
+    btn.setAttribute('aria-selected', String(selected))
+    btn.dataset.kind = itemKind
+    btn.dataset.userId = userId
+
+    const avatar = document.createElement('span')
+    avatar.className = 'im-conv-avatar' + (isGroup ? ' is-group' : '')
+    avatar.textContent = avatarText
+
+    const body = document.createElement('span')
+    body.className = 'im-conv-body'
+    const top = document.createElement('span')
+    top.className = 'im-conv-top'
+    const nameEl = document.createElement('b')
+    nameEl.textContent = title
+    const tagEl = document.createElement('small')
+    tagEl.className = 'im-conv-badge'
+    tagEl.textContent = badge
+    top.append(nameEl, tagEl)
+    const subEl = document.createElement('small')
+    subEl.className = 'im-conv-sub'
+    subEl.textContent = subtitle
+    body.append(top, subEl)
+    btn.append(avatar, body)
+    btn.onclick = () => selectConversation(itemKind, userId)
+    conversations.append(btn)
+  }
+
+  // (a) 默认 admin 私聊
+  addItem('private', adminUser.id, adminUser.name, '管理员私聊 · 主人视角', '私聊', adminUser.name.slice(0, 1).toUpperCase())
+  // (b) 沙盒群聊（包含 admin 及全部新增用户）
+  addItem('group', 'sandbox-1', '沙盒群聊', `群成员 ${usersList.length + 1} 人（含机器人）`, '群聊', '群', true)
+  // (c) 新增用户的独立私聊项
+  for (const guest of guests) {
+    addItem('private', guest.id, guest.name, `以 ${guest.name} 身份私聊`, '私聊', guest.name.slice(0, 1).toUpperCase())
+  }
+}
+
+function renderGroupSpeakers() {
+  const isGroup = activeKind === 'group'
+  groupSpeakers.hidden = !isGroup
+  groupSpeakers.replaceChildren()
+  if (!isGroup) return
+  const label = document.createElement('span')
+  label.className = 'im-speakers-label'
+  label.textContent = `群成员（${usersList.length}）· 当前发言：`
+  groupSpeakers.append(label)
+  for (const user of usersList) {
+    const chip = document.createElement('button')
+    chip.type = 'button'
+    const active = user.id === groupSpeakerId
+    chip.className = 'im-speaker-chip' + (active ? ' is-active' : '')
+    chip.setAttribute('aria-pressed', String(active))
+    chip.textContent = user.name
+    chip.title = `在群聊中以 ${user.name}（${user.id}）身份发言`
+    chip.onclick = () => {
+      if (groupSpeakerId === user.id) return
+      groupSpeakerId = user.id
+      try { sessionStorage.setItem('aurabot.sandbox.groupSpeaker', groupSpeakerId) } catch {}
+      renderGroupSpeakers()
+      refreshHeader()
+      for (const row of rows.values()) {
+        const uid = row.dataset.userId || ''
+        const dir = row.dataset.direction || ''
+        row.className = 'row ' + (dir === 'in' && uid === currentActorId() ? 'me' : 'out')
+      }
+    }
+    groupSpeakers.append(chip)
+  }
+}
+
+function refreshHeader() {
+  if (activeKind === 'group') {
+    const speaker = usersList.find(u => u.id === groupSpeakerId) || usersList[0]
+    roomTitle.textContent = `沙盒群聊（${usersList.length + 1}人）`
+    input.placeholder = `以 ${speaker?.name || 'Admin'} 身份在群聊中发言…`
+  } else {
+    const target = usersList.find(u => u.id === activeUserId) || usersList[0]
+    roomTitle.textContent = `${target?.name || 'Admin'} · 私聊`
+    input.placeholder = `以 ${target?.name || 'Admin'} 身份发送私聊消息…`
+  }
+}
+
+function selectConversation(nextKind: RoomKind, nextUserId: string, forceReconnect = false) {
+  const changed = nextKind !== activeKind || (nextKind === 'private' && nextUserId !== activeUserId)
+  if (!changed && !forceReconnect) return
   cancelRecording()
-  try { sessionStorage.setItem('aurabot.sandbox.room', kind.value) } catch {}
-  cursor = -1
+  activeKind = nextKind
+  if (nextKind === 'private') activeUserId = nextUserId
+  try {
+    sessionStorage.setItem('aurabot.sandbox.room', activeKind)
+    sessionStorage.setItem('aurabot.sandbox.actor', activeUserId)
+  } catch {}
+  input.value = ''; files = []; showFiles(); cursor = -1
   setQuote(); suggestions.hidden = true; commandRequest++; catalog = []
   suggest()
+  renderConversationList()
+  renderGroupSpeakers()
+  refreshHeader()
   connect()
 }
 input.onkeydown = e => {
@@ -243,8 +369,10 @@ function append(message: SandboxMessage, prepend = false, target: HTMLElement | 
   const row = document.createElement('div')
   row.dataset.id = message.id
   row.dataset.kind = message.kind
-  row.hidden = row.dataset.kind !== kind.value
-  row.className = 'row ' + (message.direction === 'in' && message.userId === actor.value ? 'me' : 'out')
+  row.dataset.userId = message.userId
+  row.dataset.direction = message.direction
+  row.hidden = row.dataset.kind !== activeKind
+  row.className = 'row ' + (message.direction === 'in' && message.userId === currentActorId() ? 'me' : 'out')
   const who = document.createElement('span')
   who.className = 'who'
   who.textContent = message.userName
@@ -358,34 +486,40 @@ function connect() {
     rows.delete(change.message.id)
   })
 }
-async function loadUsers(selected: string | null) {
+async function loadUsers(selected: string | null, openNewPrivate = false) {
   const res = await fetch('/_sandbox/users')
   if (!res.ok) throw Error()
-  const users: {id: string; name: string}[] = await res.json()
-  actor.replaceChildren(...users.map(u => new Option(u.name, u.id)))
-  if (users.some(u => u.id === selected)) actor.value = selected!
-  addUser.disabled = users.length >= 11
-  switchActor()
+  const users: SandboxUser[] = await res.json()
+  usersList = users.length ? users : [{ id: 'admin', name: 'Admin' }]
+  if (selected && usersList.some(u => u.id === selected)) {
+    if (openNewPrivate) {
+      activeKind = 'private'
+      activeUserId = selected
+    } else if (activeKind === 'private') {
+      activeUserId = selected
+    }
+  }
+  if (!usersList.some(u => u.id === activeUserId)) activeUserId = usersList[0].id
+  if (!usersList.some(u => u.id === groupSpeakerId)) groupSpeakerId = usersList[0].id
+  addUser.disabled = usersList.length >= 11
+  selectConversation(activeKind, activeUserId, true)
 }
-function switchActor() {
-  cancelRecording()
-  try { sessionStorage.setItem('aurabot.sandbox.actor', actor.value) } catch {}
-  actor.title = '发言用户 ID · ' + actor.value
-  input.value = ''; files = []; showFiles(); cursor = -1; setQuote(); suggest()
-  suggestions.hidden = true; catalog = []; commandRequest++
-  connect()
-}
-actor.onchange = switchActor
 addUser.onclick = async () => {
   addUser.disabled = true
   try {
     const res = await fetch('/_sandbox/users', { method: 'POST' })
     if (!res.ok && res.status !== 409) throw Error()
-    await loadUsers(res.ok ? (await res.json()).id : actor.value)
+    const created = res.ok ? await res.json() : null
+    await loadUsers(created ? created.id : activeUserId, Boolean(created))
+    if (created) status.textContent = `已添加成员 ${created.name}（已加入群聊并创建私聊）`
   } catch { status.textContent = '添加失败，请重试'; addUser.disabled = false }
 }
 let savedActor: string | null = null
-try { savedActor = sessionStorage.getItem('aurabot.sandbox.actor') } catch {}
+try {
+  savedActor = sessionStorage.getItem('aurabot.sandbox.actor')
+  const savedSpeaker = sessionStorage.getItem('aurabot.sandbox.groupSpeaker')
+  if (savedSpeaker) groupSpeakerId = savedSpeaker
+} catch {}
 loadUsers(savedActor).catch(() => { status.textContent = '用户列表加载失败'; connect() })
 
 form.addEventListener('submit', async event => {
@@ -393,7 +527,7 @@ form.addEventListener('submit', async event => {
   const text = input.value.trim()
   if ((!text && !files.length) || button.disabled) return
   const sending = [...files]
-  const room = kind.value, userId = actor.value, quoted = quoteId, key = historyKey()
+  const room = activeKind, userId = currentActorId(), quoted = quoteId, key = historyKey()
   button.disabled = true
   try {
     const uploads = await Promise.all(sending.map(file => new Promise<{ name: string; data: string }>((resolve, reject) => {

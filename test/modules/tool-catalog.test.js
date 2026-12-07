@@ -12,7 +12,7 @@ test('工具目录按当前加载实例显示真实声明，支持按频道生�
   const live = new Map([[record.key, record]])
   const registry = createContributions(live, () => ({}), assert.fail, assert.fail)
   registry.validateTools(record)
-  assert.equal(registry.toolCatalog()[0].name, 'items')
+  assert.equal(registry.toolCatalog()[0].name, 'aura-tool-items')
   registry.buildTools({ target: { platform: 'local', id: 'allowed' } })
   const [info] = registry.toolCatalog()
   assert.equal(info.instance, record.key)
@@ -32,5 +32,23 @@ test('面板首次打开即展示已上线平台提供的工具，无需预先�
   const record = { key: 'example', moduleId: 'example', def: { platforms: ['custom'] }, tools: [builder] }
   const registry = createContributions(new Map([[record.key, record]]), () => ({}), assert.fail, assert.fail)
   const names = registry.toolCatalog(accounts).map(tool => tool.name)
-  assert.deepEqual(names, ['tool_work'])
+  assert.deepEqual(names, ['aura-tool-tool_work'])
+})
+
+test('动态函数型 declaredNames 能在配置切换后即时反映工具目录与冲突校验', () => {
+  let includeSearch = true
+  const builder = Object.assign(() => [], {
+    declaredNames: () => includeSearch
+      ? ['aura-tool-browser_open', 'aura-tool-browser_search_bing']
+      : ['aura-tool-browser_open'],
+  })
+  const record = { key: 'browser', moduleId: 'browser', def: { name: '浏览器' }, tools: [builder], source: 'builtin' }
+  const registry = createContributions(new Map([[record.key, record]]), () => ({}), assert.fail, assert.fail)
+  registry.validateTools(record)
+  assert.deepEqual(
+    registry.toolCatalog().map(item => item.name).sort(),
+    ['aura-tool-browser_open', 'aura-tool-browser_search_bing'],
+  )
+  includeSearch = false
+  assert.deepEqual(builder.declaredNames(), ['aura-tool-browser_open'])
 })

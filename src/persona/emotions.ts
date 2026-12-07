@@ -6,21 +6,30 @@ export const MAX_EMOTIONS = 24
 export const EMOTION_KEY_RE = /^[a-z][a-z0-9_-]{0,23}$/
 
 /**
- * 出厂十项，键与旧版 engine.js 的 EMOTION_LABELS 完全一致——
- * 这样老存档里的 moods 向量、历史记录里的 emotion 字段都能直接对上，不需要翻译。
+ * 出厂五项主情绪态（搭配一维 0~100 心情分使用）。
  */
 export const DEFAULT_EMOTIONS = Object.freeze([
-  Object.freeze({ key: 'curious', label: '好奇', icon: '🤔', valence: 0.3, arousal: 0.6 }),
-  Object.freeze({ key: 'excited', label: '兴奋', icon: '🤩', valence: 0.8, arousal: 0.9 }),
-  Object.freeze({ key: 'lonely', label: '寂寞', icon: '😔', valence: -0.6, arousal: 0.3 }),
-  Object.freeze({ key: 'envious', label: '羡慕', icon: '😒', valence: -0.4, arousal: 0.5 }),
-  Object.freeze({ key: 'worried', label: '担心', icon: '😟', valence: -0.5, arousal: 0.6 }),
-  Object.freeze({ key: 'proud', label: '得意', icon: '😌', valence: 0.6, arousal: 0.5 }),
-  Object.freeze({ key: 'affectionate', label: '亲近', icon: '🥰', valence: 0.7, arousal: 0.4 }),
-  Object.freeze({ key: 'bored', label: '无聊', icon: '😐', valence: -0.2, arousal: 0.2 }),
-  Object.freeze({ key: 'amused', label: '好笑', icon: '😄', valence: 0.6, arousal: 0.7 }),
-  Object.freeze({ key: 'content', label: '平静', icon: '😊', valence: 0.2, arousal: 0.3 }),
+  Object.freeze({ key: 'happy', label: '开心', icon: '😄', valence: 0.8, arousal: 0.8 }),
+  Object.freeze({ key: 'warm', label: '亲近', icon: '🥰', valence: 0.7, arousal: 0.4 }),
+  Object.freeze({ key: 'calm', label: '平静', icon: '😊', valence: 0.1, arousal: 0.3 }),
+  Object.freeze({ key: 'down', label: '低落', icon: '😔', valence: -0.6, arousal: 0.25 }),
+  Object.freeze({ key: 'annoyed', label: '烦躁', icon: '😠', valence: -0.7, arousal: 0.75 }),
 ])
+
+const EMOTION_ALIASES: Record<string, string> = {
+  curious: 'happy',
+  excited: 'happy',
+  amused: 'happy',
+  proud: 'happy',
+  affectionate: 'warm',
+  content: 'calm',
+  bored: 'calm',
+  lonely: 'down',
+  worried: 'down',
+  envious: 'annoyed',
+  angry: 'annoyed',
+  sad: 'down',
+}
 
 /** 出厂十项的深拷贝：调用方要改（面板编辑、归一化）时不能污染冻结常量。 */
 export function defaultEmotions() {
@@ -109,7 +118,11 @@ export function emotionProfiles(emotions) {
  * 与原 engine.js 的 emotionProfile() 同语义（未知 → { valence: 0, arousal: 0.4 }）。
  */
 export function profileOf(emotions, key) {
-  const item = emotionMap(emotions).get(String(key || ''))
+  const map = emotionMap(emotions)
+  const direct = map.get(String(key || ''))
+  if (direct) return { valence: direct.valence, arousal: direct.arousal }
+  const resolved = resolveEmotion(emotions, key)
+  const item = resolved ? map.get(resolved) : undefined
   return item ? { valence: item.valence, arousal: item.arousal } : { valence: 0, arousal: 0.4 }
 }
 
@@ -122,12 +135,18 @@ export function profileOf(emotions, key) {
  */
 export function resolveEmotion(emotions, key) {
   const list = normalizeEmotions(emotions)
-  const want = String(key || '')
+  const want = String(key || '').trim()
   if (!want) return ''
-  const exact = list.find((item) => item.key === want)
+  const lowered = want.toLowerCase()
+  const exact = list.find((item) => item.key === lowered || item.label === want)
   if (exact) return exact.key
-  const target = (DEFAULT_EMOTIONS.find((item) => item.key === want) || {}).valence !== undefined
-    ? DEFAULT_EMOTIONS.find((item) => item.key === want)
+  const aliasKey = EMOTION_ALIASES[lowered]
+  if (aliasKey) {
+    const aliased = list.find((item) => item.key === aliasKey)
+    if (aliased) return aliased.key
+  }
+  const target = (DEFAULT_EMOTIONS.find((item) => item.key === (aliasKey || lowered)) || {}).valence !== undefined
+    ? DEFAULT_EMOTIONS.find((item) => item.key === (aliasKey || lowered))
     : null
   if (!target || !list.length) return ''
   let best = ''

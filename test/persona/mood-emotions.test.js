@@ -38,17 +38,21 @@ function setup(t, patch = {}, now = new Date(2026, 10, 17, 12, 0).getTime()) {
 
 // ---------- 纯函数层：心情项归一化 ----------
 
-test('心情项：默认十项，键与旧引擎的 EMOTION_LABELS 完全一致（老存档直接对得上）', () => {
+test('心情项：默认五项主情绪（happy/warm/calm/down/annoyed），旧键可通过 resolveEmotion 映射', () => {
   const list = normalizeEmotions(undefined)
   assert.deepEqual(list.map((e) => e.key), DEFAULT_EMOTIONS.map((e) => e.key))
-  assert.equal(list.length, 10)
-  // 老存档里的键必须都还在，否则迁移时向量会被整片丢掉
-  for (const key of ['curious', 'excited', 'lonely', 'envious', 'worried', 'proud', 'affectionate', 'bored', 'amused', 'content']) {
+  assert.equal(list.length, 5)
+  for (const key of ['happy', 'warm', 'calm', 'down', 'annoyed']) {
     assert.ok(list.some((e) => e.key === key), `出厂项缺少 ${key}`)
   }
+  assert.equal(resolveEmotion(list, 'excited'), 'happy')
+  assert.equal(resolveEmotion(list, 'affectionate'), 'warm')
+  assert.equal(resolveEmotion(list, 'content'), 'calm')
+  assert.equal(resolveEmotion(list, 'lonely'), 'down')
+  assert.equal(resolveEmotion(list, '开心'), 'happy')
 })
 
-test('心情项：坏项丢弃、重复键只留第一个、一条不剩回落到出厂十项', () => {
+test('心情项：坏项丢弃、重复键只留第一个、一条不剩回落到出厂五项', () => {
   const list = normalizeEmotions([
     { key: 'happy', label: '开心', valence: 0.9, arousal: 0.8 },
     { key: 'happy', label: '重复的' }, // 键重复 → 丢
@@ -61,8 +65,8 @@ test('心情项：坏项丢弃、重复键只留第一个、一条不剩回落�
   assert.deepEqual(list.map((e) => e.key), ['happy', 'sad'])
   assert.equal(list[1].valence, -1, 'valence 夹到 -1')
   assert.equal(list[1].arousal, 1, 'arousal 夹到 1')
-  assert.equal(normalizeEmotions([]).length, 10, '空数组回落到出厂十项')
-  assert.equal(normalizeEmotions([{ key: 'bad key' }]).length, 10, '全是坏项也回落')
+  assert.equal(normalizeEmotions([]).length, 5, '空数组回落到出厂五项')
+  assert.equal(normalizeEmotions([{ key: 'bad key' }]).length, 5, '全是坏项也回落')
 })
 
 test('心情项：上限 24 项，标签截断到 8 个字，图标最多两个码位', () => {
@@ -99,22 +103,22 @@ test('心情项：标签与画像跟着配置走；未知键回中性偏弱', ()
 })
 
 test('心情项：向量衰减按半衰期，抬升可给权重，最长只认 72 小时', () => {
-  const base = { curious: 1, excited: 0.5 }
+  const base = { happy: 1, warm: 0.5 }
   const six = deriveEmotionVector({ vector: base, at: 1000, boost: null, halfLifeHours: 6, now: 1000 + 6 * HOUR })
-  assert.equal(Math.round(six.vector.curious * 100), 50, '一个半衰期掉一半')
-  assert.equal(Math.round(six.vector.excited * 100), 25)
+  assert.equal(Math.round(six.vector.happy * 100), 50, '一个半衰期掉一半')
+  assert.equal(Math.round(six.vector.warm * 100), 25)
   // 抬升：+0.45 封顶到 1
-  const boosted = deriveEmotionVector({ vector: { curious: 0.9 }, at: 1000, boost: 'curious', halfLifeHours: 6, now: 1000 })
-  assert.equal(boosted.vector.curious, 1)
+  const boosted = deriveEmotionVector({ vector: { happy: 0.9 }, at: 1000, boost: 'happy', halfLifeHours: 6, now: 1000 })
+  assert.equal(boosted.vector.happy, 1)
   // 权重 0 不抬
-  const zero = deriveEmotionVector({ vector: {}, at: 1000, boost: { curious: 0 }, now: 1000 })
-  assert.equal(zero.vector.curious || 0, 0)
+  const zero = deriveEmotionVector({ vector: {}, at: 1000, boost: { happy: 0 }, now: 1000 })
+  assert.equal(zero.vector.happy || 0, 0)
   // 72 小时上限：三天前的兴奋几乎归零，而不是按公式留 0.0001 那样的残渣
-  const long = deriveEmotionVector({ vector: { curious: 1 }, at: 1000, halfLifeHours: 6, now: 1000 + 240 * HOUR })
-  assert.ok(long.vector.curious < 0.0004, `衰减到几乎为零，实际 ${long.vector.curious}`)
+  const long = deriveEmotionVector({ vector: { happy: 1 }, at: 1000, halfLifeHours: 6, now: 1000 + 240 * HOUR })
+  assert.ok(long.vector.happy < 0.0004, `衰减到几乎为零，实际 ${long.vector.happy}`)
   // at=0（没结算过）不衰减，否则刚启动就把存档洗光
-  const fresh = deriveEmotionVector({ vector: { curious: 0.7 }, at: 0, halfLifeHours: 6, now: 1000 })
-  assert.equal(fresh.vector.curious, 0.7)
+  const fresh = deriveEmotionVector({ vector: { happy: 0.7 }, at: 0, halfLifeHours: 6, now: 1000 })
+  assert.equal(fresh.vector.happy, 0.7)
 })
 
 test('心情项：topEmotion 只报够格的项，全淡了就说「没有」', () => {
@@ -128,22 +132,22 @@ test('心情项：topEmotion 只报够格的项，全淡了就说「没有」', 
 
 test('心情模块：feel 抬升向量并落盘；state 带出情绪条与最强项', (t) => {
   const { mood, file } = setup(t)
-  assert.equal(mood.state().emotionsItems.length, 10, '出厂十项都下发')
-  mood.feel('lonely', { weight: 0.6 })
+  assert.equal(mood.state().emotionsItems.length, 5, '出厂五项主情绪都下发')
+  mood.feel('down', { weight: 0.6 })
   const state = mood.state()
-  assert.ok(state.emotions.lonely >= 0.6, `寂寞被抬起来了（实际 ${state.emotions.lonely}）`)
-  assert.equal(state.emotionTop.key, 'lonely')
-  assert.match(state.emotionTop.label, /寂寞/)
+  assert.ok(state.emotions.down >= 0.6, `低落被抬起来了（实际 ${state.emotions.down}）`)
+  assert.equal(state.emotionTop.key, 'down')
+  assert.match(state.emotionTop.label, /低落/)
   const onDisk = JSON.parse(readFileSync(file, 'utf8'))
-  assert.ok(onDisk.emotions.lonely >= 0.6, '向量落在 mood.json 里（不是目的引擎的状态文件）')
+  assert.ok(onDisk.emotions.down >= 0.6, '向量落在 mood.json 里（不是目的引擎的状态文件）')
   assert.ok(onDisk.emotionsAt > 0, '结算时间也落盘，衰减才有起点')
 })
 
 test('心情模块：向量与标量共用 mood.halfLifeHours（不再是引擎里写死的 6 小时）', (t) => {
   const { mood } = setup(t, { halfLifeHours: 1 })
-  mood.feel('excited', { weight: 0.8 })
+  mood.feel('happy', { weight: 0.8 })
   t.mock.timers.setTime(Date.now() + HOUR)
-  const after = mood.state().emotions.excited
+  const after = mood.state().emotions.happy
   assert.ok(Math.abs(after - 0.4) < 0.02, `1 小时半衰期后应剩约 0.4，实际 ${after}`)
 })
 
@@ -163,7 +167,7 @@ test('心情模块：模块关着 / 调试模式时 feel 静默，不落盘', (t
 test('心情模块：心情项改了立刻生效——删掉的项不再下发，新项也能被 feel', (t) => {
   const { mood, cfg } = setup(t)
   const before = mood.state().emotionsItems.map((e) => e.key)
-  assert.ok(before.includes('bored'))
+  assert.ok(before.includes('annoyed'))
   // 模拟面板保存：只留两项，其中一项是自定义键
   cfg.mood.emotions = [
     { key: 'happy', label: '开心', icon: '😄', valence: 0.8, arousal: 0.7 },
@@ -174,17 +178,17 @@ test('心情模块：心情项改了立刻生效——删掉的项不再下发�
   mood.feel('sleepy', { weight: 0.5 })
   assert.equal(mood.state().emotionTop.key, 'sleepy')
   // 删掉的键喂进来也不会凭空造出一项
-  mood.feel('bored', { weight: 0.9 })
-  assert.equal(mood.state().emotions.bored, undefined)
+  mood.feel('annoyed', { weight: 0.9 })
+  assert.equal(mood.state().emotions.annoyed, undefined)
 })
 
 test('心情模块：importEmotions 只并「更强的」项，不覆盖她现在更高的情绪', (t) => {
   const { mood } = setup(t)
-  mood.feel('excited', { weight: 0.9 })
-  mood.importEmotions({ excited: 0.2, lonely: 0.7 })
+  mood.feel('happy', { weight: 0.9 })
+  mood.importEmotions({ happy: 0.2, down: 0.7 })
   const s = mood.state()
-  assert.ok(s.emotions.excited >= 0.9, '已有的更高值不被旧向量压低')
-  assert.ok(s.emotions.lonely >= 0.7, '旧向量里更高的项被搬进来')
+  assert.ok(s.emotions.happy >= 0.9, '已有的更高值不被旧向量压低')
+  assert.ok(s.emotions.down >= 0.7, '旧向量里更高的项被搬进来')
 })
 
 // ---------- 目的引擎：只上报，不再自己存向量 ----------

@@ -13,7 +13,7 @@ import { roomOf } from '../bot/room.ts'
 // 能发给谁：白名单里的人和群（或者只能发给主人，看设置）。总开关、调试模式照常管着。
 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { defineTool } from '../../tools/index.ts'
+import { defineTool, withAuraToolPrefix } from '../../tools/index.ts'
 import type { JsonSchemaProp } from '../../tools/index.ts'
 import { selfName } from '../../persona/personas.ts'
 import type { AurabotConfig } from '../config/index.ts'
@@ -205,7 +205,7 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
       }),
       defineTool({
         name: 'aurabot_call',
-        description: `调用${name}某个模块导出的函数（高级）。比如 module=memory, method=recall, args=["香菜"] 查她的记忆；module=memory, method=add, args=[{"text":"…"}] 让她记住一件事。模块和函数列表用 aurabot_status 看，说明在她的数据目录 modules/API.md。`,
+        description: `调用${name}某个模块导出的函数（高级）。比如 module=memory, method=recall, args=["香菜"] 查她的记忆；module=memory, method=add, args=[{"text":"…"}] 让她记住一件事。模块和函数列表用 aura-tool-aurabot_status 看，说明在她的数据目录 modules/API.md。`,
         properties: { module: str('模块 id'), method: str('函数名'), args: { type: 'array', items: {}, description: '参数列表' } },
         required: ['module', 'method'],
         execute: async (args) => ops.call({ module: text(args.module), method: text(args.method), args: args.args }),
@@ -243,8 +243,10 @@ export function createBridge ({ ctx, getConfig, setConfig, hub, mods, log, versi
   }
   /** 模块用 api.dshTool() 加的工具：允许直接给 defineTool 的参数，也允许给做好的工具。 */
   function wrapModuleTool (t: unknown) {
-    const tool = t as { parameters?: unknown; output?: unknown }
-    return tool.parameters && tool.output ? tool as { name: string } : defineTool(t as Parameters<typeof defineTool>[0])
+    const tool = t as { name?: string; parameters?: unknown; output?: unknown }
+    return tool.parameters && tool.output
+      ? { ...tool, name: withAuraToolPrefix(tool.name || '') } as { name: string }
+      : defineTool(t as Parameters<typeof defineTool>[0])
   }
 
   // ---------- 3. 给别的程序的 HTTP 接口 ----------

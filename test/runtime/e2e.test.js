@@ -74,57 +74,57 @@ async function answer({ preset, text, images, callTool }) {
     if (incoming.length) text = incoming.join('\n')
   }
   if (text.includes('群内放行第二位联系人')) {
-    const result = await callTool('chat_whitelist', { action: 'add', kind: 'private', id: '30000098' })
+    const result = await callTool('aura-tool-chat_whitelist', { action: 'add', kind: 'private', id: '30000098' })
     return result?.ok ? '群内设置成功' : '未能放行'
   }
   if (text.includes('放行测试联系人')) {
-    const result = await callTool('chat_whitelist', { action: 'add', kind: 'private', id: '30000097' })
+    const result = await callTool('aura-tool-chat_whitelist', { action: 'add', kind: 'private', id: '30000097' })
     return result?.ok ? '联系人已放行' : '未能放行'
   }
   if (text.includes('这是一条提示信息')) return '老大，pwsh 那个会话卡住了，等你点批准'
   if (text.includes('at+表情测试')) return '<at id="10000001"/> 看这个<sticker name="开心"/>'
-  if (text.includes('本轮静音测试')) { const r = await callTool('set_chat_activity',{mode:'silent'}); return r?.message || '没有静音工具' }
+  if (text.includes('本轮静音测试')) { const r = await callTool('aura-tool-set_chat_activity',{mode:'silent'}); return r?.message || '没有静音工具' }
   if (text.includes('导入并发送参考图验收')) {
-    const copy = await callTool('import_workspace_file', {file:join(dataDir,'downloads','reference.png')})
+    const copy = await callTool('aura-tool-import_workspace_file', {file:join(dataDir,'downloads','reference.png')})
     if (!copy?.ok) return '导入失败'
-    const sent = await callTool('send_file', {file:copy.path,name:'reference.png'})
+    const sent = await callTool('aura-tool-send_file', {file:copy.path,name:'reference.png'})
     return sent?.ok ? '已发图' : '未能发图'
   }
-  if (text.includes('热重载探针')) { const r = await callTool('probe73', {}); return r ? '探针:' + r.message : '没有探针工具' }
-  if (text.includes('慢工具测试')) { const r = await callTool('slow74', {}); return r ? '慢工具好了' : '没有慢工具' }
-  if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
+  if (text.includes('热重载探针')) { const r = await callTool('aura-tool-probe73', {}); return r ? '探针:' + r.message : '没有探针工具' }
+  if (text.includes('慢工具测试')) { const r = await callTool('aura-tool-slow74', {}); return r ? '慢工具好了' : '没有慢工具' }
+  if (text.includes('排队权限测试0') || text.includes('排队权限测试2')) { const r = await callTool('aura-tool-permprobe90', {}); return r ? String(r.message || '') : '没有探针' }
   if (text.includes('排队权限测试1')) { permissionTurnStarted = true; await sleep(1200); return '第一轮好了' }
   if (/用户·[^\n]*戳了戳你/.test(text)) return '<message>干嘛戳我<onebot:poke/></message>'
-  if (text.includes('翻聊天记录')) { const r = await callTool('chat_history', { count: 5 }); return r.message.split('\n')[0] }
-  if (text.includes('收画作表情测试')) { const r = await callTool('collect_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
-  if (text.includes('存画作表情测试')) { const r = await callTool('save_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
-  if (text.includes('不存在画作表情测试')) { const r = await callTool('save_sticker', { painting: '#99', name: '不存在的画' }); return r ? r.message : '没这个工具' }
+  if (text.includes('翻聊天记录')) { const r = await callTool('aura-tool-chat_history', { count: 5 }); return r.message.split('\n')[0] }
+  if (text.includes('收画作表情测试')) { const r = await callTool('aura-tool-collect_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
+  if (text.includes('存画作表情测试')) { const r = await callTool('aura-tool-save_sticker', { painting: '#1', name: '自画像', tags: ['画画'] }); return r ? r.message : '没这个工具' }
+  if (text.includes('不存在画作表情测试')) { const r = await callTool('aura-tool-save_sticker', { painting: '#99', name: '不存在的画' }); return r ? r.message : '没这个工具' }
   if (text.includes('慢慢想') && !text.includes('补充')) { groupTaskStarted = true; await sleep(2500); return '想好了' }
   if (text.includes('引用测试') && text.includes('【群聊')) {
     const id = text.match(/\{"messageId":"(\d+)"\}[^\n]*引用测试/)?.[1]
     return id ? `<message><quote id="${id}"/>收到这条啦</message><message>别的我就不挨个回了</message>` : '没看到消息 ID'
   }
   if (text.includes('第一句') && text.includes('第二句')) return '两句我都看到啦'
-  if (text.includes('画一只')) { const r = await callTool('draw_image', { prompt: '一只蓝色小鲸鱼' }); return r && r.ok ? '画好啦' : '画不了' }
+  if (text.includes('画一只')) { const r = await callTool('aura-tool-draw_image', { prompt: '一只蓝色小鲸鱼' }); return r && r.ok ? '画好啦' : '画不了' }
   if (text.includes('【写空间日记】')) return '今天主人夸我可爱，开心得尾巴甩来甩去。晚饭吃了一大碗白米饭，满足～明天也要元气满满地陪大家聊天呀'
   if (text.includes('发文件越界')) {
-    const r = await callTool('send_file', { file: outsideFilePath, name: '外面的文件.txt' })
+    const r = await callTool('aura-tool-send_file', { file: outsideFilePath, name: '外面的文件.txt' })
     return r && r.ok ? '居然发了' : '发文件失败：' + (r && r.message)
   }
   if (text.includes('发文件超限')) {
-    const r = await callTool('send_file', { file: bigFilePath, name: '太大了.bin' })
+    const r = await callTool('aura-tool-send_file', { file: bigFilePath, name: '太大了.bin' })
     return r && r.ok ? '居然发了' : '发文件失败：' + (r && r.message)
   }
   if (text.includes('发文件发给群')) {
-    const r = await callTool('send_file', { file: sendFilePath, name: '发个文件.txt', target: 'group:555' })
+    const r = await callTool('aura-tool-send_file', { file: sendFilePath, name: '发个文件.txt', target: 'group:555' })
     return r && r.ok ? '发到群里啦' : '发文件失败：' + (r && r.message)
   }
   if (text.includes('发文件目标越界')) {
-    const r = await callTool('send_file', { file: sendFilePath, name: '发个文件.txt', target: 'group:999' })
+    const r = await callTool('aura-tool-send_file', { file: sendFilePath, name: '发个文件.txt', target: 'group:999' })
     return r && r.ok ? '居然发了' : '发文件失败：' + (r && r.message)
   }
   if (text.includes('发文件测试')) {
-    const r = await callTool('send_file', { file: sendFilePath, name: '发个文件.txt' })
+    const r = await callTool('aura-tool-send_file', { file: sendFilePath, name: '发个文件.txt' })
     return r && r.ok ? '文件发出去啦' : '发文件失败：' + (r ? r.message : '没有这个工具')
   }
   if (text.includes('跑个慢任务')) { privateTaskStarted = true; await new Promise((r) => setTimeout(r, 1500)); return '慢任务跑完了' }
@@ -225,8 +225,8 @@ test('主人私聊「在吗」：建会话（完整权限 preset）、按两个 
   assert.ok(ws && ws.sessionIds.length === 1, '会话放进了 Aurabot 工作区')
   // 主人私聊的会话里有完整工具
   const agent = fake.agents.get(ws.sessionIds[0])
-  assert.ok(!agent.tools.has('qq_send_qzone'), '空间工具只在安装社区包后可用')
-  assert.ok(agent.tools.has('chat_whitelist'))
+  assert.ok(!agent.tools.has('aura-tool-qq_send_qzone'), '空间工具只在安装社区包后可用')
+  assert.ok(agent.tools.has('aura-tool-chat_whitelist'))
 })
 
 test('主人私聊处理中改口：新请求得到回复，已过时的结果不再投递', async () => {
@@ -296,9 +296,9 @@ test('群聊：没叫她不回；@她必回（群聊 preset，只有主人那一
   assert.equal(reply[0].type, 'reply', '回复引用了对方的消息')
   assert.deepEqual(reply[1], { type: 'at', data: { qq: '777' } }, '回复真实 @ 对方')
   const agent = fake.agents.get(turn.sessionId)
-  assert.ok(!agent.tools.has('qq_send_qzone'), '群聊会话没有发空间这类主人工具')
-  assert.ok(agent.tools.has('send_message'), '群聊会话有跨聊天发送工具，但 execute 里只放行「这一轮说话的全是主人」')
-  assert.ok(agent.tools.has('send_file'), '群聊会话有发文件工具，但 execute 里只放行「这一轮说话的全是主人」')
+  assert.ok(!agent.tools.has('aura-tool-qq_send_qzone'), '群聊会话没有发空间这类主人工具')
+  assert.ok(agent.tools.has('aura-tool-send_message'), '群聊会话有跨聊天发送工具，但 execute 里只放行「这一轮说话的全是主人」')
+  assert.ok(agent.tools.has('aura-tool-send_file'), '群聊会话有发文件工具，但 execute 里只放行「这一轮说话的全是主人」')
 })
 
 test('群聊：叫名字（唤醒词）必回', async () => {
@@ -1004,7 +1004,7 @@ test('生图工具结果：宿主登记的预览可交给模型，关闭预览�
   await new Promise((r) => srv.listen(0, '127.0.0.1', r))
   const baseUrl = `http://127.0.0.1:${srv.address().port}/v1`
   // 找准「这次画图」那一轮：别用 sentTo 计数判断，前一个用例的回复可能还在异步发送
-  const drawTurn = () => [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image'))
+  const drawTurn = () => [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
   const draw = async (seeOwn = true) => {
     const before = drawTurn()
     await fake.call('/save', {
@@ -1012,7 +1012,7 @@ test('生图工具结果：宿主登记的预览可交给模型，关闭预览�
     })
     mock.push(priv(OWNER, text(`画一只鲸鱼，预览用例 ${fake.turns.length}。`)))
     await until(() => drawTurn() && drawTurn() !== before, 28000)
-    return drawTurn().toolCalls.find((c) => c.name === 'draw_image').result
+    return drawTurn().toolCalls.find((c) => c.name === 'aura-tool-draw_image').result
   }
 
   // 手动声明「支持」：工具结果里要有图，而且是登记过的附件块
@@ -1105,18 +1105,18 @@ test('面板试运行生图可保存并登记画作，只截获图片、不实�
 
 test('生图工具常驻：旧订阅接口停用后提示选择支持的接口', async () => {
   // 上一次生图那一轮的会话
-  const turn = [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image'))
+  const turn = [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
   const agent = turn && fake.agents.get(turn.sessionId)
   assert.ok(agent, '应该有已挂载的会话')
   const prevProvider = (await fake.call('/state')).json().config.imageGen.provider || 'openai'
   try {
     await fake.call('/save', { imageGen: { enabled: true, provider: 'codex' } })
-    assert.ok(agent.tools.has('draw_image'), '已开启的生图工具应可说明配置问题')
+    assert.ok(agent.tools.has('aura-tool-draw_image'), '已开启的生图工具应可说明配置问题')
     const before = fake.turns.length
     mock.push(priv(OWNER, text('画一只鲸鱼，测试保存表情。')))
-    await until(() => fake.turns.slice(before).some((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image')), 15000)
-    const t = fake.turns.slice(before).find((x) => (x.toolCalls || []).some((c) => c.name === 'draw_image'))
-    const call = t.toolCalls.find((c) => c.name === 'draw_image')
+    await until(() => fake.turns.slice(before).some((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image')), 15000)
+    const t = fake.turns.slice(before).find((x) => (x.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
+    const call = t.toolCalls.find((c) => c.name === 'aura-tool-draw_image')
     assert.equal(call.result.ok, false, '旧接口应停止生成')
     assert.match(String(call.result.message), /OpenAI 格式或自定义接口/, '应引导选择受支持的接口')
   } finally {
@@ -1125,13 +1125,13 @@ test('生图工具常驻：旧订阅接口停用后提示选择支持的接口',
 })
 
 test('面板保存设置后，已挂载会话的工具清单立即刷新（不用等新消息）', async () => {
-  const turn = [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'draw_image'))
+  const turn = [...fake.turns].reverse().find((t) => (t.toolCalls || []).some((c) => c.name === 'aura-tool-draw_image'))
   const agent = fake.agents.get(turn.sessionId)
   try {
     await fake.call('/save', { imageGen: { enabled: false } })
-    assert.ok(!agent.tools.has('draw_image'), '关掉生图后，已挂会话里的工具应该立刻消失')
+    assert.ok(!agent.tools.has('aura-tool-draw_image'), '关掉生图后，已挂会话里的工具应该立刻消失')
     await fake.call('/save', { imageGen: { enabled: true } })
-    assert.ok(agent.tools.has('draw_image'), '再打开后应该立刻回来，不用等新消息')
+    assert.ok(agent.tools.has('aura-tool-draw_image'), '再打开后应该立刻回来，不用等新消息')
   } finally {
     await fake.call('/save', { imageGen: { enabled: true } })
   }
@@ -1276,7 +1276,7 @@ test('#58 在 DSH 会话窗口里直接打字：这一轮按主人说的算（�
   assert.equal(api.hub.turnSendersAllOwner(sid), true, '面板里直接打字也算主人')
   assert.equal(api.hub.turnHasOwner(sid), true)
   // 面板可以对话，但名单管理必须来自已放行的平台会话。
-  const tool = fake.agents.get(sid)?.tools.get('chat_whitelist')
+  const tool = fake.agents.get(sid)?.tools.get('aura-tool-chat_whitelist')
   if (tool) {
     const r = await tool.execute({ action: 'add', kind: 'private', id: '30000003' }, { agent: fake.agents.get(sid) })
     assert.equal(r.ok, false)
@@ -1347,7 +1347,7 @@ test('慢工具卡住超过 1.5 秒先发一条「正在做」提示，不让主
   const start = fake.turns.length
   mock.push(priv(OWNER, text('慢工具测试。')))
   const completed = await until(() => fake.turns.slice(start).find(turn => turn.userText.includes('慢工具测试。')))
-  assert.ok(completed.toolCalls.some(c => c.name === 'slow74' && c.result?.ok))
+  assert.ok(completed.toolCalls.some(c => c.name === 'aura-tool-slow74' && c.result?.ok))
   assert.match(completed.reply, /慢工具好了/)
   // 模型回完不等于已发出：等最终回复真的到网关再比先后
   await until(() => mock.calls.slice(before).some((c) => c.action === 'send_private_msg' && JSON.stringify(c.params.message).includes('慢工具好了')), 8000)
@@ -1432,7 +1432,7 @@ test('上一轮还在跑时排队的新消息，不会让下一轮的「仅主�
   await api.modules.sync()
   const start = fake.turns.length
   mock.push(grp('557', OWNER, mention('排队权限测试0。请检查现在发言的人是不是主人？'), '主人'))
-  const ready = await until(() => fake.turns.slice(start).find(t => t.toolCalls.some(call => call.name === 'permprobe90')))
+  const ready = await until(() => fake.turns.slice(start).find(t => t.toolCalls.some(call => call.name === 'aura-tool-permprobe90')))
   assert.match(ready.reply, /allOwner=true/)
   permissionTurnStarted = false
   const before = fake.turns.length
@@ -1549,12 +1549,12 @@ test('管理员可以导入外部下载的参考图，然后把工作区副本�
   t.after(() => fake.call('/save',{files:previous}))
   const before = sentTo('private',OWNER).length
   mock.push(priv(OWNER,text('导入并发送参考图验收。')))
-  const turn = await until(() => fake.turns.find(t => t.toolCalls.some(c=>c.name==='import_workspace_file')),20000)
-  const copied = turn.toolCalls.find(c=>c.name==='import_workspace_file').result
+  const turn = await until(() => fake.turns.find(t => t.toolCalls.some(c=>c.name==='aura-tool-import_workspace_file')),20000)
+  const copied = turn.toolCalls.find(c=>c.name==='aura-tool-import_workspace_file').result
   assert.ok(copied.ok,copied.message)
   assert.ok(copied.path.startsWith(process.env.AURABOT_WORKSPACE + sep))
   assert.deepEqual(readFileSync(source),readFileSync(copied.path))
-  assert.equal(turn.toolCalls.find(c=>c.name==='send_file')?.result.ok,true)
+  assert.equal(turn.toolCalls.find(c=>c.name==='aura-tool-send_file')?.result.ok,true)
   assert.ok(sentTo('private',OWNER).slice(before).some(c=>c.params.message.some(s=>s.type==='image')))
 })
 

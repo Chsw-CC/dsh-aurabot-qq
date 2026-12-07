@@ -17,6 +17,7 @@ export function SchemaRows({ fields, render, sections = [], requiredLabel = '必
     return (
       <Row
         key={field.key}
+        required={Boolean(field.required)}
         label={command ? <code className="ab-command-name">{command[1]}</code> : label}
         hint={field.hint && field.hint !== label ? field.hint : command?.[2]}
       >

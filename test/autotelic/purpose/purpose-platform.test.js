@@ -96,7 +96,7 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
   assert.deepEqual(sent.splice(2).map(row => row.target), [alsoWork, alsoWork])
 
   const where = { target: bob, chat: { kind: 'private', userId: bob.id } }
-  const list = tools(where).find(t => t.name === 'purpose_list_reminders')
+  const list = tools(where).find(t => t.name === 'aura-tool-purpose_list_reminders')
   const aliceEngine = purpose.select(alice)
   assert.deepEqual(await list.execute({}), [])
   assert.deepEqual(tools({ ...where, target: { ...bob, id: 'another' } }), [])
@@ -157,8 +157,8 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     assert.deepEqual(sent.splice(beforeDelivery), [{ target: bob, text: '明天复试加油，今晚早点休息。' }])
     assert.equal(purpose.state(bob).reminders[0].id, second.id)
     const appointments = tools(where)
-    const add = appointments.find(tool => tool.name === 'purpose_set_reminder')
-    const cancel = appointments.find(tool => tool.name === 'purpose_close_reminder')
+    const add = appointments.find(tool => tool.name === 'aura-tool-purpose_set_reminder')
+    const cancel = appointments.find(tool => tool.name === 'aura-tool-purpose_close_reminder')
     const grocery = await add.execute({ at: at.replace('12:00', '14:50'), note: '买水果' })
     assert.equal(grocery.ok, true)
     const morning = new Date(dueAt)

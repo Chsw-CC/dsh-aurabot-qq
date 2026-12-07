@@ -598,7 +598,7 @@ export function apply(ctx, config) {
         },
       }),
     ]
-  })
+  }, ['autotelic_note', 'autotelic_run_python', 'autotelic_write_module', 'autotelic_propose_say', 'autotelic_propose', 'autotelic_modules'])
 
   const { run, skills } = registerRoutes({ auditDir, audit, auditWired, note, log, own, settings, observe, constraintFile, ctxOf, getBook, journal, exec, schedule, oldSkills, pythonEnv, quietNow, liveModuleIds, takeoverProbe, takeoverBackup, ctx })
 

@@ -26,7 +26,7 @@ async function setup(t) {
   const mem = await installMemory(t, { cfg, log, tool: (builder) => builders.push(builder),
   })
   const chat = { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }
-  const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'recall_memory')
+  const tool = builders.flatMap((b) => b({ chat, level: 'full', sessionId: 's1' })).find((x) => x.name === 'aura-tool-recall_memory')
   assert.ok(tool, '应该注册 recall_memory 工具')
   t.after(() => {
     if (previous === undefined) delete process.env.AURABOT_DATA_DIR

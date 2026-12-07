@@ -98,6 +98,7 @@ export function createTurnEvents({
       const requireMarker = !internal && markerApplies(getConfig(), chatId)
       const body = textOf(d.message)
       const raw = internal ? (hasToolCall ? '' : body) : assistantReplyText(d.message, requireMarker)
+      if (!internal && !hasToolCall && body) st.rawReplyText = body
       if (requireMarker && body && !hasToolCall) st.missingReplyMarker = !extractMarkedReply(body).found
       st.toolText = !internal && hasToolCall ? raw : ''
 
@@ -333,8 +334,11 @@ export function createTurnEvents({
         return release(chatId, turnToken)
       }
 
+      const rawReply = st.rawReplyText || text
+      st.rawReplyText = ''
       const sendLast = () =>
         deliver(chatId, text, {
+          rawReply,
           wantVoice,
           autoReply, quoteIds, sourceUserId,
           userText: st.lastText || '',

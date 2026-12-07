@@ -38,7 +38,7 @@ function searchBuilder() {
 }
 
 function searchTool(builder, chat, level) {
-  const tool = builder(chat, level).find((t) => t.name === 'search_chatlog')
+  const tool = builder(chat, level).find((t) => t.name === 'aura-tool-search_chatlog')
   assert.ok(tool, '应该注册聊天流水搜索工具')
   return tool
 }
@@ -315,7 +315,7 @@ function historyTool({ mode = 'groups', chat = currentGroup, rows = [] } = {}) {
   const calls = []
   const bot = { selfId: '1', getGuildList: () => [{ id: '200', name: '游戏群' }, { id: '300', name: '游戏二群' }],
     getMessageList: async (id, options) => { calls.push([id, options]); return [{ id: '11', userName: '群友', content: '当前会话' }] } }
-  const tool = chatToolsFor({ config, hub, bot, where: { chat } }).find(t => t.name === 'chat_history')
+  const tool = chatToolsFor({ config, hub, bot, where: { chat } }).find(t => t.name === 'aura-tool-chat_history')
   return { tool, calls }
 }
 

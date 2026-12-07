@@ -106,7 +106,21 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   const availableServices = applicationServices(hostContext)
   const dependencies = trackDependencies(availableServices, live, errors, stop, sync, error => log.warn(String(error)))
 
-  const coreModules = new Set(['chat-tools', 'image-recovery', 'voice', 'mood', 'memory'])
+  const coreModules = new Set([
+    'chat-tools',
+    'image-recovery',
+    'voice',
+    'mood',
+    'memory',
+    'persona',
+    'chat',
+    'llm',
+    'stickers',
+    'purpose',
+    'output-style',
+    'autotelic',
+    sandboxAdapterId,
+  ])
   const externalAdapter = (def?: { id?: string; kind?: string }) => def?.kind === 'adapter' && def.id !== sandboxAdapterId
   const pausedAdapter = (def?: { id?: string; kind?: string }) => getConfig().enabled === false && externalAdapter(def)
   const modCfg = (id: string) => {

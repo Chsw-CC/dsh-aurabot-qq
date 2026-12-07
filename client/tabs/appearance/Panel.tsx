@@ -1,6 +1,6 @@
 import styles from './panel.css'
 import React from '../../core/ui/react.ts'
-import { Card } from '../../core/ui/ui.ts'
+import { Card, Row, Switch } from '../../core/ui/ui.ts'
 import { useEffect, useState } from '../../core/ui/react.ts'
 import { themes } from '../../../src/core/config/themes.ts'
 import { followsMode, schemeIds } from '../../../src/core/config/appearance-css.ts'
@@ -87,6 +87,20 @@ export function Appearance({ appearance, changeAppearance, systemDark, extraThem
         </div>
       </Card>
       {!onboarding && modes}
+      {!onboarding && (
+        <Card title="动效与性能">
+          <Row
+            label="精简动效"
+            hint="关闭过渡动画与界面微动效，显著降低集成显卡与移动端的渲染开销。"
+          >
+            <Switch
+              label="精简动效"
+              on={Boolean(appearance.reducedMotion)}
+              onChange={(v) => select('reducedMotion', v, null)}
+            />
+          </Row>
+        </Card>
+      )}
       {!onboarding && <Card title="实时预览">
         <section className="v2-preview" data-scheme={key} data-accent={preview.accent}>
           <b>沙盒机器人</b>

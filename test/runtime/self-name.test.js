@@ -123,7 +123,7 @@ test('自身识别兼容当前名和自称，按字面匹配特殊字符，不�
   assert.equal(cleanReply('其他人：你好', undefined, s.cfg), '其他人：你好')
 })
 
-test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象压缩、合并与心情提示都使用当前名', async (t) => {
+test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象压缩与合并提示都使用当前名', async (t) => {
   const s = setup(t)
   s.select('claude', 'Claude')
   // 本用例检查提示词中的名字；风格素材来自已允许私聊的熟人，满足直接交集前提。
@@ -140,9 +140,7 @@ test('Claude 的整理、回顾、说话习惯、人物档案、梗概、印象�
   const result = await memory.consolidate()
   assert.equal(result.ok, true, result.message)
   await memory.importCandidates('小明喜欢吃辣')
-  const mood = createMood({ getConfig: () => s.cfg, dsh: s.dsh, log })
-  assert.ok(await mood.judge({ userText: '真棒', reply: '嘿嘿' }))
-  for (const marker of ['整理长期记忆', '回顾自己和', '自然会被带上', '人物小档案', '整理自己的记忆', '长期印象', '可以并成一条', '从旧档案', '心情变化']) {
+  for (const marker of ['整理长期记忆', '回顾自己和', '自然会被带上', '人物小档案', '整理自己的记忆', '长期印象', '可以并成一条', '从旧档案']) {
     const call = s.calls.find((c) => c.system.includes(marker))
     assert.ok(call, `必须实际走到 ${marker} 的模型调用`)
     assertName(call.system)
@@ -188,16 +186,14 @@ test('旧档案导入也过滤她自己，当前名不会出现在第三人的�
   assertName(s.calls[0].system)
 })
 
-test('同一个记忆和心情实例在切换人格与保存改名后，下一次调用立即使用新名', async (t) => {
+test('同一个记忆实例在切换人格与保存改名后，下一次调用立即使用新名', async (t) => {
   const s = setup(t)
   const memory = s.memory()
-  const mood = createMood({ getConfig: () => s.cfg, dsh: s.dsh, log })
   for (const [id, name] of [['dafeiyu', '大肥鱼'], ['claude', 'Claude'], ['claude', 'Alice']]) {
     s.select(id, name)
     s.calls.length = 0
     await memory.importCandidates('小明喜欢辣椒')
-    await mood.judge({ userText: '你好', reply: '你好呀' })
-    assert.equal(s.calls.length, 2)
+    assert.equal(s.calls.length, 1)
     for (const call of s.calls) assertName(call.system, name)
   }
 })

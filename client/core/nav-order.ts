@@ -37,4 +37,4 @@ export function readOrder():Order {
     }
   }catch{return emptyOrder()}
 }
-export const collapsedFor = (wide:boolean,narrow:boolean,manual:boolean|null)=>!narrow && (manual??wide)
+export const collapsedFor = (_wide:boolean,narrow:boolean,manual:boolean|null)=>!narrow && manual === true

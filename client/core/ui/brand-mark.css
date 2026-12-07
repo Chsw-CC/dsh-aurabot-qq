@@ -53,9 +53,9 @@ button.ab-orbit-avatar { cursor: pointer; }
 }
 .ab-avatar-star-eyes, .ab-avatar-smile,
 .ab-orbit-avatar[data-stars] .ab-avatar-lids,
-.ab-root:has(.v2-saved) .v2-nav .ab-avatar-lids { display: none; }
+.ab-root[data-saved] .v2-nav .ab-avatar-lids { display: none; }
 .ab-orbit-avatar[data-stars] .ab-avatar-star-eyes,
-.ab-root:has(.v2-saved) .v2-nav .ab-avatar-smile { display: inline; }
+.ab-root[data-saved] .v2-nav .ab-avatar-smile { display: inline; }
 
 @keyframes ab-avatar-body {
   50% { transform: translate(-1px, -5px) rotate(-1deg); }

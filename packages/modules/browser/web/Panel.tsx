@@ -7,6 +7,7 @@ interface Settings {
   executablePath: string
   idleMinutes: number
   useDshSidebar: boolean
+  enableSearchTools?: boolean
 }
 type Draft = { browser: Omit<Settings, 'idleMinutes'> & { idleMinutes: number | '' } }
 
@@ -80,6 +81,18 @@ export function BrowserPanel({ draft, setDraft, st }: PanelProps) {
       </Card>
 
       <Card title="运行设置">
+        <Row
+          label="启用搜索引擎工具（必应 / 谷歌 / 萌娘百科）"
+          hint="开启后向模型提供 aura-tool-browser_search_bing、aura-tool-browser_search_google 与 aura-tool-browser_search_moegirl；关闭后仅保留基础浏览器操作工具。"
+        >
+          <BoundField path="browser.enableSearchTools" draft={draft} setDraft={setDraft}>
+            <Switch
+              label="启用搜索引擎工具"
+              on={draft.browser.enableSearchTools !== false}
+              onChange={enableSearchTools => update({ enableSearchTools })}
+            />
+          </BoundField>
+        </Row>
         <Row label={<label htmlFor="ab-browser-idle">闲置页面回收（分钟）</label>} hint="插件打开的页面在此期间没有导航或操作时会自动关闭。">
           <BoundField path="browser.idleMinutes" draft={draft} setDraft={setDraft}>
             <input id="ab-browser-idle" type="number" className="ab-input sm" min={1} max={1440}
@@ -97,7 +110,11 @@ export function BrowserPanel({ draft, setDraft, st }: PanelProps) {
 
       <Card title="使用 DSH 侧边浏览器（不推荐）"
         desc="改用 DSH 的共享侧边浏览器。它的登录资料和你电脑上的浏览器不共享，各平台都要在里面重新登录；一般保持关闭即可。"
-        right={<Switch label="使用 DSH 侧边浏览器" on={draft.browser.useDshSidebar} onChange={useDshSidebar => update({ useDshSidebar })} />}
+        right={
+          <BoundField path="browser.useDshSidebar" draft={draft} setDraft={setDraft}>
+            <Switch label="使用 DSH 侧边浏览器" on={draft.browser.useDshSidebar} onChange={useDshSidebar => update({ useDshSidebar })} />
+          </BoundField>
+        }
       />
     </div>
   )

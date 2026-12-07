@@ -39,6 +39,21 @@ export interface DefineToolOptions {
 }
 
 /** 默认执行器在失败时提供 ok 和 message，插件可声明额外的结果字段。 */
+export const AURA_TOOL_PREFIX = 'aura-tool-'
+
+/** 统一为所有 AuraBot 暴露的工具名加上 aura-tool- 前缀（幂等，不重复叠加）。 */
+export function withAuraToolPrefix(name: string): string {
+  const clean = String(name || '').trim()
+  if (!clean) return ''
+  return clean.startsWith(AURA_TOOL_PREFIX) ? clean : AURA_TOOL_PREFIX + clean
+}
+
+/** 去除工具名前导 aura-tool- 前缀，便于模块归属统计等内部匹配。 */
+export function stripAuraToolPrefix(name: string): string {
+  const clean = String(name || '').trim()
+  return clean.startsWith(AURA_TOOL_PREFIX) ? clean.slice(AURA_TOOL_PREFIX.length) : clean
+}
+
 export function toolResultSchema(fields: Record<string, JsonSchemaProp> = {}) {
   return { type: 'object', additionalProperties: true, properties: {
     ok: { type: 'boolean', description: '是否执行成功' },
@@ -63,8 +78,9 @@ export interface ToolDefinition {
  */
 export function defineTool ({ name, description, properties = {}, required = [], execute, render, slow, outputSchema }: DefineToolOptions): ToolDefinition {
   const parameters = { type: 'object' as const, properties, required, additionalProperties: false as const }
+  const prefixedName = withAuraToolPrefix(name)
   return {
-    name,
+    name: prefixedName,
     description,
     // 慢工具（生图、翻唱……）：卡住超过 1.5 秒就先往 QQ 发一条「正在做」的提示，
     // 不让主人干等一整轮；具体提示语就写在这里。快工具不用标。

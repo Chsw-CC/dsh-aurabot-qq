@@ -3,7 +3,9 @@ import type { ReactNode } from 'react'
 import React, { useState, useEffect, useRef } from './react.ts'
 import { CSS } from './base-styles.ts'
 import { get } from '../api/api.ts'
+import { editJsonDialog } from './dialog.ts'
 import { getPath, pct, setPath } from './format.ts'
+import { settingsEqual } from './settings-equal.ts'
 
 const cx = (...a) => a.filter(Boolean).join(' ')
 
@@ -59,14 +61,22 @@ function Row({
   hint,
   children,
   className = '',
+  required = false,
+  dirty = false,
 }: {
   label: ReactNode
   hint?: ReactNode
   children?: ReactNode
   className?: string
+  required?: boolean
+  dirty?: boolean
 }) {
   return (
-    <div className={cx('ab-row', className)}>
+    <div
+      className={cx('ab-row', className)}
+      data-required={required ? '' : undefined}
+      data-dirty={dirty ? '' : undefined}
+    >
       <div className="ab-label">
         <b>{label}</b>
         {hint ? <small>{hint}</small> : null}
@@ -710,46 +720,228 @@ function ListArea({ value, onChange, placeholder, numbers }) {
 // 字段构造器：每个方法都是「key 必填、其余可选」的松散签名，调用点按需给参数。
 // 显式标 any，别让 TS 把 (path, props) 推成「两个都必须给」。
 export const FieldDefaults = React.createContext({})
+export const FieldSaved = React.createContext({})
 
-export function ResetValue({ label, onReset, children, modified = true }) {
+const FieldMenuIcon = ({ kind }: { kind: 'more' | 'json' | 'undo' | 'reset' }) => {
+  if (kind === 'more') {
+    return (
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
+        <circle cx="5.5" cy="12" r="1.65" />
+        <circle cx="12" cy="12" r="1.65" />
+        <circle cx="18.5" cy="12" r="1.65" />
+      </svg>
+    )
+  }
+  if (kind === 'json') {
+    return (
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="8 7 3 12 8 17" />
+        <polyline points="16 7 21 12 16 17" />
+        <line x1="14" y1="5" x2="10" y2="19" />
+      </svg>
+    )
+  }
+  if (kind === 'undo') {
+    return (
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 10a9 9 0 1 0 3-6.7L3 6" />
+        <path d="M3 3v3h3" />
+      </svg>
+    )
+  }
   return (
-    <div className="ab-setting-actions">
+    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L13 19" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
+    </svg>
+  )
+}
+
+export function ResetValue({
+  label,
+  onReset,
+  children,
+  modified = false,
+  dirty = false,
+  onUndo = undefined,
+  value = undefined,
+  onEditJson = undefined,
+}: {
+  label: string
+  onReset?: () => void
+  children?: ReactNode
+  modified?: boolean
+  dirty?: boolean
+  onUndo?: () => void
+  value?: unknown
+  onEditJson?: (next: unknown) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const menuWrapRef = useRef(null as HTMLDivElement | null)
+  const closeTimerRef = useRef(null as ReturnType<typeof setTimeout> | null)
+  const canUndo = Boolean(onUndo && dirty)
+  const canReset = Boolean(onReset && modified)
+  const canEdit = Boolean(onEditJson)
+
+  const cancelClose = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }
+  const openOnHover = () => {
+    cancelClose()
+    setOpen(true)
+  }
+  const scheduleClose = () => {
+    cancelClose()
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, 150)
+  }
+  useEffect(() => () => cancelClose(), [])
+
+  const handleEditJson = async () => {
+    cancelClose()
+    setOpen(false)
+    if (!onEditJson) return
+    const res = await editJsonDialog(label, value)
+    if (res?.ok) onEditJson(res.value)
+  }
+
+  return (
+    <div
+      className="ab-setting-actions"
+      data-dirty={canUndo ? '' : undefined}
+      data-modified={modified ? '' : undefined}
+    >
       {children}
-      {modified && (
+      <div
+        ref={menuWrapRef}
+        className="ab-field-more-wrap"
+        onMouseEnter={openOnHover}
+        onMouseLeave={scheduleClose}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            cancelClose()
+            setOpen(false)
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            cancelClose()
+            setOpen(false)
+            ;(menuWrapRef.current?.querySelector('.ab-field-more') as HTMLElement | null)?.focus()
+          }
+        }}
+      >
         <button
           type="button"
-          className="ab-field-reset"
-          title="恢复默认值"
-          aria-label={label + ' · 恢复默认值'}
-          onClick={onReset}
+          className={cx('ab-field-more', open && 'is-open')}
+          title="配置项操作"
+          aria-label={label + ' · 更多操作'}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => {
+            cancelClose()
+            setOpen((prev) => !prev)
+          }}
         >
-          ↺
+          <FieldMenuIcon kind="more" />
         </button>
-      )}
+        {open && (
+          <div className="ab-field-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              className="ab-field-menu-item"
+              disabled={!canEdit}
+              onClick={handleEditJson}
+            >
+              <FieldMenuIcon kind="json" />
+              <span>编辑 JSON</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ab-field-menu-item"
+              disabled={!canUndo}
+              onClick={() => {
+                setOpen(false)
+                onUndo?.()
+              }}
+            >
+              <FieldMenuIcon kind="undo" />
+              <span>撤销更改</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="ab-field-menu-item"
+              disabled={!canReset}
+              onClick={() => {
+                setOpen(false)
+                onReset?.()
+              }}
+            >
+              <FieldMenuIcon kind="reset" />
+              <span>恢复默认值</span>
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }
 
 export function BoundField({ path, draft, setDraft, children }) {
   const defaults = React.useContext(FieldDefaults)
-  const value = getPath(defaults, path)
-  if (value === undefined) return children
+  const saved = React.useContext(FieldSaved)
+  const defaultValue = getPath(defaults, path)
+  const savedValue = getPath(saved, path)
+  const currentValue = getPath(draft, path)
+  const hasDefault = defaultValue !== undefined
+  const hasSaved = savedValue !== undefined || getPath(saved, path + 'Set') !== undefined
+  const hasBaseline = hasSaved || hasDefault
+  if (!hasBaseline) return children
   const reset = () =>
     setDraft(
       setPath(
         draft,
         path,
-        getPath(draft, path + 'Set') === true && value === '' ? null : structuredClone(value),
+        getPath(draft, path + 'Set') === true && defaultValue === '' ? null : structuredClone(defaultValue),
       ),
     )
+  const undo = () =>
+    setDraft(
+      setPath(
+        draft,
+        path,
+        savedValue !== undefined
+          ? structuredClone(savedValue)
+          : hasDefault
+            ? structuredClone(defaultValue)
+            : undefined,
+      ),
+    )
+  const effectiveCurrent = currentValue === undefined && hasDefault ? defaultValue : currentValue
+  const effectiveSaved = savedValue === undefined && hasDefault ? defaultValue : savedValue
+  const isDirty = hasBaseline && !settingsEqual(effectiveCurrent, effectiveSaved)
+  const isModified =
+    hasDefault &&
+    (getPath(draft, path + 'Set') === true ||
+      !settingsEqual(effectiveCurrent, defaultValue))
   return (
     <ResetValue
       label={path}
-      onReset={reset}
-      modified={
-        getPath(draft, path + 'Set') === true ||
-        JSON.stringify(getPath(draft, path)) !== JSON.stringify(value)
-      }
+      value={currentValue}
+      onEditJson={(next) => setDraft(setPath(draft, path, next))}
+      onUndo={hasBaseline ? undo : undefined}
+      dirty={isDirty}
+      onReset={hasDefault ? reset : undefined}
+      modified={isModified}
     >
       {children}
     </ResetValue>

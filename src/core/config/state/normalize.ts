@@ -151,6 +151,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.browser.useDshSidebar = bool(c.browser.useDshSidebar, false)
   c.browser.executablePath = String(c.browser.executablePath || '').trim()
   c.browser.idleMinutes = num(c.browser.idleMinutes, 10, 1, 1440)
+  c.browser.enableSearchTools = bool(c.browser.enableSearchTools, true)
   c.update = { unstable: c.update?.unstable === true }
   c.files.enabled = bool(c.files.enabled, true)
   const legacyDownloadLimit = isObj(raw?.security) ? raw.security.downloadMaxMB : undefined
@@ -163,10 +164,7 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   Reflect.deleteProperty(g, 'privateCommandsEnabled')
   g.disabledGroups = channelIdList(g.disabledGroups)
   g.moduleOnlyGroups = channelIdList(g.moduleOnlyGroups)
-  const legacyGroup = isObj(raw?.group) ? raw.group : {}
-  const words = raw?.wakeWords ?? legacyGroup.wakeWords ?? DEFAULTS.wakeWords
-  c.wakeWords = [...new Set((Array.isArray(words) ? words : String(words).split(/[\s,，]+/))
-    .filter((word): word is string => typeof word === 'string').map(word => word.trim()).filter(Boolean))]
+  delete (c as RawConfig).wakeWords
   delete (g as RawConfig).wakeWords
   g.proactiveEnabled = bool(g.proactiveEnabled, true)
   g.engagedEnabled = typeof g.engagedEnabled === 'boolean' ? g.engagedEnabled : null
@@ -306,9 +304,8 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   c.speakUp.allow = chatIdList(Array.isArray(c.speakUp.allow) ? c.speakUp.allow : [])
   c.mood.halfLifeHours = num(c.mood.halfLifeHours, 3, 0.1, BIG)
   c.mood.base = num(c.mood.base, 60, 0, 100)
-  c.mood.judge = bool(c.mood.judge, true)
-  // 心情项：坏项/重复键丢弃、一条不剩回落到出厂十项；老的存档里没有这个键时也是十项
-  // （normalize 只补缺省，不会把用户删到只剩两项的配置洗回十项）。
+  delete (c.mood as RawConfig).judge
+  // 心情项：坏项/重复键丢弃、一条不剩回落到出厂五项。
   c.mood.emotions = normalizeEmotions(c.mood.emotions)
   for (const k of ['tts', 'image', 'song', 'asr', 'video']) c.local[k] = bool(c.local[k], false)
   c.local.videoTimeoutMin = num(c.local.videoTimeoutMin, 20, 1, BIG)
@@ -594,7 +591,10 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   br.autoCreate = bool(br.autoCreate, true)
   br.forceOverwrite = bool(br.forceOverwrite, false)
   if (!isObj(c.modules)) c.modules = {}
-  c.modules[sandboxAdapterId] ??= { enabled: true }
+  c.modules[sandboxAdapterId] = {
+    ...(isObj(c.modules[sandboxAdapterId]) ? c.modules[sandboxAdapterId] : {}),
+    enabled: true,
+  }
   for (const [id, m] of Object.entries(c.modules)) {
     if (!isObj(m)) { delete c.modules[id]; continue }
     m.enabled = bool(m.enabled, true)

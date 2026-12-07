@@ -220,6 +220,7 @@ export function namedModuleDef(mod) {
     kind: mod.kind,
     sidebarIcon: mod.sidebarIcon,
     reusable: mod.reusable,
+    botScoped: typeof mod.botScoped === 'boolean' ? mod.botScoped : undefined,
     reloadOnConfig: mod.reloadOnConfig,
     panel: mod.panel,
     tab: mod.tab,

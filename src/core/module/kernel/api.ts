@@ -3,6 +3,7 @@ import { compareVersions } from '../../runtime/update.ts'
 import { createHash } from 'node:crypto'
 import { roomKey } from '../../bot/room.ts'
 import { boundPersona } from '../../../persona/bindings.ts'
+import { withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ChatLogFacade, ModuleSendOptions } from '../../../types/plugin/ctx.ts'
 import type { ElementSource } from '../../../types/core/element.ts'
 import type { Target } from '../../../types/core/target.ts'
@@ -219,9 +220,13 @@ export function createApi(deps: ApiDeps) {
       core: scopedCore,
       dsh: ctx,
       // ---- 往插件里加东西 ----
-      tool: (builder, names?: readonly string[]) => {
-        if (names && (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim())))
-          throw new Error('工具名称声明需要非空字符串数组')
+      tool: (builder, names?: readonly string[] | (() => readonly string[])) => {
+        if (
+          names !== undefined &&
+          typeof names !== 'function' &&
+          (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !name.trim()))
+        )
+          throw new Error('工具名称声明需要非空字符串数组或返回字符串数组的函数')
         const wrapTool = (item: any, where: any) => {
           if (!item || typeof item !== 'object' || typeof item.execute !== 'function') return item
           return new Proxy(item, {
@@ -240,11 +245,17 @@ export function createApi(deps: ApiDeps) {
           })
         }
         // 各次注册独立，两个实例共用同一工厂时可以分别卸载。
+        const declaredNames =
+          typeof names === 'function'
+            ? () => [...(names() || [])].filter(n => typeof n === 'string' && n.trim()).map(withAuraToolPrefix)
+            : names
+              ? [...names].map(withAuraToolPrefix)
+              : undefined
         const registration = Object.assign(where => {
           const built = withActiveBot(where, () => (typeof builder === 'function' ? builder(where) : builder))
           return Array.isArray(built) ? built.map(item => wrapTool(item, where)) : wrapTool(built, where)
         },
-          { declaredNames: names ? [...names] : undefined })
+          { declaredNames })
         rec.tools.push(registration)
         return () => remove(rec.tools, registration)
       },

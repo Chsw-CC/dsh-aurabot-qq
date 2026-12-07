@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs'
 import { browserStatus } from '../../../src/core/runtime/browser.ts'
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import type { Browser, LaunchOptions, Page } from 'puppeteer-core'
+import { createBrowserTools } from './tools.ts'
 
 export const kind = 'service'
 export const name = '浏览器'
-export const usage = '在这里配置宿主使用的浏览器。网页搜索等插件会使用该服务打开页面，完成后回收闲置页面。'
-export const description = '提供本机浏览器、独立的 Puppeteer 窗口和闲置页面回收。'
+export const usage = '在这里配置宿主使用的浏览器，并直接为模型提供真实 Chromium 交互操作工具（打开网页、截图、点击、输入、滚动等）以及可选的必应/谷歌/萌娘百科搜索工具。'
+export const description = '提供本机真实浏览器交互工具、搜索引擎快捷工具和闲置页面回收。'
 
 const observeInteraction = readFileSync(new URL('./observe-interaction.mjs', import.meta.url), 'utf8')
 
@@ -81,14 +82,25 @@ export function apply(ctx: PluginContext) {
     const now = Date.now()
     return Promise.all([...pages].filter(([, at]) => now - at >= idleMs).map(([page]) => reap(page, now, idleMs)))
   }, 15_000, '回收闲置浏览器页面')
+  const tools = createBrowserTools(ctx, service)
+  if (typeof ctx.tool === 'function') {
+    ctx.tool(where => {
+      if (!['private', 'group'].includes(where.target?.type || '')) return []
+      if (!status().found) return []
+      return tools.buildForSession(where.sessionId || where.chat?.chatId || 'default')
+    }, () => tools.declaredNames())
+  }
   ctx.on('dispose', async () => {
+    await tools.disposeAll()
     await Promise.allSettled([...browsers].map(browser => browser.close()))
     pages.clear(); activity.clear()
   })
   ctx.provide('puppeteer', service)
   ctx.provide('browser', { status })
   return {
-    status, checkService: () => status().found,
+    status,
+    tools,
+    checkService: () => status().found,
     async testService() {
       const browser = await service.launch({ headless: true })
       try { await browser.version() } finally { await browser.close() }

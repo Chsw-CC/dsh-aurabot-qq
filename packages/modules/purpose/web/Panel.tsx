@@ -8,7 +8,7 @@ import {
 import { ownerChoices } from '../../../../client/core/ui/bot-account.ts'
 import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
-import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { Btn, Card, FieldSaved, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
 import { PACING_PRESETS, PurposeStatus } from './Activity.tsx'
 
 export function SpeakUp({ st, draft, setDraft, toast }) {
@@ -28,6 +28,8 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
   const target = key ? JSON.parse(key) : undefined
   const accountKey = target && proactiveAccountKey(target)
   const settings = target && accountSettings(draft, target)
+  const savedRoot = React.useContext(FieldSaved) as Record<string, any>
+  const savedSettings = target ? accountSettings(st.config, target) : undefined
   function change(settings) {
     if (!accountKey) return
     setDraft({
@@ -66,7 +68,9 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
     toast(r.message, r.ok === false ? 'err' : 'ok')
     if (r.ok) setClosedReminders((prev) => new Set(prev).add(JSON.stringify([key, id])))
   }
+  const scopedSaved = target ? { ...savedRoot, speakUp: savedSettings } : savedRoot
   return (
+    <FieldSaved.Provider value={scopedSaved}>
     <div className="ab-grid ab-purpose-panel">
       <style>{styles}</style>
       <Card title="联系主人的机器人">
@@ -232,5 +236,6 @@ export function SpeakUp({ st, draft, setDraft, toast }) {
       )}
       {target && st.purpose?.available && <PurposeStatus key={key} target={target} toast={toast} />}
     </div>
+    </FieldSaved.Provider>
   )
 }

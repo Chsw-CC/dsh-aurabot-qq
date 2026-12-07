@@ -1,7 +1,8 @@
 import { sandboxAdapterId } from '../../src/core/bot/sandbox.ts'
 import React from '../core/ui/react.ts'
+import { isLocalSandboxPage } from '../core/ui/page-url.ts'
 import { logPages } from '../../packages/modules/logger/web/client.ts'
-import { settingsEqual } from '../core/ui/settings-equal.ts'
+import { canonicalizeConfig, settingsEqual } from '../core/ui/settings-equal.ts'
 import { paletteCss } from '../../src/core/config/appearance-css.ts'
 import { describeChanges } from '../core/ui/change-summary.ts'
 import { pluginChange } from '../core/ui/plugin-draft.ts'
@@ -40,7 +41,7 @@ import {
   navGroupById,
   navGroupOf,
 } from '../core/nav.ts'
-import { Btn, FieldDefaults, Switch, cx, useStyle } from '../core/ui/ui.ts'
+import { Btn, FieldDefaults, FieldSaved, Switch, cx, useStyle } from '../core/ui/ui.ts'
 import { chatPages } from '../../packages/modules/chat/web/client.ts'
 import { Access, GlobalAccess } from '../tabs/chat/access.ts'
 import { autotelicPages } from '../../packages/modules/autotelic/web/client.ts'
@@ -54,6 +55,7 @@ import {
 import { AccountCards, Bots, NewBot, WelcomeGuide } from '../tabs/bots/client.ts'
 import { purposePages } from '../../packages/modules/purpose/web/client.ts'
 import { outputStylePages } from '../../packages/modules/output-style/web/client.ts'
+import { memeWikiPages } from '../../packages/modules/meme-wiki/web/client.ts'
 import { config as videoConfig } from '../../packages/modules/video/config.ts'
 import { rootConfigPage } from '../tabs/system/RootConfigForm.tsx'
 import { imagePages } from '../../packages/modules/imagegen/web/client.ts'
@@ -62,7 +64,7 @@ import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
 import {
-  AdapterScopeBanner,
+  AdapterScopeStrip,
   applyScopedDraftUpdate,
   buildScopedDraft,
   buildScopedFieldDefaults,
@@ -113,6 +115,7 @@ const nativePages = {
   video: rootConfigPage(videoConfig, '生视频'),
   ...purposePages,
   ...outputStylePages,
+  ...memeWikiPages,
   ...autotelicPages,
   ...moodPages,
   ...memoryPages,
@@ -644,10 +647,14 @@ function AurabotPage() {
 
   // 未保存标记对的是「草稿基线」（/panel/config 快照），不再是 /state 的配置——
   // pulse 和 /save 返回的配置只更新展示，不回灌草稿，也不做基线。
-  const dirty = useMemo(
-    () => Boolean(draft && draftBaseRef.current) && !settingsEqual(draft, draftBaseRef.current),
-    [draft],
-  )
+  const dirty = useMemo(() => {
+    if (!draft || !draftBaseRef.current) return false
+    const modules = st?.modules || []
+    const defaults = st?.defaults
+    const normDraft = canonicalizeConfig(draft, modules, defaults, draftBaseRef.current)
+    const normBase = canonicalizeConfig(draftBaseRef.current, modules, defaults, draftBaseRef.current)
+    return !settingsEqual(normDraft, normBase)
+  }, [draft, st?.modules, st?.defaults])
   dirtyRef.current = dirty
   const setD = (d) => setDraft(d)
   const discardDraft = () => {
@@ -1087,7 +1094,7 @@ function AurabotPage() {
       (m) =>
         !internalFeatures.has(m.id) &&
         pluginTab(m.id).startsWith('ext:') &&
-        (m.kind !== 'adapter' || m.id === sandboxAdapterId || accounts.has(m.id)),
+        (m.kind !== 'adapter' || accounts.has(m.id)),
     )
     .map((m) => ({
       id: 'ext:' + m.id,
@@ -1102,6 +1109,7 @@ function AurabotPage() {
       flagDefault: getPath(m.defaults || {}, m.flag || ''),
     }))
   const instanceTabs = mods.flatMap((m) => {
+    if (internalFeatures.has(m.id)) return []
     const instances = draft.ext?.[m.id]?.instances || []
     const isAdapter = m.kind === 'adapter'
     const names = instances.map((item, index) => {
@@ -1268,7 +1276,6 @@ function AurabotPage() {
       'middlewareAfterCommand',
       'github',
       'owners',
-      'wakeWords',
       'ownerName',
       'ownerLevel',
       'notice',
@@ -1296,27 +1303,31 @@ function AurabotPage() {
     if (!dirty) return false
     // 对基线（/panel/config 快照）比对，不对比 st.config——pulse 只更新展示，不代表草稿基线
     const base = draftBaseRef.current || cfg
+    const modules = st?.modules || []
+    const defaults = st?.defaults
+    const normDraft = canonicalizeConfig(draft, modules, defaults, base)
+    const normBase = canonicalizeConfig(base, modules, defaults, base)
     const botOverridesDirty = (pluginId: string | undefined) =>
-      Boolean(pluginId) && !settingsEqual(draft.botOverrides?.[pluginId!] || {}, base.botOverrides?.[pluginId!] || {})
-    if (id === 'output-style' || id.startsWith('ext:')) {
-      const k = id === 'output-style' ? id : id.slice(4).split('@')[0]
-      return !settingsEqual(draft.ext?.[k], base.ext?.[k]) || botOverridesDirty(k)
+      Boolean(pluginId) && !settingsEqual(normDraft.botOverrides?.[pluginId!] || {}, normBase.botOverrides?.[pluginId!] || {})
+    if (id === 'output-style' || id === 'meme-wiki' || id.startsWith('ext:')) {
+      const k = id === 'output-style' || id === 'meme-wiki' ? id : id.slice(4).split('@')[0]
+      return !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) || botOverridesDirty(k)
     }
     if (botOverridesDirty(pagePlugin(id))) return true
     // 「聊天」页的旁听名单存于 memory，也需要显示未保存标记。
     if (
       id === 'group' &&
-      (JSON.stringify(draft.memory?.passiveGroups) !== JSON.stringify(base.memory?.passiveGroups) ||
-        JSON.stringify(draft.allow?.groups) !== JSON.stringify(base.allow?.groups))
+      (!settingsEqual(normDraft.memory?.passiveGroups, normBase.memory?.passiveGroups) ||
+        !settingsEqual(normDraft.allow?.groups, normBase.allow?.groups))
     )
       return true
     // 「生图」页也管着 dsh-image 模块的设置。
     if (
       id === 'imagegen' &&
-      JSON.stringify((draft.ext || {})['dsh-image']) !== JSON.stringify((base.ext || {})['dsh-image'])
+      !settingsEqual((normDraft.ext || {})['dsh-image'], (normBase.ext || {})['dsh-image'])
     )
       return true
-    return (TAB_KEYS[id] || []).some((k) => !settingsEqual(draft[k], base[k]))
+    return (TAB_KEYS[id] || []).some((k) => !settingsEqual(normDraft[k], normBase[k]))
   }
   const pickTheme = guide === 'appearance' || (guide === 'auto' && !cfg.setupGuideDismissed)
   const showTour = guide === 'tour'
@@ -1339,11 +1350,15 @@ function AurabotPage() {
   // 总开关 / 调试日志：立刻生效，不经过底部保存条。界面由各页自己画，这里只给动作
   const toggleRuntime = (key: 'enabled' | 'debug', v: boolean) =>
     key === 'enabled' ? quickToggle('enabled', v) : toggleRun('debug', v)
+  const isSandboxPage = Boolean(curTab.page && isLocalSandboxPage(curTab.page))
   return (
     <div
       className="ab-root"
       data-scheme={resolvedKey(appearance, systemDark, boot?.themes)}
       data-accent={appearance.accent}
+      data-saved={savedAt && !dirty ? '' : undefined}
+      data-sandbox={isSandboxPage ? '' : undefined}
+      data-reduced-motion={appearance.reducedMotion ? '' : undefined}
     >
       {boot?.themes && <style>{Object.entries(boot.themes).map(paletteCss).join('\n')}</style>}
       {pickTheme && <WelcomeAppearance appearance={appearance} changeAppearance={changeAppearance} systemDark={systemDark}
@@ -1485,6 +1500,7 @@ function AurabotPage() {
               'group',
               'speakup',
               'output-style',
+              'meme-wiki',
               'autotelic',
             ].includes(curTab.id) && 'ab-form-layout',
           )}
@@ -1495,7 +1511,7 @@ function AurabotPage() {
               ‹ 返回会话限制
             </Btn>
           )}
-          {!curTab.page && (
+          {!curTab.page && curTab.id !== 'market' && (
             <div className="ab-view-heading">
               <h2 className="ab-view-title">{pageTitle}</h2>
               {pageMod && (
@@ -1513,12 +1529,37 @@ function AurabotPage() {
               )}
             </div>
           )}
-          {!curTab.page && activeBotScope && (
-            <AdapterScopeBanner
-              activeBot={activeBotScope}
+          {dirty && (
+            <div className="ab-savebar-anchor">
+              <div className="ab-savebar" role="region" aria-label="未保存的更改">
+                <span className="msg">有改动还没保存</span>
+                <span className="ab-muted ab-small">
+                  <span className="ab-kbd">Ctrl</span>
+                  {' + '}
+                  <span className="ab-kbd">S</span>
+                </span>
+                <Btn kind="ghost" onClick={discardDraft}>
+                  撤销
+                </Btn>
+                <Btn kind="primary" onClick={() => save()}>
+                  保存设置
+                </Btn>
+              </div>
+            </div>
+          )}
+          {!curTab.page && startingAdapter !== pageMod?.id && disabledPage && (
+            <p className="ab-note ab-service-off" role="status">
+              插件已停用。配置可以先保存，启用后生效。
+            </p>
+          )}
+          {!curTab.page && pageSupportsBotScope && (
+            <AdapterScopeStrip
+              options={pageScopeOptions}
+              selectedKey={selectedBotScopeKey}
               overrideCount={activeBotOverrideCount}
-              onSelectAll={() => onSelectBotScope('')}
-              onRemove={() => onRemoveBotScope(activeBotScope.key)}
+              onSelect={onSelectBotScope}
+              onAdd={onAddBotScope}
+              onRemove={onRemoveBotScope}
             />
           )}
           {!curTab.page && (pageMod || newAdapter)?.usage && <PluginUsage usage={(pageMod || newAdapter).usage} />}
@@ -1571,11 +1612,6 @@ function AurabotPage() {
                     : contributions.running ? '插件已启动，等待首次调用或手动测试。' : '插件已启用，尚未运行。'}
             </p>
           )}
-          {!curTab.page && startingAdapter !== pageMod?.id && disabledPage && (
-            <p className="ab-note ab-service-off" role="status">
-              插件已停用。配置可以先保存，启用后生效。
-            </p>
-          )}
           {!curTab.page && (
             <div className="ab-capabilities">
               <CapabilityNotice
@@ -1588,31 +1624,33 @@ function AurabotPage() {
             </div>
           )}
           <FieldDefaults.Provider value={pageFieldDefaults}>
-            <TabBoundary onHome={() => go('overview')}>
-              <PageView
-                {...pageViewProps}
-                activeBotScope={activeBotScope}
-                lastSyncAt={lastSyncAt}
-                onAddBot={() =>
-                  st.connections?.some((row) => row.instanceId !== sandboxAdapterId)
-                    ? go('bots')
-                    : setGuide('open')
-                }
-                openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
-                accountCards={accountCards}
-                toggleRuntime={toggleRuntime}
-                runState={status}
-                appearance={appearance}
-                systemDark={systemDark}
-                changeAppearance={changeAppearance}
-                reloadAccounts={reloadAccounts}
-                adapterId={newAdapter?.id}
-                instance={curTab.instance}
-                page={curTab.page}
-                mod={curTab.ext}
-                extensions={voiceExtensions}
-              />
-            </TabBoundary>
+            <FieldSaved.Provider value={scopedPageSt.config}>
+              <TabBoundary onHome={() => go('overview')}>
+                <PageView
+                  {...pageViewProps}
+                  activeBotScope={activeBotScope}
+                  lastSyncAt={lastSyncAt}
+                  onAddBot={() =>
+                    st.connections?.some((row) => row.instanceId !== sandboxAdapterId)
+                      ? go('bots')
+                      : setGuide('open')
+                  }
+                  openLayoutTour={() => { setTourStep(0); setGuide('appearance') }}
+                  accountCards={accountCards}
+                  toggleRuntime={toggleRuntime}
+                  runState={status}
+                  appearance={appearance}
+                  systemDark={systemDark}
+                  changeAppearance={changeAppearance}
+                  reloadAccounts={reloadAccounts}
+                  adapterId={newAdapter?.id}
+                  instance={curTab.instance}
+                  page={curTab.page}
+                  mod={curTab.ext}
+                  extensions={voiceExtensions}
+                />
+              </TabBoundary>
+            </FieldSaved.Provider>
           </FieldDefaults.Provider>
         </section>
         {curTab.ext || curTab.id === 'voice'
@@ -1627,26 +1665,6 @@ function AurabotPage() {
                   <ExtPage {...props} mod={m.id} embedded />
                 </div>
               ))}
-        {savedAt && !dirty ? (
-          <div className="v2-saved" role="status" aria-label="已保存">
-            ✓
-          </div>
-        ) : dirty ? (
-          <div className="ab-savebar">
-            <span className="msg">有改动还没保存</span>
-            <span className="ab-muted ab-small">
-              <span className="ab-kbd">Ctrl</span>
-              {' + '}
-              <span className="ab-kbd">S</span>
-            </span>
-            <Btn kind="ghost" onClick={discardDraft}>
-              撤销
-            </Btn>
-            <Btn kind="primary" onClick={() => save()}>
-              保存设置
-            </Btn>
-          </div>
-        ) : null}
       </PanelLayout>
       {toastMsg ? (
         <div className={cx('ab-toast', toastMsg.kind)} role="status">

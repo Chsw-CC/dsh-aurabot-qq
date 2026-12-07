@@ -26,11 +26,6 @@ function About({ st, openLayoutTour }) {
   }, [copied])
   const repo = 'https://github.com/aureth-labs/dsh-aurabot-qq-v2'
   const mods = 'https://github.com/shangxueink/dsh-aurabot-qq-market-dev-plugins'
-  const gh = (name) => (
-    <a key={'gh-' + name} href={'https://github.com/' + name} target="_blank" rel="noreferrer">
-      {'@' + name}
-    </a>
-  )
   // 兜底名单：接口读不到时用这份；平时优先用 /about/contributors 动态拉取（GitHub contributors）
   const fallbackCoders = [
     'accomplish07zrh-eng',
@@ -43,8 +38,8 @@ function About({ st, openLayoutTour }) {
     'Nightc-c',
     'Fallen-plum-blossom',
   ]
-  const reporters = ['cxin21', 'zhuyi314', '38213063', 'HuaGyuu', 'CYyare', 'yunxirumo', 'XiongYachao']
   const [remote, setRemote] = useState(null)
+  const [wallFailed, setWallFailed] = useState(false)
   useEffect(() => {
     let alive = true
     get('/about/contributors').then((r) => {
@@ -72,35 +67,6 @@ function About({ st, openLayoutTour }) {
       }, 1500)
     } catch (error) {}
   }
-  // 核心开发者：仓库创建者 + 两位主要贡献者（只展示头像与名字，不标具体模块）
-  const devs = ['accomplish07zrh-eng', 'baihengaead', 'RookieApe-tao']
-  const dev = (n) => (
-    <div key={'dev-' + n} className="ab-dev">
-      <div className="av">
-        {n.slice(0, 1).toUpperCase()}
-        <img
-          src={'https://github.com/' + n + '.png?size=96'}
-          alt={n}
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(e) => {
-            e.currentTarget.style.display = 'none'
-          }}
-        />
-      </div>
-      <div className="who">
-        <a className="nm" href={'https://github.com/' + n} target="_blank" rel="noreferrer" title={n}>
-          {'@' + n}
-        </a>
-      </div>
-    </div>
-  )
-  const fold = (title, open, children) => (
-    <details className="ab-about-sum">
-      <summary>{title}</summary>
-      <div className="inner">{children}</div>
-    </details>
-  )
   return (
     <div className="ab-grid">
       <style>{styles}</style>
@@ -156,17 +122,8 @@ function About({ st, openLayoutTour }) {
           提 issue / PR 前先翻一下有没有重复；群里问问题时尽量带上「日志」页的报错和版本号。
         </p>
       </Card>
-      <Card className="ab-about-lead" title="核心开发者" desc="从第一行代码到现在，主要靠这三位在写。">
-        <div className="ab-devs">{devs.map(dev)}</div>
-        <p className="ab-muted ab-small" style={{ marginTop: 12, marginBottom: 0 }}>
-          仓库现由 aureth-labs 组织维护，由 @accomplish07zrh-eng 创建；点名字进 GitHub
-          主页，其余帮忙的见下面「贡献者」。
-        </p>
-      </Card>
-      {fold(
-        '贡献者（' + (coders.length + reporters.length) + ' 人）',
-        false,
-        <div>
+      <Card className="ab-about-lead" title="贡献者">
+        {!wallFailed ? (
           <a
             key="wall"
             className="ab-contrib"
@@ -180,63 +137,43 @@ function About({ st, openLayoutTour }) {
               alt="贡献者头像墙"
               loading="lazy"
               referrerPolicy="no-referrer"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none'
-              }}
+              onError={() => setWallFailed(true)}
             />
           </a>
-          <p className="ab-muted ab-small" style={{ marginTop: 0, marginBottom: 12 }}>
-            上面这排头像由 contrib.rocks
-            按提交记录自动更新（地址每天换一次，避免被浏览器缓存卡住）；下面「写代码的」名单从 GitHub
-            contributors 实时拉取，读不到时用内置名单兜底。
-          </p>
-          <div style={{ marginBottom: 8 }}>
-            <b style={{ fontSize: 13 }}>写代码的</b>
-          </div>
-          <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 8 }}>
+        ) : (
+          <div className="ab-devs">
             {coders.map((n) => (
-              <span key={n} className="ab-pill">
-                {gh(n)}
-              </span>
+              <a
+                key={'contrib-' + n}
+                className="ab-dev"
+                href={'https://github.com/' + n}
+                target="_blank"
+                rel="noreferrer"
+                title={n}
+                aria-label={n}
+              >
+                <div className="av">
+                  {n.slice(0, 1).toUpperCase()}
+                  <img
+                    src={'https://github.com/' + n + '.png?size=96'}
+                    alt={n}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none'
+                    }}
+                  />
+                </div>
+              </a>
             ))}
           </div>
-          <div style={{ margin: '12px 0 8px' }}>
-            <b style={{ fontSize: 13 }}>报问题、提建议的</b>
-          </div>
-          <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {reporters.map((n) => (
-              <span key={n} className="ab-pill">
-                {gh(n)}
-              </span>
-            ))}
-          </div>
-          <p className="ab-muted ab-small" style={{ marginTop: 12, marginBottom: 0 }}>
-            名单来自 GitHub contributors
-            与版本说明（CHANGELOG.md）；「导航布局」「群头衔回复过滤」两个社区扩展的思路也做进了面板和聊天中枢，一并谢过。
-          </p>
-        </div>,
-      )}
-      {fold(
-        '许可与鸣谢',
-        false,
-        <div>
-          {kv([
-            ['插件代码', <span key="mit">MIT License（见仓库 LICENSE）</span>],
-            ['「大肥鱼」形象', <span key="cc">CC BY-NC-SA 4.0（署名 · 非商业 · 相同方式共享）</span>],
-            [
-              '参考插件',
-              <span key="yuu">
-                {gh('Yuuyuko-uu')}
-                {' 的 dsh-qq-bridge / speak-up / mood / memory（MIT，只借鉴踩坑经验）'}
-              </span>,
-            ],
-            [
-              '其他署名',
-              <a key="tp" href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party" target="_blank" rel="noreferrer">第三方声明与致谢</a>,
-            ],
-          ])}
-        </div>,
-      )}
+        )}
+      </Card>
+      <Card className="ab-about-lead" title="鸣谢与许可">
+        <a href="https://aureth-labs.github.io/dsh-aurabot-qq-docs/reference/third-party" target="_blank" rel="noreferrer">
+          查看鸣谢与开源许可文档 ↗
+        </a>
+      </Card>
       <nav className="ab-flex v2-about-links" aria-label="项目链接">
         {[
           ['GitHub', repo],

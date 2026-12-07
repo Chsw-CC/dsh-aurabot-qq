@@ -1,6 +1,6 @@
 import { roomKey } from '../../bot/room.ts'
 import { RegistrationConflict } from '../conflict.ts'
-import { defineTool, toolResultSchema } from '../../../tools/index.ts'
+import { defineTool, toolResultSchema, withAuraToolPrefix } from '../../../tools/index.ts'
 import type { ModuleRecord } from '../loader.ts'
 import type { AurabotConfig } from '../../config/shape/defaults.ts'
 
@@ -17,10 +17,11 @@ export function createContributions(
 
   function rememberDefinition(builder, tool) {
     if (!tool?.name) return
+    const name = withAuraToolPrefix(tool.name)
     let entries = information.get(builder)
     if (!entries) information.set(builder, entries = new Map())
-    entries.set(tool.name, {
-      name: tool.name, description: tool.description || '',
+    entries.set(name, {
+      name, description: tool.description || '',
       input: tool.parameters || { type: 'object', properties: tool.properties || {}, required: tool.required || [] },
       output: tool.output?.schema || tool.outputSchema || (typeof tool.execute === 'function' ? toolResultSchema() : undefined),
     })
@@ -45,7 +46,8 @@ export function createContributions(
         try { specs = builder(session) } catch { continue }
         for (const tool of [].concat(specs || [])) {
           if (!tool?.name) continue
-          names.add(tool.name)
+          const prefixed = withAuraToolPrefix(tool.name)
+          names.add(prefixed)
           rememberDefinition(builder, tool)
         }
       }
@@ -74,8 +76,9 @@ export function createContributions(
 
   function validateTools(rec: ModuleRecord) {
     for (const builder of rec.tools) {
-      if (builder.declaredNames) {
-        for (const name of builder.declaredNames) claim(rec, builder, name)
+      const declared = typeof builder.declaredNames === 'function' ? builder.declaredNames() : builder.declaredNames
+      if (declared) {
+        for (const name of declared) claim(rec, builder, withAuraToolPrefix(name))
       }
       for (const kind of ['private', 'group']) {
         const target = { platform: (Array.isArray(rec.def.platforms) && rec.def.platforms.find(p => p !== '*')) || 'sandbox', botId: 'sandbox-bot', type: kind, id: '0' }
@@ -86,9 +89,10 @@ export function createContributions(
         const seen = new Set<string>()
         for (const tool of [].concat(tools || [])) {
           if (!tool?.name) continue
-          if (seen.has(tool.name)) throw new RegistrationConflict('AI 工具', tool.name, rec.key, rec.key)
-          seen.add(tool.name)
-          claim(rec, builder, tool.name)
+          const name = withAuraToolPrefix(tool.name)
+          if (seen.has(name)) throw new RegistrationConflict('AI 工具', name, rec.key, rec.key)
+          seen.add(name)
+          claim(rec, builder, name)
           rememberDefinition(builder, tool)
         }
       }
@@ -115,27 +119,29 @@ export function createContributions(
         }
         for (const t of [].concat(r || [])) {
           if (!t || !t.name) continue
+          const name = withAuraToolPrefix(t.name)
           try {
-            const existing = owners.get(t.name)
-            if (existing && live.has(existing.key)) throw new RegistrationConflict('AI 工具', t.name, existing.key, rec.key)
-            claim(rec, b, t.name)
+            const existing = owners.get(name)
+            if (existing && live.has(existing.key)) throw new RegistrationConflict('AI 工具', name, existing.key, rec.key)
+            claim(rec, b, name)
           } catch (error) {
             if (!(error instanceof RegistrationConflict)) throw error
             const order = [...live.keys()]
             const other = live.get(error.owner)
             if (other && order.indexOf(other.key) > order.indexOf(rec.key)) {
-              onConflict(other, new RegistrationConflict('AI 工具', t.name, rec.key, other.key))
-              claim(rec, b, t.name)
+              onConflict(other, new RegistrationConflict('AI 工具', name, rec.key, other.key))
+              claim(rec, b, name)
             } else {
               onConflict(rec, error)
               continue records
             }
           }
-          owners.set(t.name, rec)
+          owners.set(name, rec)
           const tool = t.output || typeof t.execute !== 'function'
-            ? t
+            ? (t.name === name ? t : { ...t, name })
             : defineTool({
                 ...t,
+                name,
                 properties: t.parameters?.properties ?? t.properties,
                 required: t.parameters?.required ?? t.required,
               })
@@ -172,7 +178,7 @@ export function createContributions(
   }
   const dshTools = () =>
     [...live.values()].flatMap((r) =>
-      r.dshTools.map((t) => ({ ...t, module: r.moduleId, instance: r.instance })),
+      r.dshTools.map((t) => ({ ...t, name: withAuraToolPrefix(t.name), module: r.moduleId, instance: r.instance })),
     )
   return { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools }
 }

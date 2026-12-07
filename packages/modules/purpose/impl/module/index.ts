@@ -438,7 +438,7 @@ export function createPurpose({ getConfig, hub, log, isMuted, mood, memory, pers
       try { m.feel(emotion, { weight: 0.45 }) } catch {}
     }
     if (typeof m.nudge !== 'function') return
-    const table = { affectionate: 5, excited: 5, proud: 4, amused: 4, lonely: -3, bored: -2, worried: -2, envious: -2, content: 0 }
+    const table = { happy: 5, warm: 5, calm: 0, down: -3, annoyed: -3, affectionate: 5, excited: 5, proud: 4, amused: 4, lonely: -3, bored: -2, worried: -2, envious: -2, content: 0 }
     const delta = table[emotion] || 0
     const feel = Math.max(-10, Math.min(10, Number(memo?.feelings?.moodDelta) || 0))
     const total = delta + feel

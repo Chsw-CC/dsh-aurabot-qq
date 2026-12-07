@@ -109,7 +109,7 @@ export function buildPurposePrompt({
   };
   // 「平静」这一档说的是「心里挺平静的」而不是「有点平静」——但用户可能把 content 删了/改名了，
   // 所以只在它确实存在且 arousal 低（平静型）时才走这个特例，其余一律走通用措辞。
-  const calm = selected?.emotion && selected.emotion === 'content' && emotionText && emotionProfile(selected.emotion, emotions).arousal < 0.45;
+  const calm = selected?.emotion && (selected.emotion === 'calm' || selected.emotion === 'content') && emotionText && emotionProfile(selected.emotion, emotions).arousal < 0.45;
   const emotionPhrase = calm
     ? '心里挺平静的'
     : (emotionText ? `心里${intensityWord(selected.emotion)}有点${emotionText}` : '');

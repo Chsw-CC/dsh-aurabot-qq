@@ -52,7 +52,7 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   cfg.inboundAccess.groups.push({...scope,id:'room'})
   const session={authority:5}
   const context={chat:{kind:'group',chatId:'group:room#qq/bot'},target:{...scope,type:'group',id:'room'},session,actors:()=>actors}
-  const grant=buildTools(context).find(tool=>tool.name==='grant_user_authority')
+  const grant=buildTools(context).find(tool=>tool.name==='aura-tool-grant_user_authority')
   const args={platform:'telegram',user_id:'member',authority:4}
   assert.equal((await grant.execute(args)).ok,false)
   actors=['boss','guest']
@@ -61,7 +61,7 @@ test('绑定码限本机签发的账号、单次使用；管理员不能越级�
   assert.equal((await grant.execute({...args,bot_id:'second'})).ok,true)
   session.authority=1
   assert.equal((await grant.execute({...args,bot_id:'second'})).ok,false)
-  assert.ok(!buildTools(context).some(tool=>tool.name==='grant_user_authority'))
+  assert.ok(!buildTools(context).some(tool=>tool.name==='aura-tool-grant_user_authority'))
   assert.equal(identities.level(user),4)
   await assert.rejects(async ()=>identities.authorize(scope,actor,'member',1,tg))
   await assert.rejects(async ()=>identities.authorize(scope,boss,'member',5,tg))

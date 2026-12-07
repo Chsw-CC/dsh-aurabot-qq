@@ -374,7 +374,8 @@ test('心情：sent 后按情绪 nudge mood；silent 不 nudge', async () => {
   await setupTick(p, hub)
   const s = JSON.parse(readFileSync(stateFile(), 'utf8'))
   if (s.lastOutcome === 'sent') {
-    assert.ok(nudges.length === 1 || (s.history.at(-1)?.emotion ?? '') === '', 'sent 时推了心情')
+    const emo = s.history.at(-1)?.emotion ?? ''
+    assert.ok(nudges.length === 1 || emo === '' || emo === 'calm', 'sent 时推了心情')
     if (nudges.length) assert.equal(nudges[0].chatId, `private:${OWNER}#qq/adapter-onebot`, '心情原因要记到主人私聊，不能变成全局原因')
   }
 })
@@ -751,7 +752,7 @@ test('黏人地板：connectFloor 抬 connect 驱动下限', () => {
 })
 
 test('情绪画像：候选带 valence/arousal，提示词强弱措辞跟 arousal 走', () => {
-  assert.deepEqual(engine.emotionProfile('excited'), { valence: 0.8, arousal: 0.9 })
+  assert.deepEqual(engine.emotionProfile('excited'), { valence: 0.8, arousal: 0.8 })
   assert.deepEqual(engine.emotionProfile('unknown-emotion'), { valence: 0, arousal: 0.4 }, '未知情绪回中性')
   // 候选带画像
   const picked = engine.selectPurpose({
@@ -759,14 +760,14 @@ test('情绪画像：候选带 valence/arousal，提示词强弱措辞跟 arousa
     goals: [], pending: [], history: [], now: Date.now(),
     random: () => 0, // 稳定选择
   })
-  const cand = picked.candidates.find((c) => c.emotion === 'excited')
-  assert.ok(cand, ' excited 候选应保留')
-  assert.equal(cand.emotionProfile.arousal, 0.9)
+  const cand = picked.candidates.find((c) => c.emotion === 'happy')
+  assert.ok(cand, ' excited 候选应归一化为 happy 并保留')
+  assert.equal(cand.emotionProfile.arousal, 0.8)
   // 提示词措辞：强烈 vs 隐约
   const promptLoud = engine.buildPurposePrompt({ now: Date.now(), selected: { emotion: 'excited', need: 'share', action: 'share' }, drives: engine.DEFAULT_DRIVES })
-  const promptSoft = engine.buildPurposePrompt({ now: Date.now(), selected: { emotion: 'bored', need: 'share', action: 'share' }, drives: engine.DEFAULT_DRIVES })
-  assert.ok(promptLoud.includes('强烈地有点兴奋'), '高 arousal 用「强烈地」')
-  assert.ok(promptSoft.includes('隐约有点无聊'), '低 arousal 用「隐约」')
+  const promptSoft = engine.buildPurposePrompt({ now: Date.now(), selected: { emotion: 'down', need: 'share', action: 'share' }, drives: engine.DEFAULT_DRIVES })
+  assert.ok(promptLoud.includes('强烈地有点开心'), '高 arousal 用「强烈地」')
+  assert.ok(promptSoft.includes('隐约有点低落'), '低 arousal 用「隐约」')
 })
 
 // ── 模型打分 / 星期分桶 / 朋友分账 ───────────────────────────────────────────

@@ -202,7 +202,7 @@ test('send_file 将工作区图片按字节交给官方 QQ，并向工具返回�
   const hub = createHub({ scope, dsh: {}, getConfig: () => cfg, bot: () => bot, log: { info() {}, warn() {}, debug() {}, error() {} } })
   t.after(() => hub.dispose())
   const chat = { kind: 'private', userId: 'target', chatId: 'private:target#qq/adapter-qq-official' }
-  const tool = chatToolsFor({ config: cfg, hub, where: { chat } }).find(tool => tool.name === 'send_file')
+  const tool = chatToolsFor({ config: cfg, hub, where: { chat } }).find(tool => tool.name === 'aura-tool-send_file')
   requests.length = 0
   assert.equal((await tool.execute({ file })).ok, true)
   assert.deepEqual(requests.map(r => new URL(r.url).pathname), ['/v2/users/target/files', '/v2/users/target/messages'])

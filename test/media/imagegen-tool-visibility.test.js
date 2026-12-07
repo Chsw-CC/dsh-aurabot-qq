@@ -35,28 +35,28 @@ const userConfig = () => normalize({
 test('同一机器人私信能发图、评论只支持文字时，只有私信提供绘图工具', () => {
   const bots = { get: () => ({ supports: (cap, type) => cap === 'image' && type === 'private' }) }
   const tools = buildTool({ config: userConfig(), bots })
-  assert.equal(tools('private').name, 'draw_image')
+  assert.equal(tools('private').name, 'aura-tool-draw_image')
   assert.deepEqual(tools('channel'), [])
 })
 
 test('工单环境（OpenAI 格式 + 开关开 + 地址/Key/模型齐全）工具必须注册', () => {
   const tool = buildTool({ config: userConfig() })()
   assert.ok(tool && typeof tool.execute === 'function', '应该有 draw_image')
-  assert.equal(tool.name, 'draw_image')
+  assert.equal(tool.name, 'aura-tool-draw_image')
   assert.deepEqual(tool.parameters.required, ['prompt', 'notice'])
 })
 
 test('内置开关关着但本地接口接管生图：工具仍要注册（否则配了本地画图也没有工具）', () => {
   const cfg = normalize({ imageGen: { enabled: false } })
   const tool = buildTool({ config: cfg, localActive: true })()
-  assert.equal(tool?.name, 'draw_image')
+  assert.equal(tool?.name, 'aura-tool-draw_image')
 })
 
 test('内置开关关着但外部生图模块（dsh-image）已就绪：工具仍要注册', () => {
   const cfg = normalize({ imageGen: { enabled: false } })
   const external = { ready: () => true, generate: async () => null }
   const tool = buildTool({ config: cfg, external })()
-  assert.equal(tool?.name, 'draw_image')
+  assert.equal(tool?.name, 'aura-tool-draw_image')
 })
 
 test('什么接法都没开时不要凭空挂一个画图工具', () => {

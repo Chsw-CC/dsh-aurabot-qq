@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { stripAuraToolPrefix, withAuraToolPrefix } from '../../tools/index.ts'
 import type { LlmParams } from './index.ts'
 
 export interface TurnTool {
@@ -10,7 +11,11 @@ export interface TurnTool {
 }
 /** Resolve a historical name only when its owning tool is available in this turn. */
 export function resolveTurnTool<T extends { name: string; legacyTools?: T[] }>(tools: T[], name: string): T | undefined {
-  return tools.find(tool => tool.name === name) ?? tools.flatMap(tool => tool.legacyTools ?? []).find(tool => tool.name === name)
+  const candidates = new Set([name, withAuraToolPrefix(name), stripAuraToolPrefix(name)])
+  return (
+    tools.find(tool => candidates.has(tool.name)) ??
+    tools.flatMap(tool => tool.legacyTools ?? []).find(tool => candidates.has(tool.name))
+  )
 }
 export interface ToolTurn {
   available(): TurnTool[]

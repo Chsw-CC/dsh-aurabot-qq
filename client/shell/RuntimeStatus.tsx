@@ -20,10 +20,18 @@ export function RuntimeStatus({ rows }) {
   useEffect(() => {
     if (!open) return
     let active = true
+    let lastSnap = ''
     const read = async () => {
+      if (document.hidden) return
       try {
         const result = await get('/panel/machine')
-        if (active && result.ok) setMachine(result.machine)
+        if (active && result.ok) {
+          const snap = JSON.stringify(result.machine)
+          if (snap !== lastSnap) {
+            lastSnap = snap
+            setMachine(result.machine)
+          }
+        }
       } catch {
         /* 下次采样重试 */
       }

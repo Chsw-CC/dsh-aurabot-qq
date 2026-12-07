@@ -41,38 +41,28 @@ test('心情理由记录发生时间，重启后按分钟/小时展示，三小�
   assert.doesNotMatch(restored.contextLine(), /因为|调侃|存图/)
 })
 
-test('心情模型提示明确区分玩笑调侃与真恶意', async (t) => {
-  let system = ''
-  const dsh = { get: () => null, llm: { async *stream(params) {
-    system = String(params.system || '')
-    yield { type: 'text-delta', text: '{"delta":0,"reason":"玩笑","confidence":0.9}' }
-    yield { type: 'finish', reason: { kind: 'completed' } }
-  } } }
-  const { mood } = setup(t, { judge: true }, dsh)
-  await mood.judge({ userText: '讨厌~笨蛋', reply: '嘿嘿' })
-  assert.match(system, /开玩笑|调侃/)
-  assert.match(system, /傲娇|亲昵/)
-  assert.match(system, /明确恶意|攻击|羞辱/)
+test('内联心情标签说明明确列出五项主情绪与 delta 范围，且无额外模型轮次', (t) => {
+  const { mood } = setup(t)
+  const line = mood.contextLine()
+  assert.match(line, /<mood delta="\+4" mood="happy" reason="简短原因" \/>/)
+  assert.match(line, /happy\/warm\/calm\/down\/annoyed/)
+  assert.match(line, /-15~\+15/)
+  assert.match(line, /不会发给对方/)
 })
 
-test('模型判断未达到阈值，不把旧理由刷新为现在发生', async (t) => {
-  let answer = { delta: 1, reason: '不重要的新话', confidence: 1 }
-  const dsh = { get: () => null, llm: { async *stream() {
-    yield { type: 'text-delta', text: JSON.stringify(answer) }
-    yield { type: 'finish', reason: { kind: 'completed' } }
-  } } }
-  const { mood } = setup(t, { judge: true }, dsh)
+test('内联标签 delta=0 且无情绪变动时不刷新旧理由，有实际波动时更新 reasonAt', (t) => {
+  const { mood } = setup(t)
   mood.nudge(30, '被调侃了')
   t.mock.timers.setTime(now + HOUR)
-  await mood.judge({ userText: '嗯', reply: '嗯嗯' })
+  // 无标签或 delta=0 且未指定 mood 时不改理由时间
+  assert.equal(mood.applyReplyTag('<message>嗯嗯</message>'), null)
+  assert.equal(mood.applyReplyTag('<message>好</message><mood delta="0" reason="没波动" />'), null)
   assert.equal(mood.state().reasonAt, now)
   assert.match(mood.contextLine(), /1 小时前因为被调侃了/)
-  answer = { delta: 10, reason: '没把握的推测', confidence: 0.2 }
   t.mock.timers.setTime(now + 3 * HOUR)
-  await mood.judge({ userText: '哦', reply: '好' })
-  assert.doesNotMatch(mood.contextLine(), /因为|被调侃|推测/)
-  answer = { delta: 5, reason: '主人夸她', confidence: 0.9 }
-  await mood.judge({ userText: '真棒', reply: '嘿嘿' })
+  assert.doesNotMatch(mood.contextLine(), /因为|被调侃/)
+  const applied = mood.applyReplyTag('<message>嘿嘿</message><mood delta="+5" mood="happy" reason="主人夸她" />')
+  assert.ok(applied)
   assert.equal(mood.state().reasonAt, now + 3 * HOUR)
   assert.match(mood.contextLine(), /1 分钟前因为主人夸她/)
 })
@@ -97,7 +87,8 @@ test('心情衰减回基线、平常状态、关闭模块时都不注入理由�
   assert.doesNotMatch(mood.contextLine(), /因为|夸奖/)
   cfg.mood.base = 60
   writeFileSync(file, JSON.stringify({ value: 60, at: Date.now(), reasonAt: Date.now(), reason: '旧事' }))
-  assert.equal(mood.contextLine(), '')
+  assert.doesNotMatch(mood.contextLine(), /因为|旧事/, '基线附近只保留标签说明，不注入旧理由')
+  assert.match(mood.contextLine(), /<mood delta=/)
   cfg.mood.enabled = false
   assert.equal(mood.contextLine(), '')
 })

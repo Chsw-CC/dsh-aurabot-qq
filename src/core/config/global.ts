@@ -5,7 +5,6 @@ export interface GlobalConfig {
   commandPrefixes: Array<string | null>
   /** 指令消费消息后是否继续走中间件（默认 false）。 */
   middlewareAfterCommand: boolean
-  wakeWords: string[]
   owners: Owner[]
   ownerName: string
   ownerLevel: 'full' | 'social' | 'chat'
@@ -15,7 +14,6 @@ export interface GlobalConfig {
 export const GLOBAL_CONFIG_DEFAULTS: GlobalConfig = {
   commandPrefixes: [null, '/'],
   middlewareAfterCommand: false,
-  wakeWords: ['主人'],
   owners: [],
   ownerName: '主人',
   ownerLevel: 'full',

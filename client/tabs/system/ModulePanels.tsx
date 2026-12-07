@@ -202,11 +202,7 @@ function ModuleRow({ m, st, draft, setModules, toast, reload, changePlugin, go }
             {saving}
           </span>
         )}
-        {m.locked ? (
-          <span className="ab-badge" title="主框架内置核心模块，不允许关闭">
-            内置核心
-          </span>
-        ) : (
+        {m.locked ? null : (
           <Switch
             disabled={Boolean(saving)}
             on={m.enabled}
@@ -367,7 +363,7 @@ function PluginMarket({ st, toast, reload, go }) {
   }, [])
   // 模块市场地址：下拉选官方源（GitHub / Gitee 镜像）或自定义。拉当前值与可选源，改完可保存或恢复默认。
   const [builtins, setBuiltins] = useState([])
-  const loadBuiltins = () => get('/modules/builtins').then((r) => setBuiltins(r.list || []))
+  const loadBuiltins = () => get('/modules/builtins').then((r) => setBuiltins((r.list || []).filter((m) => !internalFeatures.has(m.id))))
   useEffect(() => {
     loadBuiltins()
   }, [])
@@ -1170,6 +1166,9 @@ function ExtPage({
   if (instance) {
     const item = instances.find((row) => row.id === instance)
     if (!item) return <Empty text="该实例已移除" />
+    const savedInstances = Array.isArray((st.config.ext || {})[m.id]?.instances) ? st.config.ext[m.id].instances : []
+    const savedItem = savedInstances.find((row) => row.id === instance)
+    const savedValues = { ...settings, ...(savedItem?.config || {}) }
     const values = { ...draftSettings, ...item.config }
     const patch = (changes) =>
       setInstances(instances.map((row) => (row.id === instance ? { ...row, ...changes } : row)))
@@ -1190,6 +1189,7 @@ function ExtPage({
               accounts={st.connections}
               saved={item.config?.[s.key + 'Set']}
               value={s.type === 'password' ? item.config?.[s.key] : values[s.key]}
+              savedValue={s.type === 'password' ? savedItem?.config?.[s.key] : savedValues[s.key]}
               onChange={(value) => patch({ config: { ...item.config, [s.key]: value } })}
             />
           )}
@@ -1210,6 +1210,7 @@ function ExtPage({
       field={installedField(m.id, s)}
       accounts={st.connections}
       value={activeBot && s.type === 'password' ? draftBotOverride[s.key] : effectiveDraftSettings[s.key]}
+      savedValue={activeBot && s.type === 'password' ? savedBotOverride[s.key] : effectiveSavedSettings[s.key]}
       saved={activeBot && s.type === 'password' ? savedBotOverride[s.key + 'Set'] : effectiveSavedSettings[s.key + 'Set']}
       modifiedOverride={
         activeBot

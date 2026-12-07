@@ -30,9 +30,11 @@ import * as chatTools from './modules/chat-tools/index.ts'
 import * as imagegen from './modules/imagegen/index.ts'
 import * as purpose from './modules/purpose/index.ts'
 import * as outputStyle from './modules/output-style/index.ts'
+import * as memeWiki from './modules/meme-wiki/index.ts'
 import * as autotelic from './modules/autotelic/index.ts'
 import * as song from './modules/song/index.ts'
 import * as video from './modules/video/index.ts'
+import * as gifToGrid from './modules/gif-to-grid/index.ts'
 import * as imageRecovery from './modules/image-recovery/index.ts'
 import * as sandbox from './adapters/sandbox/index.ts'
 import * as official from './adapters/qq/qq-official/src/plugin.ts'
@@ -61,9 +63,11 @@ const entries: Array<[string, Record<string, any>]> = [
   ['imagegen', imagegen],
   ['purpose', purpose],
   ['output-style', outputStyle],
+  ['meme-wiki', memeWiki],
   ['autotelic', autotelic],
   ['song', song],
   ['video', video],
+  ['gif-to-grid', gifToGrid],
   ['image-recovery', imageRecovery],
 ]
 

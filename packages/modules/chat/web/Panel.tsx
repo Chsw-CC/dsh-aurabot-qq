@@ -215,7 +215,7 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
             [
               'name',
               '群里叫人格卡唤醒词',
-              '使用当前会话绑定人格卡的唤醒词；人格卡未配置时回退到全局唤醒词。',
+              '使用当前会话绑定人格卡里配置的唤醒词；未配置唤醒词时不按名字触发。',
             ],
             ['poke', '戳一戳机器人'],
           ].map(([key, label, hint]) => (

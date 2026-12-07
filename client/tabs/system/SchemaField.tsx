@@ -7,6 +7,7 @@ import { accountName, isAccountEnabled } from '../../core/ui/bot-account.ts'
 import { RegexTools } from '../../../packages/modules/outbound-filter/web/client.ts'
 import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch } from '../../core/ui/ui.ts'
+import { settingsEqual } from '../../core/ui/settings-equal.ts'
 
 interface Field {
   dynamic?: DynamicOptions & { source: string }
@@ -50,6 +51,8 @@ interface Props {
   instanceId?: string
   stepKey?: string | number | null
   saved?: boolean
+  savedValue?: unknown
+  onUndo?: () => void
   modifiedOverride?: boolean
   onReset?: () => void
 }
@@ -88,6 +91,8 @@ export function SchemaField({
   value,
   onChange,
   saved = false,
+  savedValue = undefined,
+  onUndo = undefined,
   accounts = [],
   moduleId,
   instanceId,
@@ -101,14 +106,24 @@ export function SchemaField({
     ? { id: moduleId, instance: instanceId, trail: [field.key] }
     : parent && { ...parent, trail: [...parent.trail, stepKey === undefined ? field.key : stepKey] }
   const reset = () => (onReset ? onReset() : onChange(saved ? null : initial(field)))
+  const hasSavedBaseline = savedValue !== undefined || onUndo !== undefined
+  const defaultVal = field.default ?? initial(field)
+  const effectiveValue = value === undefined ? defaultVal : value
+  const effectiveSaved = savedValue === undefined ? defaultVal : savedValue
+  const isDirty = hasSavedBaseline && !settingsEqual(effectiveValue, effectiveSaved)
+  const undo = onUndo || (savedValue !== undefined ? () => onChange(structuredClone(savedValue)) : undefined)
   const control = (
     <ResetValue
       label={field.label || field.key}
+      value={value}
+      onEditJson={(next) => onChange(next)}
+      onUndo={undo}
+      dirty={isDirty}
       onReset={reset}
       modified={
         modifiedOverride !== undefined
           ? modifiedOverride
-          : saved || (value !== undefined && JSON.stringify(value) !== JSON.stringify(field.default ?? initial(field)))
+          : saved || (value !== undefined && !settingsEqual(effectiveValue, defaultVal))
       }
     >
       <FieldInput siblings={siblings} field={field} value={value} onChange={onChange} saved={saved} accounts={accounts} />
@@ -401,6 +416,7 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
     }
     input = (
       <div className="ab-schema-list">
+        {field.role === 'regex' && <RegexTools patterns={rows} append={(rule) => onChange([...rows, rule])} />}
         {rows.map((row, index) => (
           <div key={index} className="ab-schema-item">
             <SchemaField
@@ -431,7 +447,6 @@ function FieldInput({ field, value, onChange, saved, accounts, siblings }: Props
         <Btn small onClick={() => onChange([...rows, initial(item)])}>
           ＋ 添加一项
         </Btn>
-        {field.role === 'regex' && <RegexTools patterns={rows} append={(rule) => onChange([...rows, rule])} />}
       </div>
     )
   } else if (field.fields) {

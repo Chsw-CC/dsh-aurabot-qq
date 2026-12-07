@@ -5,12 +5,7 @@ import { useState } from './react.ts'
 import { Btn, Switch } from './ui.ts'
 import { ScriptTakeover, scriptSlots, useLocalScripts } from './script-takeover.ts'
 import { post } from '../api/api.ts'
-import {
-  AdapterScopePicker,
-  collectBotScopeOptions,
-  supportsAdapterScope,
-  type BotScopeOption,
-} from '../../tabs/system/BotScopeBar.tsx'
+import type { BotScopeOption } from '../../tabs/system/BotScopeBar.tsx'
 
 export function ConflictNotice({ mod, go }) {
   if (!mod?.conflictWith) return null
@@ -81,10 +76,6 @@ export function PluginControls({
   }
   const slot = scriptSlots[mod.id]
   const scripts = useLocalScripts(Boolean(slot), st.config?.local)
-  const canScopeAdapter = supportsAdapterScope(mod, instance)
-  const scopeOptions = canScopeAdapter
-    ? botScopeOptions ?? collectBotScopeOptions(st, draft, mod.id)
-    : []
   const toggle = async (enabled) => {
     setBusy(true)
     try {
@@ -154,11 +145,7 @@ export function PluginControls({
         </Btn>
       )}
       <ScriptTakeover script={scripts.find((item) => item.slot === slot)} />
-      {mod.locked ? (
-        <span className="ab-badge" title="主框架内置核心模块，不允许关闭；可按机器人单独调整具体功能开关与参数">
-          内置核心 · 不可关闭
-        </span>
-      ) : (
+      {mod.locked ? null : (
         <label>
           {instance ? '整个插件' : '插件总开关'}
           <Switch
@@ -168,16 +155,6 @@ export function PluginControls({
             onChange={toggle}
           />
         </label>
-      )}
-      {canScopeAdapter && (
-        <AdapterScopePicker
-          options={scopeOptions}
-          selectedKey={botScopeKey}
-          disabled={busy}
-          onSelect={onSelectBotScope ?? (() => {})}
-          onAdd={onAddBotScope ?? (() => {})}
-          onRemove={onRemoveBotScope ?? (() => {})}
-        />
       )}
       {mod.hasUser && !mod.locked && !(mod.builtin && mod.kind === 'adapter') && (
         <details

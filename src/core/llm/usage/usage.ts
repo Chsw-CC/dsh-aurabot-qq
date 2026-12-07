@@ -1,6 +1,7 @@
 import { bindDatabaseStore } from '../../store/database-binding.ts'
 import type { Database } from 'minato'
 import { dataDir, ensureDir } from '../../store/index.ts'
+import { stripAuraToolPrefix } from '../../../tools/index.ts'
 import { beijingDayKey } from './day.ts'
 import { openUsage, count } from './store.ts'
 
@@ -62,7 +63,7 @@ const MODULE_LABELS = {
   memory: '记忆', mood: '心情', diary: '空间日记', purpose: '目的引擎', 'purpose-nudge': '目的引擎（追问）',
   stickers: '表情包', imagegen: '生图', bili: '刷 B 站', video: '生视频',
   voice: '语音', song: '翻唱', profile: '改资料', contacts: '好友申请',
-  'chat-tools': '聊天工具', 'qzone-social': '空间互动',
+  'chat-tools': '聊天工具', 'qzone-social': '空间互动', browser: '浏览器', 'meme-wiki': '梗知识库', 'gif-to-grid': 'GIF 帧转图片',
   speakup: '主动搭话', bridge: '联动接口', 'bili-vision': 'B 站看画面', persona: '人格生成', 'model-ping': '模型测试', background: '其他后台任务',
 }
 
@@ -72,7 +73,7 @@ const MODULE_LABELS = {
  * 返回 '' 表示这个工具不属于任何记账模块（就还按「聊天」算）。
  */
 export function moduleOfTool (name: unknown): string {
-  const n = String(name || '').trim().toLowerCase()
+  const n = stripAuraToolPrefix(String(name || '').trim().toLowerCase())
   if (!n) return ''
   // 名字前缀猜归属（bili_watch → bili）；前缀不是模块 id 的，再看这两张表
   const owner = (TOOL_MODULES as Record<string, string>)[n] || n.split('_')[0]
@@ -91,6 +92,9 @@ const TOOL_MODULES = {
   edit_sticker: 'stickers',
   save_sticker: 'stickers',
   import_stickers: 'stickers',
+  lookup_meme: 'meme-wiki',
+  search_meme_wiki: 'meme-wiki',
+  gif_to_grid: 'gif-to-grid',
 }
 
 /**

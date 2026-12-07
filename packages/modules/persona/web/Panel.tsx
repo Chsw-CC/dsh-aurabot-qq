@@ -974,6 +974,12 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
         >
           导入 Markdown
         </Btn>
+        <Btn
+          kind="ghost"
+          onClick={() => post('/personas/open').then((r) => toast(r.message, r.ok ? 'ok' : 'err'))}
+        >
+          打开人格卡文件夹目录
+        </Btn>
         <input
           ref={importInputRef}
           type="file"
@@ -1085,7 +1091,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           <Row label="标签" hint="用逗号隔开">
             <input className="ab-input" value={edit.tags} onChange={(e) => patch({ tags: e.target.value })} />
           </Row>
-          <Row label="唤醒词" hint="用逗号隔开，群聊里叫到这些词会唤醒当前人格；留空则回退全局唤醒词">
+          <Row label="唤醒词" hint="用逗号隔开，群聊里叫到这些词会唤醒当前人格；留空则仅通过 @ 或引用唤醒">
             <input
               className="ab-input"
               placeholder="例如：大肥鱼，肥鱼，鱼鱼"

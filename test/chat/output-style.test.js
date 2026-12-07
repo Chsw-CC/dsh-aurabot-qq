@@ -22,12 +22,14 @@ test('内置输出风格控制按设置即时贡献聊天提示和工具，并�
     on() {}, dataDir: name => join(path, name), server: { get() {}, post() {} } })
   const contributions = where => ({ prompt: providers.map(provider => provider(where)).join(''), tools: builders.flatMap(builder => builder(where) || []) })
   const privateChat = { target: { type: 'private' } }
-  assert.deepEqual(contributions(privateChat), { prompt: '', tools: [] })
+  const defaults = contributions(privateChat)
+  assert.match(defaults.prompt, /去掉模型的人机味/)
+  assert.deepEqual(defaults.tools.map(tool => tool.name), ['aura-tool-fish_tone', 'aura-tool-fish_judge', 'aura-tool-fish_grammar'])
   Object.assign(settings, enabled)
   for (const type of ['private', 'group']) {
     const { prompt, tools } = contributions({ target: { type } })
     assert.match(prompt, /去掉模型的人机味/)
-    assert.deepEqual(tools.map(tool => tool.name), ['fish_tone', 'fish_judge', 'fish_grammar'])
+    assert.deepEqual(tools.map(tool => tool.name), ['aura-tool-fish_tone', 'aura-tool-fish_judge', 'aura-tool-fish_grammar'])
   }
   assert.deepEqual(contributions({ chat: { kind: 'system' } }), { prompt: '', tools: [] })
   const [tone, judge, grammar] = contributions(privateChat).tools

@@ -316,7 +316,7 @@ test('面板路由复用人物删除与不再记住接口；前端保留筛选�
     root: { config: f.cfg, read: () => f.cfg }, dataDir: name => join(f.dir, name),
     private: () => ({ command: () => command, middleware() {} }), provide() {}, prompt() {}, on() {}, setInterval() {},
     effect: dispose => effects.push(dispose), server: { get: register, post: register, body: async req => req, query: req => req }, tool(fn) { toolFactory = fn } }, {})
-  const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-onebot' }, sessionId: '' }).find((tool) => tool.name === 'remember')
+  const remember = toolFactory({ chat: { kind: 'group', userId: A, chatId: 'group:777#qq/adapter-onebot' }, sessionId: '' }).find((tool) => tool.name === 'aura-tool-remember')
   assert.equal((await remember.execute({ text: '路过的阿甲喜欢茶' })).ok, false, '模型的记事工具也不能给路过群友建人物记忆')
   assert.equal((await routes.get('/persona/person/no-memory')({ qq: A, enabled: true })).ok, true)
   assert.equal((await state()).profiles[A].noMemory, true)

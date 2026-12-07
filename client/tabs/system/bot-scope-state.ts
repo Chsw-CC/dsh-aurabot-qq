@@ -43,6 +43,7 @@ function formatAccountName(
 export function supportsAdapterScope(mod: any, instance?: string): boolean {
   if (!mod || instance) return false
   if (mod.kind === 'adapter' || mod.databaseBackend) return false
+  if (mod.botScoped === false) return false
   if (UNSCOPED_PLUGINS.has(mod.id)) return false
   return true
 }

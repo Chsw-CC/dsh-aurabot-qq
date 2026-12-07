@@ -46,7 +46,7 @@ let api
 
 async function brain ({ text, callTool }) {
   if (String(text).includes('翻记忆')) {
-    const r = await callTool('recall_memory', { query: '密码 外卖 篮球 周六 欠 500 私事' })
+    const r = await callTool('aura-tool-recall_memory', { query: '密码 外卖 篮球 周六 欠 500 私事' })
     return `<message>${r?.message || '没有记忆工具'}</message>`
   }
   return '<message>嗯</message>'
@@ -115,7 +115,7 @@ test('F2：群聊 recall_memory 不返回主人私聊/别的群的记忆，也�
   // 先补一条“不在场人物”的记忆，确认群聊工具不会按 about 翻出来
   await api.memory.add({ text: 'ABSENT_PERSON_CANARY 关于不在场的某人2的篮球私事', about: OTHER, aboutName: '某人2', source: 'auto', chatId: `group:${G556}#qq/adapter-onebot`, importance: 0.9 })
   const turn = await nextTurn(() => mock.push(grp(GUEST, '翻记忆 篮球 欠钱 500 外卖 密码 私事 某人2')))
-  const call = (turn.toolCalls || []).find((c) => c.name === 'recall_memory')
+  const call = (turn.toolCalls || []).find((c) => c.name === 'aura-tool-recall_memory')
   assert.ok(call, '这一轮应该调用 recall_memory')
   const message = String(call.result?.message || '')
   assert.doesNotMatch(message, /OWNER_OWN_CANARY/)

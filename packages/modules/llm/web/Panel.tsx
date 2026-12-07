@@ -9,7 +9,7 @@ import {
 import { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { getCached, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Row, Seg, Select } from '../../../../client/core/ui/ui.ts'
+import { BoundField, Btn, Card, FieldSaved, Row, Seg, Select } from '../../../../client/core/ui/ui.ts'
 
 function ChatModels({ draft, setDraft, list, connections = [] }) {
   const cm = draft.chatModels || {
@@ -18,6 +18,9 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
     privates: {},
     groups: {},
   }
+  const savedRoot = React.useContext(FieldSaved) as Record<string, any>
+  const savedCm = savedRoot?.chatModels || {}
+  const savedEfforts = savedRoot?.chatEfforts || {}
   const [open, setOpen] = useState(false)
   const [add, setAdd] = useState({ kind: 'private', id: '', sel: '' })
   const key = (m) => m.provider + '::' + m.model
@@ -124,6 +127,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
               key={id}
               label={accountName(bot, connections)}
               hint={bot.platform + ' · ' + bot.selfId}
+              dirty={val(cm.bots?.[id]) !== val(savedCm.bots?.[id])}
             >
               <Select
                 value={val(cm.bots?.[id])}
@@ -139,7 +143,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
             </Row>
           )
         })}
-      <Row label="私聊默认模型">
+      <Row label="私聊默认模型" dirty={val(cm.privateDefault) !== val(savedCm.privateDefault)}>
         <Select
           ariaLabel="私聊默认模型"
           value={val(cm.privateDefault)}
@@ -148,7 +152,7 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
           onChange={(v) => setCm({ privateDefault: toSel(v) })}
         />
       </Row>
-      <Row label="群聊默认模型">
+      <Row label="群聊默认模型" dirty={val(cm.groupDefault) !== val(savedCm.groupDefault)}>
         <Select
           ariaLabel="群聊默认模型"
           value={val(cm.groupDefault)}
@@ -181,6 +185,12 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
               <Row
                 key={r.kind + r.id}
                 label={(r.kind === 'private' ? '私聊 ' : '群 ') + r.id}
+                dirty={
+                  effortOf(r.kind, r.id, r.sel) !==
+                    (((savedEfforts || {})[`${r.kind}:${r.id}`] || {})[
+                      JSON.stringify([modelOf(r.sel).provider, modelOf(r.sel).model])
+                    ] || '')
+                }
               >
                 <span className="ab-muted">{label(r.sel)}</span>
                 <Select
@@ -229,6 +239,12 @@ function ChatModels({ draft, setDraft, list, connections = [] }) {
 }
 
 export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
+  const savedRoot = React.useContext(FieldSaved) as Record<string, any>
+  const savedModel = savedRoot?.model || {}
+  const savedCur =
+    savedModel.provider && savedModel.model
+      ? savedModel.provider + '::' + savedModel.model
+      : ''
   const [list, setList] = useState(null)
   const [ping, setPing] = useState({})
   useEffect(() => {
@@ -269,20 +285,22 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
               : '聊天建议「低」，回得快'
           }
         >
-          <Seg
-            value={draft.model.reasoningEffort || 'low'}
-            disabled={noReasoning}
-            onChange={(v) =>
-              setDraft(setPath(draft, 'model.reasoningEffort', v))
-            }
-            options={[
-              { value: 'low', label: '低' },
-              { value: 'high', label: '高' },
-              { value: 'max', label: '最高' },
-            ]}
-          />
+          <BoundField path="model.reasoningEffort" draft={draft} setDraft={setDraft}>
+            <Seg
+              value={draft.model.reasoningEffort || 'low'}
+              disabled={noReasoning}
+              onChange={(v) =>
+                setDraft(setPath(draft, 'model.reasoningEffort', v))
+              }
+              options={[
+                { value: 'low', label: '低' },
+                { value: 'high', label: '高' },
+                { value: 'max', label: '最高' },
+              ]}
+            />
+          </BoundField>
         </Row>
-        <Row label="模型">
+        <Row label="模型" dirty={cur !== savedCur}>
           <Select
             value={cur}
             width={280}

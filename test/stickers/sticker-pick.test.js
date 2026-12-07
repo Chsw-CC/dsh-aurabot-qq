@@ -54,7 +54,7 @@ test('普通图片须显式选择，过滤过宽和过大的图像', async () =>
 test('访客可按标签查询当前库，工具清单仅公开一个收藏入口', async () => {
   const items = [{ name: '猫猫', tags: ['开心'] }, { name: '兔子', tags: [] }]
   const f = fixture([], { isOwner: false, items })
-  assert.deepEqual(f.tools.map(t => t.name), ['send_sticker', 'list_stickers', 'save_sticker'])
+  assert.deepEqual(f.tools.map(t => t.name), ['aura-tool-send_sticker', 'aura-tool-list_stickers', 'aura-tool-save_sticker'])
   const result = await f.run({ query: '开心' }, 'list_stickers')
   assert.deepEqual(result.items, [items[0]])
   assert.equal(result.count, 2)

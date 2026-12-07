@@ -5,6 +5,7 @@ import type { ReplyElements } from '../../../types/adapter/bot.ts'
 import { select, toText } from '../../../core/message/element/element.ts'
 import { fencedParts } from './code-fences.ts'
 import { splitReplyMessages } from './messages.ts'
+import { stripMoodTags } from './mood-tag.ts'
 import { decodeEntities, parse } from '../../../core/message/element/parse.ts'
 import { stripRetiredFaces, acceptsReplyElement, SILENCE, tidyPunctuation, stripToolText, cleanOutboundText, stripModelArtifacts, codeRanges, insideCode, isSilence, stripSilenceMarks, stripMarkdown } from './sanitize.ts'
 
@@ -19,7 +20,7 @@ function normalizeParamTags (text) {
 
 /** 解析一轮回复；在拆气泡/语音前清洗，避免协议里的竖线被误作气泡分隔符。 */
 export function parseReply(text, options) {
-  const source = stripRetiredFaces(String(text || ''))
+  const source = stripMoodTags(stripRetiredFaces(String(text || '')))
   const forwarded = options?.modelReply ? source : normalizeParamTags(source)
   // 模型偶尔把换行写成 HTML `<br>`：当真正的换行处理；代码示例里的字面量保留。
   const clean = cleanOutboundText(forwarded, options)

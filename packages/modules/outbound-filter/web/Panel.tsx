@@ -67,30 +67,6 @@ export function RegexTools({
   return (
     <div className="ab-grid ab-regex-panel">
       <style>{styles}</style>
-      <form
-        className="ab-flex"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (sample) test()
-        }}
-      >
-        <label className="ab-label">
-          <b>测试出站内容</b>
-          <input
-            className="ab-input"
-            type="search"
-            placeholder="输入待检查的文本，仅在浏览器中测试"
-            value={sample}
-            data-empty={!sample || undefined}
-            maxLength={8000}
-            onChange={(e) => setSample(e.target.value)}
-          />
-        </label>
-        <button type="submit" className="ab-btn" disabled={!sample}>
-          测试匹配
-        </button>
-      </form>
-      {result && <span role="status">{result}</span>}
       <details open>
         <summary>AI 编写规则</summary>
         <textarea
@@ -123,6 +99,30 @@ export function RegexTools({
           </div>
         )}
       </details>
+      <form
+        className="ab-flex"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (sample) test()
+        }}
+      >
+        <label className="ab-label">
+          <b>测试出站内容</b>
+          <input
+            className="ab-input"
+            type="search"
+            placeholder="输入待检查的文本，仅在浏览器中测试"
+            value={sample}
+            data-empty={!sample || undefined}
+            maxLength={8000}
+            onChange={(e) => setSample(e.target.value)}
+          />
+        </label>
+        <button type="submit" className="ab-btn" disabled={!sample}>
+          测试匹配
+        </button>
+      </form>
+      {result && <span role="status">{result}</span>}
     </div>
   )
 }

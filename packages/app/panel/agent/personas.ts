@@ -19,6 +19,7 @@ import {
   safeId,
   deletePersona,
   personaDataDir,
+  personaDir,
 } from '../../../../src/persona/personas.ts'
 import { isValidPersonaId } from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
@@ -27,7 +28,7 @@ import { linkSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
-export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community }) {
+export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, use, hub, setConfig, log, community, openFolder = undefined }) {
   const { send, route, query, readRaw, readBody } = http
 
   // 人格：新增写操作显式限制 POST，避免 GET 绕过 CSRF 方法检查。
@@ -140,6 +141,10 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     dataOwner: dataOwner(getConfig()),
     claimPending: claimPending(getConfig()),
   }))
+  route('/personas/open', async () => {
+    if (typeof openFolder !== 'function') return { ok: false, message: '当前环境不支持打开本地目录' }
+    return openFolder(personaDir())
+  })
   route('/persona/get', async (req) => {
     const p = readPersona(query(req).id)
     return p ? { ok: true, persona: p, look: readLook(p.id) } : { ok: false, message: '没有这个人格' }

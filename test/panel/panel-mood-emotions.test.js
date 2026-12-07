@@ -149,7 +149,7 @@ test('心情页：心情项卡片就在心情页（折叠卡，标题常显，�
   assert.equal(trigger.props['aria-expanded'], true, '编辑器默认展开，可点击标题收起')
 })
 
-test('心情项编辑器：能改名/调正负强弱/增删/恢复出厂（原来这里是写死的十项表）', () => {
+test('心情项编辑器：能改名/调正负强弱/增删/恢复出厂（默认五项主情绪）', () => {
   const { panelTest, render } = loadPanel()
   let next = null
   const tree = render('EmotionEditor', {
@@ -161,7 +161,7 @@ test('心情项编辑器：能改名/调正负强弱/增删/恢复出厂（原�
     disabled: false,
   })
   const all = text(tree)
-  for (const label of ['添加一项', '恢复出厂十项', '上移', '下移', '删除', '正负', '强弱']) {
+  for (const label of ['添加一项', '恢复出厂五项', '上移', '下移', '删除', '正负', '强弱']) {
     assert.match(all, new RegExp(label), `编辑器缺少「${label}」`)
   }
   // 正负 / 强弱各一条滑块（每项两条）
@@ -174,9 +174,9 @@ test('心情项编辑器：能改名/调正负强弱/增删/恢复出厂（原�
   nameInput.props.onChange({ target: { value: '雀跃' } })
   assert.equal(next[0].label, '雀跃', '改名写回')
   assert.equal(next[1].label, '寂寞', '别的项不动')
-  // 出厂十项常量仍在（草稿没值时的兜底）
-  assert.equal(panelTest.EMOTION_DEFAULTS.length, 10)
-  assert.ok(panelTest.EMOTION_KEY_RE.test('curious'), '键名规则可用')
+  // 出厂五项主情绪常量
+  assert.equal(panelTest.EMOTION_DEFAULTS.length, 5)
+  assert.ok(panelTest.EMOTION_KEY_RE.test('happy'), '键名规则可用')
 })
 
 test('心情项编辑器：添加一项会生成唯一键，删除至少留一项', () => {

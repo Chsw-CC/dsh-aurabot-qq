@@ -15,17 +15,17 @@ test('恢复顺序，保留手动排序，合并后来安装与已卸载的插�
   assert.deepEqual(resetOrder({...next,groups:['平台']}),base)
 })
 
-test('窄屏抽屉始终展开，桌面的显式选择优先于全宽页面',()=>{
+test('窄屏抽屉始终展开，桌面只在用户手动收起时折叠且切页不自动收起',()=>{
   for(const wide of [false,true])for(const manual of [null,false,true]){
     assert.equal(collapsedFor(wide,true,manual),false)
-    assert.equal(collapsedFor(wide,false,manual),manual??wide)
+    assert.equal(collapsedFor(wide,false,manual),manual===true)
   }
 })
 
 test('首次打开迁移旧外观，保留旧值，后续只读取新方案',()=>{
   const map=new Map([['aurabot.appearance','{"palette":"rose","mode":"dark"}']])
   const storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)}
-  assert.deepEqual(readAppearance(storage),{scheme:'default',mode:'dark',accent:'rose'})
+  assert.deepEqual(readAppearance(storage),{scheme:'default',mode:'dark',accent:'rose',reducedMotion:false})
   map.set('aurabot.theme','nord')
   assert.equal(readAppearance(storage).scheme,'nord')
   assert.ok(map.has('aurabot.appearance'))

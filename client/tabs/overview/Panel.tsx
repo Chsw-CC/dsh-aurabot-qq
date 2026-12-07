@@ -10,7 +10,7 @@ import {
 } from '../../core/ui/bot-mood.ts'
 import { boundPersona } from '../../../src/persona/bindings.ts'
 import { confirmAction } from '../../core/ui/dialog.ts'
-import { useState, useEffect, Fragment } from '../../core/ui/react.ts'
+import { useState, useEffect, useRef, Fragment } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { timeAgo } from '../../core/ui/format.ts'
 import { modOn } from '../../core/nav.ts'
@@ -322,6 +322,10 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                         title={moodTitle}
                         onClick={() => openBotMood(row)}
                       >
+                        <span className="ab-ov-mood-head">
+                          <b>{row.mood.label}</b>
+                          <span className="ab-ov-mood-value">{moodLevel + ' / 100'}</span>
+                        </span>
                         <div
                           className="ab-ov-mood-bar"
                           role="meter"
@@ -331,12 +335,12 @@ function Overview({ st, boot, toast, go, reload, lastSyncAt, onAddBot, runState,
                           aria-valuenow={moodLevel}
                         >
                           <i style={{ width: Math.max(4, moodLevel) + '%' }} />
-                          <span className="ab-ov-mood-value">{moodLevel + ' / 100'}</span>
                         </div>
-                        <span className="ab-ov-mood-meta">
-                          <b>{row.mood.label}</b>
-                          {row.mood.reason ? <small>{row.mood.reason}</small> : null}
-                        </span>
+                        {row.mood.reason ? (
+                          <span className="ab-ov-mood-meta">
+                            <small>{row.mood.reason}</small>
+                          </span>
+                        ) : null}
                       </button>
                       <div className="ab-ov-bot-actions">
                         {owners.length > 1 ? (
@@ -437,13 +441,81 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
   const count = slides.length
   const [picked, pick] = useState(0)
   const [paused, setPaused] = useState(false)
-  const at = picked % count
+  const [dragOffset, setDragOffset] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const [direction, setDirection] = useState(1)
+  const dragRef = useRef(null as { id: number; startX: number; startY: number; moved: boolean } | null)
+  const suppressClickRef = useRef(false)
+  const wheelAtRef = useRef(0)
+  const at = ((picked % count) + count) % count
+  const step = (delta: number) => {
+    if (count < 2) return
+    setDirection(delta >= 0 ? 1 : -1)
+    pick((i) => (((i + delta) % count) + count) % count)
+  }
   useEffect(() => {
-    if (count < 2 || paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    if (count < 2 || paused || dragging || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
     // 窗口在后台时不换，免得回来一眼看不出转到了哪
-    const timer = setInterval(() => document.visibilityState !== 'hidden' && pick((i) => (i % count) + 1), 6500)
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      setDirection(1)
+      pick((i) => (i + 1) % count)
+    }, 6500)
     return () => clearInterval(timer)
-  }, [at, count, paused])
+  }, [at, count, paused, dragging])
+  const onLeadPointerDown = (e: any) => {
+    if (count < 2) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.target?.closest?.('.ab-stage-nav')) return
+    dragRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false }
+    suppressClickRef.current = false
+  }
+  const onLeadPointerMove = (e: any) => {
+    const current = dragRef.current
+    if (!current || current.id !== e.pointerId) return
+    const dx = e.clientX - current.startX
+    const dy = e.clientY - current.startY
+    if (!current.moved) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy)) return
+      current.moved = true
+      setDragging(true)
+      e.currentTarget.setPointerCapture?.(e.pointerId)
+    }
+    setDragOffset(Math.max(-96, Math.min(96, dx)))
+  }
+  const finishDrag = (e: any, cancelled = false) => {
+    const current = dragRef.current
+    if (!current || current.id !== e.pointerId) return
+    const dx = e.clientX - current.startX
+    const moved = current.moved
+    dragRef.current = null
+    if (moved) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId)
+      suppressClickRef.current = true
+      if (!cancelled && Math.abs(dx) >= 40) step(dx < 0 ? 1 : -1)
+    }
+    setDragging(false)
+    setDragOffset(0)
+  }
+  const onLeadWheel = (e: any) => {
+    if (count < 2) return
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 24) return
+    e.preventDefault?.()
+    const now = Date.now()
+    if (now - wheelAtRef.current < 260) return
+    wheelAtRef.current = now
+    step(e.deltaX > 0 ? 1 : -1)
+  }
+  const onStageKeyDown = (e: any) => {
+    if (count < 2) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault?.()
+      step(-1)
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault?.()
+      step(1)
+    }
+  }
   const slide = slides[at]
   const row = slide.row
   const name = personas.find((p) => p.id === slide.persona)?.name || slide.persona || 'AuraBot'
@@ -461,17 +533,40 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
       onPointerLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setPaused(false)}
+      onKeyDown={onStageKeyDown}
     >
       <div className="ab-stage-top">
-        <div className="ab-stage-lead">
-          <div className="ab-stage-id" key={slide.key} aria-live={paused ? 'polite' : 'off'}>
+        <div
+          className="ab-stage-lead"
+          data-swipeable={count > 1 || undefined}
+          data-dragging={dragging || undefined}
+          title={count > 1 ? '左右拖动或滑动切换机器人' : undefined}
+          onPointerDown={onLeadPointerDown}
+          onPointerMove={onLeadPointerMove}
+          onPointerUp={(e) => finishDrag(e, false)}
+          onPointerCancel={(e) => finishDrag(e, true)}
+          onWheel={onLeadWheel}
+        >
+          <div
+            className="ab-stage-id"
+            key={slide.key}
+            data-dir={direction < 0 ? 'prev' : 'next'}
+            style={dragOffset ? { transform: `translateX(${dragOffset}px)`, animation: 'none' } : undefined}
+            aria-live={paused ? 'polite' : 'off'}
+          >
             <button
               type="button"
               className="ab-stage-portrait"
               data-default={(ownPortrait && !st.avatar?.custom) || undefined}
               title={row ? '打开这个机器人的配置' : '打开人格设置'}
               aria-label={row ? '打开「' + name + '」所在机器人的配置' : '打开「' + name + '」的人格设置'}
-              onClick={() => go(row?.instanceId ? 'ext:' + row.instanceId : 'character')}
+              onClick={() => {
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false
+                  return
+                }
+                go(row?.instanceId ? 'ext:' + row.instanceId : 'character')
+              }}
             >
               <span>
                 <b aria-hidden>{Array.from(String(name))[0]}</b>
@@ -512,18 +607,44 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             </div>
           </div>
           {count > 1 && (
-            <div className="ab-stage-dots" role="tablist" aria-label="切换机器人">
-              {slides.map((item, i) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === at}
-                  aria-label={'第 ' + (i + 1) + ' 个机器人'}
-                  data-running={(i === at && !paused) || undefined}
-                  onClick={() => pick(i)}
-                />
-              ))}
+            <div className="ab-stage-nav">
+              <button
+                type="button"
+                className="ab-stage-arrow"
+                aria-label="上一个机器人"
+                title="上一个机器人"
+                onClick={() => step(-1)}
+              >
+                ‹
+              </button>
+              <div className="ab-stage-dots" role="tablist" aria-label="切换机器人">
+                {slides.map((item, i) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={i === at}
+                    aria-label={'第 ' + (i + 1) + ' 个机器人'}
+                    data-running={(i === at && !paused && !dragging) || undefined}
+                    onClick={() => {
+                      setDirection(i >= at ? 1 : -1)
+                      pick(i)
+                    }}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                className="ab-stage-arrow"
+                aria-label="下一个机器人"
+                title="下一个机器人"
+                onClick={() => step(1)}
+              >
+                ›
+              </button>
+              <span className="ab-stage-counter" aria-hidden>
+                {at + 1} / {count}
+              </span>
             </div>
           )}
         </div>
@@ -601,7 +722,17 @@ function RecentLogs({ go }) {
   const [items, setItems] = useState(null)
   useEffect(() => {
     let alive = true
-    const load = () => get('/logs?limit=8&level=info').then((r) => alive && setItems(r.entries || []))
+    let lastSnap = ''
+    const load = () =>
+      get('/logs?limit=8&level=info').then((r) => {
+        if (!alive) return
+        const next = r.entries || []
+        const snap = JSON.stringify(next)
+        if (snap !== lastSnap) {
+          lastSnap = snap
+          setItems(next)
+        }
+      })
     load()
     // 面板不在前台时不刷，切回来下一拍就补上
     const t = setInterval(() => document.visibilityState !== 'hidden' && load(), 5000)

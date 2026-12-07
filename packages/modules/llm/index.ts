@@ -7,6 +7,7 @@ import { roomKey } from '../../../src/core/bot/room.ts'
 import { modelPreferences } from './selection.ts'
 
 export const name = '模型服务'
+export const botScoped = false
 export const usage = '选择聊天使用的模型和思考档位。生成、润色、改写和摘要会使用宿主提供的模型服务。'
 export const description = '通过 DeepSeek Harness 提供生成、润色、改写和摘要'
 

@@ -150,5 +150,5 @@ export function stickerTools(ctx, libraries: ReturnType<typeof stickerLibraries>
     }))
 
     return tools
-  })
+  }, ['send_sticker', 'list_stickers', 'save_sticker', 'import_stickers'])
 }

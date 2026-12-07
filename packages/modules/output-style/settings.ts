@@ -10,12 +10,12 @@ export interface ToneSettings {
 }
 
 export const defaultTone: ToneSettings = {
-  toneEnabled: false, strength: 'light', seed: 7, grammar: true, marks: 'light',
+  toneEnabled: true, strength: 'light', seed: 7, grammar: true, marks: 'light',
 }
 
 export function toneSettings(raw: Partial<ToneSettings> = {}): ToneSettings {
   return {
-    toneEnabled: raw.toneEnabled === true,
+    toneEnabled: typeof raw.toneEnabled === 'boolean' ? raw.toneEnabled : defaultTone.toneEnabled,
     strength: toneLevels.includes(raw.strength) ? raw.strength : defaultTone.strength,
     seed: Number.isSafeInteger(raw.seed) ? raw.seed : defaultTone.seed,
     grammar: raw.grammar ?? defaultTone.grammar,

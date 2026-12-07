@@ -7,6 +7,7 @@ export type { PersonaService }
 
 export const name = '人格'
 export const usage = '选择或编辑人格卡，设置机器人在对话中使用的名字和人格内容。'
+export const botScoped = false
 export function apply(ctx: PluginContext) {
   const service: PersonaService = {
     current(target) {
