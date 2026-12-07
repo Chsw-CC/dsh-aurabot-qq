@@ -6,7 +6,8 @@ import { useState, useEffect, useRef } from '../../../../client/core/ui/react.ts
 import { API, get, post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
 import { navIcon } from '../../../../client/core/ui/icons.ts'
-import { Btn, Card, Empty, Row, Seg, Select, Switch, cx } from '../../../../client/core/ui/ui.ts'
+import { Btn, Card, Empty, Range, Row, Seg, Select, Switch, cx } from '../../../../client/core/ui/ui.ts'
+import { DEFAULT_GROUP_POLICY } from '../../../../src/chat/policy/rules/group.ts'
 import {
   isValidPersonaId,
   normalizePersonaList,
@@ -620,6 +621,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       description: r.persona.description || '',
       tags: (r.persona.tags || []).join('，'),
       wakeWords: (r.persona.wakeWords || []).join('，'),
+      interests: (r.persona.interests || []).join('\n'),
+      minRelevance: r.persona.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
+      minRecentMessages: r.persona.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
+      activeWindowSec: r.persona.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
       secs: splitPersona(r.persona.body),
       appearance: r.look?.appearance || '',
       appearanceSource: r.look?.source || 'manual',
@@ -640,6 +645,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
             (d.description !== undefined && d.description !== server.description) ||
             d.tags !== server.tags ||
             (d.wakeWords !== undefined && d.wakeWords !== server.wakeWords) ||
+            (d.interests !== undefined && d.interests !== server.interests) ||
+            (d.minRelevance !== undefined && d.minRelevance !== server.minRelevance) ||
+            (d.minRecentMessages !== undefined && d.minRecentMessages !== server.minRecentMessages) ||
+            (d.activeWindowSec !== undefined && d.activeWindowSec !== server.activeWindowSec) ||
             (typeof d.appearance === 'string' && d.appearance !== server.appearance))
         )
           localDraft = d
@@ -673,6 +682,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           name: edit.name,
           tags: edit.tags,
           wakeWords: edit.wakeWords,
+          interests: edit.interests,
+          minRelevance: edit.minRelevance,
+          minRecentMessages: edit.minRecentMessages,
+          activeWindowSec: edit.activeWindowSec,
           description: edit.description,
           body: joinPersona(edit.secs),
           appearance: edit.appearance,
@@ -691,6 +704,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       description: restore.description ?? edit.description,
       tags: restore.tags ?? edit.tags,
       wakeWords: restore.wakeWords ?? edit.wakeWords,
+      interests: restore.interests ?? edit.interests,
+      minRelevance: restore.minRelevance ?? edit.minRelevance,
+      minRecentMessages: restore.minRecentMessages ?? edit.minRecentMessages,
+      activeWindowSec: restore.activeWindowSec ?? edit.activeWindowSec,
       secs: splitPersona(restore.body),
       appearance: restore.appearance ?? edit.appearance,
       appearanceSource: restore.appearanceSource || 'manual',
@@ -741,6 +758,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       description: edit.description,
       tags: edit.tags.split(/[,，\s]+/).filter(Boolean),
       wakeWords: normalizePersonaList(edit.wakeWords),
+      interests: normalizePersonaList(edit.interests),
+      minRelevance: edit.minRelevance,
+      minRecentMessages: edit.minRecentMessages,
+      activeWindowSec: edit.activeWindowSec,
       body,
       ...(edit.appearanceDirty
         ? { appearance: edit.appearance || '', appearanceSource: edit.appearanceSource }
@@ -759,6 +780,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           isNew: false,
           importedFrom: undefined,
           wakeWords: (r.persona?.wakeWords || []).join('，'),
+          interests: (r.persona?.interests || []).join('\n'),
+          minRelevance: r.persona?.minRelevance ?? previous.minRelevance,
+          minRecentMessages: r.persona?.minRecentMessages ?? previous.minRecentMessages,
+          activeWindowSec: r.persona?.activeWindowSec ?? previous.activeWindowSec,
           appearanceDirty: false,
         }))
         if (String(sel) !== savedId) {
@@ -815,6 +840,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       description: parsed.description,
       tags: parsed.tags.join('，'),
       wakeWords: parsed.wakeWords.join('，'),
+      interests: (parsed.interests || []).join('\n'),
+      minRelevance: parsed.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
+      minRecentMessages: parsed.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
+      activeWindowSec: parsed.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
       appearance: '',
       appearanceSource: 'manual',
       appearanceDirty: false,
@@ -953,6 +982,10 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               description: '',
               tags: '',
               wakeWords: '',
+              interests: '',
+              minRelevance: DEFAULT_GROUP_POLICY.minRelevance,
+              minRecentMessages: DEFAULT_GROUP_POLICY.minRecentMessages,
+              activeWindowSec: DEFAULT_GROUP_POLICY.activeWindowSec,
               appearance: '',
               appearanceSource: 'manual',
               appearanceDirty: false,
@@ -1098,6 +1131,60 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
               value={edit.wakeWords || ''}
               onChange={(e) => patch({ wakeWords: e.target.value })}
             />
+          </Row>
+          <Row
+            label="ta感兴趣的话题"
+            hint="群里在聊这些（或ta记得相关的事）时更容易插话；一行一个，保存在人格 Markdown 中"
+          >
+            <textarea
+              className="ab-textarea"
+              aria-label="ta感兴趣的话题"
+              rows={3}
+              placeholder={'白米饭\n游戏\n追剧'}
+              value={edit.interests || ''}
+              onChange={(e) => patch({ interests: e.target.value })}
+            />
+          </Row>
+          <Row
+            label="话题相关度门槛"
+            hint="和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机"
+          >
+            <Range
+              value={edit.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance}
+              min={0}
+              max={1}
+              step={0.05}
+              fmt={(v) => (v === 0 ? '不看话题' : Math.round(v * 100) + '%')}
+              onChange={(v) => patch({ minRelevance: v })}
+            />
+          </Row>
+          <Row
+            label="群冷清时不插话"
+            hint="最近几分钟内消息少于这个数就不插"
+          >
+            <span className="ab-quantity">
+              <input
+                className="ab-input sm"
+                type="number"
+                min={0}
+                aria-label="群冷清最少消息数"
+                value={edit.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages}
+                onChange={(e) => patch({ minRecentMessages: Math.max(0, Math.round(Number(e.target.value) || 0)) })}
+              />
+              条
+            </span>
+            <span aria-hidden>/</span>
+            <span className="ab-quantity">
+              <input
+                className="ab-input sm"
+                type="number"
+                min={30}
+                aria-label="群活跃度统计窗口秒数"
+                value={edit.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec}
+                onChange={(e) => patch({ activeWindowSec: Math.max(30, Math.round(Number(e.target.value) || 30)) })}
+              />
+              秒
+            </span>
           </Row>
           <PersonaLook
             key={edit.id}

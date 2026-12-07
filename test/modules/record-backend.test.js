@@ -56,6 +56,10 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
     { platform: 'qq', botId: 'bot' },
     { type: 'private', channelId: 'u', userId: 'u', userName: '名字' },
   )
+  await directory.observe(
+    { platform: 'qq', botId: 'bot' },
+    { type: 'group', channelId: 'g-100', userId: 'u', userName: '名字', channelName: '测试群' },
+  )
   try {
     let db = engine.service
     db.extend('items', { id: 'unsigned', n: 'integer', date: 'timestamp', info: 'json' }, { autoInc: true })
@@ -69,7 +73,9 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
     engine = await open(records)
     db = engine.service
     assert.deepEqual((await db.get('items'))[0], { id: 1, n: 1, date, info })
-    assert.equal((await db.get('user', { id: 'u' }))[0].color, 'red')
+    const migratedUser = (await db.get('user', { id: 'u' }))[0]
+    assert.equal(migratedUser.color, 'red')
+    assert.deepEqual(migratedUser.channelId, ['g-100'])
     await db.set('user', { id: 'u' }, { auth: 2, nickname: '昵称' })
     assert.equal(directory.level({ platform: 'qq', botId: 'bot', kind: 'user', id: 'u' }), 2)
     await assert.rejects(db.set('user', { id: 'u' }, { auth: 5 }))
@@ -107,6 +113,7 @@ test('SQLite → records → restart → SQLite preserves typed rows, identities
       { autoInc: true },
     )
     assert.deepEqual((await engine.service.get('items', { id: 1 }))[0], { id: 1, n: 1, date, info })
+    assert.deepEqual((await engine.service.get('user', { id: 'u' }))[0].channelId, ['g-100'])
     assert.equal((await engine.service.create('items', { n: 9 })).id, 8)
   } finally {
     await engine.close()

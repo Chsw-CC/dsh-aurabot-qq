@@ -97,6 +97,7 @@ export async function apply(ctx, config) {
 
   function buildStoreEntry(scopeKey: string, directory: string, readMemConfig: () => Record<string, any>) {
     const storage = repository.open(scopeKey)
+    const scopedBot = parseBotOverrideKey(scopeKey)
     const engine = createMemoryStore({
       storage,
       dsh: ctx.harness,
@@ -109,6 +110,15 @@ export async function apply(ctx, config) {
       directory,
       accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '',
       selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean),
+      userChannels: (userId: string, scope?: { platform?: string; botId?: string }) => {
+        const identity = ctx.services?.get?.('identity-directory')
+        if (!identity?.channelsOf) return []
+        const targetScope = scope?.platform && scope?.botId
+          ? { platform: scope.platform, botId: scope.botId }
+          : (scopedBot ?? resolveBotRef(defaultBotRef()))
+        if (!targetScope?.platform || !targetScope?.botId) return []
+        return identity.channelsOf({ platform: targetScope.platform, botId: targetScope.botId, id: String(userId || '') })
+      },
     })
     const store = new Proxy(engine, {
       get(target, key) {

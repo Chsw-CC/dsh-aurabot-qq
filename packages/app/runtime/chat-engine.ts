@@ -2,6 +2,7 @@ import { personaScope } from '../../../src/persona/personas.ts'
 import { createHub, withChatSettings } from '../../modules/chat/index.ts'
 import type { BotLike } from '../../../src/types/adapter/bot.ts'
 import { roomKey, roomOf, targetForAccount } from '../../../src/core/bot/room.ts'
+import { toText, type Element } from '../../../src/core/message/element/element.ts'
 
 export function createChatHub({
   scope,
@@ -57,6 +58,29 @@ export function createChatHub({
       prompt: (content, info) => modules().filter('prompt', content, info),
       items: (items, info) => modules().filter('reply/items', items, info),
       send: (message, info) => modules().filter('chat/before-send', message, info),
+      beforeVoice: async (chatId, text) => {
+        const account: BotLike = bot()
+        const target = targetForAccount(chatId, account)
+        if (!account || !target) return { cancelled: false, text }
+        const elements: Element[] = [{ type: 'voice', attrs: {}, children: [{ type: 'text', attrs: { content: String(text ?? '') } }] }]
+        const event = {
+          bot: account,
+          platform: account.platform,
+          botId: account.id,
+          type: target.type,
+          channelId: target.type === 'private' ? undefined : target.id,
+          userId: target.type === 'private' ? target.id : undefined,
+          target: { ...target },
+          elements,
+        }
+        if (await modules().claim('before-send', event)) return { cancelled: true, text: '' }
+        const nextText = event.elements
+          .map(el => el.type === 'voice'
+            ? (el.children?.length ? toText(el.children) : String(el.attrs?.content ?? el.attrs?.text ?? ''))
+            : el.type === 'text' ? String(el.attrs?.content ?? '') : '')
+          .join('')
+        return { cancelled: false, text: nextText }
+      },
       model: (sel, chat) => {
         const account: BotLike = bot()
         const target = targetForAccount(chat?.chatId, account)

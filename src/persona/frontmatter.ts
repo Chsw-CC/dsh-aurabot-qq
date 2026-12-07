@@ -4,6 +4,10 @@ export interface PersonaFrontMatter {
   description: string
   tags: string[]
   wakeWords: string[]
+  interests: string[]
+  minRelevance?: number
+  minRecentMessages?: number
+  activeWindowSec?: number
   body: string
 }
 
@@ -13,6 +17,10 @@ export interface SerializePersonaInput {
   description?: string
   tags?: readonly string[] | string
   wakeWords?: readonly string[] | string
+  interests?: readonly string[] | string
+  minRelevance?: number | string
+  minRecentMessages?: number | string
+  activeWindowSec?: number | string
   body: string
 }
 
@@ -24,6 +32,10 @@ export type ImportPersonaResult =
       description: string
       tags: string[]
       wakeWords: string[]
+      interests: string[]
+      minRelevance?: number
+      minRecentMessages?: number
+      activeWindowSec?: number
       body: string
       hasFrontMatter: boolean
     }
@@ -70,6 +82,35 @@ export function normalizePersonaList(raw: unknown): string[] {
   return out
 }
 
+export function normalizeMinRelevance(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
+  if (!text) return undefined
+  const isPercent = text.endsWith('%')
+  const num = Number(isPercent ? text.slice(0, -1).trim() : text)
+  if (!Number.isFinite(num)) return undefined
+  const ratio = isPercent ? num / 100 : num
+  return Math.round(Math.max(0, Math.min(1, ratio)) * 100) / 100
+}
+
+export function normalizeMinRecentMessages(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
+  if (!text) return undefined
+  const num = Number(text)
+  if (!Number.isFinite(num)) return undefined
+  return Math.max(0, Math.min(9999, Math.round(num)))
+}
+
+export function normalizeActiveWindowSec(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined
+  const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
+  if (!text) return undefined
+  const num = Number(text)
+  if (!Number.isFinite(num)) return undefined
+  return Math.max(30, Math.min(86400, Math.round(num)))
+}
+
 /** 解析人格卡 Markdown front matter 与正文（前后端共用纯函数）。 */
 export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMatter {
   let text = String(raw || '').replace(/^\uFEFF/, '')
@@ -79,11 +120,12 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
     description: '',
     tags: [],
     wakeWords: [],
+    interests: [],
   }
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (match) {
-    let listField: 'tags' | 'wakeWords' | null = null
-    const collected: Record<'tags' | 'wakeWords', string[]> = { tags: [], wakeWords: [] }
+    let listField: 'tags' | 'wakeWords' | 'interests' | null = null
+    const collected: Record<'tags' | 'wakeWords' | 'interests', string[]> = { tags: [], wakeWords: [], interests: [] }
     for (const line of match[1].split(/\r?\n/)) {
       const listItem = listField ? line.match(/^\s*-\s*(.+)$/) : null
       if (listField && listItem) {
@@ -101,7 +143,7 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
         meta.name = stripQuotes(rawValue) || id
       } else if (key === 'description') {
         meta.description = stripQuotes(rawValue)
-      } else if (key === 'tags' || key === 'wakeWords') {
+      } else if (key === 'tags' || key === 'wakeWords' || key === 'interests') {
         const trimmed = rawValue.trim()
         if (!trimmed) {
           listField = key
@@ -109,10 +151,20 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
         } else {
           collected[key] = normalizePersonaList(trimmed)
         }
+      } else if (key === 'minRelevance') {
+        const parsed = normalizeMinRelevance(rawValue)
+        if (parsed !== undefined) meta.minRelevance = parsed
+      } else if (key === 'minRecentMessages') {
+        const parsed = normalizeMinRecentMessages(rawValue)
+        if (parsed !== undefined) meta.minRecentMessages = parsed
+      } else if (key === 'activeWindowSec') {
+        const parsed = normalizeActiveWindowSec(rawValue)
+        if (parsed !== undefined) meta.activeWindowSec = parsed
       }
     }
     meta.tags = normalizePersonaList(collected.tags)
     meta.wakeWords = normalizePersonaList(collected.wakeWords)
+    meta.interests = normalizePersonaList(collected.interests)
     text = text.slice(match[0].length)
   }
   return { ...meta, body: text.trim() }
@@ -125,16 +177,28 @@ export function serializePersonaFrontMatter({
   description,
   tags,
   wakeWords,
+  interests,
+  minRelevance,
+  minRecentMessages,
+  activeWindowSec,
   body,
 }: SerializePersonaInput): string {
   const safeName = String(name || id).replace(/[\r\n]+/g, ' ').trim() || id
   const safeDesc = String(description || '').replace(/[\r\n]+/g, ' ').trim()
   const cleanTags = normalizePersonaList(tags)
   const cleanWakeWords = normalizePersonaList(wakeWords)
+  const cleanInterests = normalizePersonaList(interests)
+  const cleanMinRelevance = normalizeMinRelevance(minRelevance)
+  const cleanMinRecentMessages = normalizeMinRecentMessages(minRecentMessages)
+  const cleanActiveWindowSec = normalizeActiveWindowSec(activeWindowSec)
   const lines = [`name: ${safeName}`]
   if (safeDesc) lines.push(`description: ${safeDesc}`)
   lines.push(`tags: [${cleanTags.join(', ')}]`)
   if (cleanWakeWords.length) lines.push(`wakeWords: [${cleanWakeWords.join(', ')}]`)
+  if (cleanInterests.length) lines.push(`interests: [${cleanInterests.join(', ')}]`)
+  if (cleanMinRelevance !== undefined) lines.push(`minRelevance: ${cleanMinRelevance}`)
+  if (cleanMinRecentMessages !== undefined) lines.push(`minRecentMessages: ${cleanMinRecentMessages}`)
+  if (cleanActiveWindowSec !== undefined) lines.push(`activeWindowSec: ${cleanActiveWindowSec}`)
   return `---\n${lines.join('\n')}\n---\n\n${String(body || '').trim()}\n`
 }
 
@@ -216,6 +280,10 @@ export function parseImportedPersonaMarkdown(fileName: string, rawText: string):
     description: hasFrontMatter ? parsed.description : '',
     tags: hasFrontMatter ? parsed.tags : [],
     wakeWords: hasFrontMatter ? parsed.wakeWords : [],
+    interests: hasFrontMatter ? parsed.interests : [],
+    ...(hasFrontMatter && parsed.minRelevance !== undefined ? { minRelevance: parsed.minRelevance } : {}),
+    ...(hasFrontMatter && parsed.minRecentMessages !== undefined ? { minRecentMessages: parsed.minRecentMessages } : {}),
+    ...(hasFrontMatter && parsed.activeWindowSec !== undefined ? { activeWindowSec: parsed.activeWindowSec } : {}),
     body: parsed.body,
     hasFrontMatter,
   }

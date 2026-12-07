@@ -189,11 +189,18 @@ export interface LlmParams {
   reasoningEffort?: string
 }
 
+/** 后台多轮对话中的一条历史消息。 */
+export interface AskModelHistoryItem {
+  role: 'user' | 'assistant'
+  text: string
+}
+
 /** askModel 的入参。 */
 export interface AskModelOptions {
   turn?: ToolTurn
   system?: string
   text: string
+  history?: AskModelHistoryItem[]
   images?: Array<{ data: string; mediaType: string }>
   maxTokens?: number
   temperature?: number
@@ -219,7 +226,18 @@ export async function askModel (dsh, o: AskModelOptions): Promise<string> {
     if (!att || typeof att.admitPromptContent !== 'function') throw new Error('宿主没有附件服务，看不了图')
     content = await att.admitPromptContent(content)
   }
-  const messages = [{ role: 'user', id: randomUUID(), content, source: { kind: 'plugin', plugin: 'aurabot' } }]
+  const priorMessages = (o.history || []).map((item) => ({
+    role: item.role,
+    id: randomUUID(),
+    content: [{ type: 'text', text: cleanText(item.text) }],
+    source: item.role === 'assistant'
+      ? { kind: 'model', provider: t.provider, model: t.model }
+      : { kind: 'plugin', plugin: 'aurabot' },
+  }))
+  const messages = [
+    ...priorMessages,
+    { role: 'user', id: randomUUID(), content, source: { kind: 'plugin', plugin: 'aurabot' } },
+  ]
   const base: LlmParams = {
     provider: t.provider,
     model: t.model,

@@ -4,7 +4,7 @@
 //                   同时起前端 esbuild watch。改 .ts 保存即热重载，没有 lib/ 参与。
 //   pnpm run start  生产模式：AURABOT_DEV=0 → index.mjs → lib/（编译产物），和用户装的包一样。
 //
-import { resolveHarness } from './resolve-harness.mjs'
+import { formatRuntimeLabel, resolveHarnessRuntime } from './resolve-harness.mjs'
 import { availablePort, launcherNetwork } from './console-network.mjs'
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -69,16 +69,17 @@ async function hostArgs(bin) {
   return args
 }
 let compiler
-async function startConsole(args, firstPort, lastPort) {
+async function startConsole(runtime, args, firstPort, lastPort) {
   let port
   try { port = await availablePort(network.host, firstPort, lastPort) }
   catch (error) {
     if (firstPort >= network.preferredPort && network.portStart < network.preferredPort && lastPort === network.portEnd &&
-        error.message === '配置范围内的控制台端口均被占用') return startConsole(args, network.portStart, network.preferredPort - 1)
+        error.message === '配置范围内的控制台端口均被占用') return startConsole(runtime, args, network.portStart, network.preferredPort - 1)
     throw error
   }
+  const runEnv = { ...env, ...runtime.env, AURABOT_DSH_NODE_ACTIVE: '1' }
   if (dev && !compiler) {
-    compiler = spawn(process.execPath, [join(import.meta.dirname, 'dev.mjs')], { stdio: ['inherit', 'pipe', 'pipe'], env })
+    compiler = spawn(runtime.nodeExec, [join(import.meta.dirname, 'dev.mjs')], { stdio: ['inherit', 'pipe', 'pipe'], env: runEnv })
     forward(compiler)
     compiler.once('exit', code => {
       if (code && process.exitCode == null) {
@@ -88,8 +89,8 @@ async function startConsole(args, firstPort, lastPort) {
       }
     })
   }
-  const child = spawn(process.execPath, [...args, '--no-open', ...(process.env.DSH_HOST ? ['--host',network.host] : []), '--port', String(port)],
-    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...env, AURABOT_CONSOLE_PORT: String(port) } })
+  const child = spawn(runtime.nodeExec, [...args, '--no-open', ...(process.env.DSH_HOST ? ['--host',network.host] : []), '--port', String(port)],
+    { stdio: ['inherit', 'pipe', 'pipe'], env: { ...runEnv, AURABOT_CONSOLE_PORT: String(port) } })
   forward(child)
   let conflict = false
   for (const source of [child.stdout, child.stderr]) {
@@ -104,7 +105,7 @@ async function startConsole(args, firstPort, lastPort) {
   console.log(status)
   outLog?.write(status + '\n')
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
-  if (code && conflict && port && port <= lastPort) return startConsole(args, port + 1, lastPort)
+  if (code && conflict && port && port <= lastPort) return startConsole(runtime, args, port + 1, lastPort)
   return code ?? 0
 }
 
@@ -112,8 +113,11 @@ const stop = () => children.forEach(c => { if (c.exitCode === null) c.kill() })
 process.on('SIGINT', () => { stop(); process.exit(0) })
 process.on('SIGTERM', () => { stop(); process.exit(0) })
 try {
-  const bin = await resolveHarness(process.argv.includes('--configure'))
-  const result = await startConsole(await hostArgs(bin), network.preferredPort, network.portEnd)
+  const runtime = await resolveHarnessRuntime({ configure: process.argv.includes('--configure'), requireHarness: true })
+  const rtInfo = `[dsh] 运行时：${formatRuntimeLabel(runtime)}`
+  console.log(rtInfo)
+  outLog?.write(rtInfo + '\n')
+  const result = await startConsole(runtime, await hostArgs(runtime.bin), network.preferredPort, network.portEnd)
   process.exitCode ??= result
 }
 catch (error) {

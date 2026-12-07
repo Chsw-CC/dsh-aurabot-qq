@@ -1,36 +1,36 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, copyFileSync, rmdirSync, rmSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { homedir, tmpdir } from 'node:os'
 import { storageRoot } from '../../../src/core/store/layout.ts'
-import { dshHome } from '../../../src/core/store/index.ts'
 import { tempRoot, cacheDirectory } from '../../../src/core/store/temp.ts'
-import { ROOT } from '../../../src/core/support/util/root.ts'
+import {
+  RESET_MARKER as marker,
+  ROLLBACK_MARKER as rollbackMarker,
+  RUNTIME_FILES as runtimeFiles,
+  archiveEntry,
+  copyDirectory,
+  createFullSnapshot,
+  formatSnapshotStamp,
+  hasConfigProof,
+  listHistorySnapshots,
+  resolveSnapshotDir,
+  snapshotRoot as resetRoot,
+  snapshotsParentDir,
+  type FullSnapshotOptions,
+  type HistorySnapshot,
+  type SnapshotKind,
+} from './snapshot.ts'
 
-const marker = '.aurabot-reset-request.json'
-const rollbackMarker = '.aurabot-rollback-request.json'
-const runtimeFiles = new Set(['dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log', marker, rollbackMarker])
+export {
+  createFullSnapshot,
+  listHistorySnapshots,
+  snapshotsParentDir,
+  type FullSnapshotOptions,
+  type HistorySnapshot,
+  type SnapshotKind,
+}
 export const resetPending = () => existsSync(join(storageRoot(),marker))
 export const rollbackPending = () => existsSync(join(storageRoot(), rollbackMarker))
-
-export interface HistorySnapshot {
-  id: string
-  kind: 'reset' | 'rollback'
-  label: string
-  createdAt: number
-  sizeBytes: number
-  files: number
-}
-
-function resetRoot() {
-  const dir = resolve(storageRoot())
-  if (!isAbsolute(storageRoot()) || lstatSync(dir).isSymbolicLink() || relative(dir, realpathSync(dir)) !== '') throw Error('数据目录必须是独立的实际目录')
-  for (const path of [homedir(), dshHome(), tmpdir(), ROOT, process.cwd()]) {
-    const child = relative(dir, resolve(path))
-    if (!child || (!isAbsolute(child) && child.split(/[\\/]/)[0] !== '..')) throw Error('不能重置系统、宿主或项目目录')
-  }
-  return dir
-}
 
 export function scheduleReset(backup = true) {
   const root = resetRoot()
@@ -61,31 +61,6 @@ function requestedArchive(root: string) {
   }
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id)) throw Error('重置请求编号无效')
   return join(dirname(root), basename(root) + '-before-reset-' + request.id)
-}
-
-// On Windows an open directory handle can prevent renaming a whole subtree even
-// when all its files are movable. A partially moved tree can be resumed in place.
-function archiveEntry(source: string, target: string, rollback: Array<() => void>) {
-  const entry = lstatSync(source)
-  if (!existsSync(target)) {
-    try {
-      renameSync(source, target)
-      rollback.push(() => renameSync(target, source))
-      return
-    }
-    catch (error) {
-      if (!entry.isDirectory() || entry.isSymbolicLink() || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
-      mkdirSync(target)
-      rollback.push(() => rmdirSync(target))
-    }
-  } else if (!entry.isDirectory() || entry.isSymbolicLink() || !lstatSync(target).isDirectory() || lstatSync(target).isSymbolicLink()) {
-    throw Error('归档中已有同名条目：' + basename(target))
-  }
-  for (const name of readdirSync(source)) archiveEntry(join(source, name), join(target, name), rollback)
-  try { rmdirSync(source); rollback.push(() => mkdirSync(source)) }
-  catch (error) {
-    if (!['EBUSY', 'EPERM', 'EACCES'].includes(error.code) || readdirSync(source).length) throw error
-  }
 }
 
 export function applyPendingReset() {
@@ -160,122 +135,6 @@ export function applyPendingReset() {
   return archive
 }
 
-function hasConfigProof(dir: string): boolean {
-  return (
-    (existsSync(join(dir, 'config', 'global.json')) && lstatSync(join(dir, 'config', 'global.json')).isFile()) ||
-    (existsSync(join(dir, 'config.json')) && lstatSync(join(dir, 'config.json')).isFile())
-  )
-}
-
-function measureDir(dir: string, depth = 0): { sizeBytes: number; files: number } {
-  let sizeBytes = 0
-  let files = 0
-  if (depth > 8) return { sizeBytes, files }
-  let entries: string[]
-  try {
-    entries = readdirSync(dir)
-  } catch {
-    return { sizeBytes, files }
-  }
-  for (const name of entries) {
-    if (runtimeFiles.has(name)) continue
-    const full = join(dir, name)
-    try {
-      const st = lstatSync(full)
-      if (st.isSymbolicLink()) continue
-      if (st.isDirectory()) {
-        const sub = measureDir(full, depth + 1)
-        sizeBytes += sub.sizeBytes
-        files += sub.files
-      } else if (st.isFile()) {
-        sizeBytes += st.size
-        files += 1
-      }
-    } catch {}
-  }
-  return { sizeBytes, files }
-}
-
-function copyDirectory(source: string, target: string) {
-  if (!existsSync(target)) mkdirSync(target, { recursive: true, mode: 0o700 })
-  for (const name of readdirSync(source)) {
-    if (runtimeFiles.has(name)) continue
-    const src = join(source, name)
-    const dst = join(target, name)
-    const st = lstatSync(src)
-    if (st.isSymbolicLink()) continue
-    if (st.isDirectory()) {
-      copyDirectory(src, dst)
-    } else if (st.isFile()) {
-      copyFileSync(src, dst)
-    }
-  }
-}
-
-function snapshotPrefixes(root: string) {
-  const base = basename(root)
-  return {
-    reset: base + '-before-reset-',
-    rollback: base + '-before-rollback-',
-  }
-}
-
-export function listHistorySnapshots(): HistorySnapshot[] {
-  let root: string
-  try {
-    root = resetRoot()
-  } catch {
-    return []
-  }
-  const parent = dirname(root)
-  if (!existsSync(parent)) return []
-  const prefixes = snapshotPrefixes(root)
-  const list: HistorySnapshot[] = []
-  for (const name of readdirSync(parent)) {
-    const kind = name.startsWith(prefixes.reset)
-      ? 'reset'
-      : name.startsWith(prefixes.rollback)
-        ? 'rollback'
-        : null
-    if (!kind) continue
-    const full = join(parent, name)
-    try {
-      const st = lstatSync(full)
-      if (!st.isDirectory() || st.isSymbolicLink()) continue
-      if (relative(full, realpathSync(full)) !== '') continue
-      if (!hasConfigProof(full)) continue
-      const stats = measureDir(full)
-      list.push({
-        id: name,
-        kind,
-        label: kind === 'reset' ? '重置前备份' : '回滚前自动备份',
-        createdAt: Math.round(st.mtimeMs || st.birthtimeMs || Date.now()),
-        sizeBytes: stats.sizeBytes,
-        files: stats.files,
-      })
-    } catch {}
-  }
-  return list.sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id))
-}
-
-function resolveSnapshotDir(root: string, snapshotId: string): string {
-  if (!snapshotId || snapshotId.includes('/') || snapshotId.includes('\\') || snapshotId.includes('..')) {
-    throw Error('历史快照名称无效')
-  }
-  const prefixes = snapshotPrefixes(root)
-  if (!snapshotId.startsWith(prefixes.reset) && !snapshotId.startsWith(prefixes.rollback)) {
-    throw Error('不支持恢复非 AuraBot 历史快照目录')
-  }
-  const full = join(dirname(root), snapshotId)
-  if (!existsSync(full)) throw Error('找不到对应的历史快照')
-  const st = lstatSync(full)
-  if (!st.isDirectory() || st.isSymbolicLink() || relative(full, realpathSync(full)) !== '') {
-    throw Error('历史快照目录无效')
-  }
-  if (!hasConfigProof(full)) throw Error('历史快照缺少有效配置文件')
-  return full
-}
-
 export function scheduleRollback(snapshotId: string) {
   const root = resetRoot()
   if (resetPending()) throw Error('当前有待执行的重置任务，请先处理')
@@ -307,10 +166,7 @@ export function applyPendingRollback(): { snapshotId: string; archivedCurrent: s
   if (request.root !== root) throw Error('回滚请求与数据目录不符')
   const sourceDir = resolveSnapshotDir(root, String(request.snapshotId || ''))
   const archiveId = typeof request.archiveId === 'string' && request.archiveId ? request.archiveId : randomUUID()
-  const stamp = new Date(Number(request.createdAt) || Date.now())
-    .toISOString()
-    .replace(/[-:T]/g, '')
-    .slice(0, 14)
+  const stamp = formatSnapshotStamp(new Date(Number(request.createdAt) || Date.now()))
   const archiveName = `${basename(root)}-before-rollback-${stamp}-${archiveId.slice(0, 8)}`
   const archiveDir = join(dirname(root), archiveName)
 

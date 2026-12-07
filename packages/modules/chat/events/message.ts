@@ -3,7 +3,7 @@ import { chatSettingsScope } from '../context/settings.ts'
 import { chatSettingsKey } from '../../../../src/chat/policy/room-settings.ts'
 import { mediaLimits } from '../../../../src/core/message/media/limits.ts'
 import { boundPersona } from '../../../../src/persona/bindings.ts'
-import { personaScope, sessionWakeWords } from '../../../../src/persona/personas.ts'
+import { personaScope, sessionGroupPolicy, sessionWakeWords } from '../../../../src/persona/personas.ts'
 import { configForBot } from '../../../../src/core/config/bot-overrides.ts'
 import { parseInbound } from './parse.ts'
 import { checkAllowed, shouldObserveGroup, groupResponseMode } from '../../../../src/chat/policy/rules/access.ts'
@@ -254,7 +254,8 @@ export function createIncomingMessages({
     let mode = 'must'
     if (msg.kind === 'group') {
       const effectiveWakeWords = sessionWakeWords(cfg, session.target, msg.userId)
-      const basePolicy = policyFor({ ...cfg.group, wakeWords: effectiveWakeWords }, cfg.group.overrides, msg.groupId)
+      const personaGroup = sessionGroupPolicy(cfg, session.target, msg.userId)
+      const basePolicy = policyFor({ ...cfg.group, ...personaGroup, wakeWords: effectiveWakeWords }, cfg.group.overrides, msg.groupId)
 
       const pol0 = pace === 'quiet' ? {...basePolicy, interjectChance:0, proactiveEnabled:false, engagedEnabled:false}
         : pace === 'chatty' ? {...basePolicy, interjectChance:0.4, minRelevance:0.1, proactiveEnabled:true, engagedEnabled:true} : basePolicy
@@ -304,6 +305,7 @@ export function createIncomingMessages({
         interjectTimes: groupInterjects.get(msg.chatId) || [],
         botReplyTimes: groupSaid.get(msg.chatId) || [],
         mustTimes: groupMusts.get(msg.chatId) || [],
+        rand: random,
       })
       if (hooks?.groupDecide) {
         try {

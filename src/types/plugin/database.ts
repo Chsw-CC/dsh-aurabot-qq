@@ -26,7 +26,7 @@ interface IdentityAccess {
     limit: number,
     offset: number,
   ): {
-    rows: (IdentityKey & { name: string; nickname?: string; effective: number; seen: number })[]
+    rows: (IdentityKey & { name: string; nickname?: string; effective: number; seen: number; channelId?: string[] })[]
     more: boolean
   }
   validateLevel(key: IdentityKey, value: number): void

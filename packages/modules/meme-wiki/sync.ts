@@ -90,7 +90,16 @@ export async function fetchCnMemePages(options: {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       signal: requestSignal,
     })
-    if (!resp.ok) throw Error(`cnmeme.wiki 同步失败（HTTP ${resp.status}）`)
+    if (!resp.ok) {
+      let detail = ''
+      try {
+        const body = (await resp.json()) as { detail?: unknown; message?: unknown }
+        if (typeof body?.detail === 'string') detail = body.detail
+        else if (Array.isArray(body?.detail) && body.detail[0]?.msg) detail = String(body.detail[0].msg)
+        else if (typeof body?.message === 'string') detail = body.message
+      } catch {}
+      throw Error(`cnmeme.wiki 同步失败（HTTP ${resp.status}${detail ? '：' + detail : ''}）`)
+    }
     const payload = (await resp.json()) as { items?: Record<string, unknown>[]; has_more?: boolean }
     const items = Array.isArray(payload.items) ? payload.items : []
     const pageEntries: MemeEntry[] = []

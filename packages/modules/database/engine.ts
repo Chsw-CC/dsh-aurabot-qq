@@ -1,4 +1,4 @@
-import { describe, type RecordBackend, type NativeBackend } from './records.ts'
+import { describe, identityFieldsFor, type RecordBackend, type NativeBackend } from './records.ts'
 import { snapshot } from './migration.ts'
 import * as Cordis from 'cordis'
 import { Database, executeUpdate, type Tables } from 'minato'
@@ -19,8 +19,6 @@ export interface SQLiteBackend {
 
 const identities = { user: 'users', channel: 'channels' }
 const primary = ['platform', 'botId', 'kind', 'id']
-const identityFields = { platform: 'string', botId: 'string', kind: 'string', id: 'string',
-  name: 'string', nickname: 'string', auth: 'integer', seen: 'double' } as const
 const identifier = (name: string) => '"' + name.replaceAll('"', '""') + '"'
 
 /** Drivers share Minato's model, query builder and transaction semantics. A journal backend
@@ -59,12 +57,14 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
       }
       const backing = '_aurabot_profile_' + table
       await super.prepare(backing, drop)
-      const extra = Object.keys(this.model(table).availableFields()).filter(k => !Object.hasOwn(identityFields, k))
+      const builtinFields = identityFieldsFor(table)
+      const extra = Object.keys(this.model(table).availableFields()).filter(k => !Object.hasOwn(builtinFields, k))
       const columns = extra.map(k => 'profile.' + identifier(k) + ' AS ' + identifier(k))
       const join = primary.map(k => 'entry.' + k + '=profile.' + k).join(' AND ')
       this.db.exec('DROP VIEW IF EXISTS temp.' + table)
       this.db.exec('CREATE TEMP VIEW ' + table + ' AS SELECT entry.platform,entry.botId,entry.kind,entry.id,' +
         'entry.name,entry.nickname,effective_auth(entry.platform,entry.botId,entry.kind,entry.id) AS auth,entry.seen' +
+        (table === 'user' ? ",COALESCE(entry.channelId,'[]') AS channelId" : '') +
         (columns.length ? ',' + columns.join(',') : '') + ' FROM main.identity_subject' +
         ' entry LEFT JOIN main.' + backing + ' profile ON ' + join + (table === 'user' ? " WHERE entry.kind='user'" : " WHERE entry.kind<>'user'"))
       if (!backend.commit) this.saveModel(table)
@@ -80,8 +80,9 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
     }
     _update(sel: any, keys: string[], fields: string[], update: any, row: any) {
       if (!Object.hasOwn(identities, sel.table)) return super._update(sel, keys, fields, update, row)
-      if (fields.some(k => Object.hasOwn(identityFields, k) && !['name', 'nickname', 'auth'].includes(k))) {
-        throw Error('账号主键与最近活动时间由适配器维护')
+      const builtinFields = identityFieldsFor(sel.table)
+      if (fields.some(k => Object.hasOwn(builtinFields, k) && !['name', 'nickname', 'auth'].includes(k))) {
+        throw Error('账号主键、所在群组与最近活动时间由适配器维护')
       }
       executeUpdate(row, update, sel.ref)
       const key = row as SubjectKey
@@ -99,7 +100,7 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
         if (this.pendingProfiles) this.pendingProfiles.push(change)
         else directory.publish([change])
       }
-      const extra = fields.filter(k => !Object.hasOwn(identityFields, k))
+      const extra = fields.filter(k => !Object.hasOwn(builtinFields, k))
       if (!extra.length) return
       const stored = this.sql.dump(row, sel.model)
       const columns = [...primary, ...extra]
@@ -186,7 +187,7 @@ export async function startDatabase(backend: SQLiteBackend, identityPath: string
     const service = context.database
     if (!service) throw Error('数据库驱动启动失败')
     for (const table of Object.keys(identities)) {
-      service.extend(table as keyof Tables, { ...identityFields } as never, { primary: [...primary] } as never)
+      service.extend(table as keyof Tables, { ...identityFieldsFor(table) } as never, { primary: [...primary] } as never)
     }
     // Adopt tables from the first SQLite workbench without deleting the old copy.
     const sql = activeDriver.db

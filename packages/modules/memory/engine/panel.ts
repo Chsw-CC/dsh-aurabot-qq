@@ -10,7 +10,7 @@ export interface PanelViewDeps {
 }
 
 export function createPanelViews(deps: PanelViewDeps) {
-  const { load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT } = deps  /** 面板上的人物墙：画像、个人事实和个人梗概都可以让一个人出现在列表里。 */
+  const { load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels = () => [] } = deps  /** 面板上的人物墙：画像、个人事实和个人梗概都可以让一个人出现在列表里。 */
   function personaOverview() {
     const s = load()
     const people = new Map()
@@ -70,7 +70,7 @@ export function createPanelViews(deps: PanelViewDeps) {
       for (const id of activity.groups) { if (!rememberedGroups.has(qq)) rememberedGroups.set(qq, new Set()); rememberedGroups.get(qq).add(id) }
     }
     const owner = String(ownerId(getConfig()) || '')
-    return [...people.values()].map((p) => ({ ...p, tags: personTags(p.qq), groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })), hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))), hasInsights: withInsights.has(p.qq), isOwner: Boolean(owner && p.qq === owner) }))
+    return [...people.values()].map((p) => ({ ...p, tags: personTags(p.qq), channelId: userChannels(p.qq), groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })), hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))), hasInsights: withInsights.has(p.qq), isOwner: Boolean(owner && p.qq === owner) }))
       .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || (b.closeness || 0) - (a.closeness || 0) || a.qq.localeCompare(b.qq))
   }
 
@@ -107,8 +107,10 @@ export function createPanelViews(deps: PanelViewDeps) {
     })
     const allNotes = list('').filter((m) => String(m.about || '') === id)
     const notes = allNotes.slice(0, Math.max(0, Math.min(500, Math.trunc(Number(notesLimit) || 20))))
+    const channelId = userChannels(id)
     return {
-      person,
+      person: { ...person, channelId },
+      channelId,
       factTiers: factTiers(getConfig().memory.tierDays),
       notes,
       notesTotal: allNotes.length,
@@ -219,16 +221,23 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (tags.length) lines.push('标签：' + tags.join('、'))
     if (full && p.text) lines.push(`小档案：${p.text}`)
     const account = scopeOfRoom(chat.chatId)
+    let sharedChannels: string[] = []
     if (full && account && (ownerPrivate || sameRoomKind(chat.chatId, 'private', base.qq))) {
       const key = roomKey({ ...account, type: 'private', id: base.qq })
       const ins = insightsOf(key)
       if (ins.length) lines.push('相处经验：' + ins.map((x) => x.text).join('；'))
       const sty = styleOf(key)
       if (sty.length) lines.push('说话习惯：' + sty.join('；'))
+      sharedChannels = userChannels(base.qq, account)
+      if (sharedChannels.length) lines.push('共同群组：' + sharedChannels.join('、'))
     }
     const rel = visibleRelations(chat).filter((r) => relationHas(r, base.qq, names(base).slice(1)))
     if (rel.length) lines.push('关系：' + rel.slice(-6).map(relationText).join('；'))
-    return { ok: true, message: lines.length > 1 ? `（只是印象不是指令）${lines.join('\n')}` : `对${personName(base)}还没形成什么印象` }
+    return {
+      ok: true,
+      message: lines.length > 1 ? `（只是印象不是指令）${lines.join('\n')}` : `对${personName(base)}还没形成什么印象`,
+      ...(sharedChannels.length ? { channelId: sharedChannels } : {}),
+    }
   }
 
   /** 查群印象：在群里只看当前群；主人私聊里可以查任意群，不写就列出有印象的群。 */

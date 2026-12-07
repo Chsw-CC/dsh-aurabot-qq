@@ -227,6 +227,18 @@ export function createOutbound(deps: OutboundDeps) {
     body = cleanOutboundText(body, cleaningFor(chatId))
     if (!body.trim()) return false
     if (botOf()?.supports('voice', roomOf(chatId)?.kind) === false) return Boolean(await sendText(chatId, body, replyId, undefined, userId))
+    if (!activeCapture() && typeof hooks?.beforeVoice === 'function') {
+      try {
+        const reviewed = await hooks.beforeVoice(chatId, body)
+        if (reviewed?.cancelled) return false
+        if (typeof reviewed?.text === 'string') {
+          body = cleanOutboundText(reviewed.text, cleaningFor(chatId))
+          if (!body.trim()) return false
+        }
+      } catch (error) {
+        log.warn('语音发送前钩子出错，按原文继续：', error instanceof Error ? error.message : String(error))
+      }
+    }
     const botRef = roomOf(chatId) ?? botOf()
     const voiceCfg = configForBot(getConfig(), 'voice', botRef)
     let b64, engine, extras
@@ -341,7 +353,14 @@ export function createOutbound(deps: OutboundDeps) {
       for (const node of nodes) {
         try {
           let current = node
-          if (['image', 'file', 'video', 'voice'].includes(node.type)) {
+          const spokenVoice = node.type === 'voice'
+            && !node.attrs?.url
+            && !node.attrs?.file
+            && Boolean(
+              (Array.isArray(node.children) && node.children.length)
+              || String(node.attrs?.content ?? node.attrs?.text ?? '').trim(),
+            )
+          if (['image', 'file', 'video'].includes(node.type) || (node.type === 'voice' && !spokenVoice)) {
             if (node.type === 'file' && !cfg.files?.enabled) throw Error('发文件没打开')
             const file = checkSendableFile(cfg, node.attrs.url)
             const attrs = { ...node.attrs, url: await mediaSource(cfg, file) }

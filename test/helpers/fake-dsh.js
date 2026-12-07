@@ -149,7 +149,11 @@ export function createFakeDsh({ brain }) {
       listProviders: () => ['fake'],
       async listModels() { return ['fake-1', 'm-pdef', 'm-gdef', 'm-owner', 'm-g777'].map((id) => ({ id, name: id })) },
       async *stream({ system } = {}) {
-        const text = system?.includes('整理长期记忆') ? '[]' : '可爱的小鲸鱼 #开心 #卖萌'
+        const text = system?.includes('人格输出风格审核器')
+          ? 'true'
+          : system?.includes('整理长期记忆')
+            ? '[]'
+            : '可爱的小鲸鱼 #开心 #卖萌'
         yield { type: 'text-delta', text }
         yield { type: 'finish', reason: { kind: 'stop' } }
       },

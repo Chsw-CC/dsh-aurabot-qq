@@ -115,3 +115,47 @@ test('cnmeme.wiki 同步参数严守 limit<=30（避免 HTTP 422），并支持�
   assert.ok(seenUrls.every(u => u.includes('limit=30')), `请求 limit 必须不超过 30: ${seenUrls.join(', ')}`)
   assert.ok(seenUrls[1].includes('offset=30'))
 })
+
+test('手动云端同步逐页落盘且 /meme-wiki/status 在同步过程中返回实时递增计数', async t => {
+  const dir = directory(t), panel = new Map()
+  function route(path, handler, options) { assert.equal(options.access, 'panel'); panel.set(path, handler) }
+  apply({
+    config: { autoSync: false, moegirlEnabled: false, maxSyncPages: 2 },
+    dataDir: name => join(dir, name),
+    server: { get: route, post: route, query: req => req, raw: req => req, body: async req => req },
+    prompt() {},
+    tool() {},
+    on() {},
+    get() {},
+  })
+  const origFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = origFetch })
+  let pageCount = 0
+  let midSyncStatus = null
+  globalThis.fetch = async () => {
+    pageCount++
+    if (pageCount === 2) {
+      midSyncStatus = panel.get('/meme-wiki/status')({})
+    }
+    return new Response(
+      JSON.stringify({
+        items: Array.from({ length: 30 }, (_, i) => ({
+          title: `实时梗_${pageCount}_${i}`,
+          summary: `实时说明_${pageCount}_${i}`,
+        })),
+        has_more: pageCount < 2,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )
+  }
+  const result = await panel.get('/meme-wiki/sync')({ full: false, maxPages: 2 })
+  assert.equal(result.ok, true)
+  assert.ok(midSyncStatus, '第二页请求前应能查询到实时状态')
+  assert.equal(midSyncStatus.ok, true)
+  assert.equal(midSyncStatus.sync.running, true)
+  assert.equal(midSyncStatus.sync.fetchedItems, 30)
+  assert.equal(midSyncStatus.stats.bySource.cloud, 30)
+  const after = panel.get('/meme-wiki/status')({})
+  assert.equal(after.sync.running, false)
+  assert.equal(after.stats.bySource.cloud, 60)
+})

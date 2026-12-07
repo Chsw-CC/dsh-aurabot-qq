@@ -62,7 +62,13 @@ export function messageIds(result: unknown): Array<{ id?: string; channelId?: st
 }
 
 export function createSendEvents(claim: (event: string, data: SendEvent) => Promise<boolean>, emit: (event: string, data: SendEvent) => void) {
-  return async function deliver(bot: BotLike, type: Target['type'], id: string, elements: Element[], send: () => Promise<unknown>) {
+  return async function deliver(
+    bot: BotLike,
+    type: Target['type'],
+    id: string,
+    elements: Element[],
+    send: (elements: Element[], changed: boolean) => Promise<unknown>,
+  ) {
     const context = current.getStore()
     const same = context?.bot.id === bot.id && context.platform === bot.platform && context.target.id === id &&
       context.isPrivate === (type === 'private')
@@ -70,8 +76,16 @@ export function createSendEvents(claim: (event: string, data: SendEvent) => Prom
     const data: SendEvent = { bot, target, platform: bot.platform, botId: bot.id, type: target.type,
       channelId: same ? context.channelId : type === 'private' ? undefined : id,
       userId: type === 'private' ? id : undefined, elements: structuredClone(elements) }
-    if (await claim('before-send', { ...data, target: { ...target }, elements: structuredClone(data.elements) })) return { ok: false, cancelled: true }
-    const result = await send()
+    const event: SendEvent = { ...data, target: { ...target }, elements: structuredClone(data.elements) }
+    const before = JSON.stringify(event.elements)
+    if (await claim('before-send', event)) return { ok: false, cancelled: true }
+    const after = JSON.stringify(event.elements)
+    const changed = before !== after
+    if (changed) {
+      data.elements = structuredClone(event.elements)
+      if (!data.elements.length) return { ok: false, skipped: true }
+    }
+    const result = await send(data.elements, changed)
     if (acknowledged(result)) {
       const ids = messageIds(result)
       const emitted = new Set<string>()

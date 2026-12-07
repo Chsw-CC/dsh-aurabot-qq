@@ -166,14 +166,16 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   g.moduleOnlyGroups = channelIdList(g.moduleOnlyGroups)
   delete (c as RawConfig).wakeWords
   delete (g as RawConfig).wakeWords
+  delete (g as RawConfig).interests
+  delete (g as RawConfig).minRelevance
+  delete (g as RawConfig).minRecentMessages
+  delete (g as RawConfig).activeWindowSec
   g.proactiveEnabled = bool(g.proactiveEnabled, true)
   g.engagedEnabled = typeof g.engagedEnabled === 'boolean' ? g.engagedEnabled : null
   g.interjectChance = num(g.interjectChance, 0.15, 0, 1)
   g.cooldownSec = num(g.cooldownSec, 90, 0, BIG)
   g.maxPerHour = num(g.maxPerHour, 6, 0, BIG)
   g.mustMaxPerHour = num(g.mustMaxPerHour, 100, 0, BIG)
-  g.minRecentMessages = num(g.minRecentMessages, 3, 0, BIG)
-  g.activeWindowSec = num(g.activeWindowSec, 300, 1, BIG)
   if (!Array.isArray(g.quietHours) || g.quietHours.length !== 2) g.quietHours = DEFAULT_GROUP_POLICY.quietHours
   g.quietHours = g.quietHours.map((h) => num(h, 0, 0, 23))
   // 对外静默窗口：这段内只有主人叫得醒她。两个数字相同（或没写）一律当不启用
@@ -442,8 +444,6 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
     c.memory.tierGrow[key].hitDays = Math.round(num(c.memory.tierGrow[key].hitDays, DEFAULTS.memory.tierGrow[key].hitDays, 0, 365))
     c.memory.tierGrow[key].imp = num(c.memory.tierGrow[key].imp, DEFAULTS.memory.tierGrow[key].imp, 0, 1)
   }
-  g.interests = (Array.isArray(g.interests) ? g.interests : String(g.interests || '').split(/[\s,，]+/)).map((s) => String(s).trim()).filter(Boolean)
-  g.minRelevance = num(g.minRelevance, 0.25, 0, 1)
   // @ 了别人时不算叫她（只挡必回，仍然可以插话）；默认关，保持原行为
   g.ignoreAtOthers = bool(g.ignoreAtOthers, DEFAULT_GROUP_POLICY.ignoreAtOthers)
   // 看白名单里别的群：off 关 / private 主人和私聊里的群成员（默认）/ group 群里的成员也行

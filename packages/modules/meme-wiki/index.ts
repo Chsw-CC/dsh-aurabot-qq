@@ -225,9 +225,19 @@ export function apply(ctx: PluginContext) {
     return { ok: true, ...page, stats: store.stats(), sync: { ...syncState } }
   }, panel)
 
+  ctx.server.get(base + '/status', () => ({
+    ok: true,
+    stats: store.stats(),
+    sync: { ...syncState },
+  }), panel)
+
   ctx.server.post(base + '/sync', async req => {
     const body = (await ctx.server.body?.(req).catch(() => ({})) || {}) as Record<string, unknown>
-    return runSync({ replaceCloud: Boolean(body.full), maxPages: Number(body.maxPages) || undefined })
+    return runSync({
+      replaceCloud: Boolean(body.full),
+      maxPages: Number(body.maxPages) || undefined,
+      persistPerPage: true,
+    })
   }, panel)
 
   ctx.server.post(base + '/entry', async req => {

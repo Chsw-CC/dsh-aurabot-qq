@@ -800,6 +800,14 @@ function AurabotPage() {
   saveRef.current = save
   // 右上角的开关立刻生效；有没保存的改动时连同改动一起保存，不会把它们冲掉
   const quickToggle = async (path, v) => {
+    if (path === 'enabled' && !v) {
+      const res = await askDialog({
+        title: '确认关掉所有的适配器吗？',
+        message: '关闭机器人总开关会停止并断开所有已启用的平台适配器（聊天沙盒仍可使用）。',
+        accept: '确认关闭',
+      })
+      if (res.action !== 'accept') return
+    }
     await save(setPath(dirtyRef.current ? draft : clone(draftBaseRef.current || st.config), path, v))
   }
   // 调试日志开关：开了日志页才显示 debug 级别
@@ -1453,6 +1461,24 @@ function AurabotPage() {
           />
         }
       >
+        {dirty && (
+          <div className="ab-savebar-anchor">
+            <div className="ab-savebar" role="region" aria-label="未保存的更改">
+              <span className="msg">有改动还没保存</span>
+              <span className="ab-muted ab-small">
+                <span className="ab-kbd">Ctrl</span>
+                {' + '}
+                <span className="ab-kbd">S</span>
+              </span>
+              <Btn kind="ghost" onClick={discardDraft}>
+                撤销
+              </Btn>
+              <Btn kind="primary" onClick={() => save()}>
+                保存设置
+              </Btn>
+            </div>
+          </div>
+        )}
         <div className="ab-topbar">
           <nav className="ab-crumbs" aria-label="位置">
             {group && <span>{group.label}</span>}
@@ -1527,24 +1553,6 @@ function AurabotPage() {
                   onRemoveBotScope={onRemoveBotScope}
                 />
               )}
-            </div>
-          )}
-          {dirty && (
-            <div className="ab-savebar-anchor">
-              <div className="ab-savebar" role="region" aria-label="未保存的更改">
-                <span className="msg">有改动还没保存</span>
-                <span className="ab-muted ab-small">
-                  <span className="ab-kbd">Ctrl</span>
-                  {' + '}
-                  <span className="ab-kbd">S</span>
-                </span>
-                <Btn kind="ghost" onClick={discardDraft}>
-                  撤销
-                </Btn>
-                <Btn kind="primary" onClick={() => save()}>
-                  保存设置
-                </Btn>
-              </div>
             </div>
           )}
           {!curTab.page && startingAdapter !== pageMod?.id && disabledPage && (

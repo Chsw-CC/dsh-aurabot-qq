@@ -33,6 +33,49 @@ const SOURCE_LABEL: Record<string, string> = {
   '萌娘百科': '萌娘百科',
 }
 
+function useAnimatedNumber(target: number | undefined, durationMs = 360) {
+  const initial = typeof target === 'number' && Number.isFinite(target) ? Math.max(0, Math.round(target)) : 0
+  const [shown, setShown] = useState(initial)
+  const shownRef = useRef(initial)
+  const readyRef = useRef(false)
+
+  useEffect(() => {
+    if (typeof target !== 'number' || !Number.isFinite(target)) return
+    const next = Math.max(0, Math.round(target))
+    if (!readyRef.current) {
+      readyRef.current = true
+      shownRef.current = next
+      setShown(next)
+      return
+    }
+    const from = shownRef.current
+    if (from === next) return
+    if (typeof requestAnimationFrame !== 'function') {
+      shownRef.current = next
+      setShown(next)
+      return
+    }
+    const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    let raf = 0
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - start) / durationMs))
+      const eased = 1 - Math.pow(1 - progress, 3)
+      const value = Math.round(from + (next - from) * eased)
+      if (value !== shownRef.current) {
+        shownRef.current = value
+        setShown(value)
+      }
+      if (progress < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+    return () => {
+      if (raf) cancelAnimationFrame(raf)
+    }
+  }, [target, durationMs])
+
+  return shown
+}
+
 export function MemeWikiPanel({ draft, setDraft, toast }) {
   const saved = (draft.ext?.['meme-wiki'] || {}) as {
     autoSync?: boolean
@@ -68,6 +111,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
   const [onlineBusy, setOnlineBusy] = useState(false)
 
   const reqRef = useRef(0)
+  const manualSyncRef = useRef(false)
 
   async function loadPage(targetPage = page, targetQuery = query, targetSource = source) {
     const rev = ++reqRef.current
@@ -93,8 +137,47 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
     void loadPage(page, query, source)
   }, [page, source])
 
+  useEffect(() => {
+    if (!syncing) return
+    let active = true
+    let inFlight = false
+    const poll = async () => {
+      if (!active || inFlight) return
+      inFlight = true
+      try {
+        const res = (await get('/meme-wiki/status')) as {
+          ok?: boolean
+          stats?: ListResponse['stats']
+          sync?: ListResponse['sync']
+        }
+        if (!active || !res?.ok) return
+        setData(prev =>
+          prev
+            ? { ...prev, stats: res.stats ?? prev.stats, sync: res.sync ?? prev.sync }
+            : { ok: true, stats: res.stats, sync: res.sync },
+        )
+        if (!manualSyncRef.current && res.sync && !res.sync.running) {
+          setSyncing(false)
+          void loadPage(page, query, source)
+        }
+      } catch {}
+      finally {
+        inFlight = false
+      }
+    }
+    void poll()
+    const timer = setInterval(() => {
+      void poll()
+    }, 300)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [syncing])
+
   async function triggerSync(full = false) {
     if (syncing) return
+    manualSyncRef.current = true
     setSyncing(true)
     try {
       const res = await post('/meme-wiki/sync', { full, maxPages: maxSyncPages })
@@ -105,6 +188,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
     } catch (err) {
       toast?.(err instanceof Error ? err.message : '云端同步失败', 'err')
     } finally {
+      manualSyncRef.current = false
       setSyncing(false)
     }
   }
@@ -188,6 +272,25 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
   const total = data?.total ?? 0
   const totalPages = data?.totalPages ?? 1
   const stats = data?.stats
+  const syncInfo = data?.sync
+  const animatedTotal = useAnimatedNumber(stats ? stats.total : undefined)
+  const animatedCloud = useAnimatedNumber(stats ? stats.bySource?.cloud ?? 0 : undefined)
+  const animatedManual = useAnimatedNumber(stats ? stats.bySource?.manual ?? 0 : undefined)
+  const animatedImport = useAnimatedNumber(stats ? stats.bySource?.import ?? 0 : undefined)
+  const animatedFetched = useAnimatedNumber(syncing ? syncInfo?.fetchedItems ?? 0 : 0)
+
+  const statsHint = stats ? (
+    <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+      {`当前共 ${animatedTotal} 条（云端 ${animatedCloud} / 手动 ${animatedManual} / 导入 ${animatedImport}）`}
+      {syncing
+        ? ` · 正在同步，已拉取 ${animatedFetched} 条`
+        : stats.lastSyncedAt
+          ? ` · 上次同步 ${new Date(stats.lastSyncedAt).toLocaleString()}`
+          : ''}
+    </span>
+  ) : (
+    '加载统计中…'
+  )
 
   return (
     <div className="ab-grid">
@@ -220,11 +323,7 @@ export function MemeWikiPanel({ draft, setDraft, toast }) {
         </Row>
         <Row
           label="云端同步与导入"
-          hint={
-            stats
-              ? `当前共 ${stats.total} 条（云端 ${stats.bySource?.cloud || 0} / 手动 ${stats.bySource?.manual || 0} / 导入 ${stats.bySource?.import || 0}）${stats.lastSyncedAt ? ` · 上次同步 ${new Date(stats.lastSyncedAt).toLocaleString()}` : ''}`
-              : '加载统计中…'
-          }
+          hint={statsHint}
         >
           <div className="ab-flex" style={{ flexWrap: 'wrap', gap: 8 }}>
             <Btn kind="primary" small disabled={syncing} onClick={() => void triggerSync(false)}>

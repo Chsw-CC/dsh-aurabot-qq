@@ -5,16 +5,6 @@ import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Seg, Select } from '../../../../client/core/ui/ui.ts'
 
 const api = '/database/'
-const fieldNames = {
-  platform: '平台',
-  botId: '机器人',
-  id: 'ID',
-  kind: '类型',
-  name: '平台名称',
-  auth: '权限',
-  nickname: '昵称',
-  seen: '最近活动',
-}
 const rank = [
   '黑名单',
   '普通成员',
@@ -153,7 +143,7 @@ export function DatabasePage({
     const editable =
       !identities &&
       !data.primary.includes(column) &&
-      !(identity && column === 'seen')
+      !(identity && (column === 'seen' || (table === 'user' && column === 'channelId')))
     const editing = editable && edit?.key === key && edit?.column === column
     const display = authority
       ? value + ' · ' + rank[value]
@@ -166,7 +156,7 @@ export function DatabasePage({
           type="button"
           className="ab-db-cell"
           disabled={busy}
-          title={'编辑' + (fieldNames[column] || column)}
+          title={'编辑 ' + column}
           onClick={() => {
             cancelBlur.current = false
             setEdit({ key, column, value: asText(value) })
@@ -210,7 +200,7 @@ export function DatabasePage({
       'aria-busy': busy,
       title: 'Enter 保存，Esc 取消',
       className: 'ab-db-cell-input',
-      'aria-label': '编辑' + (fieldNames[column] || column),
+      'aria-label': '编辑 ' + column,
       value: edit.value,
       'data-empty': !edit.value || undefined,
       onKeyDown: (
@@ -421,11 +411,11 @@ export function DatabasePage({
                   <tr>
                     {Object.keys(data.fields).map((k) => (
                       <th key={k}>
-                        {fieldNames[k] || k}
+                        {k}
                         <input
                           className="ab-input"
                           type="search"
-                          aria-label={'筛选 ' + (fieldNames[k] || k)}
+                          aria-label={'筛选 ' + k}
                           value={columns[k] || ''}
                           data-empty={!columns[k] || undefined}
                           onChange={(e) => {

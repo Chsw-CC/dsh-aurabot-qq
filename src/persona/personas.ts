@@ -12,10 +12,14 @@ import { ROOT } from '../core/support/util/root.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../core/config/global.ts'
 import { boundPersona } from './bindings.ts'
 import {
+  normalizeActiveWindowSec,
+  normalizeMinRecentMessages,
+  normalizeMinRelevance,
   normalizePersonaList,
   parsePersonaFrontMatter,
   serializePersonaFrontMatter,
 } from './frontmatter.ts'
+import { DEFAULT_GROUP_POLICY } from '../chat/policy/rules/group.ts'
 import type { Target } from '../types/core/target.ts'
 
 type RulesTextOptions = Partial<Record<'off' | 'extra', any>>
@@ -34,12 +38,14 @@ const previousBundledDigests: Record<string, string[]> = {
     'fbdb296335b432a381591d04ba1ada4a3566783f543a39fc863f8d4f3d9f675a',
     'c83aaac49ce943147eefee1c824b3e13bbd9ab38955848a426a6d657c389c302',
     '534fc5bc93d00b3343f19541baa3161d37090b26cd3adccd73e1e863a80c38b6',
+    '61d72a12d92952a6fba2d96e506b5ed59346f156f98db76a94e587f51d6fbc5e',
   ],
   'xiaohui.md': [
     '572a2b047219520e393ebc3ba1f7ff065d22374bf481aa3f2f64db6e586c6d75',
     'e17a87a8133883eb17eb2e452d974328c342ad9e59f8b1e8f638f3355af4b740',
     '66a9131665116d74f8eb67196720c44dd9b1fa814f7c396654ddba899e75ed93',
     'c410517b4ed008c81c4737b096637c16756644aa5b5bb686319a57a753f0d309',
+    'f097b41d20c0d676af3b026aae718628b5d7a59c8ecedb09af77df2b2b7c316a',
   ],
 }
 
@@ -118,7 +124,18 @@ export function listPersonas() {
     const id = n.slice(0, -3)
     try {
       const p = parsePersona(id, readFileSync(join(dir(), n), 'utf8'))
-      out.push({ id, name: p.name, description: p.description, tags: p.tags, wakeWords: p.wakeWords, chars: p.body.length })
+      out.push({
+        id,
+        name: p.name,
+        description: p.description,
+        tags: p.tags,
+        wakeWords: p.wakeWords,
+        interests: p.interests,
+        minRelevance: p.minRelevance,
+        minRecentMessages: p.minRecentMessages,
+        activeWindowSec: p.activeWindowSec,
+        chars: p.body.length,
+      })
     } catch (error) {}
   }
   return out
@@ -133,7 +150,27 @@ export function readPersona(id) {
 
 export function savePersona(
   id,
-  { name, description, tags, wakeWords, body }: { name?: string; description?: string; tags?: string[] | string; wakeWords?: string[] | string; body?: string } = {},
+  {
+    name,
+    description,
+    tags,
+    wakeWords,
+    interests,
+    minRelevance,
+    minRecentMessages,
+    activeWindowSec,
+    body,
+  }: {
+    name?: string
+    description?: string
+    tags?: string[] | string
+    wakeWords?: string[] | string
+    interests?: string[] | string
+    minRelevance?: number | string
+    minRecentMessages?: number | string
+    activeWindowSec?: number | string
+    body?: string
+  } = {},
 ) {
   const sid = safeId(id)
   if (!sid) throw new Error('人格 id 只能用英文字母、数字、- 和 _')
@@ -142,12 +179,22 @@ export function savePersona(
   const existing = readPersona(sid)
   const intro = String(description ?? existing?.description ?? '').replace(/[\r\n]+/g, ' ').trim()
   const nextWakeWords = wakeWords === undefined ? existing?.wakeWords ?? [] : normalizePersonaList(wakeWords)
+  const nextInterests = interests === undefined ? existing?.interests ?? [] : normalizePersonaList(interests)
+  const nextMinRelevance = minRelevance === undefined ? existing?.minRelevance : normalizeMinRelevance(minRelevance)
+  const nextMinRecentMessages =
+    minRecentMessages === undefined ? existing?.minRecentMessages : normalizeMinRecentMessages(minRecentMessages)
+  const nextActiveWindowSec =
+    activeWindowSec === undefined ? existing?.activeWindowSec : normalizeActiveWindowSec(activeWindowSec)
   const content = serializePersonaFrontMatter({
     id: sid,
     name: name || sid,
     description: intro,
     tags: tags ?? [],
     wakeWords: nextWakeWords,
+    interests: nextInterests,
+    minRelevance: nextMinRelevance,
+    minRecentMessages: nextMinRecentMessages,
+    activeWindowSec: nextActiveWindowSec,
     body: String(body),
   })
   writeFileSync(join(dir(), `${sid}.md`), content, 'utf8')
@@ -185,6 +232,29 @@ export function sessionWakeWords(cfg, target?: Target | null, senderId = ''): st
   return personaWakeWords(cfg, personaId)
 }
 
+export interface PersonaGroupPolicy {
+  interests: string[]
+  minRelevance: number
+  minRecentMessages: number
+  activeWindowSec: number
+}
+
+/** 解析指定人格的群话题与活跃度偏好；未写数值字段时沿用群聊策略默认门槛。 */
+export function personaGroupPolicy(cfg, personaId?: string): PersonaGroupPolicy {
+  const card = currentPersona(personaId || personaNow(cfg))
+  return {
+    interests: card?.interests ? [...card.interests] : [],
+    minRelevance: card?.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
+    minRecentMessages: card?.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
+    activeWindowSec: card?.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
+  }
+}
+
+/** 解析当前会话实际绑定人格的群话题与活跃度偏好。 */
+export function sessionGroupPolicy(cfg, target?: Target | null, senderId = ''): PersonaGroupPolicy {
+  const personaId = target ? boundPersona(cfg || {}, target, senderId) : personaNow(cfg)
+  return personaGroupPolicy(cfg, personaId)
+}
 /** 这件事所属人格（见 personaNow）文件头的 name；缺失、空白或读取失败时沿用默认名。 */
 export function selfName(cfg) {
   const p = currentPersona(personaNow(cfg))

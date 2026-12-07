@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import {
   describe,
-  identityFields,
+  identityFieldsFor,
   isIdentity,
   pack,
   primary,
@@ -113,19 +113,27 @@ function sqlExport(db: DatabaseSync, models: Record<string, any> = {}): TableDat
             { INTEGER: 'integer', REAL: 'double', BLOB: 'binary' }[String(c.type).toUpperCase()] || 'text',
         }
     }
-    if (isIdentity(name))
+    if (isIdentity(name)) {
+      const builtinFields = identityFieldsFor(name)
       Object.assign(
         t.fields,
-        Object.fromEntries(Object.entries(identityFields).map(([k, type]) => [k, t.fields[k] || { type }])),
+        Object.fromEntries(
+          Object.entries(builtinFields).map(([k, spec]) => [
+            k,
+            t.fields[k] || (typeof spec === 'string' ? { type: spec } : { ...spec }),
+          ]),
+        ),
       )
+    }
     if (autoInc)
       t.sequence = Number(db.prepare('SELECT seq FROM sqlite_sequence WHERE name=?').get(table)?.seq || 0)
     const stmt = db.prepare('SELECT * FROM ' + ident(table))
     stmt.setReadBigInts(true)
+    const builtinFields = isIdentity(name) ? identityFieldsFor(name) : null
     t.rows = stmt.all().map((row) =>
       Object.fromEntries(
         Object.entries(row)
-          .filter(([k]) => !isIdentity(name) || primary.includes(k) || !Object.hasOwn(identityFields, k))
+          .filter(([k]) => !builtinFields || primary.includes(k) || !Object.hasOwn(builtinFields, k))
           .map(([k, v]) => [k, pack(readValue(v, t.fields[k].type))]),
       ),
     )
@@ -145,9 +153,10 @@ async function importSql(
     ...t,
     rows: t.rows.map(row => {
       const stored = { ...row }
+      const builtinFields = isIdentity(t.name) ? identityFieldsFor(t.name) : null
       for (const [key, field] of Object.entries(t.fields)) {
         if (Object.hasOwn(stored, key) || [t.config.primary].flat().includes(key)) continue
-        if (isIdentity(t.name) && Object.hasOwn(identityFields, key)) continue
+        if (builtinFields && Object.hasOwn(builtinFields, key)) continue
         if (Object.hasOwn(field, 'initial')) stored[key] = field.initial
         else if (field.nullable) stored[key] = null
       }

@@ -6,7 +6,7 @@ import { accountOwners, isOwnerOf, type Owner } from '../config/owners.ts'
 
 export type SubjectKind = 'user' | TargetType
 export interface SubjectKey { platform: string; botId: string; kind: SubjectKind; id: string }
-interface IdentityRow extends SubjectKey { name: string; alias: string; nickname: string; level: number | null; seen: number }
+interface IdentityRow extends SubjectKey { name: string; alias: string; nickname: string; level: number | null; seen: number; channelId: string[] }
 type Scope = Pick<SubjectKey, 'platform' | 'botId'>
 type Incoming = { type: TargetType; channelId: string; userId: string; userName?: string; channelName?: string }
 type OwnerConfig = { owners?: Owner[]; inboundAccess?: InboundAccess }
@@ -18,9 +18,28 @@ declare module 'minato' {
 export const identityModel = {
   platform:'string', botId:'string', kind:'string', id:'string', name:'string', alias:'string',
   nickname:'string', level:{type:'integer',nullable:true,initial:null}, seen:'double',
+  channelId:{type:'json',initial:[]},
 } as const
 export const identityKeys = ['platform','botId','kind','id'] as const
 const keyOf = (key:SubjectKey) => JSON.stringify(identityKeys.map(k => key[k]))
+function normalizeChannelIds(raw: unknown): string[] {
+  let source = raw
+  if (typeof source === 'string') {
+    const trimmed = source.trim()
+    if (!trimmed) return []
+    try { source = JSON.parse(trimmed) } catch { return [] }
+  }
+  if (!Array.isArray(source)) return []
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const item of source) {
+    const id = String(item ?? '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    out.push(id)
+  }
+  return out
+}
 type Patch = Partial<Omit<IdentityRow,keyof SubjectKey>>
 type Change = {key:SubjectKey; patch:Patch | null}
 
@@ -33,7 +52,11 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
     for (const {key,patch} of changes) {
       const id = keyOf(key)
       if (!patch) rows.delete(id)
-      else rows.set(id,{name:'',nickname:'',alias:'',level:null,seen:0,...rows.get(id),...key,...patch})
+      else {
+        const next: IdentityRow = {name:'',nickname:'',alias:'',level:null,seen:0,channelId:[],...rows.get(id),...key,...patch}
+        next.channelId = normalizeChannelIds(next.channelId)
+        rows.set(id, next)
+      }
     }
   }
   async function attach(service:Database) {
@@ -44,17 +67,18 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       platform:row.platform,botId:row.botId,kind:row.kind,id:row.id,
       name:row.name || '',alias:row.alias || '',nickname:row.nickname || '',seen:row.seen || 0,
       level:!version && row.kind === 'user' && row.level > 3 ? 3 : row.level,
+      channelId:normalizeChannelIds(row.channelId),
     }])
     await importLegacyTables(service,location(),'identity-subjects',{users:migrate,channels:migrate})
     await service.withTransaction(async tx => {
       for (const binding of config().owners || []) {
         const key = {platform:binding.platform, botId:binding.botId || '',kind:'user' as const,id:binding.userId}
-        if (!(await tx.get('identity_subject',key)).length) await tx.create('identity_subject',key)
+        if (!(await tx.get('identity_subject',key)).length) await tx.create('identity_subject',{...key,channelId:[]})
       }
     })
     const entries = await service.get('identity_subject',{})
     rows.clear()
-    for (const entry of entries) rows.set(keyOf(entry),entry)
+    for (const entry of entries) rows.set(keyOf(entry),{...entry,channelId:normalizeChannelIds(entry.channelId)})
     db = service
     return () => { if (db === service) { db = undefined; rows.clear() } }
   }
@@ -140,6 +164,8 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
   return {
     attach, validateLevel, publish, authority, level,
     nickname: (key:SubjectKey) => rows.get(keyOf(key))?.nickname || '',
+    channelsOf: (key:Pick<SubjectKey, 'platform' | 'botId' | 'id'>) =>
+      [...normalizeChannelIds(rows.get(keyOf({...key,kind:'user'}))?.channelId)],
     setLevel: (key:SubjectKey,value:number) => update(change => {
       validateLevel(key,value)
       if (!owner(key)) change(key,{level:value})
@@ -184,7 +210,17 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
       if (!db) return 0
       await update(change => {
         const seen = Date.now()
-        change({...scope,kind:'user',id:message.userId},{seen,...(message.userName && {name:message.userName})})
+        const userKey: SubjectKey = {...scope,kind:'user',id:message.userId}
+        const existing = rows.get(keyOf(userKey))
+        const existingChannels = normalizeChannelIds(existing?.channelId)
+        const sharedChannel = (message.type === 'group' || message.type === 'channel') ? String(message.channelId || '').trim() : ''
+        const userPatch: Patch = {seen,...(message.userName && {name:message.userName})}
+        if (sharedChannel && !existingChannels.includes(sharedChannel)) {
+          userPatch.channelId = [...existingChannels, sharedChannel]
+        } else if (!existing) {
+          userPatch.channelId = existingChannels
+        }
+        change(userKey, userPatch)
         change({...scope,kind:message.type,id:message.channelId},{seen,...(message.channelName && {name:message.channelName})})
       })
       return authority(scope,message)
@@ -194,7 +230,7 @@ export function createIdentityDirectory(location: () => string, config: () => Ow
         (!platform || r.platform === platform) && (!botId || r.botId === botId) &&
         (!query || [r.id,r.name,r.alias].some(v=>v.includes(query))))
       matches.sort((a,b) => { for (const k of identityKeys) { if (a[k] !== b[k]) return a[k] < b[k] ? -1 : 1 }; return 0 })
-      return { rows:matches.slice(offset,offset+limit).map(r=>({...r,owner:owner(r),effective:level(r)})),more:matches.length>offset+limit }
+      return { rows:matches.slice(offset,offset+limit).map(r=>({...r,channelId:normalizeChannelIds(r.channelId),owner:owner(r),effective:level(r)})),more:matches.length>offset+limit }
     },
     edit(key:SubjectKey,alias:string,value:number|null) {
       return update(change => {

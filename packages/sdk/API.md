@@ -254,7 +254,7 @@ export async function apply(ctx: Context) {
 }
 ```
 
-`ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新，修改 `nickname` 设置称呼，管理权限遵守私聊验证规则。
+`ctx.model.extend` 与 `ctx.database.extend` 注册同一份模型。驱动支持主键、索引、投影、分页、聚合、联表、`upsert` 和 `withTransaction`。在事务回调内使用传入的数据库对象执行操作。插件可扩展内置的 `user` 和 `channel` 表。匹配实际身份时同时指定 `platform`、`botId`、`kind` 和 `id`。平台名称随收到的消息更新，`user.channelId`（`string[]`）自动记录该用户与当前机器人共同所在的群组/频道 ID 列表，修改 `nickname` 设置称呼，管理权限遵守私聊验证规则。
 
 
 ### 编写存储驱动
@@ -414,7 +414,7 @@ h.select(h.parse('<at id="u1"/> 你好'), 'at')
 | --- | --- |
 | `before-parse` | 解析入站消息前按注册顺序调用，可异步替换 `draft.elements` |
 | `message` | 指令和中间件之前收到 `Session` |
-| `before-send` | 参数含 `bot`、`target`、`elements`；返回 `false` 取消此次发送，未返回值时继续 |
+| `before-send` | 参数含 `bot`、`target`、`elements`；可修改 `elements` 替换发送内容，返回 `false` 取消此次发送，未返回值时继续 |
 | `send` | 发送成功后；平台返回消息 ID 时写入 `messageId`，拆成多条时每个 ID 触发一次 |
 | `guild-member-added / removed / updated` | 成员变更，带 `botId`、`guildId`、`userId` 与平台资源 `data` |
 | `friend-request / guild-request / guild-member-request` | 好友、邀请或入群申请，附言在 `data.message` |

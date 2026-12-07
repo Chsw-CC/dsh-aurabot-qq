@@ -1,22 +1,20 @@
 import type { PluginContext } from '../../../src/types/plugin/ctx.ts'
 import { Schema } from '../../sdk/index.ts'
-import { defineTool, str } from '../../../src/tools/index.ts'
 import { askModel } from '../../../src/core/llm/index.ts'
 import { defaultTone, toneLevels, toneSettings } from './settings.ts'
-import { maxDraftLength, rewriteDraft, tonePrompt } from './tone/draft.ts'
-import { assess, render } from './tone/judge.ts'
-import { scan as scanGrammar } from './tone/grammar.ts'
+import { tonePrompt } from './tone/draft.ts'
+import { createStyleReviewer, resolvePersonaBrief, reviewBeforeSend } from './reviewer.ts'
 
 export const name = '输出风格控制'
 export const tab = 'output-style'
-export const description = '管理聊天语气和所有账号的插件主动推送策略。'
-export const usage = '在 **去掉模型的人机味** 中调整闲聊语气，点击「现在就修改一版」实时生成人机口吻与优化结果对比。插件主动推送策略对所有账号生效。'
+export const description = '通过提示词与发送前持续会话审核控制输出风格，并管理所有账号的插件主动推送策略。'
+export const usage = '在 **去掉模型的人机味** 中开启提示词约束与发送前持续会话审核：仅对即将发出的文本（`text`）、语音正文（`voice`）与合并转发（`forward`）语言内容生效，`quote`、`at` 及图片/文件等非语言元素原样保留；首次向审核会话传入当前人格简述，后续仅发送待审内容，符合人格直接放行，人机味过重时自动润色后再发出。'
 export const config = Schema.object({
   toneEnabled: Schema.boolean().default(defaultTone.toneEnabled).title('去掉模型的人机味'),
   strength: Schema.union([...toneLevels]).default(defaultTone.strength).title('口语强度'),
-  seed: Schema.number().step(1).default(defaultTone.seed).title('随机种子'),
   grammar: Schema.boolean().default(defaultTone.grammar).title('修正草稿语病'),
   marks: Schema.union(['off', ...toneLevels]).default(defaultTone.marks).title('语气修饰'),
+  maxHistoryTurns: Schema.number().min(1).max(50).step(1).default(defaultTone.maxHistoryTurns).title('持续会话轮数上限'),
 })
 
 const DEMO_TOPICS = [
@@ -33,32 +31,47 @@ const DEMO_TOPICS = [
 ]
 
 export function apply(ctx: PluginContext) {
-  const settings = () => toneSettings(ctx.config)
+  const settingsFor = (bot?: { platform?: string; botId?: string; id?: string }) =>
+    toneSettings(bot && typeof ctx.configForBot === 'function' ? ctx.configForBot(bot) : ctx.config)
   const inChat = (where: { target?: { type: string } }) => ['private', 'group'].includes(where.target?.type)
-  ctx.prompt(where => inChat(where) ? tonePrompt(settings()) : '')
-  ctx.tool(where => {
-    if (!inChat(where) || !settings().toneEnabled) return []
-    const tool = (name: string, description: string, run: (text: string) => string) => defineTool({
-      name, description, properties: { text: str('要检查的中文闲聊草稿') }, required: ['text'],
-      execute: ({ text }) => {
-        if (!settings().toneEnabled) return { ok: false, message: '聊天语气功能已关闭' }
-        if (typeof text !== 'string' || !text.trim() || text.length > maxDraftLength)
-          return { ok: false, message: `请输入 1 到 ${maxDraftLength} 字的草稿` }
-        return { ok: true, message: run(text) }
-      },
+  const hasHarnessLlm = () => Boolean(ctx.harness && (ctx.harness.llm || typeof ctx.harness.get === 'function' && ctx.harness.get('llm')))
+
+  const reviewer = createStyleReviewer({
+    logger: ctx.logger,
+    ask: options => askModel(ctx.harness, {
+      cfg: ctx.root?.config,
+      module: 'output-style',
+      usageTask: 'output-style-review',
+      system: options.system,
+      text: options.text,
+      history: options.history,
+      sessionId: options.sessionId,
+      maxTokens: options.maxTokens,
+      temperature: options.temperature,
+    }),
+  })
+
+  ctx.on('dispose', () => reviewer.clear())
+
+  ctx.prompt(where => inChat(where) ? tonePrompt(settingsFor(where.target)) : '')
+
+  ctx.on('before-send', async (event) => {
+    const botSettings = settingsFor({ platform: event.platform, botId: event.botId, id: event.botId })
+    if (!botSettings.toneEnabled || !hasHarnessLlm()) return
+    await reviewBeforeSend(event, {
+      settings: botSettings,
+      cfg: ctx.root?.config as Record<string, any> | undefined,
+      reviewer,
     })
-    return [
-      tool('fish_tone', '按当前口语设置润色中文闲聊草稿，返回候选文字供核对。', text => rewriteDraft(text, settings())),
-      tool('fish_judge', '检查草稿中密集的模板句式，返回具体位置及改写建议。', text => render(assess(text))),
-      tool('fish_grammar', '标出草稿中的常见中文语病并说明原因。', text => scanGrammar(text).slice(0, 12).map(hit => `第 ${hit.start + 1} 字「${hit.text}」：${hit.note}`).join('\n') || '未发现匹配的语病。'),
-    ]
-  }, () => (settings().toneEnabled ? ['fish_tone', 'fish_judge', 'fish_grammar'] : []))
+  }, { prepend: true })
+
   ctx.server.post('/output-style/live-demo', async req => {
     const body = (await ctx.server.body?.(req).catch(() => ({})) || {}) as Record<string, unknown>
     const demoSettings = toneSettings({ ...ctx.config, ...body, toneEnabled: true })
     const previous = typeof body.previous === 'string' ? body.previous : ''
     const candidates = DEMO_TOPICS.filter(item => item !== previous)
     const topic = candidates[Math.floor(Math.random() * candidates.length)] || DEMO_TOPICS[0]
+    const persona = resolvePersonaBrief(ctx.root?.config as Record<string, any> | undefined)
     try {
       const roboticRaw = String(await askModel(ctx.harness, {
         cfg: ctx.root.config,
@@ -68,18 +81,25 @@ export function apply(ctx: PluginContext) {
         maxTokens: 320,
       }) || '').trim()
       if (!roboticRaw) return { ok: false, message: '主模型未返回示例内容，请确认聊天模型已配置可用。' }
-      let rewritten = rewriteDraft(roboticRaw, demoSettings)
-      if (rewritten.trim() === roboticRaw.trim()) {
+      const reviewed = await reviewer.review({
+        key: 'live-demo',
+        persona,
+        text: roboticRaw,
+        settings: demoSettings,
+        ephemeral: true,
+      })
+      let rewritten = reviewed.text
+      if (!reviewed.changed || rewritten.trim() === roboticRaw.trim()) {
         const llmRewritten = String(await askModel(ctx.harness, {
           cfg: ctx.root.config,
           module: 'output-style',
-          system: `${tonePrompt(demoSettings)}\n请把下面这段带人机味的回复改写成自然真实的中文朋友闲聊口吻，保留核心意思，直接输出改写后的正文。`,
+          system: `${tonePrompt(demoSettings)}\n当前人格「${persona.name}」简述：${persona.summary}\n请把下面这段带人机味的回复改写成符合该人格的自然闲聊口吻，保留核心意思，直接输出改写后的正文。`,
           text: roboticRaw,
           maxTokens: 320,
         }) || '').trim()
-        if (llmRewritten) rewritten = rewriteDraft(llmRewritten, demoSettings)
+        if (llmRewritten) rewritten = llmRewritten
       }
-      return { ok: true, topic, original: roboticRaw, rewritten }
+      return { ok: true, topic, personaName: persona.name, personaSummary: persona.summary, original: roboticRaw, rewritten }
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : '生成对比示例失败' }
     }

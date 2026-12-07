@@ -6,7 +6,7 @@ import MemoryDriver from '@minatojs/driver-memory'
 import type { IdentityDirectory, SubjectKey } from '../../../src/core/store/identity.ts'
 import {
   describe,
-  identityFields,
+  identityFieldsFor,
   isIdentity,
   keyOf,
   pack,
@@ -55,6 +55,7 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           nickname: item.nickname,
           auth: item.effective,
           seen: item.seen,
+          ...(sel === 'user' ? { channelId: Array.isArray(item.channelId) ? [...item.channelId] : [] } : {}),
         }
         for (const change of profiles)
           if (keyOf(change.key, primary) === key) Object.assign(row, change.patch)
@@ -220,18 +221,19 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
           return result
         }
         const fields = Object.keys(update)
-        if (fields.some((k) => primary.includes(k) || k === 'seen'))
-          throw Error('账号主键与最近活动时间由适配器维护')
+        const builtinFields = identityFieldsFor(sel.table)
+        if (fields.some((k) => Object.hasOwn(builtinFields, k) && !['name', 'nickname', 'auth'].includes(k)))
+          throw Error('账号主键、所在群组与最近活动时间由适配器维护')
         const rows = this.table(sel.table).filter((r) => executeQuery(r, sel.query, sel.ref))
         for (const row of rows) {
           executeUpdate(row, update, sel.ref)
           const key = Object.fromEntries(primary.map((k) => [k, row[k]])) as unknown as SubjectKey
           const patch = Object.fromEntries(
-            fields.filter((k) => Object.hasOwn(identityFields, k)).map((k) => [k, row[k]]),
+            fields.filter((k) => Object.hasOwn(builtinFields, k)).map((k) => [k, row[k]]),
           )
           if (Object.hasOwn(patch, 'auth')) directory.validateLevel(key, patch.auth)
           if (Object.keys(patch).length) profiles.push({ key, patch })
-          const extras = fields.filter((k) => !Object.hasOwn(identityFields, k))
+          const extras = fields.filter((k) => !Object.hasOwn(builtinFields, k))
           if (!extras.length) continue
           let stored = this._store[sel.table].find((r) => keyOf(r, primary) === keyOf(key, primary))
           if (!stored) this._store[sel.table].push((stored = { ...key }))
@@ -268,7 +270,7 @@ export async function startRecordDatabase(backend: RecordBackend, directory: Ide
     await fiber
     const service: Database = context.database
     for (const name of ['user', 'channel'])
-      service.extend(name as never, { ...identityFields, ...(name === 'channel' && { assignee: 'string', flag: 'unsigned' }) } as never, { primary: [...primary] } as never)
+      service.extend(name as never, { ...identityFieldsFor(name), ...(name === 'channel' && { assignee: 'string', flag: 'unsigned' }) } as never, { primary: [...primary] } as never)
     for (const t of catalog.values()) service.extend(t.name as never, unpack(t.fields), t.config as never)
     await service.prepared()
     const detach = await directory.attach?.(service)

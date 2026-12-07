@@ -42,6 +42,14 @@ export type ModuleSettings = Record<string, Record<string, unknown>>
 /** 按工作区单独覆盖的上报开关。 */
 export interface NoticeWorkspace { approval?: boolean; question?: boolean }
 
+const {
+  interests: _personaInterests,
+  minRelevance: _personaMinRelevance,
+  minRecentMessages: _personaMinRecentMessages,
+  activeWindowSec: _personaActiveWindowSec,
+  ...GROUP_CONFIG_DEFAULTS
+} = DEFAULT_GROUP_POLICY
+
 export const DEFAULTS = {
   ...GLOBAL_CONFIG_DEFAULTS,
   github: proxyOptions(),
@@ -121,7 +129,7 @@ export const DEFAULTS = {
   persona: { current: 'dafeiyu', bindings: [] as PersonaBinding[] },
   personaLook: { visionModel: { provider: '', model: '' } }, // 留空跟随聊天模型
   // 主人私聊里问起群里的事：把最近 24 小时的群聊流水补进这一轮（默认关，开启前先把群加进白名单）
-  group: { ...DEFAULT_GROUP_POLICY, overrides: {} as Record<string, unknown>, ownerTools: 'owner', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
+  group: { ...GROUP_CONFIG_DEFAULTS, overrides: {} as Record<string, unknown>, ownerTools: 'owner', ownerToolsGroups: [] as string[], ownerBrief: { enabled: true, lines: 24, groups: [] as string[] } },
   inboundAccess: defaultInboundAccess,
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {

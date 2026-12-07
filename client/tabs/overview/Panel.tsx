@@ -653,7 +653,7 @@ function Stage({ st, version, go, runState, toggleRuntime }) {
             <label className="ab-stage-switch">
               <span>
                 <b>机器人总开关</b>
-                <small>{cfg.enabled ? '正常收发消息' : '平台已断开，沙盒可用'}</small>
+                <small>{cfg.enabled ? '所有平台适配器运行中' : '所有适配器已关闭，沙盒可用'}</small>
               </span>
               <Switch on={cfg.enabled} title="机器人总开关" onChange={(v) => toggleRuntime('enabled', v)} />
             </label>
@@ -743,6 +743,7 @@ function RecentLogs({ go }) {
   }, [])
   return (
     <Card
+      className="ab-ov-logs-card"
       title="最近动态"
       right={
         <Btn kind="ghost" small onClick={() => go('logs')}>
@@ -755,13 +756,15 @@ function RecentLogs({ go }) {
       ) : items.length === 0 ? (
         <Empty text="还没有动静" />
       ) : (
-        <div className="ab-logs" style={{ maxHeight: 240 }}>
-          {items
-            .slice()
-            .reverse()
-            .map((e, i) => (
-              <LogLine key={i} e={e} />
-            ))}
+        <div className="ab-ov-logs-shell">
+          <div className="ab-logs ab-ov-logs-list">
+            {items
+              .slice()
+              .reverse()
+              .map((e, i) => (
+                <LogLine key={i} e={e} />
+              ))}
+          </div>
         </div>
       )}
     </Card>

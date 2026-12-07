@@ -14,6 +14,12 @@ export const identityFields = {
   auth: 'integer',
   seen: 'double',
 } as const
+export const userIdentityFields = {
+  ...identityFields,
+  channelId: { type: 'json', initial: [] },
+} as const
+export const identityFieldsFor = (table: string): Record<string, any> =>
+  table === 'user' ? userIdentityFields : identityFields
 export const isIdentity = (table: string) => table === 'user' || table === 'channel'
 export const keyOf = (row: any, keys: string | string[]) =>
   JSON.stringify(

@@ -275,7 +275,7 @@ export function GlobalModel({ st, draft, setDraft, toast, save, go }) {
     <div className="ab-grid">
       <Card
         title="聊天用的模型"
-        desc="新建的聊天会话按这里的设置来；已有会话也可以在 DSH 里点开单独切换。聊天对速度很敏感，可以先点「测速」挑个快的。"
+        desc="新建的聊天会话按这里的设置来；已有会话也可以在 DSH 里点开单独切换。"
       >
         <Row
           label="思考强度"

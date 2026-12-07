@@ -20,14 +20,22 @@ export interface WrapAdapterBotOptions {
 export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions): ConnectedBot {
   const supports: BotLike['supports'] = (capability, type) => bot.supports(capability, type)
 
-  const prepare = async (content: unknown): Promise<unknown> => {
+  const prepareElements = async (content: unknown): Promise<unknown> => {
     if (typeof content === 'string' && !/[<&]/.test(content)) return content
     if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
     let elements = normalize(content)
     if (options.transform) elements = await options.transform(elements, wrapped)
-    const resolved = options.speak && supports('voice') && needsVoiceResolve(elements) ? await resolveVoice(elements, options.speak) : elements
-    return resolved
+    return elements
   }
+
+  const finalizeVoice = async (content: unknown): Promise<unknown> => {
+    if (!options.speak || !supports('voice')) return content
+    if (typeof content !== 'string' && !isElement(content) && !(Array.isArray(content) && content.every(isElement))) return content
+    if (!needsVoiceResolve(content)) return content
+    return resolveVoice(content, options.speak)
+  }
+
+  const prepare = async (content: unknown): Promise<unknown> => finalizeVoice(await prepareElements(content))
 
   const send = async (
     method: 'sendMessage' | 'sendPrivateMessage',
@@ -39,11 +47,18 @@ export function wrapAdapterBot(bot: AdapterBot, options: WrapAdapterBotOptions):
       options.log(`总开关关着（${bot.platform} 适配器没真发）→ ${method} ${targetId}`)
       return { ok: false, simulated: true }
     }
-    const prepared = await prepare(content)
+    const prepared = await prepareElements(content)
     if (prepared === '' || (Array.isArray(prepared) && !prepared.length)) return { ok: false, skipped: true }
-    const transmit = () => {
-      if (!options.allowed()) return Promise.resolve({ ok: false, skipped: true })
-      return method === 'sendMessage' ? bot.sendMessage(targetId, prepared, sendOptions) : bot.sendPrivateMessage(targetId, prepared, sendOptions)
+    const transmit = async (nextElements?: import('../../../types/core/element.ts').Element[], changed?: boolean) => {
+      if (!options.allowed()) return { ok: false, skipped: true }
+      let payload: unknown = changed && nextElements
+        ? (typeof prepared === 'string' && nextElements.every(el => el.type === 'text')
+            ? nextElements.map(el => String(el.attrs?.content ?? '')).join('')
+            : nextElements)
+        : prepared
+      payload = await finalizeVoice(payload)
+      if (!options.allowed()) return { ok: false, skipped: true }
+      return method === 'sendMessage' ? bot.sendMessage(targetId, payload, sendOptions) : bot.sendPrivateMessage(targetId, payload, sendOptions)
     }
     if (!options.events) return transmit()
     const elements = typeof prepared === 'string' || isElement(prepared) || Array.isArray(prepared) && prepared.every(isElement)

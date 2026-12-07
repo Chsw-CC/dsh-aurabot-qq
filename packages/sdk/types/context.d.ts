@@ -162,8 +162,8 @@ interface AuraContext {
   on(event: 'message' | 'message-created', fn: (session: Session) => unknown): () => void
   on(event: 'before-parse', fn: (draft: MessageDraft) => unknown): () => void
   on(event: 'chat/quote-source', fn: (request: { target: Target; selfId: string; messageId: string }) => { text: string; at: number } | undefined): () => void
-  /** before-send 监听器返回 false 时取消本次发送。 */
-  on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown): () => void
+  /** before-send 监听器可原地修改 event.elements 替换发送内容，返回 false 时取消本次发送。 */
+  on(event: 'before-send' | 'send', fn: (event: SendEvent) => unknown, options?: boolean | { prepend?: boolean }): () => void
   on(event: NoticeName, fn: (notice: PlatformNotice) => unknown): () => void
   on(event: string, fn: (...args: any[]) => unknown, options?: boolean | { prepend?: boolean }): () => void
 

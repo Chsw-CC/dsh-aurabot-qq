@@ -382,37 +382,6 @@ function ChatSettingsForm({ draft, setDraft, perRoom = false }) {
           )}
         </Row>,
       ])}
-      {more('话题与群活跃度', [
-        <Row
-          key="i"
-          label="ta感兴趣的话题"
-          hint="群里在聊这些（或ta记得相关的事）时更容易插话；一行一个"
-        >
-          {f.list('group.interests', { placeholder: '白米饭\n游戏\n追剧' })}
-        </Row>,
-        <Row
-          key="r"
-          label="话题相关度门槛"
-          hint="和ta关系不大的话题就不插话；拉到 0 = 不看话题、纯随机"
-        >
-          {f.range('group.minRelevance', 0, 1, 0.05, (v) =>
-            v === 0 ? '不看话题' : Math.round(v * 100) + '%',
-          )}
-        </Row>,
-        <Row
-          key="a"
-          label="群冷清时不插话"
-          hint="最近几分钟内消息少于这个数就不插"
-        >
-          <span className="ab-quantity">
-            {f.num('group.minRecentMessages', { min: 0 })}条
-          </span>
-          <span aria-hidden>/</span>
-          <span className="ab-quantity">
-            {f.num('group.activeWindowSec', { min: 30 })}秒
-          </span>
-        </Row>,
-      ])}
       {more('回复与发送明细', [
         <Row
           key="sh"

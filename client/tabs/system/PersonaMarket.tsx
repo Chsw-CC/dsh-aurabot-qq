@@ -56,6 +56,11 @@ export function PersonaMarket({ toast, reload }) {
   const previewDesc = previewMeta?.description || preview?.description || ''
   const previewTags = previewMeta?.tags?.length ? previewMeta.tags : preview?.tags || []
   const previewWakeWords = previewMeta?.wakeWords?.length ? previewMeta.wakeWords : preview?.wakeWords || []
+  const previewInterests = previewMeta?.interests?.length ? previewMeta.interests : []
+  const hasGroupStyle =
+    previewMeta?.minRelevance !== undefined ||
+    previewMeta?.minRecentMessages !== undefined ||
+    previewMeta?.activeWindowSec !== undefined
   const previewBody = previewMeta?.body ?? preview?.raw ?? ''
   return <section className="persona-square">
     <div hidden={Boolean(preview)}>
@@ -132,6 +137,29 @@ export function PersonaMarket({ toast, reload }) {
               )}
             </dd>
           </div>
+          {previewInterests.length > 0 && (
+            <div className="ps-meta-item">
+              <dt>感兴趣的话题</dt>
+              <dd>
+                <div className="ps-tags">{previewInterests.map(item => <span className="ps-tag" key={item}>{item}</span>)}</div>
+              </dd>
+            </div>
+          )}
+          {hasGroupStyle && (
+            <div className="ps-meta-item">
+              <dt>群插话偏好</dt>
+              <dd>
+                {[
+                  previewMeta?.minRelevance !== undefined
+                    ? `相关度门槛 ${previewMeta.minRelevance === 0 ? '不看话题' : Math.round(previewMeta.minRelevance * 100) + '%'}`
+                    : '',
+                  previewMeta?.minRecentMessages !== undefined || previewMeta?.activeWindowSec !== undefined
+                    ? `活跃度 ${previewMeta?.minRecentMessages ?? 3} 条 / ${previewMeta?.activeWindowSec ?? 300} 秒`
+                    : '',
+                ].filter(Boolean).join(' · ')}
+              </dd>
+            </div>
+          )}
         </dl>
         <div className="ps-body-card">
           <div className="ps-body-label">正文</div>

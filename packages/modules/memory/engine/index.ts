@@ -25,7 +25,7 @@ import { createCommands } from './commands.ts'
 import { createPeople } from './people.ts'
 import { createGraphApi } from './graph-api.ts'
 import { createImport } from './import.ts'
-export function createMemoryStore({ storage, dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [] }) {
+export function createMemoryStore({ storage, dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [], userChannels = (_userId: string, _scope?: { platform?: string; botId?: string }): string[] => [] }) {
   const isSelf = (id) => Boolean(id) && selfIds().includes(String(id))
   /** 流水尾巴与跨会话提示的短期缓存，写操作时整份作废。 */
   const hintCache: { tail: any; cross: any } = { tail: null, cross: null }
@@ -473,7 +473,7 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
   const { recallLog, saveRecalls, touch, recall, recallAsync, vectorHits, buildAssoc } = createRecall({ accountSelfId, vector, reranker, storage, load, save, currentForgetVersion, index, add, getConfig, log, directory })
   const { personKey, insightsOf, setInsights, styleOf, setStyle, profileOf, setProfile, personTags, dislikes } = createPeople({ load, save, remembers, canProfile, rememberedKey, profileKey, list, getConfig })
 
-  const { personaOverview, personaGraph, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist } = createPanelViews({ load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT })
+  const { personaOverview, personaGraph, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist } = createPanelViews({ load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels })
 
   /** 按这个人的记忆重写小档案（记忆少于 3 条的不写）。 */
   async function buildProfile(qq) {
