@@ -190,6 +190,16 @@ function runUpdate(cmd, args, env, shell = false) {
   })
 }
 
+/** 读取并解析 JSON 请求体：先收集原始字节块再整体按 UTF-8 解码，避免多字节字符跨包截断成 U+FFFD。 */
+export async function readJsonBody(req) {
+  const parts = []
+  try {
+    for await (const c of req) parts.push(Buffer.isBuffer(c) ? c : Buffer.from(c))
+  } catch (error) {}
+  const s = Buffer.concat(parts).toString('utf8')
+  try { return JSON.parse(s || '{}') } catch (error) { return {} }
+}
+
 /**
  * 这个 DSH 会话是不是 Aurabot 的 QQ 聊天会话（私聊/群聊各对应一个 DSH 会话）。
  * 桌宠的干活状态只该跟 DSH 自己发起的活儿走，聊天回合不算（#184：每句聊天都弹完工气泡太吵）。
@@ -3278,11 +3288,7 @@ export function apply(ctx, opts = {}) {
       res.end?.(payload)
     } catch (error) {}
   }
-  const readBody = async (req) => {
-    let s = ''
-    try { for await (const c of req) s += c } catch (error) {}
-    try { return JSON.parse(s || '{}') } catch (error) { return {} }
-  }
+  const readBody = readJsonBody
   /** 原样读请求体（上传大文件用），超过 max 字节就报错。 */
   const readRaw = async (req, max) => {
     const parts = []
