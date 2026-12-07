@@ -8,6 +8,7 @@ import {
   applyPendingReset,
   applyPendingRollback,
   cancelRollback,
+  createFullSnapshot,
   listHistorySnapshots,
   rollbackPending,
   scheduleReset,
@@ -60,4 +61,48 @@ test('历史回滚：先归档当前数据再从历史快照恢复，且原始�
   assert.equal(afterList.length, 2, '原快照应完整保留，同时新增回滚前快照')
   assert.ok(afterList.some(item => item.id === snap.id), '原快照不可被消费删除')
   assert.equal(rollbackPending(), false)
+})
+
+test('共享完整快照备份：手动完整备份与重置前备份共用同一目录结构且支持直接回滚', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-full-snapshot-test-'))
+  const v2 = join(root, 'v2')
+  const prev = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  t.after(() => {
+    if (prev === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = prev
+    cleanupDir(root)
+  })
+
+  mkdirSync(join(v2, 'config'), { recursive: true })
+  mkdirSync(join(v2, 'data', 'plugins', 'demo'), { recursive: true })
+  mkdirSync(join(v2, 'logs'), { recursive: true })
+  writeFileSync(join(v2, 'config', 'global.json'), JSON.stringify({ marker: 'manual-v1' }), 'utf8')
+  writeFileSync(join(v2, 'data', 'plugins', 'demo', 'state.db'), 'sqlite-bytes', 'utf8')
+  writeFileSync(join(v2, 'logs', 'history.log'), 'keep-me', 'utf8')
+  writeFileSync(join(v2, 'dev-build.pid'), '99999', 'utf8')
+
+  const progress = []
+  const created = createFullSnapshot({
+    kind: 'backup',
+    onProgress: p => progress.push({ ...p }),
+  })
+  assert.equal(created.kind, 'backup')
+  assert.equal(created.label, '手动完整备份')
+  assert.ok(existsSync(created.path))
+  assert.equal(created.files, 3, '应完整复制配置、插件数据与日志，跳过运行态 pid 文件')
+  assert.ok(progress.length >= 2)
+  assert.equal(existsSync(join(created.path, 'dev-build.pid')), false)
+
+  writeFileSync(join(v2, 'config', 'global.json'), JSON.stringify({ marker: 'manual-v2' }), 'utf8')
+  const listed = listHistorySnapshots()
+  assert.equal(listed.length, 1)
+  assert.equal(listed[0].id, created.id)
+  assert.equal(listed[0].kind, 'backup')
+
+  scheduleRollback(created.id)
+  const rolled = applyPendingRollback()
+  assert.equal(rolled.snapshotId, created.id)
+  assert.equal(JSON.parse(readFileSync(join(v2, 'config', 'global.json'), 'utf8')).marker, 'manual-v1')
+  assert.equal(readFileSync(join(v2, 'data', 'plugins', 'demo', 'state.db'), 'utf8'), 'sqlite-bytes')
 })

@@ -1008,7 +1008,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     isCoreModule: (id: string) => coreModules.has(id),
     disposeBotScopes,
     missingRequired(id: string, input?: RawConfig, instance?: string) {
-      const def = definitions.get(id) ?? builtinDefs.get(id)
+      const def = definitions.get(id) ?? installedDefinition(id, installed.get(id))
       if (!def) return []
       return missingRequiredFields(def, isObj(input) ? input : {}, instance)
     },

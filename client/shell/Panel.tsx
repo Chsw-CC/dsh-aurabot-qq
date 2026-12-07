@@ -63,6 +63,7 @@ import { memoryPages } from '../../packages/modules/memory/web/client.ts'
 import { modelPages } from '../../packages/modules/llm/web/client.ts'
 import { PluginUsage } from '../tabs/system/plugin-usage.ts'
 import { ExtPage, Market, Modules } from '../tabs/system/modules.ts'
+import { findMissingRequiredFields } from '../tabs/system/schema-field.ts'
 import {
   AdapterScopeStrip,
   applyScopedDraftUpdate,
@@ -315,6 +316,10 @@ function AurabotPage() {
     })
   }
   const [toastMsg, setToastMsg] = useState(null)
+  const [startFailure, setStartFailure] = useState(null as null | { modId: string; instance?: string; message: string; missingKeys: string[] })
+  const [spotlight, setSpotlight] = useState(null as null | { x: number; y: number; rx: number; ry: number; seq: number })
+  const spotlightTimer = useRef(null as ReturnType<typeof setTimeout> | null)
+  const spotlightSeq = useRef(0)
   const [voiceView, pickVoiceView] = usePanelSubview('aurabot.voice-view', 'send', ['listen', 'services'])
   const [memoryView, pickMemoryView] = usePanelSubview('aurabot.memory-view', 'person', ['entries', 'sharing'])
   const [botScopes, setBotScopes] = useState({} as Record<string, string>)
@@ -559,11 +564,47 @@ function AurabotPage() {
   useEffect(() => {
     const target = focusAfterNavigation.current
     focusAfterNavigation.current = ''
+    setStartFailure(null)
     // 所有页面共用一个滚动容器：换页从顶上开始，不接着上一页滚到的位置
     const content = document.getElementById?.('aurabot-content')
     if (content) content.scrollTop = 0
     if (target) document.getElementById(target)?.focus()
   }, [tab])
+  useEffect(
+    () => () => {
+      if (spotlightTimer.current) clearTimeout(spotlightTimer.current)
+    },
+    [],
+  )
+  const triggerFieldSpotlight = useCallback((fieldKey?: string) => {
+    if (!fieldKey || typeof document === 'undefined') return
+    const selector = `.ab-row[data-field-key="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(fieldKey) : fieldKey.replace(/"/g, '\\"')}"]`
+    const row = document.querySelector(selector) as HTMLElement | null
+    if (!row) return
+    const rectBefore = row.getBoundingClientRect()
+    const inView = rectBefore.top >= 80 && rectBefore.bottom <= window.innerHeight - 40
+    if (!inView) row.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const run = () => {
+      const rect = row.getBoundingClientRect()
+      const x = Math.round(rect.left + rect.width / 2)
+      const y = Math.round(rect.top + rect.height / 2)
+      const rx = Math.round(Math.max(180, rect.width * 0.58 + 28))
+      const ry = Math.round(Math.max(54, rect.height * 0.72 + 24))
+      const seq = ++spotlightSeq.current
+      row.classList.remove('ab-spotlight-target')
+      void row.offsetWidth
+      row.classList.add('ab-spotlight-target')
+      setSpotlight({ x, y, rx, ry, seq })
+      const focusable = row.querySelector('input, textarea, button, select') as HTMLElement | null
+      focusable?.focus({ preventScroll: true })
+      if (spotlightTimer.current) clearTimeout(spotlightTimer.current)
+      spotlightTimer.current = setTimeout(() => {
+        row.classList.remove('ab-spotlight-target')
+        setSpotlight((current) => (current?.seq === seq ? null : current))
+      }, 680)
+    }
+    setTimeout(run, inView ? 20 : 150)
+  }, [])
   const routeIndex = useRef(window.history?.state?.aurabotRoute?.index ?? 0)
   const pageTransition = useRef(null)
   const go = async (id, focusId = '', fromHistory = false) => {
@@ -979,6 +1020,42 @@ function AurabotPage() {
   const changePlugin = async (mod, enabled) => {
     if (mod?.locked && enabled === false) throw Error(`${mod.name || mod.id} 是主框架内置核心模块，不允许关闭。`)
     if (savingRef.current) throw Error('配置正在保存，请稍后重试。')
+    if (enabled && Array.isArray(mod?.settings) && mod.settings.length) {
+      const baseExt = (draftBaseRef.current || cfg)?.ext?.[mod.id] || {}
+      const draftExt = draft?.ext?.[mod.id] || {}
+      const instanceOf = (extObj: any) =>
+        mod.instance && Array.isArray(extObj?.instances)
+          ? extObj.instances.find((row) => (row?.id ?? row?.name) === mod.instance)?.config || {}
+          : {}
+      const draftValues = { ...(mod.defaults || {}), ...draftExt, ...instanceOf(draftExt) }
+      const savedValues = { ...(mod.defaults || {}), ...baseExt, ...instanceOf(baseExt) }
+      const savedFlags = mod.instance ? instanceOf(baseExt) : baseExt
+      const draftMissing = findMissingRequiredFields(mod.settings, draftValues, savedFlags)
+      if (draftMissing.length > 0) {
+        const names = draftMissing.map((item) => `「${item.label}」`).join('、')
+        const message = `插件启动失败：必填配置项 ${names} 尚未填写，请填写并保存后再启用。`
+        setStartFailure({
+          modId: mod.id,
+          instance: mod.instance,
+          message,
+          missingKeys: draftMissing.map((item) => item.key),
+        })
+        toast(message, 'err')
+        triggerFieldSpotlight(draftMissing[0].key)
+        return null
+      }
+      const savedMissing = findMissingRequiredFields(mod.settings, savedValues, savedFlags)
+      if (savedMissing.length > 0) {
+        const decision = await askDialog({
+          title: '保存配置并启用「' + mod.name + '」？',
+          message: '必填配置项已填写但尚未保存，需要先保存当前配置后才能启动插件。',
+          accept: '保存并启用',
+        })
+        if (decision.action !== 'accept') return null
+        if (!(await save())) return null
+      }
+    }
+    setStartFailure((current) => (current?.modId === mod.id ? null : current))
     savingRef.current = true
     try {
       const change = pluginChange(mod, enabled, draftBaseRef.current || cfg, draft)
@@ -1008,6 +1085,18 @@ function AurabotPage() {
       const result = previous
         ? await post('/modules/switch-database', { from: previous.id, to: mod.id, confirmed: true })
         : await post('/save', change.patch)
+      if (!result.ok && result.code === 'missing_required_config') {
+        const missing = Array.isArray(result.missingFields) ? result.missingFields : []
+        setStartFailure({
+          modId: mod.id,
+          instance: mod.instance,
+          message: result.message || '插件启动失败：存在未填写的必填配置项。',
+          missingKeys: missing.map((item) => item.key),
+        })
+        toast(result.message || '插件启动失败：请先填写必填配置项', 'err')
+        if (missing[0]?.key) triggerFieldSpotlight(missing[0].key)
+        return null
+      }
       if (!result.ok) throw Error(result.message || '未能修改插件状态')
       if (bootRef.current && result.bootId && result.bootId !== bootRef.current.bootId)
         throw Error('控制台已重启，请刷新后核对插件状态。')
@@ -1250,6 +1339,34 @@ function AurabotPage() {
   const selectedInstance =
     curTab.instance && cfg.ext?.[pageMod?.id]?.instances?.find((row) => row.id === curTab.instance)
   const disabledPage = pageMod && (!pluginEnabled(pageMod) || selectedInstance?.enabled === false)
+  const activeStartFailure = (() => {
+    if (!startFailure || !pageMod || startFailure.modId !== pageMod.id) return null
+    if (startFailure.instance && startFailure.instance !== curTab.instance) return null
+    if (!disabledPage) return null
+    if (Array.isArray(pageMod.settings) && pageMod.settings.length) {
+      const baseExt = (draftBaseRef.current || cfg)?.ext?.[pageMod.id] || {}
+      const draftExt = draft?.ext?.[pageMod.id] || {}
+      const instCfg = (extObj: any) =>
+        curTab.instance && Array.isArray(extObj?.instances)
+          ? extObj.instances.find((row) => (row?.id ?? row?.name) === curTab.instance)?.config || {}
+          : {}
+      const values = { ...(pageMod.defaults || {}), ...draftExt, ...instCfg(draftExt) }
+      const savedFlags = curTab.instance ? instCfg(baseExt) : baseExt
+      const stillMissing = findMissingRequiredFields(pageMod.settings, values, savedFlags)
+      if (!stillMissing.length) return null
+    }
+    return startFailure
+  })()
+  const topStartupFailure =
+    activeStartFailure?.message ||
+    (!disabledPage && contributions?.configError
+      ? '插件启动失败。' + contributions.configError
+      : !disabledPage &&
+          curTab.id !== 'database' &&
+          contributions?.serviceState === 'failed' &&
+          !contributions?.running
+        ? '插件启动失败。' + (contributions.serviceError || contributions.error || '')
+        : '')
   const routeOf = (id) => pageTabs.find((t) => t.page.moduleId === id)
   const navTabs = tabs.map((t) => {
     const id = t.page ? t.id : pagePlugin(t.id) || t.id
@@ -1560,6 +1677,11 @@ function AurabotPage() {
               插件已停用。配置可以先保存，启用后生效。
             </p>
           )}
+          {!curTab.page && topStartupFailure && (
+            <p className="ab-note err" role="alert">
+              {topStartupFailure}
+            </p>
+          )}
           {!curTab.page && pageSupportsBotScope && (
             <AdapterScopeStrip
               options={pageScopeOptions}
@@ -1575,9 +1697,6 @@ function AurabotPage() {
             <p className="ab-note" role="status">
               正在启用适配器，等待连接…
             </p>
-          )}
-          {!curTab.page && !disabledPage && contributions?.configError && (
-            <p className="ab-note err" role="alert">插件启动失败。{contributions.configError}</p>
           )}
           {!contributions?.configError && pageConnection && startingAdapter !== pageMod?.id && !disabledPage && (
             <p
@@ -1598,7 +1717,12 @@ function AurabotPage() {
                     : pageConnection.reason || '正在连接') + '。可在下方修改连接参数并保存。'}
             </p>
           )}
-          {!curTab.page && curTab.id !== 'database' && !disabledPage && !contributions?.configError && contributions?.serviceState && (
+          {!curTab.page &&
+            curTab.id !== 'database' &&
+            !disabledPage &&
+            !contributions?.configError &&
+            contributions?.serviceState &&
+            !(contributions.serviceState === 'failed' && !contributions.running) && (
             <p
               className={cx(
                 'ab-note',
@@ -1678,6 +1802,21 @@ function AurabotPage() {
         <div className={cx('ab-toast', toastMsg.kind)} role="status">
           {toastMsg.text}
         </div>
+      ) : null}
+      {spotlight ? (
+        <div
+          key={spotlight.seq}
+          className="ab-field-spotlight"
+          aria-hidden="true"
+          style={
+            {
+              '--spot-x': spotlight.x + 'px',
+              '--spot-y': spotlight.y + 'px',
+              '--spot-rx': spotlight.rx + 'px',
+              '--spot-ry': spotlight.ry + 'px',
+            } as React.CSSProperties
+          }
+        />
       ) : null}
     </div>
   )

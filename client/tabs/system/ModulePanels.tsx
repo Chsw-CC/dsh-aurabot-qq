@@ -1182,6 +1182,8 @@ function ExtPage({
         <SchemaRows
           requiredLabel="启动时必填" sections={m.configSections}
           fields={(m.settings || []).filter((s) => fieldVisible(s, values))}
+          values={values}
+          savedFlags={item.config}
           render={(s) => (
             <SchemaField
               moduleId={m.id} instanceId={instance} siblings={values}
@@ -1244,7 +1246,14 @@ function ExtPage({
           {!visible.length && !m.panel && !m.usage && !m.errors?.length ? (
             <p className="ab-desc">此插件没有可调整的参数。</p>
           ) : null}
-          <SchemaRows requiredLabel="启动时必填" sections={m.configSections} fields={visible} render={field} />
+          <SchemaRows
+            requiredLabel="启动时必填"
+            sections={m.configSections}
+            fields={visible}
+            values={effectiveDraftSettings}
+            savedFlags={activeBot ? savedBotOverride : effectiveSavedSettings}
+            render={field}
+          />
           {m.id === 'asr' && (
             <Btn
               small

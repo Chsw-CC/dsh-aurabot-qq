@@ -19,7 +19,13 @@ export function SchemaPath({ field, value, onChange }) {
   const files = !filters.length || filters.some(f => f !== 'directory')
   const label = directories ? (files ? '选择文件或目录' : '选择目录') : '选择文件'
   return <div className="ab-schema-path">
-    <button type="button" className="ab-btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button
+      type="button"
+      className="ab-btn"
+      aria-haspopup="dialog"
+      data-empty={!value || String(value).trim() === '' ? '' : undefined}
+      onClick={() => setOpen(true)}
+    >
       {value || label}
     </button>
     {open && <PathDialog field={field} label={label} files={files} directories={directories}

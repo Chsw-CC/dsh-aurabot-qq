@@ -8,6 +8,9 @@ import { RegexTools } from '../../../packages/modules/outbound-filter/web/client
 import { useId } from '../../core/ui/react.ts'
 import { Btn, ResetValue, Row, Select, Switch } from '../../core/ui/ui.ts'
 import { settingsEqual } from '../../core/ui/settings-equal.ts'
+import { fieldVisible, findMissingRequiredFields, isFieldValueEmpty } from './required-fields.ts'
+
+export { fieldVisible, findMissingRequiredFields, isFieldValueEmpty }
 
 interface Field {
   dynamic?: DynamicOptions & { source: string }
@@ -57,16 +60,6 @@ interface Props {
   onReset?: () => void
 }
 
-export function fieldVisible(
-  field: { when?: Record<string, unknown>; hidden?: boolean; visibleWhen?: string },
-  siblings: object,
-): boolean {
-  return (
-    !field.hidden &&
-    Object.entries(field.when || {}).every(([k, v]) => siblings[k] === v) &&
-    (!field.visibleWhen || siblings[field.visibleWhen] === true)
-  )
-}
 
 function initial(field: Field): unknown {
   if (field.default !== undefined) return structuredClone(field.default)

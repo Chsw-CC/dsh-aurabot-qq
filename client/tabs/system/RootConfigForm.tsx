@@ -12,9 +12,14 @@ export function rootConfigPage(config: SchemaNode, title: string) {
     const defaults = React.useContext(FieldDefaults)
     const saved = React.useContext(FieldSaved)
     const values = Object.fromEntries(fields.map(field => [field.key, getPath(draft, field.key)]))
+    const savedFlags = Object.fromEntries(fields.map(field => [field.key + 'Set', getPath(draft, field.key + 'Set') === true]))
     return (
       <Card title={title} className="ab-schema-form">
-        <SchemaRows fields={fields.filter(field => fieldVisible(field, values))} render={field => (
+        <SchemaRows
+          fields={fields.filter(field => fieldVisible(field, values))}
+          values={values}
+          savedFlags={savedFlags}
+          render={field => (
           <SchemaField
             siblings={values}
             field={{ ...field, default: getPath(defaults, field.key) }}

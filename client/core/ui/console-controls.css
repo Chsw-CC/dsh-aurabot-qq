@@ -367,23 +367,62 @@
 .ab-schema-dynamic .ab-sel{flex:1;min-width:0}
 .ab-schema-dynamic small{display:block;margin-top:4px;color:var(--ab-dim)}
 
-/* 配置项左侧状态竖线（必填亮红 / 有未保存改动亮绿 / 保存后恢复透明） */
+/* 配置项左侧状态竖线（必填未填亮红 / 有未保存改动亮当前主题色 / 保存后恢复透明） */
 .ab-root .ab-card .ab-row{position:relative;padding-left:12px}
 .ab-root .ab-card .ab-row::before{
   content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:999px;
   background:transparent;transition:background-color 140ms ease;pointer-events:none;
 }
-.ab-root .ab-card .ab-row[data-required]::before,
-.ab-root .ab-card .ab-row:has([required])::before{
-  background:#ef4444;
-}
 .ab-root .ab-card .ab-row[data-dirty]::before,
 .ab-root .ab-card .ab-row:has(.ab-setting-actions[data-dirty])::before{
-  background:#22c55e;
+  background:var(--acc,var(--ab-sea));
 }
+.ab-root .ab-card .ab-row[data-dirty]:not([data-empty-required]) :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn),
+.ab-root .ab-card .ab-row:has(.ab-setting-actions[data-dirty]):not([data-empty-required]) :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn){
+  border-color:color-mix(in srgb,var(--acc,var(--ab-sea)) 68%,var(--t-line,var(--ab-hair)));
+}
+.ab-root .ab-card .ab-row[data-empty-required]::before,
 .ab-root .ab-card .ab-row[data-required]:has([data-empty])::before,
 .ab-root .ab-card .ab-row:has([required][data-empty])::before{
-  background:#ef4444;
+  background:var(--err,#ef4444);
+}
+.ab-root .ab-card .ab-row[data-empty-required] :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn),
+.ab-root .ab-card .ab-row[data-required]:has([data-empty]) :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn),
+.ab-root .ab-card .ab-row:has([required][data-empty]) :is(.ab-input,.ab-textarea,.ab-sel-btn,.ab-schema-path>.ab-btn){
+  border-color:color-mix(in srgb,var(--err,#ef4444) 72%,var(--t-line,var(--ab-hair)));
+}
+
+/* 必填配置缺失拦截时的快速苹果式聚光灯聚焦效果 */
+.ab-field-spotlight{
+  position:fixed;inset:0;z-index:9990;pointer-events:none;
+  background:radial-gradient(
+    ellipse var(--spot-rx,240px) var(--spot-ry,64px) at var(--spot-x,50%) var(--spot-y,50%),
+    transparent 0%,
+    transparent 62%,
+    rgba(8,10,16,.46) 100%
+  );
+  opacity:0;
+  animation:ab-field-spotlight-fade 640ms cubic-bezier(.22,1,.36,1) forwards;
+}
+.ab-root .ab-card .ab-row.ab-spotlight-target{
+  position:relative;z-index:2;border-radius:10px;
+  animation:ab-field-spotlight-ring 660ms cubic-bezier(.22,1,.36,1) forwards;
+}
+@keyframes ab-field-spotlight-fade{
+  0%{opacity:0}
+  20%{opacity:1}
+  68%{opacity:1}
+  100%{opacity:0}
+}
+@keyframes ab-field-spotlight-ring{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--err,#ef4444) 0%,transparent);background:transparent}
+  22%{box-shadow:0 0 0 3px color-mix(in srgb,var(--err,#ef4444) 78%,transparent),0 0 26px color-mix(in srgb,var(--err,#ef4444) 34%,transparent);background:color-mix(in srgb,var(--err,#ef4444) 9%,transparent)}
+  70%{box-shadow:0 0 0 2px color-mix(in srgb,var(--err,#ef4444) 62%,transparent),0 0 18px color-mix(in srgb,var(--err,#ef4444) 22%,transparent);background:color-mix(in srgb,var(--err,#ef4444) 6%,transparent)}
+  100%{box-shadow:0 0 0 0 transparent;background:transparent}
+}
+@media (prefers-reduced-motion: reduce){
+  .ab-field-spotlight{animation-duration:280ms}
+  .ab-root .ab-card .ab-row.ab-spotlight-target{animation-duration:280ms}
 }
 
 /* 配置项右侧常驻 ⋯ 菜单与编辑 JSON 弹窗 */

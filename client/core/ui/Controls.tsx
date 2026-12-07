@@ -63,6 +63,8 @@ function Row({
   className = '',
   required = false,
   dirty = false,
+  fieldKey = undefined,
+  emptyRequired = false,
 }: {
   label: ReactNode
   hint?: ReactNode
@@ -70,11 +72,15 @@ function Row({
   className?: string
   required?: boolean
   dirty?: boolean
+  fieldKey?: string
+  emptyRequired?: boolean
 }) {
   return (
     <div
       className={cx('ab-row', className)}
+      data-field-key={fieldKey || undefined}
       data-required={required ? '' : undefined}
+      data-empty-required={emptyRequired ? '' : undefined}
       data-dirty={dirty ? '' : undefined}
     >
       <div className="ab-label">

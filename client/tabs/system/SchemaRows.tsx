@@ -1,7 +1,22 @@
 import React, { useState } from '../../core/ui/react.ts'
 import { Row } from '../../core/ui/ui.ts'
+import { isFieldValueEmpty } from './SchemaField.tsx'
 
-export function SchemaRows({ fields, render, sections = [], requiredLabel = '必填' }) {
+export function SchemaRows({
+  fields,
+  render,
+  sections = [],
+  requiredLabel = '必填',
+  values = undefined,
+  savedFlags = undefined,
+}: {
+  fields: any[]
+  render: (field: any) => any
+  sections?: any[]
+  requiredLabel?: string
+  values?: Record<string, unknown>
+  savedFlags?: Record<string, unknown>
+}) {
   const [query, setQuery] = useState('')
   const searchable = fields.length >= 12
   const needle = searchable ? query.trim().toLocaleLowerCase() : ''
@@ -14,10 +29,21 @@ export function SchemaRows({ fields, render, sections = [], requiredLabel = '必
     const title = field.label || field.key
     const label = field.required && !title.includes('必填') ? title + '（' + requiredLabel + '）' : title
     const command = /^(\/[^\s]+) · (.+)$/.exec(label)
+    const emptyRequired = Boolean(
+      field.required &&
+        values &&
+        isFieldValueEmpty(
+          field,
+          values[field.key],
+          Boolean(savedFlags?.[field.key + 'Set'] ?? values[field.key + 'Set']),
+        ),
+    )
     return (
       <Row
         key={field.key}
+        fieldKey={field.key}
         required={Boolean(field.required)}
+        emptyRequired={emptyRequired}
         label={command ? <code className="ab-command-name">{command[1]}</code> : label}
         hint={field.hint && field.hint !== label ? field.hint : command?.[2]}
       >

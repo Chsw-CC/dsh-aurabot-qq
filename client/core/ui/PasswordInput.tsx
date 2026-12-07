@@ -48,6 +48,7 @@ function SecretEditor({ source, saved, value, onValue, multiline, conceal = true
   return <span className="ab-secret-control" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) hide() }}>
     {renderEditor && visible && !masked ? renderEditor(actual, onValue) :
       <Input {...props} autoComplete="off" spellCheck={false}
+        data-empty={!stored && (value == null || String(value).trim() === '') ? '' : undefined}
         type={Input === 'input' ? (!conceal || (visible && !masked) ? 'text' : 'password') : undefined}
         readOnly={masked || !!renderEditor || (multiline && !visible)}
         value={renderEditor || (multiline && !visible) ? (actual || masked ? '••••••••' : '') : text}
