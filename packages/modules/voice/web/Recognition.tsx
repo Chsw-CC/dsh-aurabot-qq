@@ -2,9 +2,9 @@ import React, { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { Btn, Card, Row, cx, useField } from '../../../../client/core/ui/ui.ts'
 
-/** 语音识别：作为「语音」页的「听语音」子视图渲染（不再单独占页签）。 */
+/** 语音识别（听语音）：直接挂载在「语音识别」插件页中。 */
 
-export function Asr({ draft, setDraft, toast, go }) {
+export function Asr({ draft, setDraft, toast }) {
   const f = useField(draft, setDraft)
   const provider = draft.voice.asrApi?.provider
   const community = provider === 'modelscope' || provider === 'huggingface'
@@ -125,9 +125,6 @@ export function Asr({ draft, setDraft, toast, go }) {
             ]
           : null}
         <AsrStatus toast={toast} />
-        <Btn small onClick={() => go('ext:asr')}>
-          打开语音识别插件
-        </Btn>
       </Card>
     </div>
   )

@@ -7,6 +7,7 @@ import { roomOf, roomId, sameRoomKind, sameRoomAccount, isPrivateRoom, isGroupRo
 import { clipText } from '../../../../src/core/support/util/text.ts'
 import { agoText, buildIndex, eventText, memoryLine, parseMemoryCommand, pastWindow, relationHas, relationText, search, stamp, tokenize } from './query/query.ts'
 import { DEFAULT_AFFINITY, normalizeAffinity } from './affinity.ts'
+import { buildCrossSessionBackdrop } from './cross-session.ts'
 
 export interface ContextDeps {
   [key: string]: any
@@ -112,14 +113,9 @@ export function createContextBuilder(deps: ContextDeps) {
     return resident
   }
 
-  // 主人私聊里问起群里的事：才临时把最近 24 小时的群聊流水当成「她自己的见闻」补进这一轮
-  // （记忆页面控制接收范围、来源群和摘要条数）
-  const GROUP_TALK = /(群|群聊|群里|他们|大家|那些人在聊)/
-
   function groupBackdrop (chat, queryText) {
     const all = getConfig()
     if (!receivesGroupMemory(all, chat?.chatId)) return ''
-    if (!GROUP_TALK.test(String(queryText || ''))) return ''
     const now = Date.now()
     const cutoff = now - 86400_000
     let rows = []
@@ -137,33 +133,11 @@ export function createContextBuilder(deps: ContextDeps) {
       return ''
     }
     if (!rows.length) return ''
-    // 按群分组，每个群各取最后 limit 条（最多 30），整体再兜一个上限
     const limit = Math.max(1, Math.min(30, Number(all.memory?.sharedLines ?? all.group?.ownerBrief?.lines) || 12))
-    const byGroup = new Map()
-    for (const l of rows) {
-      if (!byGroup.has(l.chatId)) byGroup.set(l.chatId, [])
-      byGroup.get(l.chatId).push(l)
-    }
-    const blocks = []
-    let total = 0
-    for (const [key, list] of byGroup) {
-      if (total >= 120) break
-      const tail = list.slice(-limit)
-      total += tail.length
-      const title = (isGroupRoom(key) ? '群 ' : '频道 ') + roomId(key)
-      const body = tail.map((l) => {
-        const who = l.who === 'bot' ? '我' : (l.who || '有人')
-        return `${who}：${String(l.text).replace(/\s+/g, ' ').trim().slice(0, 100)}`
-      }).join('\n')
-      blocks.push(`【${title} · 最近 ${tail.length} 条】\n${body}`)
-    }
-    log.info(`当前会话问起群里的事：补了 ${blocks.length} 个群、共 ${total} 条最近的群聊记录`)
-    // 措辞当成「她自己的见闻」，而不是「给她看的材料」——
-    // 否则她会回一句「我看到了」，而不是接着聊群里那件事本身。
-    return '（下面是你最近在几个群里经历过的片段，属于你自己的见闻 —— **不是主人发给你的消息**，别当成主人在跟你说话。'
-      + '对方提到群里的事时，就像回忆自己白天的经历一样接着说下去，不用特意说「我看到了」「我知道了」；'
-      + '群里的私事也别主动往外讲。想知道某个具体群的情况，就看你记得的那个群。）\n'
-      + blocks.join('\n\n') + '\n【以上是最近群里的情况】'
+    const result = buildCrossSessionBackdrop(rows, String(queryText || ''), limit)
+    if (!result.text) return ''
+    log.info(`跨会话见闻按需召回（${result.mode}）：命中 ${result.groupCount} 个群、共 ${result.entryCount} 条要点`)
+    return result.text
   }
 
   // 还没提炼的聊天原话：一天只整理两次，会话重置后刚说过的话也得想得起来。

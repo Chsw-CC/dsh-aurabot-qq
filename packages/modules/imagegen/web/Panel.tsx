@@ -13,7 +13,7 @@ const SPONSOR_BASE = 'https://ntmd.cn/v1'
 
 const SPONSOR_SITE = 'https://ntmd.cn'
 
-function ImageGen({ st, draft, setDraft, toast, reload }) {
+function ImageGen({ st, draft, setDraft, toast, reload, go }) {
   const f = useField(draft, setDraft)
   const c = draft.imageGen
   const [testing, setTesting] = useState('')
@@ -75,14 +75,9 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
     ;[next[i], next[j]] = [next[j], next[i]]
     setFallbacks(next)
   }
-  const custom = c.custom || {}
   const tab = c.provider
   const isCustom = tab === 'custom'
-  const supported = isCustom || tab === 'openai'
-  const isPost = custom.method === 'POST'
-  const params = Array.isArray(custom.params) ? custom.params : []
-  const setParams = (next) => setDraft(setPath(draft, 'imageGen.custom.params', next))
-  const setP = (i, k, v) => setParams(params.map((p, j) => (j === i ? { ...p, [k]: v } : p)))
+  const supported = tab === 'openai'
   return (
     <div className="ab-grid ab-imagegen-panel">
       <style>{styles}</style>
@@ -94,97 +89,28 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
         <Row label="接口格式">
           <Seg
             value={tab}
-            onChange={(provider) => setDraft(setPath(draft, 'imageGen.provider', provider))}
+            onChange={(provider) => {
+              if (provider === 'custom') {
+                go?.('local')
+                return
+              }
+              setDraft(setPath(draft, 'imageGen.provider', provider))
+            }}
             options={[
               { value: 'openai', label: 'OpenAI 格式' },
               { value: 'custom', label: '自定义接口' },
             ]}
           />
         </Row>
-        {!supported ? (
-          <p className="ab-note">当前保存的服务类型已停止提供配置，请选择接口格式并核对地址与密钥。</p>
-        ) : isCustom ? (
-          <div>
-            <Row label="请求方式" hint="GET 把参数都拼在地址上；POST 放进请求体">
-              <Seg
-                value={isPost ? 'POST' : 'GET'}
-                onChange={(v) => setDraft(setPath(draft, 'imageGen.custom.method', v))}
-                options={[
-                  { value: 'GET', label: 'GET' },
-                  { value: 'POST', label: 'POST' },
-                ]}
-              />
-            </Row>
-            <Row
-              label="接口地址"
-              hint="可以用 {prompt} {model} {size} {width} {height} {image}（参考图 base64）"
-            >
-              {f.text('imageGen.custom.url', { size: 'wide', placeholder: 'https://…/{prompt}' })}
-            </Row>
-            <Row label="API Key" hint="会以 Authorization: Bearer 发出；不需要就留空">
-              {f.text('imageGen.apiKey', {
-                type: 'password',
-                placeholder: '没有就留空',
-              })}
-            </Row>
-            <div className="ab-parameter-heading">
-              <b>{isPost ? '请求体参数' : 'URL 参数'}</b>
-              <small>
-                {
-                  '参数名和值都自己填；值里可以用 {prompt}、{image}（参考图 base64）；参考图需配置 {image} 才能使用'
-                }
-              </small>
-            </div>
-            {params.length ? (
-              params.map((p, i) => (
-                <div key={i} className="ab-parameter-pair">
-                  <input
-                    className="ab-input"
-                    value={p.key || ''}
-                    placeholder="参数名，如 model"
-                    onChange={(e) => setP(i, 'key', e.target.value)}
-                  />
-                  <input
-                    className="ab-input"
-                    style={{ flex: 1 }}
-                    value={p.value || ''}
-                    placeholder="值，可以用 {prompt}"
-                    onChange={(e) => setP(i, 'value', e.target.value)}
-                  />
-                  <Btn small onClick={() => setParams(params.filter((_, j) => j !== i))}>
-                    删
-                  </Btn>
-                </div>
-              ))
-            ) : (
-              <div className="ab-muted ab-small" style={{ marginBottom: 6 }}>
-                还没有参数 —— 比如 model=flux-anime、width=1080、height=1920、nologo=true
-              </div>
-            )}
-            <div className="ab-flex" style={{ marginBottom: 10 }}>
-              <Btn small onClick={() => setParams([...params, { key: '', value: '' }])}>
-                ＋ 加一个参数
-              </Btn>
-            </div>
-            {isPost ? (
-              <Row label="请求体格式">
-                <Seg
-                  value={custom.bodyType === 'form' ? 'form' : 'json'}
-                  onChange={(v) => setDraft(setPath(draft, 'imageGen.custom.bodyType', v))}
-                  options={[
-                    { value: 'json', label: 'JSON' },
-                    { value: 'form', label: '表单' },
-                  ]}
-                />
-              </Row>
-            ) : null}
-            <Row label="取值路径" hint="接口直接回图片就留空；回 JSON 时填地址字段">
-              {f.text('imageGen.custom.responsePath', {
-                size: 'wide',
-                placeholder: '如 data.0.url（留空自动找）',
-              })}
-            </Row>
+        {isCustom ? (
+          <div className="ab-note ab-flex" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+            <span>自定义生图接口统一通过「自定义服务」接入，无需在这里手工填写请求参数。</span>
+            <Btn small kind="primary" onClick={() => go?.('local')}>
+              前往自定义服务 →
+            </Btn>
           </div>
+        ) : !supported ? (
+          <p className="ab-note">当前保存的服务类型已停止提供配置，请选择接口格式并核对地址与密钥。</p>
         ) : (
           <div>
             <Row label="服务地址" hint="一般以 /v1 结尾">
@@ -345,13 +271,6 @@ function ImageGen({ st, draft, setDraft, toast, reload }) {
         >
           {f.sw('imageGen.seeOwn')}
         </Row>
-        {isCustom ? (
-          <div className="ab-note" style={{ marginTop: 10 }}>
-            {
-              '例子：地址填 https://image.pollinations.ai/prompt/{prompt}，再加 model=flux-anime、width=1080、height=1920、nologo=true 四个参数，GET 就会请求 …/prompt/<提示词>?model=flux-anime&width=1080&…'
-            }
-          </div>
-        ) : null}
         {!c.enabled ? (
           <div className="ab-note" style={{ marginTop: 10 }}>
             还没开启。填好接口信息、打开右上角开关并保存后，ta就会多一个「画图」能力。

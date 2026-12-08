@@ -22,22 +22,49 @@ import {
   useField,
 } from '../../../../client/core/ui/ui.ts'
 
+const FALLBACK_SONG_STATUS = {
+  offline: true,
+  ok: false,
+  ready: false,
+  enabled: false,
+  message: '翻唱插件尚未启动，配置项可先修改并保存；启用插件后将自动检测本地环境与音色。',
+  root: '',
+  defaultRoot: '',
+  parts: {},
+  voices: [],
+  targets: [],
+  separatorLinks: [],
+  install: { running: false, ok: null, message: '', log: [], steps: [], stepIndex: 0 },
+  current: null,
+  queue: [],
+  history: [],
+}
+
 function RootPicker({ draft, setDraft, s }) {
   const val = draft.song.root || ''
   const cur = val || s.defaultRoot
   const [drives, setDrives] = useState([])
   const [chk, setChk] = useState(null)
   useEffect(() => {
-    get('/song/drives').then((r) => setDrives(r.list || []))
-  }, [])
+    if (s.offline) return
+    get('/song/drives')
+      .then((r) => setDrives(r?.list || []))
+      .catch(() => {})
+  }, [s.offline])
   useEffect(() => {
+    if (s.offline || !cur) {
+      setChk(null)
+      return
+    }
     const t = setTimeout(
       () =>
-        get('/song/root/check?path=' + encodeURIComponent(cur)).then(setChk),
+        get('/song/root/check?path=' + encodeURIComponent(cur))
+          .then(setChk)
+          .catch(() => {}),
       300,
     )
     return () => clearTimeout(t)
-  }, [cur])
+  }, [cur, s.offline])
   const pick = (root) =>
     setDraft(setPath(draft, 'song.root', root === s.defaultRoot ? '' : root))
   return (
@@ -223,7 +250,7 @@ function PartRow({ name, description, ready, pending = '待安装' }) {
   )
 }
 
-function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
+function Song({ st, draft: rootDraft, setDraft: saveDraft, toast, go }) {
   const saved = { ...st.config.song, ...st.config.ext?.song }
   const song = { ...rootDraft.song, ...rootDraft.ext?.song }
   const draft = { song }
@@ -241,23 +268,57 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
   const [recipient, setRecipient] = useState('')
 
   const f = useField(draft, setDraft)
-  const [s, setS] = useState(st.song)
+  const songMod = (st.modules || []).find((m) => m.id === 'song')
+  const songRunning = Boolean(songMod?.running)
+  const [s, setS] = useState(() => st.song || null)
+  const [loading, setLoading] = useState(() => !st.song)
   const [q, setQ] = useState('')
   const [found, setFound] = useState(null)
   const [pitch, setPitch] = useState(saved.pitch || 0)
   const [startSec, setStartSec] = useState('')
   const [durationSec, setDurationSec] = useState('')
   const [acct, setAcct] = useState(null)
-  const load = () => get('/song/status').then((r) => r.ok && setS(r))
+  const load = () =>
+    get('/song/status')
+      .then((r) => {
+        if (r && r.ok) {
+          setS(r)
+        } else {
+          setS((prev) =>
+            prev && !prev.offline && songRunning
+              ? prev
+              : {
+                  ...FALLBACK_SONG_STATUS,
+                  message: songRunning
+                    ? r?.message || '暂时无法读取翻唱状态，请点击重试。'
+                    : '翻唱插件当前未启用，配置项可先修改并保存；启用后将自动加载本地安装与音色状态。',
+                },
+          )
+        }
+      })
+      .catch(() => {
+        setS((prev) =>
+          prev && !prev.offline && songRunning
+            ? prev
+            : {
+                ...FALLBACK_SONG_STATUS,
+                message: songRunning
+                  ? '暂时无法连接翻唱状态接口，请点击重试。'
+                  : '翻唱插件当前未启用，配置项可先修改并保存；启用后将自动加载本地安装与音色状态。',
+              },
+        )
+      })
+      .finally(() => setLoading(false))
   // 安装中 / 正在唱的时候每 3 秒刷新一次进度
   useEffect(() => {
     load()
-    const busy = s && (s.install.running || s.current || s.queue.length)
+    const busy = s && !s.offline && (s.install?.running || s.current || s.queue?.length)
     if (!busy) return
     const t = window.setInterval(load, 3000)
     return () => clearInterval(t)
-  }, [s && s.install.running, s && Boolean(s.current), s && s.queue.length])
-  if (!s) return <Empty icon="⏳" text="加载中…" />
+  }, [songRunning, s && s.install?.running, s && Boolean(s.current), s && s.queue?.length])
+  if (!s && loading) return <Empty icon="⏳" text="加载中…" />
+  const status = s || FALLBACK_SONG_STATUS
   const search = async () => {
     if (!q.trim()) return
     setFound(null)
@@ -265,7 +326,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
     setFound(r.list || [])
     if (!r.ok) toast(r.message, 'err')
   }
-  const targets = (s.targets || []).map((t) => ({
+  const targets = (status.targets || []).map((t) => ({
     value: JSON.stringify(t),
     label: t.platform + ' · ' + t.botId + ' → ' + t.id,
   }))
@@ -296,7 +357,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
     toast(r.message, r.ok ? 'ok' : 'err')
     load()
   }
-  const voices = s.voices.map((v) => ({
+  const voices = (status.voices || []).map((v) => ({
     value: v.id,
     label: v.id,
     desc: v.hasIndex ? '带 .index' : '',
@@ -309,35 +370,44 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
         right={f.sw('song.enabled')}
         desc="让ta用自己的声音唱歌：点歌 → 从网易云下载 → 分离人声和伴奏 → 用 RVC 换成ta的声音 → 混音 → 发语音条。支持语音的平台可以直接点歌。开启插件指令后，也可使用 /sing 歌名。"
       >
-        <div className={cx('ab-note', s.ready ? '' : 'warn')}>{s.message}</div>
+        <div className={cx('ab-note', status.ready ? '' : 'warn')}>
+          <div className="ab-flex" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <span>{status.message}</span>
+            {status.offline ? (
+              <Btn small kind="ghost" onClick={load}>
+                重新检测
+              </Btn>
+            ) : null}
+          </div>
+        </div>
         <ul className="ab-song-parts" aria-label="安装部件">
           {SONG_PARTS.map(([key, name, description]) => (
             <PartRow
               key={key}
               name={name}
               description={description}
-              ready={s.parts[key]}
+              ready={Boolean(status.parts?.[key])}
               pending={key === 'python' || key === 'ffmpeg' ? '未就绪' : '待安装'}
             />
           ))}
           <PartRow
             name="音色模型"
             description={
-              s.voices.length
-                ? s.voices.map((v) => v.id).join('、')
+              status.voices.length
+                ? status.voices.map((v) => v.id).join('、')
                 : '可在下方导入音色'
             }
-            ready={s.voices.length > 0}
+            ready={status.voices.length > 0}
             pending="待导入"
           />
         </ul>
-        {s.install.running ? null : (
+        {status.install?.running ? null : (
           <div className="song-step">
             <Row
               label="装到哪里"
               hint="装完约 8 GB，音色模型也放这里。改了要先保存设置再点安装"
             >
-              <RootPicker draft={draft} setDraft={setDraft} s={s} />
+              <RootPicker draft={draft} setDraft={setDraft} s={status} />
             </Row>
             <Row
               label="下载源"
@@ -361,7 +431,8 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
             kind="primary"
             small
             disabled={
-              s.install.running ||
+              status.offline ||
+              status.install?.running ||
               (draft.song.root || '') !== (saved.root || '')
             }
             onClick={async () => {
@@ -370,12 +441,12 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
               setTimeout(load, 800)
             }}
           >
-            {s.install.running ? (
+            {status.install?.running ? (
               <Fragment>
                 <i className="ab-spin" />
                 {' 正在安装…'}
               </Fragment>
-            ) : Object.values(s.parts).every(Boolean) ? (
+            ) : Object.keys(status.parts || {}).length && Object.values(status.parts).every(Boolean) ? (
               '重新检查 / 修复安装'
             ) : (
               '一键安装'
@@ -384,31 +455,31 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
           <span className="ab-muted ab-small">
             {(draft.song.root || '') !== (saved.root || '') ? (
               '安装位置改了，先保存设置'
-            ) : (
+            ) : status.root ? (
               <Fragment>
                 {'安装目录 '}
-                <code>{s.root}</code>
+                <code>{status.root}</code>
               </Fragment>
-            )}
+            ) : null}
           </span>
         </div>
-        {s.install.running ? <InstallProgress inst={s.install} /> : null}
-        {s.install.ok === true && !s.install.running ? (
-          <div className="ab-note song-options">{'✓ ' + s.install.message}</div>
+        {status.install?.running ? <InstallProgress inst={status.install} /> : null}
+        {status.install?.ok === true && !status.install?.running ? (
+          <div className="ab-note song-options">{'✓ ' + status.install.message}</div>
         ) : null}
-        {s.install.log.length ? (
+        {status.install?.log?.length ? (
           <details className="song-options">
             <summary className="ab-muted ab-small song-clickable">
               详细日志
             </summary>
             <div className="ab-logs song-install-log">
-              {s.install.log.slice(-20).join('\n')}
+              {status.install.log.slice(-20).join('\n')}
             </div>
           </details>
         ) : null}
-        {s.install.ok === false && !s.install.running ? (
+        {status.install?.ok === false && !status.install?.running ? (
           <div className="ab-note err song-options">
-            <div>{s.install.message}</div>
+            <div>{status.install.message}</div>
             <div className="ab-flex song-options">
               <Btn
                 small
@@ -428,11 +499,11 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
                     navigator.clipboard.writeText(
                       [
                         'Aurabot ' + st.version + ' 翻唱安装失败',
-                        s.install.message,
+                        status.install.message,
                         '',
-                        s.install.error || '',
+                        status.install.error || '',
                         '',
-                        ...(s.install.log || []).slice(-30),
+                        ...(status.install.log || []).slice(-30),
                       ].join('\n'),
                     )
                     toast('报错复制好了，发给作者就行', 'ok')
@@ -448,7 +519,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
           </div>
         ) : null}
       </Card>
-      <VoiceImport s={s} toast={toast} onChange={load} />
+      <VoiceImport s={status} toast={toast} onChange={load} go={go} />
       <Card title="声音" desc="用哪个音色唱、默认变调和语音条的长度。">
         <Row label="音色">
           {voices.length ? (
@@ -658,7 +729,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
                       small
                       kind="primary"
                       disabled={
-                        !s.ready || !draft.song.enabled || !validSegment
+                        !status.ready || !draft.song.enabled || !validSegment
                       }
                       onClick={() => sing(x)}
                     >
@@ -675,22 +746,22 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
             先打开上面的「翻唱」开关并保存。
           </div>
         ) : null}
-        {s.current ? (
+        {status.current ? (
           <div className="ab-note song-section">
             <i className="ab-spin" />
             {' 正在唱「' +
-              s.current.title +
+              status.current.title +
               '」：' +
-              s.current.stage +
-              (s.current.clip
-                ? `（第 ${s.current.clip.startSec} 秒起，最多 ${s.current.clip.durationSec} 秒）`
+              status.current.stage +
+              (status.current.clip
+                ? `（第 ${status.current.clip.startSec} 秒起，最多 ${status.current.clip.durationSec} 秒）`
                 : '') +
-              (s.queue.length ? '（后面还有 ' + s.queue.length + ' 首）' : '')}
+              (status.queue.length ? '（后面还有 ' + status.queue.length + ' 首）' : '')}
           </div>
         ) : null}
-        {s.history.length ? (
+        {status.history.length ? (
           <div className="ab-list song-section">
-            {s.history.map((x, i) => (
+            {status.history.map((x, i) => (
               <div key={i} className="ab-li">
                 <div className="meta">{timeAgo(x.at)}</div>
                 <div className="body">
@@ -720,7 +791,7 @@ function Song({ st, draft: rootDraft, setDraft: saveDraft, toast }) {
 
 /** 本地接口：数据目录 local/ 里的脚本接管语音合成、生图、翻唱换声、语音识别。 */
 
-function VoiceImport({ s, toast, onChange }) {
+function VoiceImport({ s, toast, onChange, go }) {
   const [over, setOver] = useState(false)
   const [busy, setBusy] = useState('')
   const upload = async (files) => {
@@ -758,7 +829,14 @@ function VoiceImport({ s, toast, onChange }) {
   return (
     <Card
       title="音色模型"
-      desc="插件不自带音色。把你有权使用的 RVC 模型导进来：.pth（可以带 .index），或者装着它们的 zip。只存在本机。自己训练的是 so-vits-svc 之类别的模型、或者想用自己的推理参数？去「本地接口」页接「翻唱换声」。"
+      desc="插件不自带音色。把你有权使用的 RVC 模型导进来：.pth（可以带 .index），或者装着它们的 zip。只存在本机。需要接其他换声模型或自定义接口时，可直接在「自定义服务」接入。"
+      right={
+        go ? (
+          <Btn small kind="ghost" onClick={() => go('local')}>
+            自定义服务 →
+          </Btn>
+        ) : null
+      }
     >
       <div
         className={'ab-drop' + (over ? ' over' : '')}

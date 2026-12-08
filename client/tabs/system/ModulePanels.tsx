@@ -5,6 +5,7 @@ import { MarketUpdates } from './MarketUpdates.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
+import { Asr } from '../../../packages/modules/voice/web/Recognition.tsx'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
 import { PluginUsage } from './plugin-usage.ts'
 import { internalFeatures } from '../../core/nav.ts'
@@ -1137,17 +1138,6 @@ function ExtPage({
             savedFlags={activeBot ? savedBotOverride : effectiveSavedSettings}
             render={field}
           />
-          {m.id === 'asr' && (
-            <Btn
-              small
-              onClick={() => {
-                setVoiceView('listen')
-                go('voice')
-              }}
-            >
-              去语音页配置识别接口
-            </Btn>
-          )}
           {m.id === 'adapter-satori' && (
             <SatoriAccount settings={draftSettings} instance={m.id} change={setSettings} />
           )}
@@ -1158,6 +1148,7 @@ function ExtPage({
           ) : null}
         </Card>
       ) : null}
+      {m.id === 'asr' && <Asr draft={draft} setDraft={setDraft} toast={toast} />}
       {m.id === 'http' && <HttpRulesPanel rules={draftSettings.rules || []} modules={st.modules || []}
         onChange={rules => setSettings({ rules })} />}
       {m.panel ? (

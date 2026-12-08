@@ -14,6 +14,7 @@ function activeRunCloud() {
 
 import type { PluginContext } from '../../../../src/types/plugin/ctx.ts'
 import { fishSpeech } from './fish.ts'
+import { voxcpmSynth } from './voxcpm.ts'
 import { spawn } from 'node:child_process'
 import { existsSync, statSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { buildWav } from '../../../../src/core/message/media/wav.ts'
@@ -560,7 +561,15 @@ export async function textToSpeech(text, opt : TextToSpeechOptions = {}, log?, p
   if (!clean) throw new Error('没有要念的文字')
   let file = ''
   let engine = ''
-  const local = { cosyvoice: cosyvoiceSynth, gptsovits: gptsovitsSynth, http: httpSynth, volcano: volcanoSynth, breeze: breezeSynth, minimax: minimaxSynth }[opt.engine]
+  const local = {
+    voxcpm: (text: string, c: any) => voxcpmSynth(text, c, outDir),
+    cosyvoice: cosyvoiceSynth,
+    gptsovits: gptsovitsSynth,
+    http: httpSynth,
+    volcano: volcanoSynth,
+    breeze: breezeSynth,
+    minimax: minimaxSynth,
+  }[opt.engine]
   if (opt.engine === 'fish-free') {
     file = saveAudio(await activeRunCloud()('fish-free', opt.fishApiKey, opt.keyPools?.['fish-free'], key => fishSpeech(clean, key, undefined, opt.fishReferenceId)))
     engine = 'fish-free'

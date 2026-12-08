@@ -19,6 +19,26 @@ export function resetOrder(state:Order,scope?:string):Order {
   if(scope==='groups'||scope==='workbench')return {...state,[scope]:[]}
   const items={...state.items};delete items[scope];return {...state,items}
 }
+export function appendToBottom(state:Order,scope:string,id:string,defaults:string[]):Order {
+  if(!defaults.includes(id)) return state
+  const ids = ordered(state, scope, defaults).filter(item => item !== id)
+  ids.push(id)
+  return scope==='groups'?{...state,groups:ids}:scope==='workbench'?{...state,workbench:ids}:{...state,items:{...state.items,[scope]:ids}}
+}
+export const ARCHIVED_STORAGE_KEY = 'aurabot.nav-archived'
+export function readArchived(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ARCHIVED_STORAGE_KEY) || '[]')
+    return Array.isArray(raw) ? [...new Set(raw.filter(id => typeof id === 'string' && id))] : []
+  } catch {
+    return []
+  }
+}
+export function writeArchived(ids: string[]) {
+  try {
+    localStorage.setItem(ARCHIVED_STORAGE_KEY, JSON.stringify([...new Set(ids)]))
+  } catch {}
+}
 export function readOrder():Order {
   try{
     const data=JSON.parse(localStorage.getItem('aurabot.navOrder')||'{}')

@@ -473,7 +473,14 @@ export function normalize (raw: RawConfig | null | undefined): AurabotConfig {
   if (c.voice.keyPools) c.voice.keyPools = normalizePools(c.voice.keyPools)
   c.voice.fishApiKey = String(c.voice.fishApiKey || '').trim()
   c.voice.fishReferenceId = String(c.voice.fishReferenceId || '').trim()
-  if (!['auto', 'edge', 'windows', 'cosyvoice', 'gptsovits', 'http', 'volcano', 'breeze', 'minimax', 'fish-free'].includes(c.voice.engine)) c.voice.engine = 'auto'
+  if (!['voxcpm', 'auto', 'edge', 'windows', 'cosyvoice', 'gptsovits', 'http', 'volcano', 'breeze', 'minimax', 'fish-free'].includes(c.voice.engine)) c.voice.engine = 'voxcpm'
+  if (!isObj(c.voice.voxcpm)) c.voice.voxcpm = structuredClone(DEFAULTS.voice.voxcpm)
+  c.voice.voxcpm.apiOrigin = String(c.voice.voxcpm.apiOrigin ?? DEFAULTS.voice.voxcpm.apiOrigin).trim() || DEFAULTS.voice.voxcpm.apiOrigin
+  c.voice.voxcpm.referenceAudio = String(c.voice.voxcpm.referenceAudio || '').trim()
+  c.voice.voxcpm.transcript =
+    typeof c.voice.voxcpm.transcript === 'string' && c.voice.voxcpm.transcript.trim()
+      ? c.voice.voxcpm.transcript.trim()
+      : DEFAULTS.voice.voxcpm.transcript
   c.voice.songVoice = String(c.voice.songVoice || '').slice(0, 120)
   c.voice.songPitch = Math.max(-24, Math.min(24, Math.round(Number(c.voice.songPitch) || 0)))
   c.voice.cosyvoice.sampleRate = num(c.voice.cosyvoice.sampleRate, 22050, 8000, 48000)

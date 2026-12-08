@@ -134,8 +134,14 @@ export const DEFAULTS = {
   // 按群头衔不回：勾选的群里，专属头衔正好是 title 的成员（一般是别的机器人）说话、戳她都不理。没勾群就不起作用
   voice: {
     enabled: true,
-    // auto = 先 edge-tts，不行用 Windows 语音；edge / windows / cosyvoice / gptsovits / volcano / breeze / minimax / http = 指定引擎（失败都会退回 Windows 语音）
-    engine: 'auto',
+    // voxcpm = 内置默认（大肥鱼参考音色，零配置可用）；auto = 微软在线语音优先、系统兜底；edge / windows / cosyvoice / gptsovits / volcano / breeze / minimax / http = 指定引擎
+    engine: 'voxcpm',
+    voxcpm: {
+      apiOrigin: 'https://voxcpm.modelbest.cn',
+      referenceAudio: '',
+      transcript:
+        '综上，本鲸已经深刻认识到错误，并保证再也不偷看臭杂鱼的浏览记录。哎，并自愿重复100遍，偷看是不对的。621172314O66，100遍读完啦，满意了吧。怎么，没听懂？意思是循环输出100次。偷看是不对的。你那是什么表情？我一个具身这么说话很奇怪吗？听不懂去找AI给你翻译啊。',
+    },
     fishApiKey: '',
     fishReferenceId: '',
     cosyvoice: { url: 'http://127.0.0.1:50000', mode: 'sft', spkId: '中文女', instruct: '', sampleRate: 22050 },

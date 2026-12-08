@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from './ui/react.ts'
-import { moveEntry, readOrder, resetOrder, ordered } from './nav-order.ts'
+import { appendToBottom, moveEntry, readOrder, resetOrder, ordered } from './nav-order.ts'
 
 export function useNavOrdering(root, defaults) {
   const [order, setOrder] = useState(readOrder)
@@ -15,6 +15,10 @@ export function useNavOrdering(root, defaults) {
     try { localStorage.setItem('aurabot.navOrder', JSON.stringify(next)) } catch {}
   }
   const reset = (scope?: string) => { commit(resetOrder(order, scope)); announce('已恢复默认顺序') }
+  const moveToBottom = (scope: string, id: string) => {
+    const list = defaults[scope] || []
+    commit(appendToBottom(order, scope, id, list))
+  }
 
   useEffect(() => {
     let frame = 0
@@ -121,5 +125,5 @@ export function useNavOrdering(root, defaults) {
     'data-lifted':drag?.scope===scope && drag.id===id || undefined,
     'data-insert':drag?.scope===scope && drag.over===id && drag.id!==id ? drag.edge : undefined,
   })
-  return {order,drag,bindings,reset,announcement}
+  return {order,drag,bindings,reset,moveToBottom,announcement}
 }

@@ -113,7 +113,17 @@ const nativePages = {
   ...voicePages,
   ...stickerPages,
   ...imagePages,
-  video: rootConfigPage(videoConfig, '生视频'),
+  video: rootConfigPage(videoConfig, '生视频', {
+    redirects: {
+      'video.provider': {
+        custom: {
+          tab: 'local',
+          label: '前往自定义服务 →',
+          hint: '自定义视频接口统一在「自定义服务」中通过脚本接入，无需手工填写请求模板。',
+        },
+      },
+    },
+  }),
   ...purposePages,
   ...outputStylePages,
   ...memeWikiPages,
@@ -1436,6 +1446,13 @@ function AurabotPage() {
       Boolean(pluginId) && !settingsEqual(normDraft.botOverrides?.[pluginId!] || {}, normBase.botOverrides?.[pluginId!] || {})
     if (id === 'output-style' || id === 'meme-wiki' || id.startsWith('ext:')) {
       const k = id === 'output-style' || id === 'meme-wiki' ? id : id.slice(4).split('@')[0]
+      if (
+        k === 'asr' &&
+        (!settingsEqual(normDraft.voice?.asr, normBase.voice?.asr) ||
+          !settingsEqual(normDraft.voice?.asrApi, normBase.voice?.asrApi))
+      ) {
+        return true
+      }
       return !settingsEqual(normDraft.ext?.[k], normBase.ext?.[k]) || botOverridesDirty(k)
     }
     if (botOverridesDirty(pagePlugin(id))) return true

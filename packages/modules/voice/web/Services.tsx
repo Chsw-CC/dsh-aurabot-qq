@@ -8,6 +8,7 @@ import { ExtPage } from '../../../../client/tabs/system/modules.ts'
 import { BreezeVoices, BreezeQuota, VolcanoVoice } from './CloudVoices.tsx'
 
 export const VOICE_SERVICES = {
+  voxcpm: 'VoxCPM（内置默认）',
   'fish-free': 'Fish Audio',
   breeze: 'Breeze',
   edge: '微软在线语音',
@@ -15,7 +16,7 @@ export const VOICE_SERVICES = {
   minimax: 'MiniMax',
   cosyvoice: 'CosyVoice',
   gptsovits: 'GPT-SoVITS',
-  http: '自定义 HTTP',
+  http: '自定义服务',
 }
 
 function FishBalance() {
@@ -68,7 +69,7 @@ function FishBalance() {
   )
 }
 
-function VoiceKeyPool({ id, draft, setDraft }) {
+export function VoiceKeyPool({ id, draft, setDraft }) {
   const path = 'voice.keyPools.' + id
   const pool = getPath(draft, path) || {},
     rows = pool.accounts || []
@@ -257,8 +258,45 @@ export function VoiceServices({
   )
 }
 
-function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
+export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go = undefined }) {
   const f = useField(draft, setDraft)
+  if (id === 'voxcpm')
+    return [
+      <div key="note" className="ab-note">
+        开箱即用：默认使用内置大肥鱼参考音频与字幕，无需额外配置即可直接试听和发语音；也可换成自己的参考音频或 Hugging Face / 自建 Gradio 地址。
+      </div>,
+      <Row
+        key="origin"
+        label="接口地址"
+        hint="默认 ModelBest（https://voxcpm.modelbest.cn），也可填 Hugging Face Space 或自建 Gradio API 地址。"
+      >
+        {f.text('voice.voxcpm.apiOrigin', {
+          size: 'wide',
+          placeholder: 'https://voxcpm.modelbest.cn',
+        })}
+      </Row>,
+      <Row
+        key="ref"
+        label="参考音频路径"
+        hint="留空默认使用内置大肥鱼音频（data/personas/dafeiyu/dafeiyu_voice.mp3），最长 40 秒。"
+      >
+        {f.text('voice.voxcpm.referenceAudio', {
+          size: 'wide',
+          placeholder: '留空使用默认大肥鱼参考音频',
+        })}
+      </Row>,
+      <Row
+        key="tr"
+        label="参考音频字幕"
+        hint="对应参考音频里的逐字稿，默认已预填大肥鱼台词。"
+      >
+        {f.area('voice.voxcpm.transcript', {
+          size: 'wide',
+          rows: 4,
+          placeholder: '填写参考音频对应的字幕内容',
+        })}
+      </Row>,
+    ]
   if (id === 'edge')
     return [
       !st.voice.edgeInstalled ? (
@@ -760,53 +798,15 @@ function VoiceServiceFields({ id, st, draft, setDraft, toast, reload }) {
       </details>,
     ]
   if (id === 'http')
-    return [
-      <Row
-        key="u"
-        label="接口地址"
-        hint="GET：地址里带 {text}；POST：填接口地址就行"
-      >
-        {f.text('voice.http.urlTemplate', {
-          size: 'wide',
-          placeholder: 'https://openspeech.bytedance.com/api/v1/tts',
-        })}
-      </Row>,
-      <Row key="m" label="请求方式">
-        {f.select(
-          'voice.http.method',
-          [
-            { value: 'GET', label: 'GET' },
-            { value: 'POST', label: 'POST' },
-          ],
-          { width: 140 },
-        )}
-      </Row>,
-      <Row
-        key="h"
-        label="请求头"
-        hint="每行一项。多账号可填 Authorization: Bearer {apiKey}。"
-      >
-        {f.area('voice.http.headers', {
-          size: 'wide',
-          rows: 2,
-          placeholder: 'Authorization: Bearer;你的token',
-        })}
-      </Row>,
-      String((draft.voice.http || {}).method || 'GET').toUpperCase() !==
-      'GET' ? (
-        <Row
-          key="b"
-          label="请求体"
-          hint="{text} 换成要念的话（自动转义），{reqid} 换成每次不同的随机串"
-        >
-          {f.area('voice.http.body', {
-            size: 'wide',
-            rows: 6,
-            placeholder:
-              '{"app":{"appid":"你的appid","token":"随便填","cluster":"volcano_tts"},"user":{"uid":"aurabot"},"audio":{"voice_type":"zh_female_wanwanxiaohe_moon_bigtts","encoding":"mp3"},"request":{"reqid":"{reqid}","text":"{text}"}}',
-          })}
-        </Row>
-      ) : null,
-    ]
+    return (
+      <div className="ab-note ab-flex" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <span>其他 HTTP 接口与本地脚本统一在「自定义服务」中配置。</span>
+        {go ? (
+          <Btn small kind="primary" onClick={() => go('local')}>
+            前往自定义服务 →
+          </Btn>
+        ) : null}
+      </div>
+    )
   return null
 }

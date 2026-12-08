@@ -213,7 +213,7 @@ test('视频页使用同一份配置声明呈现接口分支和共用超时', as
   assert.ok(paths('local').includes('local.video'))
   assert.ok(paths('minimax').includes('video.minimax.apiKey'))
   assert.ok(!paths('minimax').includes('video.custom.headers'))
-  assert.ok(paths('custom').includes('video.custom.createUrl'))
+  assert.ok(!paths('custom').includes('video.custom.createUrl'))
   for (const provider of ['local', 'minimax', 'custom']) {
     assert.ok(paths(provider).includes('local.videoTimeoutMin'))
     assert.ok(paths(provider).includes('video.confirm'))

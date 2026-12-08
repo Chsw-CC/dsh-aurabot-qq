@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { loadPanel as load, find, findAll, text } from '../helpers/panel-render.js'
 
 import { readClientSource as CLIENT } from '../helpers/client-source.js'
-const loadPanel = () => load(['TABS','TAB_MODS','NAV_GROUPS','NAV_ALIAS','Voice','VoiceTab','VoiceServices','VoiceServiceFields','Manage','Card','usePanelSubview'])
+const loadPanel = () => load(['TABS','TAB_MODS','NAV_GROUPS','NAV_ALIAS','Voice','VoiceTab','VoiceServiceFields','Asr','Manage','Card','usePanelSubview'])
 
 // ================= 1. 导航常量契约 =================
 
-test('TABS：有 manage 无 asr；manage 在 home 组、services 组没有 asr；别名吸收 asr 关键词', () => {
+test('TABS：有 manage 无独立 asr；ext:asr 紧邻 voice 下方、imagegen 上方', () => {
   const { panelTest } = loadPanel()
   const ids = panelTest.TABS.map((t) => t.id)
   assert.ok(ids.includes('manage'), 'TABS 要有 manage（管理功能）')
@@ -22,12 +22,14 @@ test('TABS：有 manage 无 asr；manage 在 home 组、services 组没有 asr�
   assert.ok(home.tabs.includes('manage'), 'home 组要收 manage')
   assert.ok(!services.tabs.includes('asr'), 'services 组不能再有 asr')
   assert.ok(services.tabs.includes('voice'), 'services 组保留 voice')
+  assert.equal(services.tabs.indexOf('ext:asr'), services.tabs.indexOf('voice') + 1, 'ext:asr 位于 voice 正下方')
+  assert.equal(services.tabs.indexOf('imagegen'), services.tabs.indexOf('ext:asr') + 1, 'ext:asr 位于 imagegen 正上方')
   const grouped = new Set(panelTest.NAV_GROUPS.flatMap((g) => g.tabs))
   assert.ok(grouped.has('manage'), 'manage 必须出现在某个分组里')
 
   assert.ok(!Object.hasOwn(panelTest.NAV_ALIAS, 'asr'), 'NAV_ALIAS 不能再有 asr 别名')
-  assert.match(panelTest.NAV_ALIAS.voice, /语音识别/, 'voice 别名要吸收「语音识别」关键词')
-  assert.match(panelTest.NAV_ALIAS.voice, /听语音|转文字|asr/, 'voice 别名要吸收 asr 的检索词')
+  assert.match(panelTest.NAV_ALIAS['ext:asr'], /语音识别/, 'ext:asr 别名包含「语音识别」')
+  assert.match(panelTest.NAV_ALIAS['ext:asr'], /听语音|转文字|asr/, 'ext:asr 别名包含听语音/asr 检索词')
   assert.match(panelTest.NAV_ALIAS.manage, /管理功能/, 'manage 要有自己的别名')
 })
 
@@ -45,39 +47,35 @@ test('语音页注册：curTab.voice 映射到 VoiceTab（不再是裸 Voice）�
 const voiceSt = { config: { voice: { engine: 'windows' } }, voice: { edgeInstalled: false } }
 const voiceDraft = { voice: { engine: 'windows' }, song: {}, modules: {} }
 
-test('VoiceTab：send 视图渲染语音合成页，树里没有 Asr/AsrStatus，不打 ASR 请求、不起 5 秒轮询', () => {
+test('VoiceTab：单视图下拉供应商（无四按钮标签），默认 VoxCPM 第一项，不打 ASR 请求', () => {
   const p = loadPanel()
-  const { tree } = p.render('VoiceTab', { voiceView: 'send', setVoiceView() {}, st: voiceSt, draft: voiceDraft, setDraft() {}, toast() {}, reload() {} })
+  const { tree } = p.render('VoiceTab', { st: voiceSt, draft: { voice: { engine: 'voxcpm', voxcpm: {} }, song: {}, modules: {} }, setDraft() {}, toast() {}, reload() {}, go() {} })
   const t = text(tree)
-  assert.match(t, /说话（文字转语音）/, 'send 视图要有语音合成卡')
-  assert.ok(!t.includes('听语音（语音转文字）'), 'send 视图不能渲染 Asr 卡')
-  assert.ok(!t.includes('DSH 识别'), 'send 视图不能挂 AsrStatus 状态条')
-  // 铁约束是「无 ASR 请求、无 5 秒轮询」（语音页自己的翻唱模型列表请求不算 ASR）
-  assert.ok(!p.calls.some((c) => c.url.includes('asr')), `send 视图发了 ASR 请求：${p.calls.map((c) => c.url).join(',')}`)
-  assert.equal(p.intervals.filter((i) => i.ms === 5000).length, 0, 'send 视图不能起 5 秒轮询')
+  assert.match(t, /说话（文字转语音）/, '要有语音合成卡')
+  assert.match(t, /选择供应商/, '第一项为选择供应商')
+  assert.ok(!t.includes('听语音（语音转文字）'), '语音页不再渲染 Asr 卡')
+  assert.ok(!t.includes('扩展服务'), '移除扩展服务标签')
+  assert.ok(!t.includes('语音识别设置'), '移除语音识别设置按钮')
+  assert.equal(findAll(tree, (n) => n.props && n.props.role === 'tab').length, 0, '无子视图 tablist')
+  assert.ok(!p.calls.some((c) => c.url.includes('asr')), `语音页不发 ASR 请求：${p.calls.map((c) => c.url).join(',')}`)
+  assert.equal(p.intervals.filter((i) => i.ms === 5000).length, 0, '语音页不起 5 秒 ASR 轮询')
 })
 
-test('未选 Fish、没有外接模块也可配置 Fish；只看服务不合成、不改来源、不启动识别', () => {
+test('选择 Fish 供应商可直接配置 Fish API Key 且不启动识别', () => {
   const p = loadPanel()
-  const { tree } = p.render('VoiceTab', { voiceView: 'services', st: voiceSt, draft: voiceDraft,
-    setDraft() { assert.fail('查看服务不该改设置') }, setVoiceView() {}, toast() {}, reload() {} })
+  const { tree } = p.render('VoiceTab', {
+    st: voiceSt,
+    draft: { ...voiceDraft, voice: { engine: 'fish-free' } },
+    setDraft() { assert.fail('只看服务不该改设置') },
+    toast() {},
+    reload() {},
+    go() {},
+  })
   const key = find(tree, n => n.props['aria-label'] === 'Fish API Key')
   assert.equal(key?.props.type, 'password')
   assert.ok(text(tree).includes('音色 ID'))
-  assert.equal(p.calls.length, 0)
+  assert.ok(!p.calls.some((c) => c.url.includes('asr') || c.url.includes('/voice/test')))
   assert.equal(p.intervals.length, 0)
-})
-
-test('扩展服务：服务表单和多账号卡片的 React key 不冲突，切换时不残留旧表单', () => {
-  const { panelTest } = loadPanel()
-  const draft = { voice: { http: { headers: 'Authorization: Bearer {apiKey}' } } }
-  for (const selected of ['fish-free', 'http', 'breeze', 'minimax', 'volcano']) {
-    const { children } = panelTest.VoiceServices({ selected, draft })
-    const [, form, accounts] = children
-    assert.equal(form.children[0].props.id, selected)
-    assert.equal(accounts.props.id, selected)
-    assert.notEqual(form.props.key, accounts.props.key, selected)
-  }
 })
 
 test('Breeze 服务的音色在前，签到单独展开；本地模式不出现账户选项', () => {
@@ -100,27 +98,18 @@ test('Breeze 服务的音色在前，签到单独展开；本地模式不出现�
   }
 })
 
-test('VoiceTab：listen 视图渲染 Asr（含 AsrStatus，首查 /voice/asr-status，起 5 秒轮询）', () => {
+test('Asr：独立渲染于语音识别插件页，含 AsrStatus 首查与 5 秒轮询', () => {
   const p = loadPanel()
-  const { tree } = p.render('VoiceTab', { voiceView: 'listen', setVoiceView() {}, st: voiceSt, draft: voiceDraft, setDraft() {}, toast() {}, reload() {} })
+  const { tree } = p.render('Asr', { draft: voiceDraft, setDraft() {}, toast() {} })
   const t = text(tree)
-  assert.match(t, /听语音（语音转文字）/, 'listen 视图要有 Asr 卡')
-  assert.ok(!t.includes('说话（文字转语音）'), 'listen 视图不该渲染合成设置')
+  assert.match(t, /听语音（语音转文字）/, '要有 Asr 卡')
+  assert.ok(!t.includes('打开语音识别插件'), '已在语音识别插件页内，不再出现冗余跳转按钮')
   assert.ok(p.calls.some((c) => c.url.endsWith('/voice/asr-status')), 'AsrStatus 要发 ASR 状态查询')
   assert.ok(p.intervals.some((i) => i.ms === 5000), 'AsrStatus 的 5 秒轮询要在挂载时起')
 })
 
-test('VoiceTab：语音子视图页签；点「听语音」切 listen；子视图选择持久化（App 侧源码契约）', () => {
+test('usePanelSubview：子视图持久化与回退行为正常', () => {
   const p = loadPanel()
-  const seen = []
-  const { tree } = p.render('VoiceTab', { voiceView: 'send', setVoiceView: (v) => seen.push(v), st: voiceSt, draft: voiceDraft, setDraft() {}, toast() {}, reload() {} })
-  const tabs = findAll(tree, (n) => n.props && n.props.role === 'tab')
-  assert.deepEqual(tabs.map((t) => text(t)), ['发语音', '听语音', '扩展服务'])
-  assert.equal(tabs[0].props['aria-selected'], true, 'send 是当前选中')
-  assert.equal(tabs[1].props['aria-selected'], false)
-  tabs[1].props.onClick()
-  tabs[2].props.onClick()
-  assert.deepEqual(seen, ['listen', 'services'])
   const key = 'aurabot.voice-view'
   for (const [saved, expected] of [['send','send'], ['listen','listen'], ['services','services'], ['invalid','send']]) {
     const fresh = loadPanel()

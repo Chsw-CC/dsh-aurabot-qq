@@ -1,42 +1,48 @@
 import React, { useState } from '../../../../client/core/ui/react.ts'
 import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Row, cx, useField } from '../../../../client/core/ui/ui.ts'
+import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
 import { VoiceSongModel } from './SongVoice.tsx'
-import { VoiceEngineChoices } from './EngineChoices.tsx'
-import { VOICE_SERVICES, VoiceServices } from './Services.tsx'
-import { Asr } from './Recognition.tsx'
+import { VoiceKeyPool, VoiceServiceFields } from './Services.tsx'
+import { ExtPage } from '../../../../client/tabs/system/modules.ts'
 import styles from './panel.css'
 
-function Voice({ st, draft, setDraft, toast, reload, configure }) {
+function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
   const f = useField(draft, setDraft)
   const voiceDirty =
     Boolean(st && st.config) &&
     JSON.stringify(draft.voice) !== JSON.stringify(st.config.voice)
   const [txt, setTxt] = useState('晚安啦，今天也辛苦了，明天见～')
   const [src, setSrc] = useState('')
-  const source = draft.voice.engine === 'auto' ? 'edge' : draft.voice.engine
-  const engineOptions = [
+  const [selectedExt, setSelectedExt] = useState('')
+  const currentEngine = draft.voice.engine || 'voxcpm'
+  const activeValue = selectedExt || (currentEngine === 'http' ? 'custom-service' : currentEngine)
+  const providerOptions = [
+    {
+      value: 'voxcpm',
+      label: 'VoxCPM（内置默认）',
+      desc: '零配置可用，默认大肥鱼参考音色，支持 ModelBest / Hugging Face / 外置 API',
+    },
     {
       value: 'auto',
-      label: '自动',
-      desc: '先用微软在线语音，不可用时用 Windows 声音',
+      label: '微软在线语音',
+      desc: '优先微软在线语音，不可用时自动用系统声音兜底',
     },
     {
       value: 'edge',
-      label: '微软 edge-tts',
-      desc: st.voice.edgeInstalled
-        ? '在线，音色自然（已装好）'
-        : '在线，音色自然（还没装）',
+      label: '微软 TTS',
+      desc: st.voice?.edgeInstalled
+        ? 'edge-tts 在线语音（已装好）'
+        : 'edge-tts 在线语音（待安装）',
     },
     {
       value: 'cosyvoice',
-      label: '本地 CosyVoice',
+      label: 'CosyVoice',
       desc: '自己部署的 CosyVoice 服务，可克隆音色',
     },
     {
       value: 'gptsovits',
-      label: '本地 GPT-SoVITS',
+      label: 'GPT-SoVITS',
       desc: '用自己准备的录音定音色',
     },
     {
@@ -59,38 +65,94 @@ function Voice({ st, draft, setDraft, toast, reload, configure }) {
       label: 'MiniMax 语音',
       desc: '在线，音色多，支持自定义音色和情绪',
     },
-    { value: 'http', label: '其他 HTTP 接口', desc: '任意返回音频的地址' },
     { value: 'windows', label: 'Windows 自带', desc: '离线可用，机械感重一些' },
+    ...extensions.map((m) => ({
+      value: 'ext:' + m.id,
+      label: m.name || m.id,
+      desc: m.description || '已安装的扩展语音服务',
+    })),
+    {
+      value: 'custom-service',
+      label: '自定义服务',
+      desc: '前往「自定义服务」接入其他 HTTP 接口或本地脚本',
+    },
   ]
+  const fieldServiceId = selectedExt
+    ? ''
+    : currentEngine === 'auto'
+      ? 'edge'
+      : currentEngine
+  const poolId =
+    !selectedExt &&
+    (['fish-free', 'minimax', 'volcano'].includes(fieldServiceId) ||
+      (fieldServiceId === 'breeze' && draft.voice.breeze?.mode !== 'local'))
+      ? fieldServiceId
+      : null
   return (
     <div className="ab-grid">
       <Card
         title="说话（文字转语音）"
         right={f.sw('voice.enabled', { title: '允许发送语音' })}
-        desc="选好声音可以先试听，保存后用于聊天。"
+        desc="选择语音供应商并直接调整参数，可随时试听；保存后用于聊天。"
       >
         {voiceDirty ? (
           <div className="ab-note">有未保存的改动，聊天仍使用之前的声音。</div>
         ) : null}
-        <div className="voice-engines">
-          <VoiceEngineChoices
-            options={engineOptions}
-            value={draft.voice.engine}
-            active={
-              draft.voice.enabled !== false &&
-              st?.config?.voice?.enabled !== false &&
-              st?.config?.voice
-                ? st.config.voice.engine
-                : ''
-            }
-            onChange={(v) => setDraft(setPath(draft, 'voice.engine', v))}
-            toast={toast}
+        <Row label="选择供应商" hint="默认已内置 VoxCPM（大肥鱼音色），开箱即用。">
+          <Select
+            ariaLabel="选择供应商"
+            width={300}
+            value={activeValue}
+            options={providerOptions}
+            onChange={(v) => {
+              if (v === 'custom-service') {
+                go?.('local')
+                return
+              }
+              if (v.startsWith('ext:')) {
+                setSelectedExt(v)
+                return
+              }
+              setSelectedExt('')
+              setDraft(setPath(draft, 'voice.engine', v))
+            }}
           />
-        </div>
-        {VOICE_SERVICES[source] ? (
-          <Btn small onClick={() => configure(source)}>
-            {'配置 ' + VOICE_SERVICES[source]}
-          </Btn>
+        </Row>
+        {selectedExt ? (
+          <div style={{ marginTop: 10 }}>
+            <ExtPage
+              key={selectedExt}
+              mod={selectedExt.slice(4)}
+              st={st}
+              draft={draft}
+              setDraft={setDraft}
+              toast={toast}
+              reload={reload}
+              embedded
+            />
+          </div>
+        ) : fieldServiceId && fieldServiceId !== 'windows' ? (
+          <div className="ab-voice-service" style={{ marginTop: 10 }}>
+            <VoiceServiceFields
+              id={fieldServiceId}
+              st={st}
+              draft={draft}
+              setDraft={setDraft}
+              toast={toast}
+              reload={reload}
+              go={go}
+            />
+          </div>
+        ) : null}
+        {poolId ? (
+          <div style={{ marginTop: 10 }}>
+            <VoiceKeyPool
+              key={'pool:' + poolId}
+              id={poolId}
+              draft={draft}
+              setDraft={setDraft}
+            />
+          </div>
         ) : null}
         <Row label="试听" hint="试听当前选择，不用先保存。">
           <input
@@ -147,14 +209,8 @@ function Voice({ st, draft, setDraft, toast, reload, configure }) {
   )
 }
 
-/**
- * 语音页外壳：发语音 / 听语音 / 扩展服务三个子视图共用一个页签。
- * 关键约束：听语音（Asr）只在 view==='listen' 时挂载——不挂载即不发请求、不跑轮询。
- */
-
+/** 语音页：统一在一个视图内选择供应商、调整参数并试听。 */
 export function VoiceTab({
-  voiceView,
-  setVoiceView,
   st,
   draft,
   setDraft,
@@ -163,74 +219,18 @@ export function VoiceTab({
   go,
   extensions = [],
 }) {
-  const [service, setService] = useState('fish-free')
-  const configure = (id) => {
-    setService(id)
-    setVoiceView('services')
-  }
-  const seg = (
-    <div className="ab-seg" role="tablist" aria-label="语音子视图">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={voiceView === 'send'}
-        className={cx(voiceView === 'send' && 'on')}
-        onClick={() => setVoiceView('send')}
-      >
-        发语音
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={voiceView === 'listen'}
-        className={cx(voiceView === 'listen' && 'on')}
-        onClick={() => setVoiceView('listen')}
-      >
-        听语音
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={voiceView === 'services'}
-        className={cx(voiceView === 'services' && 'on')}
-        onClick={() => setVoiceView('services')}
-      >
-        扩展服务
-      </button>
-    </div>
-  )
   return (
     <div className="ab-voice-panel">
       <style>{styles}</style>
-      <div className="ab-flex voice-tabs">
-        {seg}
-        <Btn small kind="ghost" onClick={() => go('ext:asr')}>
-          语音识别设置
-        </Btn>
-      </div>
-      {voiceView === 'listen' ? (
-        <Asr draft={draft} setDraft={setDraft} toast={toast} go={go} />
-      ) : voiceView === 'services' ? (
-        <VoiceServices
-          selected={service}
-          onSelect={setService}
-          extensions={extensions}
-          st={st}
-          draft={draft}
-          setDraft={setDraft}
-          toast={toast}
-          reload={reload}
-        />
-      ) : (
-        <Voice
-          st={st}
-          draft={draft}
-          setDraft={setDraft}
-          toast={toast}
-          reload={reload}
-          configure={configure}
-        />
-      )}
+      <Voice
+        st={st}
+        draft={draft}
+        setDraft={setDraft}
+        toast={toast}
+        reload={reload}
+        go={go}
+        extensions={extensions}
+      />
     </div>
   )
 }

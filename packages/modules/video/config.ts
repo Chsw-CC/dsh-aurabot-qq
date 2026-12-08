@@ -9,7 +9,7 @@ export const config = Schema.intersect([
   Schema.object({
     [provider]: Schema.union([
       option('local', '本地脚本'), option('minimax', 'MiniMax H3'), option('custom', '自定义接口'),
-    ]).role('radio').title('生成接口').description('可使用本地 video.mjs、MiniMax 云端或自定义异步任务接口。'),
+    ]).role('radio').title('生成接口').description('可使用本地 video.mjs、MiniMax 云端，或点击「自定义接口」前往「自定义服务」编写脚本接入。'),
   }).description('接口选择'),
   Schema.union([
     Schema.object({
@@ -32,17 +32,6 @@ export const config = Schema.intersect([
     }).description('MiniMax'),
     Schema.object({
       [provider]: Schema.const('custom'),
-      'video.custom.createUrl': path('创建地址', '支持 {prompt}、{seconds}、{image} 和 {reqid}。'),
-      'video.custom.createMethod': Schema.union(['POST', 'GET']).title('创建方式'),
-      'video.custom.headers': Schema.string().role('textarea', { rows: [2, 6] }).title('请求头').description('每行一个 Key: Value。'),
-      'video.custom.body': Schema.string().role('textarea', { rows: [3, 8] }).title('请求体').description('POST 请求的 JSON 模板，支持与创建地址相同的占位符。'),
-      'video.custom.taskIdPath': path('任务 ID 路径', '从创建结果中读取，例如 task_id 或 task.id。'),
-      'video.custom.queryUrl': path('轮询地址', '使用 {taskId} 填入任务 ID。'),
-      'video.custom.statusPath': Schema.string().title('状态路径'),
-      'video.custom.successValue': Schema.string().title('成功状态值'),
-      'video.custom.failValue': Schema.string().title('失败状态值').description('多个值用逗号分隔。'),
-      'video.custom.urlPath': path('结果地址路径', '视频 URL 在返回 JSON 中的路径。'),
-      'video.custom.pollMs': Schema.natural().min(1000).max(60000).step(1000).title('轮询间隔（毫秒）'),
     }).description('自定义接口'),
   ]),
   Schema.object({
