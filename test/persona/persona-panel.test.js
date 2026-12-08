@@ -241,10 +241,8 @@ test('面板注册人物记忆及四个子页，旧人格页仍可访问', () =>
   const render = () => { hook = 0; return panel.PersonaMemory({ toast() {} }) }
   let tree = render()
   const seg = tree.children[0].children[0]
-  assert.deepEqual(Array.from(seg.props.options, (o) => o.label), ['人物墙', '关系星图', '群印象', '时间轴'])
+  assert.deepEqual(Array.from(seg.props.options, (o) => o.label), ['人物墙', '群印象', '时间轴'])
   assert.equal(tree.children[1].type.name, 'PersonaWall')
-  seg.props.onChange('graph')
-  assert.equal(render().children[1].type.name, 'PersonaGraph')
   seg.props.onChange('chats')
   assert.equal(render().children[1].type.name, 'PersonaChats')
   seg.props.onChange('timeline')

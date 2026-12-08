@@ -65,6 +65,7 @@ export function createHub({
   clearMute,
   isMuted,
   dislikes,
+  personMeta,
   random = Math.random,
   moodEffects,
   localApi,
@@ -413,6 +414,7 @@ export function createHub({
     sentIds,
     assertActive,
     asr,
+    personMeta,
   })
   const {
     recentMediaOf,
@@ -621,6 +623,7 @@ export function createHub({
       clearMute,
       isMuted,
       dislikes,
+      personMeta,
       random,
       onActivity,
       hooks,
@@ -760,6 +763,7 @@ export function createHub({
     ensureWorkspace,
     chatLogOf,
     readChatLog: chatLog.readChatLog,
+    ensureChatLog: chatLog.ensureChatLog,
     forgetChatLog,
     noteSaid,
     chatLogDays,

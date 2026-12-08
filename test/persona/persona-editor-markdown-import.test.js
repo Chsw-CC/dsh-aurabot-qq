@@ -271,7 +271,7 @@ test('后端 /persona/save 在 createOnly 模式下拒绝覆盖已有 ID，新�
     {},
   )
   assert.equal(created.ok, true)
-  const disk = readFileSync(join(dataDir('personas'), 'starlight.md'), 'utf8')
+  const disk = readFileSync(join(dataDir('personas'), 'starlight', 'starlight.md'), 'utf8')
   assert.equal(
     disk,
     '---\nname: 星光\ndescription: 夜空里的声音\ntags: [温柔, 治愈]\nwakeWords: [星光, 小星]\n---\n\n你是星光。\n',

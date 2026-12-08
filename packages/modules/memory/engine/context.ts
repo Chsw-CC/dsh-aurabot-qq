@@ -6,6 +6,7 @@ import { roomOf, roomId, sameRoomKind, sameRoomAccount, isPrivateRoom, isGroupRo
 
 import { clipText } from '../../../../src/core/support/util/text.ts'
 import { agoText, buildIndex, eventText, memoryLine, parseMemoryCommand, pastWindow, relationHas, relationText, search, stamp, tokenize } from './query/query.ts'
+import { DEFAULT_AFFINITY, normalizeAffinity } from './affinity.ts'
 
 export interface ContextDeps {
   [key: string]: any
@@ -67,7 +68,9 @@ export function createContextBuilder(deps: ContextDeps) {
     const profs = people.filter((qq) => remembers(qq, state)).map((qq) => { const p = profileOf(qq, state); return p || personTags(qq, state).length ? { ...(p || {}), qq } : null }).filter(Boolean)
     const descriptions = profs.map((p) => {
       const tags = personTags(p.qq, state).map((tag) => tag === '喜欢' ? '你挺喜欢TA' : tag === '讨厌' ? '你讨厌TA，不想搭理，要说也很短很冷' : tag)
-      const fields = [['', tags.join('、')], ['', p.text], ['称呼', p.alias], ['说话方式', cfg.adaptStyle === false || (samePerson && sty.length) ? '' : p.style], ['性格', p.persona], ['怎么相处', cfg.adaptStyle === false || (samePerson && ins.length) ? '' : p.handle]]
+      const aff = normalizeAffinity(p)
+      const affText = aff.score !== DEFAULT_AFFINITY || aff.events.length ? `${aff.score}（${aff.label}）` : ''
+      const fields = [['', tags.join('、')], ['好感度', affText], ['', p.text], ['称呼', p.alias], ['说话方式', cfg.adaptStyle === false || (samePerson && sty.length) ? '' : p.style], ['性格', p.persona], ['怎么相处', cfg.adaptStyle === false || (samePerson && ins.length) ? '' : p.handle]]
       const body = fields.filter(([, value]) => value).map(([label, value]) => label ? `${label}：${value}` : value).join('，')
       return body ? `${chat.kind === 'group' ? `${p.name || '群友'}(${p.qq})——` : ''}${body}` : ''
     }).filter(Boolean).join('；').slice(0, cfg.profileChars ?? 240)

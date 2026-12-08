@@ -5,6 +5,7 @@ export interface PersonaFrontMatter {
   tags: string[]
   wakeWords: string[]
   interests: string[]
+  referenceImages: string[]
   minRelevance?: number
   minRecentMessages?: number
   activeWindowSec?: number
@@ -18,6 +19,7 @@ export interface SerializePersonaInput {
   tags?: readonly string[] | string
   wakeWords?: readonly string[] | string
   interests?: readonly string[] | string
+  referenceImages?: readonly string[] | string
   minRelevance?: number | string
   minRecentMessages?: number | string
   activeWindowSec?: number | string
@@ -33,6 +35,7 @@ export type ImportPersonaResult =
       tags: string[]
       wakeWords: string[]
       interests: string[]
+      referenceImages: string[]
       minRelevance?: number
       minRecentMessages?: number
       activeWindowSec?: number
@@ -82,6 +85,49 @@ export function normalizePersonaList(raw: unknown): string[] {
   return out
 }
 
+export const MAX_REFERENCE_IMAGES = 8
+
+/** 规范化人设参考图 URL 列表：支持 JSON 字符串数组、YAML 列表或逗号/换行分隔，仅保留有效 http(s) URL，去重并限制最多 8 张。 */
+export function normalizeReferenceImages(raw: unknown): string[] {
+  let items: string[] = []
+  if (Array.isArray(raw)) {
+    items = raw.map((item) => stripQuotes(String(item ?? '')))
+  } else if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed) return []
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      try {
+        const parsed = JSON.parse(trimmed)
+        if (Array.isArray(parsed)) {
+          items = parsed.map((item) => stripQuotes(String(item ?? '')))
+        }
+      } catch {
+        const unwrapped = trimmed.slice(1, -1)
+        items = unwrapped.split(/[,，\r\n]+/).map((item) => stripQuotes(item))
+      }
+    } else {
+      items = trimmed.split(/[,，\r\n]+/).map((item) => stripQuotes(item))
+    }
+  }
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of items) {
+    if (!item || seen.has(item)) continue
+    try {
+      const url = new URL(item)
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') continue
+      const href = url.href
+      if (seen.has(href)) continue
+      seen.add(href)
+      out.push(href)
+      if (out.length >= MAX_REFERENCE_IMAGES) break
+    } catch {
+      continue
+    }
+  }
+  return out
+}
+
 export function normalizeMinRelevance(raw: unknown): number | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined
   const text = typeof raw === 'string' ? stripQuotes(raw) : String(raw)
@@ -121,11 +167,17 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
     tags: [],
     wakeWords: [],
     interests: [],
+    referenceImages: [],
   }
   const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
   if (match) {
-    let listField: 'tags' | 'wakeWords' | 'interests' | null = null
-    const collected: Record<'tags' | 'wakeWords' | 'interests', string[]> = { tags: [], wakeWords: [], interests: [] }
+    let listField: 'tags' | 'wakeWords' | 'interests' | 'referenceImages' | null = null
+    const collected: Record<'tags' | 'wakeWords' | 'interests' | 'referenceImages', string[]> = {
+      tags: [],
+      wakeWords: [],
+      interests: [],
+      referenceImages: [],
+    }
     for (const line of match[1].split(/\r?\n/)) {
       const listItem = listField ? line.match(/^\s*-\s*(.+)$/) : null
       if (listField && listItem) {
@@ -143,13 +195,13 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
         meta.name = stripQuotes(rawValue) || id
       } else if (key === 'description') {
         meta.description = stripQuotes(rawValue)
-      } else if (key === 'tags' || key === 'wakeWords' || key === 'interests') {
+      } else if (key === 'tags' || key === 'wakeWords' || key === 'interests' || key === 'referenceImages') {
         const trimmed = rawValue.trim()
         if (!trimmed) {
           listField = key
           collected[key] = []
         } else {
-          collected[key] = normalizePersonaList(trimmed)
+          collected[key] = key === 'referenceImages' ? normalizeReferenceImages(trimmed) : normalizePersonaList(trimmed)
         }
       } else if (key === 'minRelevance') {
         const parsed = normalizeMinRelevance(rawValue)
@@ -165,6 +217,7 @@ export function parsePersonaFrontMatter(id: string, raw: string): PersonaFrontMa
     meta.tags = normalizePersonaList(collected.tags)
     meta.wakeWords = normalizePersonaList(collected.wakeWords)
     meta.interests = normalizePersonaList(collected.interests)
+    meta.referenceImages = normalizeReferenceImages(collected.referenceImages)
     text = text.slice(match[0].length)
   }
   return { ...meta, body: text.trim() }
@@ -178,6 +231,7 @@ export function serializePersonaFrontMatter({
   tags,
   wakeWords,
   interests,
+  referenceImages,
   minRelevance,
   minRecentMessages,
   activeWindowSec,
@@ -188,6 +242,7 @@ export function serializePersonaFrontMatter({
   const cleanTags = normalizePersonaList(tags)
   const cleanWakeWords = normalizePersonaList(wakeWords)
   const cleanInterests = normalizePersonaList(interests)
+  const cleanReferenceImages = normalizeReferenceImages(referenceImages)
   const cleanMinRelevance = normalizeMinRelevance(minRelevance)
   const cleanMinRecentMessages = normalizeMinRecentMessages(minRecentMessages)
   const cleanActiveWindowSec = normalizeActiveWindowSec(activeWindowSec)
@@ -199,6 +254,9 @@ export function serializePersonaFrontMatter({
   if (cleanMinRelevance !== undefined) lines.push(`minRelevance: ${cleanMinRelevance}`)
   if (cleanMinRecentMessages !== undefined) lines.push(`minRecentMessages: ${cleanMinRecentMessages}`)
   if (cleanActiveWindowSec !== undefined) lines.push(`activeWindowSec: ${cleanActiveWindowSec}`)
+  if (cleanReferenceImages.length) {
+    lines.push(`referenceImages: [${cleanReferenceImages.map((url) => JSON.stringify(url)).join(', ')}]`)
+  }
   return `---\n${lines.join('\n')}\n---\n\n${String(body || '').trim()}\n`
 }
 
@@ -281,6 +339,7 @@ export function parseImportedPersonaMarkdown(fileName: string, rawText: string):
     tags: hasFrontMatter ? parsed.tags : [],
     wakeWords: hasFrontMatter ? parsed.wakeWords : [],
     interests: hasFrontMatter ? parsed.interests : [],
+    referenceImages: hasFrontMatter ? parsed.referenceImages : [],
     ...(hasFrontMatter && parsed.minRelevance !== undefined ? { minRelevance: parsed.minRelevance } : {}),
     ...(hasFrontMatter && parsed.minRecentMessages !== undefined ? { minRecentMessages: parsed.minRecentMessages } : {}),
     ...(hasFrontMatter && parsed.activeWindowSec !== undefined ? { activeWindowSec: parsed.activeWindowSec } : {}),

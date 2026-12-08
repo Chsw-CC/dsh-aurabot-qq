@@ -2,7 +2,7 @@ import { isPrivateRoom, isSharedRoom } from '../../../../src/core/bot/room.ts'
 // 一条回复的落地：清洗、污染闸、拆条、语音/表情概率、逐条发送、回执与流水。
 // 发送原语在 outbound.ts；这里只决定「发什么、怎么拆、哪些真发出去了」。
 
-import { cleanOutboundText, cleanOutboundSegments, parseReply, stripMoodTags, parseMoodTag, itemsToLine, tidyPunctuation, hasSuspectTagShape, bubbleDelay } from '../../../../src/chat/reply/index.ts'
+import { cleanOutboundText, cleanOutboundSegments, parseReply, stripMoodTags, stripAffinityTags, parseMoodTag, itemsToLine, tidyPunctuation, hasSuspectTagShape, bubbleDelay } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
 import { guardOutgoing } from '../../../../src/chat/inbound/hooks/guard.ts'
 import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.ts'
@@ -145,7 +145,7 @@ export function createDeliver(deps: DeliverDeps) {
         return opts.interim ? { silent: true } : silenceTurn(chatId)
       }
     }
-    text = cleanOutboundText(stripMoodTags(text), cleaningFor(chatId))
+    text = cleanOutboundText(stripAffinityTags(stripMoodTags(text)), cleaningFor(chatId))
     if (text.trim() && hooks?.reply) {
       try {
         const next = await hooks.reply(text, { chatId, userText: opts.userText || '' })

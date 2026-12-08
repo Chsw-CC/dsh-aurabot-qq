@@ -32,6 +32,7 @@ export function createIncomingMessages({
   const {
     isMuted,
     dislikes,
+    personMeta,
     random,
     onActivity,
     hooks,
@@ -68,6 +69,8 @@ export function createIncomingMessages({
     activity.selfId = self || activity.selfId
     const cfg = getConfig()
     const admin = session.authority >= 4
+    const senderAuthority = Number(session.authority) || 0
+    const senderRole = admin ? 'owner' : senderAuthority >= 3 ? 'admin' : 'member'
     const msg = parseInbound(session, faces.nameOf)
     if (msg.userId === activity.selfId) return
     const limits = mediaLimits(cfg.media)
@@ -93,6 +96,8 @@ export function createIncomingMessages({
         body: msg.body,
         uid: msg.userId,
         nick: msg.nickname,
+        role: senderRole,
+        authority: senderAuthority,
         text: entryText,
         at: msg.mentioned,
         atTargets: msg.atTargets,
@@ -359,13 +364,26 @@ export function createIncomingMessages({
     const quoted = msg.kind === 'private' && msg.replyId && !quoteDeleted ? await quotedInfo(msg.replyId, msg) : null
     if (isDisposed() || wasCleared()) return
 
+    const meta = msg.kind === 'private' && typeof personMeta === 'function' ? personMeta(msg.userId) : null
+    const affinityAttr = meta && typeof meta.affinity === 'number'
+      ? `${meta.affinity}${meta.affinityLabel ? '/' + meta.affinityLabel : ''}`
+      : ''
     const content: ContentBlock[] =
       msg.kind === 'group'
         ? []
         : [
             {
               type: 'text',
-              text: promptMessage({ mid: msg.messageId, uid: msg.userId, nick: msg.nickname, t: session.timestamp || now },
+              text: promptMessage({
+                mid: msg.messageId,
+                uid: msg.userId,
+                nick: msg.nickname,
+                alias: meta?.alias || '',
+                role: senderRole,
+                authority: senderAuthority,
+                affinity: affinityAttr,
+                t: session.timestamp || now,
+              },
                 [...msg.body, ...textElements(voiceText || '')],
                 msg.replyId && !quoteDeleted ? promptQuote(msg.replyId, quoted) : undefined),
             },

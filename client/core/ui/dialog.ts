@@ -4,6 +4,7 @@ interface DialogOptions {
   accept?: string
   discard?: string
   check?: string
+  defaultChecked?: boolean
   input?: string
 }
 
@@ -30,7 +31,7 @@ export function askDialog(options: DialogOptions): Promise<{ action: string; che
     const check = document.createElement('input')
     if (options.check) {
       check.type = 'checkbox'
-      check.checked = true
+      check.checked = options.defaultChecked !== false
       add('label', options.check).prepend(check)
     }
     const actions = add('div', '')

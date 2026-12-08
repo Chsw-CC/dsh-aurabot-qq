@@ -55,12 +55,20 @@ export function promptMessage(row, body: Element[], quote?: string, prefix = '')
   const id = rawId && rawId !== '0' ? rawId : ''
   const uid = String(row?.uid ?? '').trim()
   const nick = String(row?.nick ?? '').trim()
+  const role = row?.isBot ? 'bot' : String(row?.role ?? '').trim()
+  const authNum = Number(row?.authority)
+  const authority = Number.isFinite(authNum) && authNum > 0 ? String(Math.trunc(authNum)) : ''
+  const alias = String(row?.alias ?? '').trim()
+  const affinity = String(row?.affinity ?? '').trim()
   const attrs = formatXmlAttrs([
     ['seq', seq],
     ['id', id],
     ['userId', uid],
     ['userName', nick || uid],
-    ['role', row?.isBot ? 'bot' : ''],
+    ['alias', alias && alias !== nick ? alias : ''],
+    ['role', role],
+    ['authority', authority],
+    ['affinity', affinity],
     ['time', formatTimeAttr(row?.t)],
   ])
   return `${leading}${quote || ''}<message${attrs}>${text}</message>`

@@ -1672,6 +1672,17 @@ function AurabotPage() {
               )}
             </div>
           )}
+          {!curTab.page && (
+            <div className="ab-capabilities">
+              <CapabilityNotice
+                title="已注册指令"
+                usage="在聊天中发送"
+                names={contributions?.commands}
+                command
+              />
+              <CapabilityNotice title="已提供工具" usage="由 AI 调用" names={contributions?.tools} />
+            </div>
+          )}
           {!curTab.page && startingAdapter !== pageMod?.id && disabledPage && (
             <p className="ab-note ab-service-off" role="status">
               插件已停用。配置可以先保存，启用后生效。
@@ -1682,17 +1693,6 @@ function AurabotPage() {
               {topStartupFailure}
             </p>
           )}
-          {!curTab.page && pageSupportsBotScope && (
-            <AdapterScopeStrip
-              options={pageScopeOptions}
-              selectedKey={selectedBotScopeKey}
-              overrideCount={activeBotOverrideCount}
-              onSelect={onSelectBotScope}
-              onAdd={onAddBotScope}
-              onRemove={onRemoveBotScope}
-            />
-          )}
-          {!curTab.page && (pageMod || newAdapter)?.usage && <PluginUsage usage={(pageMod || newAdapter).usage} />}
           {startingAdapter && startingAdapter === pageMod?.id && (
             <p className="ab-note" role="status">
               正在启用适配器，等待连接…
@@ -1744,16 +1744,16 @@ function AurabotPage() {
                     : contributions.running ? '插件已启动，等待首次调用或手动测试。' : '插件已启用，尚未运行。'}
             </p>
           )}
-          {!curTab.page && (
-            <div className="ab-capabilities">
-              <CapabilityNotice
-                title="已注册指令"
-                usage="在聊天中发送"
-                names={contributions?.commands}
-                command
-              />
-              <CapabilityNotice title="已提供工具" usage="由 AI 调用" names={contributions?.tools} />
-            </div>
+          {!curTab.page && (pageMod || newAdapter)?.usage && <PluginUsage usage={(pageMod || newAdapter).usage} />}
+          {!curTab.page && pageSupportsBotScope && (
+            <AdapterScopeStrip
+              options={pageScopeOptions}
+              selectedKey={selectedBotScopeKey}
+              overrideCount={activeBotOverrideCount}
+              onSelect={onSelectBotScope}
+              onAdd={onAddBotScope}
+              onRemove={onRemoveBotScope}
+            />
           )}
           <FieldDefaults.Provider value={pageFieldDefaults}>
             <FieldSaved.Provider value={scopedPageSt.config}>

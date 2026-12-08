@@ -167,33 +167,6 @@ test('提炼接受两档，提示词采用配置天数；面板能改档而不�
   assert.equal(s.mem.update(seen.id, { tier: 4 }).ok, false)
 })
 
-test('星图复用已有亲疏和关系，旧名字关系只在唯一匹配时连线，不因查看写库', async (t) => {
-  // 亲疏包含随时间衰减的最近互动项；两个视图必须在同一时刻比较。
-  const now = Date.now()
-  t.mock.method(Date, 'now', () => now)
-  const s = setup(t)
-  s.seed([], { profiles: { [OWNER]: { name: '主人' }, [A]: { name: '阿甲' }, [B]: { name: '同名' }, [C]: { name: '同名' } }, relations: [
-    { id: 'by-qq', subj: '阿甲', subjQq: A, pred: '的同学是', obj: '同名', objQq: B, chatId: 'group:77#qq/adapter-onebot' },
-    { id: 'ambiguous', subj: '阿甲', pred: '的朋友是', obj: '同名', chatId: 'group:77#qq/adapter-onebot' },
-    { id: 'by-name', subj: '阿甲', pred: '认识', obj: '主人', chatId: chat(OWNER).chatId },
-  ] })
-  s.rows.push(...Array.from({ length: 8 }, (_, i) => ({ chatId: chat(A).chatId, uid: A, who: '阿甲', text: '互动', t: Date.now() - i * 1000 })),
-    { chatId: 'group:77#qq/adapter-onebot', uid: B, who: '同名', text: '只是路过发言', t: Date.now() })
-  const before = s.state()
-  const graph = s.mem.personaGraph()
-  assert.equal(graph.nodes.length, 4)
-  assert.deepEqual(graph.links.map((e) => e.id), ['by-qq', 'by-name'])
-  assert.ok(graph.nodes.find((p) => p.qq === A).closeness > graph.nodes.find((p) => p.qq === B).closeness)
-  assert.equal(graph.nodes.find((p) => p.qq === A).closeness, s.mem.personaOverview().find((p) => p.qq === A).closeness)
-  assert.deepEqual(s.state(), before)
-  await s.mem.setNoMemory(B, true)
-  assert.ok(!s.mem.personaGraph().nodes.some((p) => p.qq === B))
-  assert.ok(!s.mem.personaGraph().links.some((e) => e.id === 'by-qq'))
-  await s.mem.deletePerson(A)
-  assert.ok(!s.mem.personaGraph().nodes.some((p) => p.qq === A))
-  assert.deepEqual(s.mem.personaGraph().links, [])
-})
-
 test('推荐按已有 related、同话题、同人物补充，去重限六条，不记命中或召回日志', (t) => {
   const s = setup(t)
   s.seed([fact('anchor', '朋友喜欢红茶', { related: ['linked'] }), fact('linked', '周末在湖边散步', { related: ['anchor'] }),
@@ -366,7 +339,7 @@ test('三个管理只读路由复用 store，查看后不新增持久化文件',
   s.seed([fact('a', '朋友喜欢喝红茶'), fact('b', '朋友常在旅行时泡红茶')])
   const { handlers } = await routes(t, s)
   const before = readdirSync(s.dir).sort()
-  assert.equal((await handlers.get('/persona/graph')({})).nodes[0].qq, A)
+  assert.equal(handlers.has('/persona/graph'), false)
   assert.equal((await handlers.get('/memory/platforms')({})).ok, true)
   assert.ok((await handlers.get('/memory/related')({ query: { id: 'a' } })).list.some((m) => m.id === 'b'))
   assert.deepEqual(readdirSync(s.dir).sort(), before)
@@ -394,7 +367,7 @@ function panelHarness(name, props, respond = async () => ({ ok: true })) {
       }
     },
   }
-  new Script(injectExports(source, '{ absorbTest: { PersonaGraph, PersonaDetail, RelatedMemories, PersonaFact, MemoryPlatforms, starPositions, Mood, MemoryPage } }')).runInNewContext({
+  new Script(injectExports(source, '{ absorbTest: { PersonaDetail, RelatedMemories, PersonaFact, MemoryPlatforms, Mood, MemoryPage } }')).runInNewContext({
     setTimeout, clearTimeout,
     window: { innerWidth: 360, __ModuleLoader__: { load: (value) => { loader = value } } },
     fetch: async (url, options) => { requests.push({ url, options }); return { json: async () => respond(url, options) } },
@@ -404,28 +377,6 @@ function panelHarness(name, props, respond = async () => ({ ok: true })) {
     flush: async () => { for (let i = 0; i < 8; i++) await Promise.resolve() } }
 }
 const allNodes = (tree) => !tree || typeof tree !== 'object' ? [] : Array.isArray(tree) ? tree.flatMap(allNodes) : [tree, ...allNodes(tree.children)]
-
-test('星图面板用 SVG、48 人分页，点节点或键盘进入详情，手机坐标不出界', async () => {
-  const nodes = Array.from({ length: 50 }, (_, i) => ({ qq: String(30000000 + i), name: '朋友' + i, closeness: i, interactions: i }))
-  const ui = panelHarness('PersonaGraph', { toast() {} }, async () => ({ ok: true, nodes, links: [{ id: 'r', source: nodes[0].qq, target: nodes[1].qq, text: '同学' }] }))
-  ui.render(); await ui.flush()
-  let tree = ui.render(), elements = allNodes(tree)
-  assert.equal(elements.filter((n) => n.type === 'svg').length, 1)
-  assert.equal(elements.filter((n) => n.type === 'g' && n.props.role === 'button').length, 48)
-  assert.equal(elements.filter((n) => n.type === 'line').length, 1)
-  const positions = ui.api.starPositions(nodes.slice(0, 48), [])
-  assert.ok(positions.points[47].r > positions.points[0].r)
-  for (const p of positions.points) assert.ok(Number.isFinite(p.x) && p.x >= 30 && p.x <= 330 && p.y >= 30 && p.y <= positions.height - 40)
-  const pick = elements.find((n) => n.type === 'g' && n.props.role === 'button')
-  let prevented = false
-  pick.props.onKeyDown({ key: 'Enter', preventDefault: () => { prevented = true } })
-  assert.ok(prevented)
-  tree = ui.render()
-  assert.equal(allNodes(tree).find((n) => n.type === ui.api.PersonaDetail).props.qq, nodes[0].qq)
-  allNodes(tree).find((n) => n.type === ui.api.PersonaDetail).props.back()
-  allNodes(ui.render()).find((n) => n.children.includes('下一页')).props.onClick()
-  assert.equal(allNodes(ui.render()).filter((n) => n.type === 'g').length, 2)
-})
 
 test('推荐面板展开才 GET，关闭丢弃在途结果，内容只读且当文字呈现', async () => {
   let resolve

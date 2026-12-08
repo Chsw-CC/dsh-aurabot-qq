@@ -1,8 +1,9 @@
 import { removeSeededOwnerFacts } from './owner-facts.ts'
 import { ownerRoom, primaryOwner, isOwnerRoom } from '../../../src/core/config/owners.ts'
 import { Schema } from '../../../src/core/config/shape/schema.ts'
-import { roomKey, roomOf } from '../../../src/core/bot/room.ts'
+import { roomKey, roomOf, userOf } from '../../../src/core/bot/room.ts'
 import { configForBot, parseBotOverrideKey, resolveBotRef, type BotRef } from '../../../src/core/config/bot-overrides.ts'
+import { parseAffinityTags } from '../../../src/chat/reply/format/affinity-tag.ts'
 // 内置模块：记忆。她自己记下值得记的事、聊天时想起相关的、每天把聊天流水整理进长期记忆，还有每个人的小档案、相处经验、说话方式。
 // 导出 createMemoryStore 的返回值：add / addEvent / recall / list / contextFor / topicScore / consolidate ……
 // 别的模块（空间日记、B 站、翻唱）会往这里记她的经历；记忆模块关着时它们自己跳过。
@@ -12,9 +13,9 @@ import { roomMemory } from './rooms.ts'
 import { createMemoryStore, memoryLine, looksLikeRuleMemory, parseValidityDate, parseMemoryCommand, NATIVE_MEMORY_VIEW } from './engine/index.ts'
 export { looksLikeRuleMemory } from './engine/index.ts'
 import { openBotMemories } from './engine/store/store.ts'
-import { buildEdges, layoutGraph3d, brightness, regionOf, FADING_THRESHOLD, LAYOUT_VERSION, toStarTier, toHostTier, STAR_TIER_LABEL } from './engine/store/graph.ts'
-import { readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { join, resolve as resolvePath } from 'node:path'
 import { dataDir } from '../../../src/core/store/index.ts'
 import { personaScope, personaNow } from '../../../src/persona/personas.ts'
 import { defineTool, str } from '../../../src/tools/index.ts'
@@ -23,6 +24,18 @@ type SetupOptions = Partial<Record<'fetchImpl' | 'registerNativePreview', any>>
 
 /** 记忆库的对外形状：直接取 createMemoryStore 的返回值，代理和测试都跟着它走。 */
 type MemoryStore = ReturnType<typeof createMemoryStore>
+
+function parsePanelTier(tier: unknown): number | undefined {
+  if (tier === undefined || tier === null || tier === '') return undefined
+  const n = Number(tier)
+  if (Number.isInteger(n) && n >= 0 && n <= 3) return n
+  const key = String(tier).trim().toLowerCase()
+  if (key === 'core' || key === 'permanent') return 0
+  if (key === 'short' || key === 'temp') return 1
+  if (key === 'long') return 2
+  if (key === 'important') return 3
+  return undefined
+}
 
 /** 把「2026-03-05」或「2026-03-01..2026-03-31」解析成检索用的时间窗；裸的年月算整月。 */
 function parsePeriod(text) {
@@ -98,6 +111,10 @@ export async function apply(ctx, config) {
   function buildStoreEntry(scopeKey: string, directory: string, readMemConfig: () => Record<string, any>) {
     const storage = repository.open(scopeKey)
     const scopedBot = parseBotOverrideKey(scopeKey)
+    const baseRoot = typeof ctx.baseDir === 'string' && ctx.baseDir.trim() ? ctx.baseDir : directory
+    const cardsDir = scopedBot
+      ? join(baseRoot, 'person-cards', `${scopedBot.platform}-${scopedBot.botId}`.replace(/[^a-zA-Z0-9._-]+/g, '_'))
+      : join(baseRoot, 'person-cards')
     const engine = createMemoryStore({
       storage,
       dsh: ctx.harness,
@@ -108,6 +125,7 @@ export async function apply(ctx, config) {
       fetchImpl: undefined,
       setConfig: ctx.root.update,
       directory,
+      cardsDir,
       accountSelfId: (id, platform) => ctx.bots?.get(id, platform)?.selfId || '',
       selfIds: () => (ctx.bots?.list() ?? []).map((bot) => bot.selfId).filter(Boolean),
       userChannels: (userId: string, scope?: { platform?: string; botId?: string }) => {
@@ -230,6 +248,11 @@ export async function apply(ctx, config) {
     noteVia: (input, bot?: BotRef) => storeFor(bot ?? input?.bot ?? input?.chatId).noteVia(input),
     lookupPerson: (chat, who, speakers?, bot?: BotRef) => storeFor(bot ?? chat?.chatId ?? chat).lookupPerson(chat, who, speakers),
     lookupChat: (chat, group?, bot?: BotRef) => storeFor(bot ?? chat?.chatId ?? chat).lookupChat(chat, group),
+    affinityOf: (qq, bot?: BotRef) => storeFor(bot).affinityOf(qq),
+    nudgeAffinity: (qq, delta, reason?, chatId?, bot?: BotRef) => storeFor(bot ?? chatId).nudgeAffinity(qq, delta, reason, chatId),
+    setAffinity: (qq, score, reason?, bot?: BotRef) => storeFor(bot).setAffinity(qq, score, reason),
+    personMeta: (qq, bot?: BotRef) => storeFor(bot).personMeta(qq),
+    syncAllPersonCards: (bot?: BotRef) => storeFor(bot).syncAllPersonCards(),
     tick: tickAll,
     handleCommand,
     setNoMemory,
@@ -279,6 +302,25 @@ export async function apply(ctx, config) {
   }, { name: 'memory-natural-language' })
 
   ;(ctx.reminder?.add ?? ctx.prompt)(({ chat, sessionId }) => (chat.kind === 'system' ? '' : storeFor(chat).contextFor(chat, sessionId)))
+  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat }) => {
+    if (!chat || chat.kind === 'system' || !memoryConfigFor(chat).enabled) return ''
+    return '【好感度标记】仅当本轮互动让你对某人的好感度真的变化时，在全部 </message> 之后另附一行 <affinity userId="对方ID" delta="+3" reason="简短原因"/>（delta 取 -15~+15 整数，无明显变化就别写；该标签不会发给对方）。'
+  })
+  ctx.on('activity', (a) => {
+    if (!a || a.kind !== 'out' || String(a.chatId || '').startsWith('system:')) return
+    const raw = a.rawReply || a.reply || ''
+    if (!raw || !raw.includes('<affinity')) return
+    if (!memoryConfigFor(a.chatId).enabled) return
+    const tags = parseAffinityTags(raw)
+    if (!tags.length) return
+    const fallbackUid = userOf(String(a.chatId || ''))
+    const targetStore = storeFor(a.chatId)
+    for (const tag of tags) {
+      const uid = tag.userId || fallbackUid
+      if (!uid) continue
+      targetStore.nudgeAffinity(uid, tag.delta, tag.reason, a.chatId)
+    }
+  })
   ctx.on('prompt', async (content, info) => {
     try {
       if (!info || !info.chat || info.chat.kind === 'system' || !Array.isArray(content)) return content
@@ -423,7 +465,7 @@ export async function apply(ctx, config) {
       text: b.text, aboutName: b.aboutName || '', about: b.about || '',
       importance: b.importance ?? 0.6, tags: b.tags || [], source: 'panel',
       validFrom: b.validFrom, validUntil: b.validUntil,
-      tier: toHostTier(b.tier) ?? undefined,
+      tier: parsePanelTier(b.tier),
     })
   })
   ctx.server.post('/memory/update', async (req) => {
@@ -465,266 +507,29 @@ export async function apply(ctx, config) {
     const b = await http.body(req)
     return storeFor(botFromReq(req, b)).restore(b.id)
   })
-  // ═══════════════════════════════════════════════════════════
-  // 记忆星图（memory-graph.js）
-  // 只做可视化与它的交互，**不接管自动回忆**、不搬中枢的 assoc/pipeline。
-  // 联想的唯一实现在 state.assoc + search() 里，星图这边不碰。
-  // ═══════════════════════════════════════════════════════════
-  {
-    // 星图布局状态按 bot 数据目录隔离，不写进记忆库，不污染 items。
-    const graphFile = (bot?: BotRef) => {
-      try {
-        const entry = storeEntryFor(bot)
-        return entry.dir ? join(entry.dir, 'graph-state.json') : null
-      } catch { return null }
-    }
-    const readGraph = (bot?: BotRef) => { const file = graphFile(bot); if (!file) return {}; try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return {} } }
-    const writeGraph = (s, bot?: BotRef) => { const file = graphFile(bot); if (!file) return; try { writeFileSync(file, JSON.stringify(s)) } catch (error) { ctx.logger.warn?.('星图状态保存失败：' + error.message) } }
-
-    /** 组装一颗星：记忆条目 + 中枢算法要的清晰度参数（tier 翻成 short/long/core）。 */
-    const starOf = (m, meta) => {
-      const mt = meta.get(m.id) || {}
-      return { ...m, tier: toStarTier(m.tier), S: mt.tau, lastHit: mt.lastHit || m.lastHit }
-    }
-
-    const buildGraph = (day = 0, bot?: BotRef) => {
-      const targetMemory = storeFor(bot)
-      const meta = new Map<string, any>((targetMemory.metaAll() || []).map((x) => [x.id, x]))
-      const live = (targetMemory.list('') || []).filter((m) => !m.invalidAt)
-      // 「归档星云」= 过时/归档的记忆（中枢原本从 memory.archived() 拿）
-      const archived = ((typeof targetMemory.archived === 'function' ? targetMemory.archived() : []) || []).map((m) => ({
-        ...m, archivedAt: m.invalidAt, tier: toStarTier(m.tier),
-      }))
-      const items = [...live, ...archived].map((m) => starOf(m, meta))
-      const edges = buildEdges(items)
-      const prev = readGraph(bot)
-      const out = layoutGraph3d(items, { edges, prev: prev.layout || null, now: Date.now(), day })
-      // 布局结果存下来，下次打开星图不用重算（和中枢一样的行为）
-      writeGraph({ ...prev, layout: out, at: Date.now(), version: LAYOUT_VERSION }, bot)
-      // stars 是面板直接渲染的数据：条目 + 坐标 + 亮度。layoutGraph3d 只回 positions，
-      // 这里把两者合起来，省得面板自己去查表。
-      const now2 = Date.now()
-      const stars = items.map((it) => {
-        const p = (out.positions && out.positions[it.id]) || null
-        return {
-          id: it.id,
-          text: it.text,
-          about: it.about || '',
-          aboutName: it.aboutName || '',
-          tags: it.tags || [],
-          tier: it.tier,
-          importance: Number(it.importance) || 0.5,
-          at: it.at,
-          lastHit: it.lastHit,
-          S: it.S,
-          source: it.source,
-          // 渲染器要的：区域决定颜色，hits 参与「代表星」排序（重要度和亮度在真实数据里几乎一致，
-          // 只有被想起的次数能看出哪些是常用记忆），child 决定子星云归属。
-          region: it.archivedAt ? 'archived' : it.invalidAt ? 'outdated' : regionOf(it),
-          hits: Number(it.hits) || 0,
-          child: (out.childOf && out.childOf[it.id]) || '',
-          archivedAt: it.archivedAt || 0,
-          invalidAt: it.invalidAt || 0,
-          brightness: brightness({ S: it.S, lastHit: it.lastHit }, it, now2),
-          x: p ? p.x : 0,
-          y: p ? p.y : 0,
-          z: p ? p.z : 0,
-          cluster: (out.clusters && out.clusters[it.id]) || '',
-        }
-      })
-      // 渲染器读 data.layout.groups / data.layout.radius，这里按它期望的形状回。
-      const layout = { version: out.version, radius: out.radius, groups: out.groups || [], clusters: out.clusters || {} }
-      // stats 给渲染器画「记忆中枢 · N 条记忆」用。
-      const stat = {
-        total: stars.length,
-        live: stars.filter((s) => !s.archivedAt && !s.invalidAt).length,
-        archived: stars.filter((s) => s.archivedAt).length,
-        outdated: stars.filter((s) => s.invalidAt && !s.archivedAt).length,
-        bright: stars.filter((s) => s.brightness >= 0.7).length,
-        dim: stars.filter((s) => s.brightness < FADING_THRESHOLD).length,
-      }
-      // edges 给渲染器画关系线用（kind: person/tag/similar/conflict，和中枢的语义一致）。
-      return { ok: true, version: out.version, radius: out.radius, layout, stats: stat, groups: out.groups, clusters: out.clusters, childOf: out.childOf, settle: out.settle, edges, stars }
-    }
-
-    ctx.server.get('/memory/graph', (req) => buildGraph(0, botFromReq(req)))
-    ctx.server.post('/memory/graph', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      return buildGraph(Number(body.day) || 0, botFromReq(req, body))
-    })
-    // 点击复习：真的改 hitDays/lastHit（用户要的「主动加深」，和被动联想加深并存）
-    ctx.server.post('/memory/graph/review', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const id = String(body.id || '')
-      if (!id) return { ok: false, message: '缺少记忆 id' }
-      const m = (targetMemory.list('') || []).find((x) => x.id === id)
-      if (!m || m.invalidAt) return { ok: false, message: '找不到这条记忆' }
-      try {
-        await targetMemory.touch([{ it: m }])
-        // 复习后要按**新的**状态算亮度，否则提示里的清晰度还是复习前的旧值。
-        const fresh = (targetMemory.list('') || []).find((x) => x.id === id) || m
-        const b = brightness({ S: 20 * (1 + Math.min(10, Number(fresh.hitDays) || 0)) * (0.5 + (Number(fresh.importance) || 0.5)), lastHit: fresh.lastHit }, fresh, Date.now())
-        return { ok: true, message: `已确认还记得（${STAR_TIER_LABEL[toStarTier(fresh.tier)] || '长期'}，清晰度 ${Math.round(b * 100)}%）` }
-      } catch (error) { return { ok: false, message: '复习失败：' + error.message } }
-    })
-    ctx.server.post('/memory/graph/restore', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const id = String(body.id || '')
-      if (!id) return { ok: false, message: '缺少记忆 id' }
-      const r = await targetMemory.restore(id)
-      return r?.ok ? { ok: true, message: '已恢复这条记忆' } : { ok: false, message: r?.message || '恢复失败' }
-    })
-    ctx.server.post('/memory/graph/update', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const id = String(body.id || '')
-      const patch = body.patch && typeof body.patch === 'object' ? body.patch : {}
-      if (!id) return { ok: false, message: '缺少记忆 id' }
-      // 星图传的 tier 是 short/long/core，要先翻成 rc1 的数字档再交给 update
-      if (patch.tier !== undefined) {
-        const t = toHostTier(patch.tier)
-        if (t === null) delete patch.tier
-        else patch.tier = t
-      }
-      return targetMemory.update(id, patch)
-    })
-    ctx.server.post('/memory/graph/remove', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const id = String(body.id || '')
-      // memory.remove() 对任何 id 都返回 {ok:true}（它只是 filter 一下），
-      // 面板会误报「已删除」。这里先确认这条真的存在。
-      if (!id) return { ok: false, message: '缺少记忆 id' }
-      const exists = (targetMemory.list('') || []).some((m) => m.id === id)
-      if (!exists) return { ok: false, message: '找不到这条记忆' }
-      const r: any = await targetMemory.remove(id)
-      return r?.ok ? { ok: true, message: '已删除这条记忆' } : { ok: false, message: r?.message || '删除失败' }
-    })
-    ctx.server.post('/memory/graph/add', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const text = String(body.text || '').trim().slice(0, 200)
-      if (!text) return { ok: false, message: '内容不能为空' }
-      // tier 认不出来就直接报错，别静默存成「长期」——用户选了永久却变成长期会以为没生效
-      let tier
-      if (body.tier !== undefined && body.tier !== null && body.tier !== '') {
-        const t = toHostTier(body.tier)
-        if (t === null) return { ok: false, message: '层级只能是 临时/长期/永久' }
-        tier = t
-      }
-      const tags = (Array.isArray(body.tags) ? body.tags : []).map((t) => String(t).trim()).filter(Boolean).slice(0, 5)
-      const r = await targetMemory.add({ text, importance: body.importance ?? 0.5, tags, source: 'panel', tier })
-      if (!r?.ok) return r || { ok: false, message: '新增失败' }
-      const label = tier === undefined ? '未分档' : (STAR_TIER_LABEL[String(body.tier)] || '长期')
-      return { ...r, message: r.updated ? '已更新一条相似的记忆' : `已新增到${label}记忆` }
-    })
-    ctx.server.post('/memory/graph/tier', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const t = toHostTier(body.tier)
-      if (t === null) return { ok: false, message: '层级只能是 临时/长期/永久' }
-      // 批量：星图右键菜单可以对整个星团改档。上限 200，防止一次刷爆写盘。
-      const ids = Array.isArray(body.ids) ? body.ids.map((x) => String(x)).filter(Boolean).slice(0, 200) : []
-      if (ids.length) {
-        let done = 0
-        const failed = []
-        for (const id of ids) {
-          const r = await targetMemory.setTier(id, t)
-          if (r?.ok) done += 1
-          else failed.push(id)
-        }
-        return {
-          ok: done > 0,
-          message: `已改档 ${done} 条` + (failed.length ? `，${failed.length} 条没改成` : ''),
-          done, failed: failed.length,
-        }
-      }
-      const id = String(body.id || '')
-      if (!id) return { ok: false, message: '缺少记忆 id' }
-      return targetMemory.setTier(id, t)
-    })
-    // 批量复习：右键「全部复习一次」。和单条一样真的涨 hitDays / 刷新 lastHit。
-    ctx.server.post('/memory/graph/review-many', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const targetMemory = storeFor(botFromReq(req, body))
-      const ids = Array.isArray(body.ids) ? body.ids.map((x) => String(x)).filter(Boolean).slice(0, 200) : []
-      if (!ids.length) return { ok: false, message: '没有要复习的记忆' }
-      const live = targetMemory.list('') || []
-      const hit = live.filter((m) => ids.includes(m.id) && !m.invalidAt)
-      if (!hit.length) return { ok: false, message: '这些记忆都不在了' }
-      try {
-        await targetMemory.touch(hit.map((it) => ({ it })))
-        return { ok: true, message: `已复习 ${hit.length} 条`, done: hit.length }
-      } catch (error) { return { ok: false, message: '复习失败：' + error.message } }
-    })
-    ctx.server.post('/memory/graph/sync', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      return buildGraph(0, botFromReq(req, body))
-    })
-    ctx.server.post('/memory/graph/optimize', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      const r = buildGraph(0, botFromReq(req, body))
-      const moved = (r?.settle && r.settle.maxMove) || 0
-      return { ...r, message: moved > 2 ? `已优化星团位置，最大移动 ${Math.round(moved)}` : '星团位置已经是最优的' }
-    })
-    // /state 是**只读**统计接口：不能调 buildGraph，那会顺带把布局写盘（副作用）。
-    // 这里直接拿原始数据算，开销也小得多（buildGraph 要建边 + 跑布局，约 79ms）。
-    ctx.server.get('/memory/graph/state', async (req) => {
-      const botRef = botFromReq(req)
-      const targetMemory = storeFor(botRef)
-      const now = Date.now()
-      const meta = new Map<string, any>((targetMemory.metaAll() || []).map((x) => [x.id, x]))
-      const live = (targetMemory.list('') || []).filter((m) => !m.invalidAt)
-      const arch = (typeof targetMemory.archived === 'function' ? targetMemory.archived() : []) || []
-      const bright = live.filter((m) => {
-        const mt = meta.get(m.id) || {}
-        return brightness({ S: mt.tau, lastHit: mt.lastHit || m.lastHit }, m, now) >= 0.7
-      }).length
-      const dim = live.filter((m) => {
-        const mt = meta.get(m.id) || {}
-        return brightness({ S: mt.tau, lastHit: mt.lastHit || m.lastHit }, m, now) < FADING_THRESHOLD
-      }).length
-      // 没有缓存布局时按区域粗估一个星团数（只是给面板一个温度计，准确值走 /graph）。
-      const regionCount = new Set(live.map((m) => (m.about ? 'person' : String(m.source) === 'event' ? 'event' : 'knowledge'))).size
-      // 星团数从**已缓存的布局**里读（上次 buildGraph 存下的），没有再回落到区域估算。
-      // 这样这个只读接口不会为了一个数字去跑全量布局，也不会写盘。
-      const cached = readGraph(botRef)
-      const cachedGroups = cached && cached.layout && Array.isArray(cached.layout.groups) ? cached.layout.groups.length : 0
-      return {
-        ok: true,
-        setting: { autoRecall: memoryConfigFor(botRef).recallMode !== 'trigger' },
-        stats: {
-          total: live.length + arch.length,
-          live: live.length,
-          archived: arch.length,
-          outdated: 0,
-          bright,
-          dim,
-          clusters: cachedGroups || regionCount,
-          lastSync: cached.at || 0,
-        },
-      }
-    })
-    ctx.server.post('/memory/graph/autorecall', async (req) => {
-      let body: Record<string, any> = {}
-      try { body = (await http.body(req)) || {} } catch {}
-      return storeFor(botFromReq(req, body)).setAutoRecall(Boolean(body.on))
-    })
-  }
   ctx.server.get('/persona/overview', async (req) => ({ ok: true, list: storeFor(botFromReq(req)).personaOverview() }))
-  ctx.server.get('/persona/graph', async (req) => ({ ok: true, ...storeFor(botFromReq(req)).personaGraph() }))
+  ctx.server.post('/persona/person/affinity', async (req) => {
+    const b = await http.body(req)
+    const target = storeFor(botFromReq(req, b))
+    if (b.score !== undefined && b.score !== null && b.score !== '') {
+      return target.setAffinity(b.qq, Number(b.score), b.reason || '手动调整')
+    }
+    return target.nudgeAffinity(b.qq, Number(b.delta || 0), b.reason || '手动调整')
+  })
+  ctx.server.post('/persona/cards/open', async (req) => {
+    let b: Record<string, any> = {}
+    try { b = (await http.body(req)) || {} } catch {}
+    const target = storeFor(botFromReq(req, b))
+    target.syncAllPersonCards?.()
+    const dir = resolvePath(String(target.cardsDir || join(ctx.baseDir || dataDir(), 'person-cards')))
+    mkdirSync(dir, { recursive: true })
+    const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
+    return new Promise((resolve) => {
+      const child = spawn(opener, [dir], { detached: true, stdio: 'ignore', windowsHide: false })
+      child.once('error', (error) => resolve({ ok: false, message: `打不开人物卡目录：${dir}（${error.message}）`, dir }))
+      child.once('spawn', () => { child.unref(); resolve({ ok: true, message: `已打开人物卡目录：${dir}`, dir }) })
+    })
+  })
   ctx.server.get('/memory/platforms', async (req) => ({ ok: true, list: storeFor(botFromReq(req)).platformStats() }))
   ctx.server.get('/memory/related', async (req) => {
     const { id, kind } = http.query(req)

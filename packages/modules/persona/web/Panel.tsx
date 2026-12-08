@@ -542,10 +542,18 @@ function PersonaLook({ edit, patch, look, setLook, saved, st, draft, setDraft, t
 }
 
 function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, draft, setDraft }) {
-  const [list, setList] = useState(st.personas)
+  const [list, setList] = useState(() => (Array.isArray(st.personas) ? st.personas : []))
   const [showBindings, setShowBindings] = useState(false)
   const [current, setCurrent] = useState(st.config.persona.current)
   const [switching, setSwitching] = useState(false)
+  useEffect(() => {
+    if (Array.isArray(st.personas) && st.personas.length) {
+      setList(st.personas)
+    }
+  }, [st.personas])
+  useEffect(() => {
+    if (st.config?.persona?.current) setCurrent(st.config.persona.current)
+  }, [st.config?.persona?.current])
   const chooseDefault = async (id) => {
     if (switching || id === current) return
     setSwitching(true)
@@ -606,12 +614,29 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
     } catch (e) {}
   }, [sel])
   const load = async (id) => {
+    const targetId = String(id || '').trim()
+    if (!targetId) return
     const token = ++loadSeq.current
     setLoadError('')
     setImportError('')
-    const r = await get('/persona/get?id=' + encodeURIComponent(id))
+    const r = await get('/persona/get?id=' + encodeURIComponent(targetId))
     if (token !== loadSeq.current) return
     if (!r.ok) {
+      const latest = await get('/personas').catch(() => null)
+      if (token !== loadSeq.current) return
+      if (latest?.ok && Array.isArray(latest.list) && latest.list.length) {
+        setList(latest.list)
+        if (latest.current) setCurrent(latest.current)
+        if (!latest.list.some((p) => p.id === targetId)) {
+          const fallbackId = latest.list.some((p) => p.id === latest.current)
+            ? latest.current
+            : latest.list[0].id
+          if (fallbackId && fallbackId !== targetId) {
+            setSel(fallbackId)
+            return
+          }
+        }
+      }
       setLoadError(r.message || '人格读取失败')
       return
     }
@@ -622,6 +647,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       tags: (r.persona.tags || []).join('，'),
       wakeWords: (r.persona.wakeWords || []).join('，'),
       interests: (r.persona.interests || []).join('\n'),
+      referenceImages: Array.isArray(r.persona.referenceImages) ? r.persona.referenceImages : [],
       minRelevance: r.persona.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
       minRecentMessages: r.persona.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
       activeWindowSec: r.persona.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
@@ -726,9 +752,36 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
   }
   const refresh = async () => {
     const r = await get('/personas')
-    if (r.ok) {
-      setList(r.list)
-      setCurrent(r.current)
+    if (r.ok && Array.isArray(r.list)) {
+      const nextList = r.list
+      setList(nextList)
+      if (r.current) setCurrent(r.current)
+      if (nextList.length && !String(sel || '').startsWith('__draft__:')) {
+        const exists = nextList.some((p) => p.id === sel)
+        if (!exists) {
+          const fallbackId = nextList.some((p) => p.id === r.current) ? r.current : nextList[0].id
+          if (fallbackId) setSel(fallbackId)
+        }
+      }
+      return r
+    }
+    return r
+  }
+  useEffect(() => {
+    refresh().catch(() => {})
+  }, [])
+  const retryLoad = async () => {
+    const r = await refresh().catch(() => null)
+    const nextList = Array.isArray(r?.list) ? r.list : list
+    const fallbackId = nextList.some((p) => p.id === sel)
+      ? sel
+      : nextList.some((p) => p.id === (r?.current || current))
+        ? (r?.current || current)
+        : nextList[0]?.id || sel
+    if (fallbackId && fallbackId !== sel) {
+      setSel(fallbackId)
+    } else if (fallbackId) {
+      await load(fallbackId)
     }
   }
   const body = edit ? joinPersona(edit.secs) : ''
@@ -759,6 +812,8 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       tags: edit.tags.split(/[,，\s]+/).filter(Boolean),
       wakeWords: normalizePersonaList(edit.wakeWords),
       interests: normalizePersonaList(edit.interests),
+      ...(Array.isArray(edit.referenceImages) ? { referenceImages: edit.referenceImages } : {}),
+      ...(edit.importedFrom && edit.referenceImages?.length ? { importReferenceImages: true } : {}),
       minRelevance: edit.minRelevance,
       minRecentMessages: edit.minRecentMessages,
       activeWindowSec: edit.activeWindowSec,
@@ -781,6 +836,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           importedFrom: undefined,
           wakeWords: (r.persona?.wakeWords || []).join('，'),
           interests: (r.persona?.interests || []).join('\n'),
+          referenceImages: Array.isArray(r.persona?.referenceImages) ? r.persona.referenceImages : previous.referenceImages || [],
           minRelevance: r.persona?.minRelevance ?? previous.minRelevance,
           minRecentMessages: r.persona?.minRecentMessages ?? previous.minRecentMessages,
           activeWindowSec: r.persona?.activeWindowSec ?? previous.activeWindowSec,
@@ -790,9 +846,11 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           skipLoadRef.current = true
           setSel(savedId)
         }
-        setLook((previous) =>
-          previous.imageHash === r.look?.imageHash ? { ...previous, stale: r.look.stale } : previous,
-        )
+        setLook((previous) => {
+          if (!r.look) return previous
+          if (r.lookImport?.imported || !previous?.hasImage) return r.look
+          return previous.imageHash === r.look.imageHash ? { ...previous, stale: r.look.stale } : previous
+        })
         try {
           localStorage.removeItem(personaDraftKey(savedId))
         } catch (e) {}
@@ -841,6 +899,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
       tags: parsed.tags.join('，'),
       wakeWords: parsed.wakeWords.join('，'),
       interests: (parsed.interests || []).join('\n'),
+      referenceImages: parsed.referenceImages || [],
       minRelevance: parsed.minRelevance ?? DEFAULT_GROUP_POLICY.minRelevance,
       minRecentMessages: parsed.minRecentMessages ?? DEFAULT_GROUP_POLICY.minRecentMessages,
       activeWindowSec: parsed.activeWindowSec ?? DEFAULT_GROUP_POLICY.activeWindowSec,
@@ -1263,7 +1322,7 @@ function Persona({ st, toast, reload, reloadAccounts: refreshConfig = reload, dr
           {loadError ? (
             <div>
               <p className="ab-muted">{loadError}</p>
-              <Btn onClick={() => load(sel)}>重试加载人格</Btn>
+              <Btn onClick={retryLoad}>重试加载人格</Btn>
             </div>
           ) : (
             <Empty icon="⏳" text="加载中…" />

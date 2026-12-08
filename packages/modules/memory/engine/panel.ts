@@ -1,6 +1,7 @@
 import { isChatId } from '../../../../src/core/bot/id.ts'
 import { isOwnerRoom, ownersForRoom, ownerId } from '../../../../src/core/config/owners.ts'
 import { roomId, roomOf, roomKey, userOf, scopeOfRoom, isSharedRoom, sameRoomKind, sameRoomAccount } from '../../../../src/core/bot/room.ts'
+import { DEFAULT_AFFINITY, normalizeAffinity } from './affinity.ts'
 // 面板视图：人物墙、关系、群印象、梗概、时间线与推荐。只读或只改面板可见的字段。
 
 import type { GistsOptions, PersonaNotesOptions, PersonaPersonOptions, RecommendationsOptions, SaveChatOptions, SavePersonaPersonOptions, TimelineOptions } from './types.ts'
@@ -10,7 +11,7 @@ export interface PanelViewDeps {
 }
 
 export function createPanelViews(deps: PanelViewDeps) {
-  const { load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels = () => [] } = deps  /** 面板上的人物墙：画像、个人事实和个人梗概都可以让一个人出现在列表里。 */
+  const { load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels = () => [], onPersonChanged } = deps  /** 面板上的人物墙：画像、个人事实和个人梗概都可以让一个人出现在列表里。 */
   function personaOverview() {
     const s = load()
     const people = new Map()
@@ -70,27 +71,22 @@ export function createPanelViews(deps: PanelViewDeps) {
       for (const id of activity.groups) { if (!rememberedGroups.has(qq)) rememberedGroups.set(qq, new Set()); rememberedGroups.get(qq).add(id) }
     }
     const owner = String(ownerId(getConfig()) || '')
-    return [...people.values()].map((p) => ({ ...p, tags: personTags(p.qq), channelId: userChannels(p.qq), groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })), hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))), hasInsights: withInsights.has(p.qq), isOwner: Boolean(owner && p.qq === owner) }))
-      .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || (b.closeness || 0) - (a.closeness || 0) || a.qq.localeCompare(b.qq))
-  }
-
-  /** 星图只是现有人物、关系和互动亲疏的投影，不另存节点和边。 */
-  function personaGraph() {
-    const people = personaOverview()
-    const nodes = people.filter((p) => remembers(p.qq))
-      .map((p) => ({ qq: p.qq, name: personName(p), closeness: p.closeness || 0, interactions: p.interactions || 0, isOwner: p.isOwner }))
-    const ids = new Set(nodes.map((p) => p.qq))
-    const names = new Map()
-    for (const p of people) for (const name of new Set([p.name, p.alias].filter(Boolean))) {
-      if (!names.has(name)) names.set(name, [])
-      names.get(name).push(p.qq)
-    }
-    const resolve = (qq, name) => qq ? ids.has(String(qq)) ? String(qq) : '' : names.get(name)?.length === 1 && ids.has(names.get(name)[0]) ? names.get(name)[0] : ''
-    const links = (load().relations || []).filter(rememberedRelation).flatMap((r) => {
-      const source = resolve(r.subjQq, r.subj), target = resolve(r.objQq, r.obj)
-      return source && target && source !== target ? [{ id: r.id, source, target, label: r.pred, text: relationText(r), chatId: r.chatId }] : []
+    return [...people.values()].map((p) => {
+      const aff = normalizeAffinity((s.profiles || {})[p.qq])
+      return {
+        ...p,
+        affinity: aff.score,
+        affinityLabel: aff.label,
+        affinityEvents: aff.events,
+        tags: personTags(p.qq),
+        channelId: userChannels(p.qq),
+        groups: [...(rememberedGroups.get(p.qq) || [])].map((id) => ({ id, name: hub?.groupNames?.get?.(id) || id })),
+        hasRelations: (s.relations || []).some((r) => relationHas(r, p.qq, [p.name, p.alias].filter(Boolean))),
+        hasInsights: withInsights.has(p.qq),
+        isOwner: Boolean(owner && p.qq === owner),
+      }
     })
-    return { nodes, links }
+      .sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || (b.closeness || 0) - (a.closeness || 0) || a.qq.localeCompare(b.qq))
   }
 
   function personaPerson(qq, { notesLimit = 20 } : PersonaPersonOptions = {}) {
@@ -151,6 +147,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (!s.profiles?.[id] && fields.some((key) => String(patch[key] || '').trim()) && !canProfile(id)) return { ok: false, message: '还没有和这个人直接互动，暂不建立人物画像' }
     s.profiles = s.profiles || {}
     const profile = { ...(s.profiles[id] || {}) }
+    if (typeof profile.affinity !== 'number') profile.affinity = DEFAULT_AFFINITY
     if (Object.hasOwn(patch, 'tags')) { profile.tags = patch.tags.map((tag) => tag.trim()); profile.tagsBy = 'owner' }
     for (const key of fields) if (Object.hasOwn(patch, key)) profile[key] = String(patch[key] ?? '').trim()
     profile.at = Date.now()
@@ -158,6 +155,7 @@ export function createPanelViews(deps: PanelViewDeps) {
     if (s.dirtyProfiles) delete s.dirtyProfiles[id]
     s.rev = (s.rev || 0) + 1
     save(s)
+    onPersonChanged?.(id)
     return { ok: true, message: '人物印象已保存' }
   }
 
@@ -219,6 +217,8 @@ export function createPanelViews(deps: PanelViewDeps) {
     for (const [key, label] of [['alias', '称呼'], ['style', '说话方式'], ['persona', '性格'], ['handle', '怎么相处']]) if (p[key]) lines.push(`${label}：${p[key]}`)
     const tags = personTags(base.qq)
     if (tags.length) lines.push('标签：' + tags.join('、'))
+    const aff = normalizeAffinity(p)
+    lines.push(`好感度：${aff.score}（${aff.label}）`)
     if (full && p.text) lines.push(`小档案：${p.text}`)
     const account = scopeOfRoom(chat.chatId)
     let sharedChannels: string[] = []
@@ -350,5 +350,5 @@ export function createPanelViews(deps: PanelViewDeps) {
     return { ok: true, message: '已删除' }
   }
 
-  return { personaOverview, personaGraph, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist }
+  return { personaOverview, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist }
 }

@@ -201,6 +201,9 @@ const SILENCE_MARK_WITH_SPACE = new RegExp(`[ \\t]*(?:${SILENCE_MARK_SOURCE})[ \
 export function isSilence(text) {
   const t = String(text || '').trim()
   if (t === '') return true
+  SILENCE_MARK.lastIndex = 0
+  if (!SILENCE_MARK.test(t)) return false
+  SILENCE_MARK.lastIndex = 0
   return t.replace(SILENCE_MARK, '').replace(/[\s\p{P}]/gu, '') === ''
 }
 

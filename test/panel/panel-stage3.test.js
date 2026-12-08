@@ -63,7 +63,8 @@ test('记忆条目只加载条目数据，三个标签反映当前选择', () =>
 test('人物墙按需加载，跨会话共享设置不发人物或条目查询', () => {
   const people = load()
   const { tree } = people.render('MemoryTab', { ...memoryProps, memoryView: 'person' })
-  assert.ok(text(tree).includes('关系星图'))
+  assert.ok(!text(tree).includes('关系星图'))
+  assert.ok(text(tree).includes('人物墙'))
   assert.ok(people.calls.some(c => c.url.includes('/persona/overview')))
   const sharing = load()
   const result = sharing.render('MemoryTab', { ...memoryProps, memoryView: 'sharing' })

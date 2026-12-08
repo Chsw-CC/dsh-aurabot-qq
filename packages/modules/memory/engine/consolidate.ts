@@ -157,6 +157,8 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
     batchBlocked = false
     try {
       await hub?.refreshFriends?.()
+      if (typeof hub?.ensureChatLog === 'function') await hub.ensureChatLog()
+      else if (typeof hub?.readChatLog === 'function') await hub.readChatLog(today)
       for (const day of hub.chatLogDays()) {
         if (day > today || (day === today && !o.includeToday)) continue
         const snapshotVersion = shared.forgetVersion()
@@ -270,7 +272,11 @@ export function createConsolidation(deps: Record<string, any>, shared: Consolida
       s.lastConsolidate = { day: today, at: Date.now(), added, insights, days, forgot, profiles, compressed }
       save(s)
       log.info(`整理临时记忆：处理了 ${days} 天，新增或更新 ${added} 条长期记忆，更新了 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条不重要的旧记忆` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}`)
-      return { ok: true, added, insights, days, forgot, profiles, compressed, budgetExhausted, incomplete: batches >= EXTRACT_LIMIT || compressionPending, message: `整理好了：新增或更新 ${added} 条记忆，更新 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条旧的` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}` }
+      const noNewLogs = days === 0 && batches === 0 && added === 0 && insights === 0 && profiles === 0 && forgot === 0 && compressed === 0
+      const summaryMessage = noNewLogs
+        ? '目前还没有新的未整理聊天记录'
+        : `整理好了：新增或更新 ${added} 条记忆，更新 ${insights} 份相处经验、${profiles} 份人物小档案${forgot ? `，忘掉 ${forgot} 条旧的` : ''}${compressed ? `，压缩出 ${compressed} 条长期印象` : ''}`
+      return { ok: true, added, insights, days, forgot, profiles, compressed, budgetExhausted, incomplete: batches >= EXTRACT_LIMIT || compressionPending, message: summaryMessage }
     } catch (error) {
       log.warn('整理临时记忆失败：', error.message)
       return { ok: false, message: error.message }

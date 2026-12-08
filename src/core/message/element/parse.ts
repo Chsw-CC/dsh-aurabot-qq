@@ -119,8 +119,12 @@ function parseElements(source: string, discard?: Discard, message?: (range: Mess
     let offset = 0
     attribute.lastIndex = 0
     for (let field; (field = attribute.exec(sourceAttrs));) {
-      attrs[field[1]] = field[2] === undefined && field[3] === undefined && field[4] === undefined
-        ? true : decodeEntities(field[2] ?? field[3] ?? field[4])
+      if (field[2] === undefined && field[3] === undefined && field[4] === undefined) {
+        if (field[1].startsWith('no-') && field[1].length > 3) attrs[field[1].slice(3)] = false
+        else attrs[field[1]] = true
+      } else {
+        attrs[field[1]] = decodeEntities(field[2] ?? field[3] ?? field[4])
+      }
       offset = attribute.lastIndex
     }
     if ((accept && !accept(type)) || offset !== sourceAttrs.length) {

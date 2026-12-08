@@ -5,7 +5,15 @@ import { replyMessageFrames } from '../../../../src/chat/reply/format/messages.t
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { extractMarkedReply } from '../../../../src/chat/reply/context/reply-marker.ts'
 
-export { WORKSPACE_DIR, WORKSPACE_TITLE, workspaceDirOf } from '../../../../src/core/config/workspace.ts'
+export {
+  WORKSPACE_DIR,
+  WORKSPACE_TITLE,
+  TOOL_WORKSPACE_DIR,
+  TOOL_WORKSPACE_TITLE,
+  workspaceDirOf,
+  toolWorkspaceDirOf,
+  allWorkspaceDirsOf,
+} from '../../../../src/core/config/workspace.ts'
 export const MODEL_IMAGE_BYTES = 8 * 1024 * 1024 // 超过这个大小先缩小再给模型
 export const QUOTE_FORWARD_MAX_CHARS = 1200 // 引用里套的合并转发：正文本身就是那条消息，比普通引用的 300 字放宽；普通引用仍走 300
 export const SOURCE_KIND = 'aurabot'

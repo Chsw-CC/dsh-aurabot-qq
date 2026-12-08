@@ -20,7 +20,7 @@ export interface CommunityModuleEntry {
 }
 
 export interface CommunityIndex {
-  personas?: { id: string; name: string; description?: string; tags?: string[]; size: number; sha256: string; source?: string; rawUrl?: string; downloads?: number; downloadUrl?: string }[]
+  personas?: { id: string; name: string; description?: string; tags?: string[]; referenceImages?: string[]; size: number; sha256: string; source?: string; rawUrl?: string; downloads?: number; downloadUrl?: string }[]
   schema: 2
   generatedAt: string
   entries: CommunityModuleEntry[]
@@ -44,6 +44,7 @@ export function parseCatalog(value: unknown): CommunityIndex {
       || (card.downloads !== undefined && (!Number.isSafeInteger(card.downloads) || card.downloads < 0))
       || (card.downloadUrl !== undefined && (typeof card.downloadUrl !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/market-latest\//.test(card.downloadUrl)))
       || (card.tags !== undefined && (!Array.isArray(card.tags) || !card.tags.every(tag => typeof tag === 'string')))
+      || (card.referenceImages !== undefined && (!Array.isArray(card.referenceImages) || card.referenceImages.length > 8 || !card.referenceImages.every(url => typeof url === 'string' && /^https?:\/\//i.test(url))))
       || !/^[a-f0-9]{64}$/.test(card.sha256) || !Number.isSafeInteger(card.size) || card.size < 1 || card.size > 262144) {
       throw Error('人格市场条目无效或 ID 重复')
     }

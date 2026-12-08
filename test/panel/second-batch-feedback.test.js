@@ -137,9 +137,6 @@ test('11. 前端性能优化：移除顶层 :has(...)、星图去掉 ctx.filter 
   assert.match(panelSrc, /data-sandbox=/)
   assert.match(panelSrc, /data-reduced-motion=/)
 
-  const starmapSrc = read('client/tabs/memory/starmap-canvas.ts')
-  assert.doesNotMatch(starmapSrc, /ctx\.filter\s*=\s*['"]blur\(/, '星图不再使用高开销 ctx.filter blur')
-
   const brandMarkSrc = read('client/core/ui/BrandMark.tsx')
   assert.match(brandMarkSrc, /pointermove/, '应保留鼠标跟随小眼睛')
   assert.match(brandMarkSrc, /hasRect\s*=\s*false[\s\S]*measure\s*=\s*\(\)/, '小眼睛应缓存边界矩形避免频繁重排')

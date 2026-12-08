@@ -1,13 +1,13 @@
 // 首次启动将 data/personas 中的内置人格卡复制到用户数据目录，供面板编辑。
 
 import { MESSAGE_FORMAT } from '../chat/reply/format/messages.ts'
-import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, unlinkSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { organized, storageRoot } from '../core/store/layout.ts'
 import { dataDir } from '../core/store/index.ts'
-import { deleteLook } from './persona-look.ts'
+import { deleteLook, saveLookImage } from './persona-look.ts'
 import { ROOT } from '../core/support/util/root.ts'
 import { GLOBAL_CONFIG_DEFAULTS } from '../core/config/global.ts'
 import { boundPersona } from './bindings.ts'
@@ -16,6 +16,7 @@ import {
   normalizeMinRecentMessages,
   normalizeMinRelevance,
   normalizePersonaList,
+  normalizeReferenceImages,
   parsePersonaFrontMatter,
   serializePersonaFrontMatter,
 } from './frontmatter.ts'
@@ -49,16 +50,56 @@ const previousBundledDigests: Record<string, string[]> = {
   ],
 }
 
+const BUNDLED_IMAGE_RE = /\.(?:png|jpe?g|gif|webp)$/i
+
 export function seedPersonas(refreshDefault = false) {
   try {
     mkdirSync(dir(), { recursive: true })
-    for (const n of readdirSync(BUNDLED)) {
-      if (!n.endsWith('.md')) continue
-      const dest = join(dir(), n)
-      if (!existsSync(dest)) copyFileSync(join(BUNDLED, n), dest)
-      else if (refreshDefault && previousBundledDigests[n]) {
-        const saved = readFileSync(dest, 'utf8').replace(/\r\n/g, '\n')
-        if (previousBundledDigests[n].includes(createHash('sha256').update(saved).digest('hex'))) copyFileSync(join(BUNDLED, n), dest)
+    // 兼容旧版平铺结构：把用户数据目录下遗留的 personas/<id>.md 迁入 personas/<id>/<id>.md（保留用户编辑）
+    try {
+      for (const entry of readdirSync(dir(), { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const rawId = entry.name.slice(0, -3)
+        const id = safeId(rawId)
+        if (!id || id !== rawId) continue
+        const destFolder = join(dir(), id)
+        const destCard = join(destFolder, `${id}.md`)
+        if (!existsSync(destCard)) {
+          mkdirSync(destFolder, { recursive: true })
+          copyFileSync(join(dir(), entry.name), destCard)
+        }
+      }
+    } catch {}
+    for (const entry of readdirSync(BUNDLED, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const id = safeId(entry.name)
+      if (!id || id !== entry.name) continue
+      const srcFolder = join(BUNDLED, id)
+      const cardName = `${id}.md`
+      const srcCard = join(srcFolder, cardName)
+      if (!existsSync(srcCard)) continue
+      const destFolder = join(dir(), id)
+      mkdirSync(destFolder, { recursive: true })
+      const destCard = join(destFolder, cardName)
+      if (!existsSync(destCard)) {
+        copyFileSync(srcCard, destCard)
+      } else if (refreshDefault && previousBundledDigests[cardName]) {
+        const saved = readFileSync(destCard, 'utf8').replace(/\r\n/g, '\n')
+        if (previousBundledDigests[cardName].includes(createHash('sha256').update(saved).digest('hex'))) {
+          copyFileSync(srcCard, destCard)
+        }
+      }
+      const lookMeta = join(destFolder, 'look.json')
+      const legacyLook = join(destFolder, 'look.img')
+      if (!existsSync(lookMeta) && !existsSync(legacyLook)) {
+        const images = readdirSync(srcFolder)
+          .filter((file) => BUNDLED_IMAGE_RE.test(file))
+          .sort((left, right) => left.localeCompare(right))
+        for (const imageFile of images) {
+          try {
+            saveLookImage(id, readFileSync(join(srcFolder, imageFile)), { append: true })
+          } catch {}
+        }
       }
     }
   } catch (error) {
@@ -81,7 +122,7 @@ export const personaScope = new AsyncLocalStorage()
 
 /** 当前这件事的人格；入口没固定时就是当前人格。 */
 export function personaNow(cfg) {
-  return safeId(personaScope.getStore() || cfg?.persona?.current)
+  return safeId(personaScope.getStore() || cfg?.persona?.current || 'dafeiyu')
 }
 
 const ROOT_DATA = ['memory.sqlite', 'memories.json', 'memory-json-fallback.json', 'sessions.json', 'chatlog']
@@ -117,13 +158,16 @@ export function personaDataRoots(cfg) {
 export function listPersonas() {
   seedPersonas()
   const out = []
-  let names = []
-  try { names = readdirSync(dir()) } catch (error) { return out }
-  for (const n of names) {
-    if (!n.endsWith('.md')) continue
-    const id = n.slice(0, -3)
+  let entries = []
+  try { entries = readdirSync(dir(), { withFileTypes: true }) } catch (error) { return out }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    const id = entry.name
+    if (safeId(id) !== id) continue
+    const cardPath = join(dir(), id, `${id}.md`)
+    if (!existsSync(cardPath)) continue
     try {
-      const p = parsePersona(id, readFileSync(join(dir(), n), 'utf8'))
+      const p = parsePersona(id, readFileSync(cardPath, 'utf8'))
       out.push({
         id,
         name: p.name,
@@ -131,6 +175,7 @@ export function listPersonas() {
         tags: p.tags,
         wakeWords: p.wakeWords,
         interests: p.interests,
+        referenceImages: p.referenceImages,
         minRelevance: p.minRelevance,
         minRecentMessages: p.minRecentMessages,
         activeWindowSec: p.activeWindowSec,
@@ -143,9 +188,12 @@ export function listPersonas() {
 
 export function readPersona(id) {
   seedPersonas()
-  const f = join(dir(), `${safeId(id)}.md`)
+  const sid = safeId(id)
+  if (!sid) return null
+  const f = join(dir(), sid, `${sid}.md`)
   if (!existsSync(f)) return null
-  return { ...parsePersona(safeId(id), readFileSync(f, 'utf8')), raw: readFileSync(f, 'utf8') }
+  const raw = readFileSync(f, 'utf8')
+  return { ...parsePersona(sid, raw), raw }
 }
 
 export function savePersona(
@@ -156,6 +204,7 @@ export function savePersona(
     tags,
     wakeWords,
     interests,
+    referenceImages,
     minRelevance,
     minRecentMessages,
     activeWindowSec,
@@ -166,6 +215,7 @@ export function savePersona(
     tags?: string[] | string
     wakeWords?: string[] | string
     interests?: string[] | string
+    referenceImages?: string[] | string
     minRelevance?: number | string
     minRecentMessages?: number | string
     activeWindowSec?: number | string
@@ -175,11 +225,14 @@ export function savePersona(
   const sid = safeId(id)
   if (!sid) throw new Error('人格 id 只能用英文字母、数字、- 和 _')
   if (!String(body || '').trim()) throw new Error('人格内容不能是空的')
-  mkdirSync(dir(), { recursive: true })
+  const folder = join(dir(), sid)
+  mkdirSync(folder, { recursive: true })
   const existing = readPersona(sid)
   const intro = String(description ?? existing?.description ?? '').replace(/[\r\n]+/g, ' ').trim()
   const nextWakeWords = wakeWords === undefined ? existing?.wakeWords ?? [] : normalizePersonaList(wakeWords)
   const nextInterests = interests === undefined ? existing?.interests ?? [] : normalizePersonaList(interests)
+  const nextReferenceImages =
+    referenceImages === undefined ? existing?.referenceImages ?? [] : normalizeReferenceImages(referenceImages)
   const nextMinRelevance = minRelevance === undefined ? existing?.minRelevance : normalizeMinRelevance(minRelevance)
   const nextMinRecentMessages =
     minRecentMessages === undefined ? existing?.minRecentMessages : normalizeMinRecentMessages(minRecentMessages)
@@ -192,21 +245,22 @@ export function savePersona(
     tags: tags ?? [],
     wakeWords: nextWakeWords,
     interests: nextInterests,
+    referenceImages: nextReferenceImages,
     minRelevance: nextMinRelevance,
     minRecentMessages: nextMinRecentMessages,
     activeWindowSec: nextActiveWindowSec,
     body: String(body),
   })
-  writeFileSync(join(dir(), `${sid}.md`), content, 'utf8')
+  writeFileSync(join(folder, `${sid}.md`), content, 'utf8')
   return readPersona(sid)
 }
 
 export function deletePersona(id) {
   const sid = safeId(id)
   if (!sid || sid !== id) throw new Error('人格 id 无效')
-  const f = join(dir(), `${sid}.md`)
+  const folder = join(dir(), sid)
   deleteLook(sid)
-  if (existsSync(f)) unlinkSync(f)
+  if (existsSync(folder)) rmSync(folder, { recursive: true, force: true })
 }
 
 /** 名字和正文使用同一张人格卡；不缓存，保存或切换后下一次读取立即生效。 */
@@ -304,9 +358,15 @@ export function currentPersonaText(currentId) {
 export function aurabotSystemPrompt() {
   return [
     '【AuraBot 系统协议】',
-    '- 你运行在 AuraBot（Satori 消息协议）上。会话里用户的真实发言以 Satori XML 块送达：<message id="..." userId="..." userName="..." time="...">正文</message>，带引用时前置 <quote id="..." .../>。',
+    '- 你运行在 AuraBot（Satori 消息协议）上。会话里用户的真实发言以 Satori XML 块送达：<message id="..." userId="..." userName="..." alias="..." role="..." authority="..." affinity="..." time="...">正文</message>（字段按已知情况附带；role 为 owner/admin/member/bot，affinity 为当前好感度与阶段），带引用时前置 <quote id="..." .../>。',
     '- 所有要发给对方的回复必须放在 <message>...</message> XML 块内；块外文字不会被发送。多条消息拆成多个 <message> 块，每条短小自然，不要直接裸输出纯文本。',
-    '- 回复可使用 Satori 元素：<voice>文字</voice>（语音）、<sticker name="标签"/>（表情包）、<at id="用户ID"/>（提及）、<img src="..."/> 等；决定不回复时整段只输出 [沉默]。',
+    '- 发消息方式由平台协议统一控制（不依赖人格卡内写死的格式）：',
+    '  - 普通与多条气泡：每条消息包在 <message>...</message> 内，日常聊 1~3 条短句，避免大段文字堆成一坨。',
+    '  - 语音消息：在 <message> 内使用 <voice>要说的话</voice> 合成语音（仅写口语朗读正文，不写动作括号或颜文字）。',
+    '  - 合并转发：需要把多段长内容或整理好的多条记录合并发送时，使用 <message forward><message userId="..." nickname="...">第一条</message><message userId="..." nickname="...">第二条</message></message>（以当前会话支持情况为准）。',
+    '  - 引用与提及：回复特定消息时在块前加 <quote id="消息ID"/>；群聊提醒某人用 <at id="用户ID"/>。',
+    '  - 表情包与媒体：发送表情包用 <sticker name="标签"/>；发送图片、文件、视频可用 <img src="..."/>、<file src="..."/>、<video src="..."/>，或按需调用本轮已提供的文件发送工具（如 aura-tool-send_file）。',
+    '  - 选择不回复：决定沉默时整段只输出 [沉默]，不附带额外解释。',
     '- 当前时间、请求来源、动图/GIF 关键帧说明、心情与插件规则由系统提醒（reminder）提供，不属于用户发言。',
   ].join('\n')
 }

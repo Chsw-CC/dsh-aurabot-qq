@@ -2,20 +2,20 @@
 export const DEFAULT_GROUP_POLICY = {
   proactiveEnabled: true, // 无人叫时主动加入话题
   engagedEnabled: null, // null 保留旧设置：插话概率 > 0 时才允许窗口内接话
-  interjectChance: 0.15, // 普通消息的基础插话概率（话题越相关越高，最高 80%）
-  cooldownSec: 90, // 两次插话至少间隔
-  maxPerHour: 6, // 每群每小时插话上限
+  interjectChance: 0.28, // 普通消息的基础插话概率（话题越相关越高，最高 80%）
+  cooldownSec: 45, // 两次插话至少间隔
+  maxPerHour: 12, // 每群每小时插话上限
   quietHours: [1, 8], // [开始, 结束) 小时，静默时段不插话（必回不受影响）
   // 对外静默窗口 [开始, 结束) 小时：这段内只有主人叫得醒她，群里的 @、引用、唤醒词、追问
   // 都不起轮次。null = 不启用。注意它与 quietHours 正交：那个管她别插话（对主人），
   // 这个管别人别叫醒她。
   guestQuietFrom: null,
   guestQuietTo: null,
-  minRecentMessages: 3, // 最近 activeWindowSec 内至少有这么多条消息才算「群里在聊」
+  minRecentMessages: 2, // 最近 activeWindowSec 内至少有这么多条消息才算「群里在聊」
   activeWindowSec: 300,
   // 话题相关度：群里正在聊的东西和她有关（碰到她感兴趣的话题、或者她记得相关的事），才可能插话
   interests: ['白米饭', '米饭', '吃饭', '好吃', '饿了', '游戏', '追剧', '番剧', '动漫', '猫', '狗', '鲸鱼', '鱼', '睡觉', '熬夜', '困', '天气', '下雨', '表情包', '女仆', '可爱', '奶茶', '甜品'],
-  minRelevance: 0.25, // 相关度低于这个就不插话（0 = 不看话题，纯随机）
+  minRelevance: 0.15, // 相关度低于这个就不插话（0 = 不看话题，纯随机）
   engagedMax: 6, // 没人再叫她时最多连着接几次。该不该停由她自己判断，这里只防失控
   burstMax: 8, // 安全刹车：burstWindowSec 秒内她最多说这么多次，超了就歇着（明确被叫到除外），只防失控
   burstWindowSec: 120,
@@ -168,8 +168,8 @@ export function pickDirectRequester(fresh) {
 
 /** 接话时给她的提示：告诉她已经连着说了几次没人理，让她自己判断要不要停。 */
 export function engagedHint(run = 0) {
-  const said = run > 1 ? `你已经连着接了 ${run - 1} 次，这期间没人叫你或回你。` : ''
-  return `（这段没人提到你。${said}不想接就不接，只回 [沉默]，想停就停，不用找理由。大量重复、没意思的话题不用接，大家在聊自己的、没人接你的话，也该停了；真有话想说再说）`
+  const said = run > 1 ? `你已经连着接了 ${run - 1} 次，这期间没人叫你或回你，如果大家没接你的话可以自然停下。` : ''
+  return `（群里这段没直接叫你，但话题和你沾边。${said}有想搭的话就自然接一句；实在接不上或话题重复无聊时再回 [沉默]）`
 }
 
 /** 同一段里有重名的人时提醒她按 QQ 号分：名字一样时她很容易忽略括号。 */

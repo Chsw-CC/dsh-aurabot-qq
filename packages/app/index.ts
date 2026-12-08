@@ -40,7 +40,12 @@ import { loadConfig, commitConfig, publicConfig, ownerAuthorizationRevision } fr
 import { quietWindowOf } from '../../src/core/support/time/time-window.ts'
 import { createLogger } from '../../src/core/support/log/logger.ts'
 import { registerSecret } from '../../src/core/support/log/redact.ts'
-import { workspaceDirOf } from '../../src/core/config/workspace.ts'
+import {
+  workspaceDirOf,
+  allWorkspaceDirsOf,
+  WORKSPACE_TITLE,
+  TOOL_WORKSPACE_TITLE,
+} from '../../src/core/config/workspace.ts'
 import { createPersonaMemoryRuntime } from './runtime/persona-memory.ts'
 import { realWorkspace } from '../../src/core/runtime/workspace-move.ts'
 import { checkAllowed } from '../../src/chat/policy/rules/access.ts'
@@ -620,7 +625,14 @@ export function apply(ctx) {
   })
   registerConfigRoutes({ listener:consoleListener(ctx,log), bootId, resetError, archiveSessions: async () => {
     await pauseSessionOpening(ctx)
-    await archiveMappedSessions(ctx.workspaceRegistry || ctx.get('workspaceRegistry'), ctx.get('subagents'))
+    await archiveMappedSessions(
+      ctx.workspaceRegistry || ctx.get('workspaceRegistry'),
+      ctx.get('subagents'),
+      {
+        workspaceDirs: allWorkspaceDirsOf(getConfig()),
+        workspaceTitles: [WORKSPACE_TITLE, TOOL_WORKSPACE_TITLE, 'Aurabot'],
+      },
+    )
   }, resumeSessions: () => resumeSessionOpening(ctx), restart: typeof ctx.fiber?.restart === 'function' ? () => ctx.fiber.restart() : undefined, http, waitPlugins: () => pluginConfigApplied, getConfig, setConfig, mods, log, hub, overview: () => overview(false), connections: () => adapterRegistry.connections() })
 
   route('/debug/session', async () => {

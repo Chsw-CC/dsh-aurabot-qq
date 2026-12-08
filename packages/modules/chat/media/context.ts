@@ -18,6 +18,7 @@ export function createMessageMedia({
   assertActive,
   asr,
   quoteSource,
+  personMeta,
 }) {
   const { isBeforeMemoryReset, historyVisible } = store
   const { groupNames, groupBuf, groupRefs, groupEngagedRun } = groups
@@ -156,6 +157,7 @@ export function createMessageMedia({
     quotedInfo,
     quoteImages,
     freshGroupImages,
+    personMeta,
   })
 
   return {

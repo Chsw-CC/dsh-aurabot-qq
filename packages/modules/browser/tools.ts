@@ -470,7 +470,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '用必应（cn.bing.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
-          slow: '正在用必应搜一下…',
+          // slow: '正在用必应搜一下…',
           execute: async ({ query }) => runSearch(key, 'bing', String(query || '')),
         }),
         defineTool({
@@ -478,7 +478,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '用谷歌（google.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
-          slow: '正在用谷歌搜一下…',
+          // slow: '正在用谷歌搜一下…',
           execute: async ({ query }) => runSearch(key, 'google', String(query || '')),
         }),
         defineTool({
@@ -486,7 +486,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
           description: '在萌娘百科（zh.moegirl.org.cn）搜索或阅读词条。',
           properties: { query: str('二次元/ACG/热梗关键词') },
           required: ['query'],
-          slow: '正在萌娘百科查一下…',
+          // slow: '正在萌娘百科查一下…',
           execute: async ({ query }) => runSearch(key, 'moegirl', String(query || '')),
         }),
       )

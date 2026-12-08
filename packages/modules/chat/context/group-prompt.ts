@@ -16,6 +16,7 @@ export interface GroupPromptDeps {
   quotedInfo: (replyId: any, chat: any) => Promise<any>
   quoteImages: (quote: any, take: number) => Promise<any[]>
   freshGroupImages: (fresh: any[], room: number, chatId: string, refOffset: number, triggers: any[]) => Promise<any[] | { blocks: any[]; notes?: string[] }>
+  personMeta?: (userId: string) => { alias?: string; affinity?: number; affinityLabel?: string; isOwner?: boolean } | null
 }
 
 export function createGroupPromptBuilder (deps: GroupPromptDeps) {
@@ -46,9 +47,16 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
       check()
       need.forEach((x, i) => { x.quote = infos[i] })
     }
-    const line = (x, prefix = '') => promptMessage({ ...x, mid: prefix ? x.mid : undefined, t: x.sentAt || x.t },
-      x.body ? [...x.body, ...textElements(x.voiceText || '')] : textElements(x.text || ''),
-      x.replyId && !x.quoteDeleted ? promptQuote(x.replyId, x.quote) : undefined, prefix)
+    const line = (x, prefix = '') => {
+      const meta = !x.isBot && x.uid && typeof deps.personMeta === 'function' ? deps.personMeta(String(x.uid)) : null
+      const affinity = x.affinity || (meta && typeof meta.affinity === 'number' ? `${meta.affinity}${meta.affinityLabel ? '/' + meta.affinityLabel : ''}` : '')
+      return promptMessage(
+        { ...x, alias: x.alias || meta?.alias || '', affinity, mid: prefix ? x.mid : undefined, t: x.sentAt || x.t },
+        x.body ? [...x.body, ...textElements(x.voiceText || '')] : textElements(x.text || ''),
+        x.replyId && !x.quoteDeleted ? promptQuote(x.replyId, x.quote) : undefined,
+        prefix,
+      )
+    }
     // 新消息带编号，她想专门回某一条时可以引用；编号 → 平台消息 ID 记下来，发的时候换成引用
     const refs: Record<string, any> = {}
     const numbered = fresh.map((x, i) => {

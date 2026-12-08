@@ -305,6 +305,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
 
   return { progress: () => progress, registryUrl: registry, list, install, updateMany, remove, source: readSource,
     personaFile,
+    httpTransport: transport,
     listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [],
     listMarketPersonasInfo: async (force = false) => {
       const index = await loadIndex(force)

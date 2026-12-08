@@ -3,5 +3,5 @@ export function currentTimeLine(now = new Date()) {
   const pad = (n) => String(n).padStart(2, '0')
   const h = now.getHours()
   const period = h < 6 ? '凌晨' : h < 12 ? '上午' : h < 14 ? '中午' : h < 18 ? '下午' : '晚上'
-  return `【当前本机时间】${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} 星期${'日一二三四五六'[now.getDay()]} ${period} ${pad(h)}:${pad(now.getMinutes())}。留意发言与现在相隔多久，旧话题以本轮发言为准。`
+  return `【当前本机时间】${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} 星期${'日一二三四五六'[now.getDay()]} ${period} ${pad(h)}:${pad(now.getMinutes())}。必须留意你要插嘴、发言的话题与现在相隔多久，注意话题的时效性。不建议再提起旧的话题。`
 }

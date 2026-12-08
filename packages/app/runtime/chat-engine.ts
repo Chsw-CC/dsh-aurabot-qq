@@ -42,6 +42,7 @@ export function createChatHub({
     onActivity: (a) => modules().emit('activity', a),
     memoryScore: (text) => use('memory')?.topicScore?.(text, scope) ?? 0,
     dislikes: (qq) => use('memory')?.dislikes?.(qq, scope) ?? false,
+    personMeta: (qq) => use('memory')?.personMeta?.(qq, scope) ?? null,
     chatPace: chatId => mutes()?.pace?.(chatId),
     clearMute: chatId => mutes()?.clear(chatId),
     isMuted: (chatId) => Boolean(mutes()?.muted(chatId)),
@@ -152,7 +153,7 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
   }
   const VALUES = new Set(['lastOwnerChatAt', 'lastBotToOwner', 'scope', 'lastChatAt', 'selfId', 'groupNames'])
   const SPECIAL = ['resetSessions', 'receiveOwnerMessage', 'onSessionEvent', 'onMessage', 'onNotice', 'busy', 'sessions', 'sessionHealth', 'stats', 'flushOutbox', 'dispose',
-    'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'readChatLog', 'chatLogOf', 'chatLogDays']
+    'lastPrivateAt', 'runSystemTurn', 'subagentFor', 'runSubagentTurn', 'systemSessionCooldown', 'readChatLog', 'chatLogOf', 'chatLogDays', 'ensureChatLog']
   const names = () => [...new Set([...BY_ROOM, ...BY_SESSION, ...BY_CHAT, ...BROADCAST, ...SPECIAL, ...VALUES, ...ANY, ...Object.keys(any() ?? {})])]
   const router = new Proxy({}, {
     ownKeys: () => names(),
@@ -191,6 +192,16 @@ export function createChatEngines({ registry, create, log, ownerChat = () => '' 
       if (name === 'onMessage') return (session, deleted) => hubFor(session.bot)?.onMessage(session, deleted)
       if (name === 'onNotice') return (bot, notice) => hubFor(bot)?.onNotice(notice)
       if (name === 'readChatLog' || name === 'chatLogOf' || name === 'chatLogDays') return (...args) => any()?.[name](...args) ?? []
+      if (name === 'ensureChatLog') return async (...args) => {
+        const targets = all()
+        if (!targets.length) {
+          const fallback = any()
+          if (fallback?.ensureChatLog) await fallback.ensureChatLog(...args)
+          return true
+        }
+        await Promise.all(targets.map(hub => hub.ensureChatLog?.(...args)))
+        return true
+      }
       if (name === 'chatLogRevision') return () => all().reduce((revision, hub) => revision + 1 + (hub.chatLogRevision?.() ?? 0), 0)
       if (name === 'busy') return () => all().some(hub => hub.busy())
       if (name === 'sessions') return () => Object.assign({}, ...all().map(hub => hub.sessions()))

@@ -101,7 +101,22 @@ function readOptional(file: string) {
   catch (error) { if (error.code === 'ENOENT') return undefined; throw error }
 }
 
-export async function archiveMappedSessions(registry, subagents?: { listDescendants?(id: string): Promise<any[]> }) {
+export interface ArchiveMappedOptions {
+  workspaceDirs?: string[]
+  workspaceTitles?: string[]
+}
+
+const normWsPath = (p: unknown) =>
+  String(p || '')
+    .replace(/[\\/]+$/, '')
+    .replace(/\\/g, '/')
+    .toLowerCase()
+
+export async function archiveMappedSessions(
+  registry,
+  subagents?: { listDescendants?(id: string): Promise<any[]> },
+  options: ArchiveMappedOptions = {},
+) {
   const ids = new Map<string, string>()
   const parents = new Set<string>()
   const add = (sid: string) => {
@@ -130,6 +145,19 @@ export async function archiveMappedSessions(registry, subagents?: { listDescenda
     }
     for (const binding of Object.values(state.bindings || {}) as HarnessBinding[]) collect(binding.chatId, binding.sessionId)
   }
+  const matchDirs = new Set((options.workspaceDirs || []).map(normWsPath).filter(Boolean))
+  const matchTitles = new Set((options.workspaceTitles || []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean))
+  if (registry?.list && (matchDirs.size || matchTitles.size)) {
+    for (const workspace of registry.list() || []) {
+      const wsPath = normWsPath(workspace?.path)
+      const wsTitle = String(workspace?.title || workspace?.name || '').trim().toLowerCase()
+      if ((wsPath && matchDirs.has(wsPath)) || (wsTitle && matchTitles.has(wsTitle))) {
+        for (const sid of workspace?.sessionIds || []) {
+          if (typeof sid === 'string' && sid) add(sid)
+        }
+      }
+    }
+  }
   if (!ids.size) return
   if (!registry?.list || !registry.archiveSession) throw Error('Harness 工作区尚未就绪，请稍后重试')
   const registered = new Map<string, string>()
@@ -137,6 +165,7 @@ export async function archiveMappedSessions(registry, subagents?: { listDescenda
     for (const sid of workspace.sessionIds || []) registered.set(sessionKey(sid), sid)
   }
   const archived = new Set((registry.archivedSessionIds || []).map(sessionKey))
+  const visited = new Set<string>()
   for (const [key, stored] of ids) {
     const sid = registered.get(key) || stored
     if (!archived.has(key)) {
@@ -148,10 +177,18 @@ export async function archiveMappedSessions(registry, subagents?: { listDescenda
       }
       archived.add(key)
     }
-    if (parents.has(key) && subagents?.listDescendants) {
-      for (const row of await subagents.listDescendants(sid)) {
-        if (row.kind === 'diagnostic' && row.reason !== 'unsupported') throw Error('无法读取子会话目录：' + row.id)
-        if (row.kind === 'child' && row.mode !== 'external') add(row.id)
+    if (!visited.has(key) && subagents?.listDescendants && (parents.has(key) || matchDirs.size || matchTitles.size)) {
+      visited.add(key)
+      try {
+        for (const row of await subagents.listDescendants(sid)) {
+          if (row.kind === 'diagnostic' && row.reason !== 'unsupported') {
+            if (parents.has(key)) throw Error('无法读取子会话目录：' + row.id)
+            continue
+          }
+          if (row.kind === 'child' && row.mode !== 'external') add(row.id)
+        }
+      } catch (error) {
+        if (parents.has(key)) throw error
       }
     }
   }

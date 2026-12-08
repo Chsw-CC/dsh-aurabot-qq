@@ -1,12 +1,11 @@
 import React from '../../../../client/core/ui/react.ts'
-import { confirmAction, askText } from '../../../../client/core/ui/dialog.ts'
-import { useState, useEffect, useMemo } from '../../../../client/core/ui/react.ts'
+import { askDialog, confirmAction, askText } from '../../../../client/core/ui/dialog.ts'
+import { useState, useEffect } from '../../../../client/core/ui/react.ts'
 import { bustCache, get, getCached, post } from '../../../../client/core/api/api.ts'
 import { timeAgo } from '../../../../client/core/ui/format.ts'
 import {
   PERSON_FIELDS,
   PersonFace,
-  faceColor,
   gistLevel,
   gistSource,
   memoryDate,
@@ -18,24 +17,28 @@ import { InsightCard } from './MemoryCards.tsx'
 
 function PersonaMemory({ toast }) {
   const [page, setPage] = useState('wall')
+  const openCardsDir = async () => {
+    const r = await post('/persona/cards/open', {})
+    toast(r.message || (r.ok ? '已打开人物卡目录' : '打开失败'), r.ok ? 'ok' : 'err')
+  }
   return (
     <div className="ab-pm">
-      <div className="ab-pm-head">
+      <div className="ab-pm-head ab-flex" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
         <Seg
           value={page}
           onChange={setPage}
           options={[
             { value: 'wall', label: '人物墙' },
-            { value: 'graph', label: '关系星图' },
             { value: 'chats', label: '群印象' },
             { value: 'timeline', label: '时间轴' },
           ]}
         />
+        <Btn small kind="ghost" onClick={openCardsDir}>
+          打开人物卡目录
+        </Btn>
       </div>
       {page === 'wall' ? (
         <PersonaWall toast={toast} />
-      ) : page === 'graph' ? (
-        <PersonaGraph toast={toast} />
       ) : page === 'chats' ? (
         <PersonaChats toast={toast} />
       ) : (
@@ -105,222 +108,6 @@ function MemoryPlatforms() {
         </div>
       )}
     </Card>
-  )
-}
-
-// 有界的确定性布局：斥力让节点散开，关系边把相关的人拉近，不保存坐标。
-function starPositions(nodes: any[], links: any[]) {
-  const height = Math.max(340, Math.ceil(nodes.length / 3) * 90 + 40)
-  const points = nodes.map((p, i) => ({
-    ...p,
-    x: 60 + (i % 3) * 120,
-    y: 45 + Math.floor(i / 3) * 90,
-    r: 12 + Math.min(10, Math.sqrt(Math.max(0, p.closeness || 0)) * 2),
-  }))
-  const byId = new Map(points.map((p) => [p.qq, p]))
-  for (let step = 0; step < 70; step++) {
-    const shifts = points.map(() => ({ x: 0, y: 0 }))
-    for (let i = 0; i < points.length; i++)
-      for (let j = i + 1; j < points.length; j++) {
-        const dx = points[i].x - points[j].x,
-          dy = points[i].y - points[j].y
-        const distance = Math.max(1, Math.hypot(dx, dy))
-        const force = Math.min(8, 1200 / (distance * distance))
-        shifts[i].x += (dx / distance) * force
-        shifts[i].y += (dy / distance) * force
-        shifts[j].x -= (dx / distance) * force
-        shifts[j].y -= (dy / distance) * force
-      }
-    const indices = new Map(points.map((p, i) => [p.qq, i]))
-    for (const edge of links) {
-      const a = byId.get(edge.source),
-        b = byId.get(edge.target)
-      if (!a || !b) continue
-      const dx = b.x - a.x,
-        dy = b.y - a.y,
-        distance = Math.max(1, Math.hypot(dx, dy))
-      const force = (distance - 100) * 0.018
-      shifts[indices.get(a.qq)].x += (dx / distance) * force
-      shifts[indices.get(a.qq)].y += (dy / distance) * force
-      shifts[indices.get(b.qq)].x -= (dx / distance) * force
-      shifts[indices.get(b.qq)].y -= (dy / distance) * force
-    }
-    points.forEach((p, i) => {
-      p.x = Math.max(30, Math.min(330, p.x + Math.max(-8, Math.min(8, shifts[i].x))))
-      p.y = Math.max(30, Math.min(height - 40, p.y + Math.max(-8, Math.min(8, shifts[i].y))))
-    })
-  }
-  return { points, height }
-}
-
-function PersonaGraph({ toast }) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [page, setPage] = useState(0)
-  const [selected, setSelected] = useState('')
-  const load = async () => {
-    try {
-      const r = await get('/persona/graph')
-      if (!r.ok) throw new Error(r.message || '关系星图没读出来')
-      setData(r)
-      setError('')
-      setSelected((qq) => (r.nodes.some((p) => p.qq === qq) ? qq : ''))
-    } catch (e) {
-      setError(e.message)
-    }
-  }
-  useEffect(() => {
-    load()
-  }, [])
-  const filtered = (data?.nodes || []).filter((p) =>
-    [p.qq, p.name].some((s) => String(s).toLowerCase().includes(query.trim().toLowerCase())),
-  )
-  const last = Math.max(0, Math.ceil(filtered.length / 48) - 1),
-    current = Math.min(page, last)
-  const nodes = filtered.slice(current * 48, (current + 1) * 48)
-  const layout = useMemo(() => starPositions(nodes, data?.links || []), [data, query, current])
-  if (error)
-    return (
-      <div className="ab-note err">
-        {error}
-        <Btn small onClick={load}>
-          重试
-        </Btn>
-      </div>
-    )
-  if (!data) return <Empty text="读取中…" />
-  const positions = new Map<any, any>(layout.points.map((p: any) => [p.qq, p]))
-  const links = data.links.filter((e) => positions.has(e.source) && positions.has(e.target))
-  return (
-    <div className={cx('ab-pm-split ab-pm-graph', selected && 'open')}>
-      <div className="ab-pm-list">
-        <Card
-          title="关系星图"
-          desc="圆越大，最近互动越亲近；线表示记下的人物关系。点一个人查看详情。"
-          right={
-            <Btn small kind="ghost" onClick={load}>
-              刷新
-            </Btn>
-          }
-        >
-          <input
-            className="ab-input"
-            style={{ width: '100%', boxSizing: 'border-box' }}
-            aria-label="在星图里找人"
-            placeholder="名字或用户 ID"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value)
-              setPage(0)
-            }}
-          />
-          {!nodes.length ? (
-            <Empty text="还没有符合条件的人物记忆" />
-          ) : (
-            <div className="ab-pm-stars">
-              <svg viewBox={`0 0 360 ${layout.height}`} aria-label="人物关系星图">
-                {links.map((edge) => {
-                  const a = positions.get(edge.source),
-                    b = positions.get(edge.target)
-                  return (
-                    <line
-                      key={edge.id}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke="var(--ab-sub)"
-                      strokeOpacity={0.35}
-                      strokeWidth={1.5}
-                    >
-                      <title>{edge.text}</title>
-                    </line>
-                  )
-                })}
-                {layout.points.map((p) => (
-                  <g
-                    key={p.qq}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${p.name}，${p.interactions} 次互动，查看详情`}
-                    onClick={() => setSelected(p.qq)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault()
-                        setSelected(p.qq)
-                      }
-                    }}
-                  >
-                    <title>{`${p.name} (${p.qq}) · ${p.interactions} 次互动`}</title>
-                    <circle cx={p.x} cy={p.y} r={28} fill="transparent" />
-                    <circle
-                      cx={p.x}
-                      cy={p.y}
-                      r={p.r}
-                      fill={faceColor(p.qq)}
-                      stroke={p.isOwner ? 'var(--ab-sea)' : 'var(--ab-card)'}
-                      strokeWidth={p.isOwner ? 3 : 1}
-                    />
-                    <text
-                      x={p.x}
-                      y={p.y + 4}
-                      textAnchor="middle"
-                      fill="#fff"
-                      fontSize={12}
-                      pointerEvents="none"
-                    >
-                      {[...p.name][0] || '?'}
-                    </text>
-                    <text
-                      x={p.x}
-                      y={p.y + p.r + 15}
-                      textAnchor="middle"
-                      fill="var(--ab-text)"
-                      fontSize={11}
-                      pointerEvents="none"
-                    >
-                      {[...p.name].slice(0, 8).join('')}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            </div>
-          )}
-          <div className="ab-flex ab-small ab-muted" style={{ marginTop: 8 }}>
-            {`${filtered.length} 人 · 本页 ${links.length} 条关系`}
-            {last ? (
-              <span>
-                <Btn small disabled={!current} onClick={() => setPage(current - 1)}>
-                  上一页
-                </Btn>
-                {` ${current + 1}/${last + 1} `}
-                <Btn small disabled={current === last} onClick={() => setPage(current + 1)}>
-                  下一页
-                </Btn>
-              </span>
-            ) : null}
-          </div>
-          {links.length ? (
-            <details className="ab-small" style={{ marginTop: 8 }}>
-              <summary>本页的关系</summary>
-              {links.map((e) => (
-                <div key={e.id}>{e.text}</div>
-              ))}
-            </details>
-          ) : null}
-        </Card>
-      </div>
-      {selected ? (
-        <PersonaDetail
-          key={selected}
-          qq={selected}
-          toast={toast}
-          back={() => setSelected('')}
-          onChanged={load}
-        />
-      ) : null}
-    </div>
   )
 }
 
@@ -499,6 +286,9 @@ function PersonaWall({ toast }) {
                   <span className="name">
                     <span>{personName(p)}</span>
                     {p.isOwner ? <span className="ab-pm-own">主人</span> : null}
+                    <span className={cx('ab-aff-pill', (p.affinity ?? 60) < 0 && 'neg', (p.affinity ?? 60) >= 75 && 'high')}>
+                      {`${p.affinity ?? 60} · ${p.affinityLabel || '友善'}`}
+                    </span>
                   </span>
                   <span className="line" style={{ display: 'block' }}>
                     {p.persona || p.style || p.text || `记得 ${p.notes} 件事`}
@@ -565,6 +355,8 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
   const [editing, setEditing] = useState(false)
   const [relationEdit, setRelationEdit] = useState(null)
   const [tagInput, setTagInput] = useState('')
+  const [affScore, setAffScore] = useState('60')
+  const [affReason, setAffReason] = useState('')
   const [error, setError] = useState('')
   const [notesBusy, setNotesBusy] = useState(false)
   const load = async (keepForm = false, notesLimit = 20) => {
@@ -581,6 +373,7 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
         ...Object.fromEntries(PERSON_FIELDS.map(([key]) => [key, r.person[key] || ''])),
         tags: r.person.tags || [],
       })
+    setAffScore(String(r.person.affinity ?? 60))
   }
   const loadMoreNotes = async () => {
     if (notesBusy) return
@@ -711,11 +504,18 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
     }
   }
   const toggleNoMemory = async (enabled) => {
-    const deleteExisting =
-      enabled &&
-      (await confirmAction(
-        '以后不再留下这个人的记忆。要同时删除已有记忆吗？点「确定」删除；点「取消」保留已有记忆，但不再使用。',
-      ))
+    let deleteExisting = false
+    if (enabled) {
+      const res = await askDialog({
+        title: '不再记住这个人',
+        message: '开启后不再留下这个人的记忆，已有记忆也不会带进聊天。',
+        accept: '确认不再记住',
+        check: '同时删除已有记忆',
+        defaultChecked: false,
+      })
+      if (res.action !== 'accept') return
+      deleteExisting = Boolean(res.checked)
+    }
     const r = await post('/persona/person/no-memory', { qq, enabled, deleteExisting })
     toast(r.message, r.ok ? 'ok' : 'err')
     if (r.ok) {
@@ -724,6 +524,20 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
       onChanged()
     }
   }
+  const saveAffinity = async () => {
+    const n = Number(affScore)
+    if (!Number.isFinite(n) || n < -100 || n > 100) return toast('好感度需在 -100 到 100 之间', 'err')
+    const r = await post('/persona/person/affinity', { qq, score: n, reason: affReason.trim() || '手动调整' })
+    toast(r.message || (r.ok ? '好感度已保存' : '保存失败'), r.ok ? 'ok' : 'err')
+    if (r.ok) {
+      setAffReason('')
+      await load(false, Math.max(20, (data.notes || []).length))
+      onChanged()
+    }
+  }
+  const affinityScore = typeof p.affinity === 'number' ? p.affinity : 60
+  const affinityPct = Math.max(0, Math.min(100, ((affinityScore + 100) / 200) * 100))
+  const affinityEvents = [...(p.affinityEvents || [])].reverse()
   const traits = [
     ['style', '说话方式'],
     ['persona', '性格'],
@@ -745,6 +559,9 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           <div className="ab-flex">
             <h3>{personName(p)}</h3>
             {p.isOwner ? <span className="ab-pm-own">主人</span> : null}
+            <span className={cx('ab-aff-pill', affinityScore < 0 && 'neg', affinityScore >= 75 && 'high')}>
+              {`好感度 ${affinityScore} · ${p.affinityLabel || '友善'}`}
+            </span>
             <div className="ab-spacer" />
             <Btn small kind="ghost" onClick={rebuild}>
               重写
@@ -760,6 +577,76 @@ function PersonaDetail({ qq, toast, back, onChanged }) {
           {(p.tags || []).length ? <div className="ab-pm-trait">{'标签：' + p.tags.join(' · ')}</div> : null}
         </div>
       </div>
+      <Card
+        title="好感度"
+        desc="范围 -100 ~ 100（默认 60；0 以下为讨厌；-100~-90 与 90~100 呈非均匀逼近，极难抵达）。每条横向记录代表一次变化。"
+        right={
+          <span className={cx('ab-aff-pill', affinityScore < 0 && 'neg', affinityScore >= 75 && 'high')}>
+            {`${affinityScore} · ${p.affinityLabel || '友善'}`}
+          </span>
+        }
+      >
+        <div className="ab-aff-bar" aria-label={`好感度 ${affinityScore}`}>
+          <div className="ab-aff-zone-neg" />
+          <div className="ab-aff-tick" style={{ left: '5%' }} title="-90" />
+          <div className="ab-aff-tick mid" style={{ left: '50%' }} title="0" />
+          <div className="ab-aff-tick" style={{ left: '95%' }} title="90" />
+          <div className={cx('ab-aff-marker', affinityScore < 0 && 'neg')} style={{ left: `${affinityPct}%` }} />
+        </div>
+        <div className="ab-aff-scale">
+          <span>-100</span>
+          <span>-90</span>
+          <span>0（分界）</span>
+          <span>90</span>
+          <span>100</span>
+        </div>
+        <div className="ab-flex" style={{ gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          <input
+            className="ab-input sm"
+            type="number"
+            min={-100}
+            max={100}
+            step={1}
+            aria-label="好感度数值"
+            value={affScore}
+            disabled={Boolean(p.noMemory && !p.isOwner)}
+            onChange={(e) => setAffScore(e.target.value)}
+          />
+          <input
+            className="ab-input"
+            style={{ flex: '1 1 160px', minWidth: 0 }}
+            placeholder="调整原因（可选）"
+            aria-label="好感度调整原因"
+            value={affReason}
+            disabled={Boolean(p.noMemory && !p.isOwner)}
+            onChange={(e) => setAffReason(e.target.value)}
+          />
+          <Btn small kind="primary" disabled={Boolean(p.noMemory && !p.isOwner)} onClick={saveAffinity}>
+            保存好感度
+          </Btn>
+        </div>
+        {affinityEvents.length ? (
+          <div className="ab-aff-events" style={{ marginTop: 12 }}>
+            {affinityEvents.slice(0, 30).map((ev, idx) => {
+              const positive = Number(ev.delta) > 0
+              const negative = Number(ev.delta) < 0
+              const deltaText = positive ? `+${ev.delta}` : String(ev.delta)
+              return (
+                <div key={`${ev.at}-${idx}`} className={cx('ab-aff-strip', positive && 'pos', negative && 'neg')}>
+                  <span className="ab-aff-delta">{deltaText}</span>
+                  <span className="ab-aff-range">{`${ev.from} → ${ev.to}`}</span>
+                  <span className="ab-aff-reason">{ev.reason || '互动变化'}</span>
+                  <span className="ab-aff-time">{ev.at ? timeAgo(ev.at) : ''}</span>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="ab-muted ab-small" style={{ marginTop: 10 }}>
+            还没有好感度变化记录（默认初始 60）。
+          </div>
+        )}
+      </Card>
       <Card
         title="是否留下记忆"
         desc="讨厌 = 不爱搭理；不再记住 = 不留记忆。两者分别设置。消息仍照常进入聊天，她能看懂当下的对话。撤销后，以后的互动会恢复记忆。"
@@ -1602,17 +1489,9 @@ function AssocPreview({ toast }) {
 // ═══════════════════════════════════════════════════════════════════════
 // 记忆星图
 //
-// 渲染层（renderStarMap 及其常量）**原样搬自 memory-constellation 0.9.2
-// 的 panel.js**（draw 函数 + tick 循环），只把 React 闭包改成显式参数。
-// 那些注释是原作者反复调优留下的（为什么星尘不闪、为什么标签要粘滞、
-// 为什么辉光只画亮星），照着写不可能达到同样质量，所以整段保留。
-// ═══════════════════════════════════════════════════════════════════════
-
 export {
   PersonaMemory,
   MemoryPlatforms,
-  starPositions,
-  PersonaGraph,
   RelatedMemories,
   PersonaWall,
   PersonMemoryReset,

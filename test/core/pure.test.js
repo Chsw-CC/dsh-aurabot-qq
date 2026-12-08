@@ -95,10 +95,10 @@ test('群聊：每小时 @/唤醒词必回上限，超过不回，主人除外',
 
 test('群聊：插话受概率、冷却、上限、静默、冷群约束', () => {
   assert.equal(decideGroupReply(base({})).mode, 'interject')
-  assert.equal(decideGroupReply(base({ rand: () => 0.5, relevance: 0.3 })).reply, false)
+  assert.equal(decideGroupReply(base({ rand: () => 0.7, relevance: 0.3 })).reply, false)
   assert.equal(decideGroupReply(base({ interjectTimes: [10_000_000 - 30_000] })).reason, '插话冷却中')
-  const six = [1, 2, 3, 4, 5, 6].map((i) => 10_000_000 - 100_000 * i - 200_000)
-  assert.equal(decideGroupReply(base({ interjectTimes: six })).reason, '这小时插话够多了')
+  const twelve = Array.from({ length: 12 }, (_, i) => 10_000_000 - 100_000 * (i + 1) - 200_000)
+  assert.equal(decideGroupReply(base({ interjectTimes: twelve })).reason, '这小时插话够多了')
   assert.equal(decideGroupReply(base({ hour: 3 })).reason, '静默时段')
   assert.equal(decideGroupReply(base({ recentTimes: [1] })).reason, '群里没在聊')
 })
@@ -106,7 +106,7 @@ test('群聊：插话受概率、冷却、上限、静默、冷群约束', () =>
 test('群聊：话题无关不插话，越相关越容易插，加入话题后接着聊', () => {
   assert.match(decideGroupReply(base({ relevance: 0.1 })).reason, /关系不大/)
   assert.equal(decideGroupReply(base({ relevance: 0.3, rand: () => 0.3 })).mode, 'interject')
-  assert.equal(decideGroupReply(base({ relevance: 0.3, rand: () => 0.4 })).reply, false)
+  assert.equal(decideGroupReply(base({ relevance: 0.3, rand: () => 0.7 })).reply, false)
   assert.equal(decideGroupReply(base({ relevance: 0.9, rand: () => 0.65 })).mode, 'interject')
   // 已经在聊这个话题：冷却和上限都不拦，每段都接（一段一回由攒消息保证）
   const six = [1, 2, 3, 4, 5, 6].map((i) => 10_000_000 - 10_000 * i)

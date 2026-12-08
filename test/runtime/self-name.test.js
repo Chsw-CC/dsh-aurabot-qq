@@ -87,7 +87,8 @@ test('缺少 name、空白 name、无可用人格、读取失败时回退；失�
   const s = setup(t)
   mkdirSync(join(s.dir, 'personas'), { recursive: true })
   for (const [id, raw] of [['no-name', '只有正文'], ['blank', '---\nname:   \n---\n正文']]) {
-    writeFileSync(join(s.dir, 'personas', `${id}.md`), raw)
+    mkdirSync(join(s.dir, 'personas', id), { recursive: true })
+    writeFileSync(join(s.dir, 'personas', id, `${id}.md`), raw)
     s.cfg.persona.current = id
     assert.equal(selfName(s.cfg), '大肥鱼')
   }
@@ -103,7 +104,7 @@ test('缺少 name、空白 name、无可用人格、读取失败时回退；失�
   assert.equal(selfName(undefined), '大肥鱼')
   process.env.AURABOT_DATA_DIR = s.dir
   // 同名目录让 readPersona 的读取抛错，也必须有兜底。
-  mkdirSync(join(s.dir, 'personas', 'broken.md'))
+  mkdirSync(join(s.dir, 'personas', 'broken', 'broken.md'), { recursive: true })
   s.cfg.persona.current = 'broken'
   assert.equal(selfName(s.cfg), '大肥鱼')
 })

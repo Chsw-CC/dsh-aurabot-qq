@@ -114,6 +114,15 @@ export function createChatLog(deps: ChatLogDeps) {
     return deps.snapshot(pid)?.snapshotDays() ?? []
   }
 
+  async function ensureChatLog(pid?: string) {
+    try {
+      await openLog(pid)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   async function deleteChatLog(day:string, pid?:string) {
     await (await openLog(pid)).remove(day)
     revision++
@@ -153,7 +162,7 @@ export function createChatLog(deps: ChatLogDeps) {
   }
 
   return {
-    logChat, readChatLog, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog,
+    logChat, readChatLog, ensureChatLog, noteSaid, noteProactive, chatLogDays, deleteChatLog, chatLogOf, proactiveFromChatLog,
     bumpRevision: () => { revision++ },
     revision: () => revision,
   }

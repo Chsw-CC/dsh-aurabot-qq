@@ -42,7 +42,7 @@ test('独立存图、描述、换图标记、删图保留文字、删人格清�
   assert.equal(lookImage('look-test'), null)
   saveLookImage('look-test', png)
   deletePersona('look-test')
-  for (const ext of ['md', 'look.img', 'look.json']) assert.equal(existsSync(join(root, 'personas', `look-test.${ext}`)), false)
+  assert.equal(existsSync(join(root, 'personas', 'look-test')), false)
 })
 
 test('输入边界、魔数与描述长度', () => {
@@ -68,9 +68,9 @@ test('输入边界、魔数与描述长度', () => {
 test('多图新增、单张替换删除、上限与旧单图无损兼容', () => {
   const id = 'multi'
   savePersona(id, { body: '多图角色' })
-  const legacy = join(root, 'personas', id + '.look.img')
+  const legacy = join(root, 'personas', id, 'look.img')
   writeFileSync(legacy, png)
-  writeFileSync(join(root, 'personas', id + '.look.json'), JSON.stringify({ appearance: '旧描述', source: 'vision' }))
+  writeFileSync(join(root, 'personas', id, 'look.json'), JSON.stringify({ appearance: '旧描述', source: 'vision' }))
   assert.equal(readLook(id).images[0].id, 'legacy')
   assert.deepEqual(readFileSync(legacy), png, '只读兼容不改原图')
   const second = Buffer.concat([png, Buffer.from([1])])
@@ -100,7 +100,7 @@ test('多图新增、单张替换删除、上限与旧单图无损兼容', () =>
   saveLookImage(id, second, { imageId: secondId })
   assert.equal(readLook(id).images.length, 8, '达到上限仍可替换')
   deletePersona(id)
-  assert.equal(readdirSync(join(root, 'personas')).some((name) => name.startsWith(id + '.')), false)
+  assert.equal(existsSync(join(root, 'personas', id)), false)
 })
 
 test('逐图参考默认开启、备注独立保存、替换保留设置、关闭后不读取图片', () => {

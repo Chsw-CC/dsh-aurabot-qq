@@ -23,9 +23,10 @@ import { createShortTerm } from './short-term.ts'
 import { createRecall } from './recall.ts'
 import { createCommands } from './commands.ts'
 import { createPeople } from './people.ts'
-import { createGraphApi } from './graph-api.ts'
 import { createImport } from './import.ts'
-export function createMemoryStore({ storage, dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [], userChannels = (_userId: string, _scope?: { platform?: string; botId?: string }): string[] => [] }) {
+import { normalizeAffinity } from './affinity.ts'
+import { removePersonCard, syncPersonCard } from './person-cards.ts'
+export function createMemoryStore({ storage, dsh, generate = (options) => askModel(dsh, options), getConfig, hub, log, fetchImpl, setConfig = null, directory = dataDir(), cardsDir = join(directory, 'person-cards'), blocked = null, accountSelfId = (_botId: string, _platform: string) => '', selfIds = () => [], userChannels = (_userId: string, _scope?: { platform?: string; botId?: string }): string[] => [] }) {
   const isSelf = (id) => Boolean(id) && selfIds().includes(String(id))
   /** 流水尾巴与跨会话提示的短期缓存，写操作时整份作废。 */
   const hintCache: { tail: any; cross: any } = { tail: null, cross: null }
@@ -191,6 +192,11 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
       }
     } else recallLog.length = 0
     saveRecalls()
+    if (!noMemory) {
+      try { removePersonCard(cardsDir, id) } catch (error) { log?.warn?.('移除人物卡文件失败：' + error.message) }
+    } else {
+      syncCard(id)
+    }
   }
 
   async function deletePerson(qq, { keepNoMemory = false } : DeletePersonOptions = {}) {
@@ -231,6 +237,7 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
       const result = await deletePerson(id, { keepNoMemory: true })
       if (!result.ok) return result
     }
+    syncCard(id)
     return { ok: true, message: enabled ? '以后不再留下这个人的记忆' : '已恢复记住，以后的互动会照常留下记忆' }
   }
 
@@ -400,7 +407,16 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
     const id = String(qq)
     const p = s.profiles?.[id]
     if (!p) return
-    if (Array.isArray(p.tags) || p.tagsBy || p.noMemory) s.profiles[id] = { tags: p.tags || [], ...(p.tagsBy ? { tagsBy: p.tagsBy } : {}), ...(p.noMemory ? { noMemory: true } : {}) }
+    const hasAffinity = typeof p.affinity === 'number' || (Array.isArray(p.affinityEvents) && p.affinityEvents.length > 0)
+    if (Array.isArray(p.tags) || p.tagsBy || p.noMemory || hasAffinity) {
+      s.profiles[id] = {
+        tags: p.tags || [],
+        ...(p.tagsBy ? { tagsBy: p.tagsBy } : {}),
+        ...(p.noMemory ? { noMemory: true } : {}),
+        ...(typeof p.affinity === 'number' ? { affinity: p.affinity } : {}),
+        ...(Array.isArray(p.affinityEvents) && p.affinityEvents.length ? { affinityEvents: p.affinityEvents } : {}),
+      }
+    }
     else delete s.profiles[id]
   }
 
@@ -471,9 +487,71 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
     return { ok: true }
   }
   const { recallLog, saveRecalls, touch, recall, recallAsync, vectorHits, buildAssoc } = createRecall({ accountSelfId, vector, reranker, storage, load, save, currentForgetVersion, index, add, getConfig, log, directory })
-  const { personKey, insightsOf, setInsights, styleOf, setStyle, profileOf, setProfile, personTags, dislikes } = createPeople({ load, save, remembers, canProfile, rememberedKey, profileKey, list, getConfig })
+  function syncCard(qq: string) {
+    const id = String(qq || '').trim()
+    if (!id || !cardsDir) return null
+    try {
+      const s = load()
+      const p = (s.profiles || {})[id] || {}
+      const aff = normalizeAffinity(p)
+      const names = [p.name, p.alias].filter(Boolean)
+      const relations = (s.relations || [])
+        .filter((r) => relationHas(r, id, names))
+        .map((r) => ({ text: relationText(r), at: r.at }))
+      const notes = (s.items || [])
+        .filter((m) => isCurrent(m) && String(m.about || '') === id)
+        .sort((a, b) => (Number(saidTime(b)) || 0) - (Number(saidTime(a)) || 0))
+        .slice(0, 30)
+        .map((m) => ({ text: m.text, displayText: eventText(m), saidAt: saidTime(m), at: m.at }))
+      return syncPersonCard(cardsDir, id, {
+        id,
+        name: p.name || '',
+        alias: p.alias || '',
+        tags: personTags(id, s),
+        text: p.text || '',
+        style: p.style || '',
+        persona: p.persona || '',
+        handle: p.handle || '',
+        affinity: aff.score,
+        affinityEvents: aff.events,
+        noMemory: p.noMemory === true,
+        relations,
+        notes,
+        updatedAt: p.at || Date.now(),
+      })
+    } catch (error) {
+      log?.warn?.('同步人物卡 Markdown 失败：' + error.message)
+      return null
+    }
+  }
+  function syncAllPersonCards() {
+    const s = load()
+    const ids = new Set<string>(Object.keys(s.profiles || {}))
+    for (const m of s.items || []) if (m.about && isChatId(String(m.about))) ids.add(String(m.about))
+    let count = 0
+    for (const id of ids) if (syncCard(id)) count++
+    return count
+  }
+  function personMeta(qq: string) {
+    const id = String(qq || '').trim()
+    if (!id || !remembers(id)) return null
+    const s = load()
+    const p = (s.profiles || {})[id]
+    const owner = Boolean(ownerId(getConfig()) && id === String(ownerId(getConfig())))
+    if (!p && !owner) return null
+    const aff = normalizeAffinity(p)
+    return {
+      alias: String(p?.alias || '').trim(),
+      name: String(p?.name || '').trim(),
+      affinity: aff.score,
+      affinityLabel: aff.label,
+      tags: personTags(id, s),
+      isOwner: owner,
+    }
+  }
+  const { personKey, insightsOf, setInsights, styleOf, setStyle, profileOf, setProfile, affinityOf, nudgeAffinity, setAffinity, personTags, dislikes } = createPeople({ load, save, remembers, canProfile, rememberedKey, profileKey, list, getConfig, onPersonChanged: syncCard })
 
-  const { personaOverview, personaGraph, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist } = createPanelViews({ load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels })
+  const { personaOverview, personaPerson, personaNotes, savePersonaPerson, personNames, visibleRelations, putRelation, saveRelation, deleteRelation, personName, lookupPerson, lookupChat, chats, saveChat, gists, viaOf, timeline, platformStats, recommendations, deleteGist } = createPanelViews({ load, save, list, shortTermOf, getConfig, hub, socialHistory, personTags, relationHas, rememberedRelation, rememberedItem, rememberedRow, relationText, remembers, canProfile, relationPeople, relationPair, profileOf, insightsOf, styleOf, factTiers, isCurrent, memoryPlatforms, saidTime, eventText, validityText, memoryVisible, search, buildIndex, index, RELATED_LIMIT, userChannels, onPersonChanged: syncCard })
 
   /** 按这个人的记忆重写小档案（记忆少于 3 条的不写）。 */
   async function buildProfile(qq) {
@@ -654,6 +732,47 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
     return [contextFor(chat, ''), hint].filter(Boolean).join('\n')
   }
 
+  function stats() {
+    const state = load()
+    const items = state.items
+    const live = items.filter((m) => isCurrent(m))
+    const factTierList = factTiers(getConfig().memory.tierDays)
+    const assoc = state.assoc && typeof state.assoc === 'object' ? state.assoc : {}
+    const assocEdges = Object.values(assoc).reduce((n: number, list) => n + (Array.isArray(list) ? list.length : 0), 0)
+    let vcount = 0
+    try { vcount = vector && typeof vector.count === 'function' ? vector.count(items) : 0 } catch { vcount = 0 }
+    let vstat = null
+    try { vstat = vector && typeof vector.status === 'function' ? vector.status(items) : null } catch { vstat = null }
+    const vecCfg = getConfig().memory?.vector || {}
+    const vecMode = String(vecCfg.mode || (vecCfg.baseUrl ? 'remote' : 'local'))
+    let vecReady = false
+    if (vector) {
+      if (typeof vector.ready === 'function') {
+        try { vecReady = Boolean(vector.ready()) } catch { vecReady = false }
+      } else {
+        vecReady = Boolean(vstat && vstat.configured)
+      }
+    }
+    const vmodel = (vector && typeof vector.modelStatus === 'function') ? vector.modelStatus() : null
+    return {
+      factTiers: factTierList,
+      count: live.length,
+      auto: live.filter((m) => m.source === 'auto').length,
+      events: live.filter((m) => m.source === 'event').length,
+      outdated: items.length - live.length,
+      vector: vcount,
+      vectorReady: vecReady,
+      vectorMode: vecMode,
+      vectorLastError: vstat?.lastError || '',
+      vectorLastErrorAt: vstat?.lastErrorAt ?? null,
+      vectorModel: vmodel || (vstat ? { present: vecReady, running: false, error: String(vstat.lastError || '') } : null),
+      vectorLocal: { wanted: vecCfg.enabled !== false && vecMode === 'local', ready: vecReady, enabled: vecCfg.enabled !== false },
+      assoc: Math.round(assocEdges / 2),
+      assocAt: state.assocBuiltAt || 0,
+      tierSince: live.filter((m) => m.tierSince).length,
+    }
+  }
+
   return {
     ownerFacts: () => load().items.filter(row => row.source === 'owner-binding'),
     inheritPlan, inheritBatch, inheritCommit,
@@ -680,7 +799,8 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
     add, addEvent, recentEvents, update, remove, restore, recall, recallAsync, contextFor, consolidate, tick, topicScore, compressDetails, importCandidates, importCommit,
     [NATIVE_MEMORY_VIEW]: previewNativeNotes,
     deletePerson, resetPerson, setNoMemory, remembers, isAcquainted,
-    personaOverview, personaGraph, platformStats, recommendations, personaPerson, personaNotes, savePersonaPerson, personTags, dislikes, chats, saveChat, gists, timeline, deleteGist, saveRelation, deleteRelation, lookupPerson, lookupChat,
+    personaOverview, platformStats, recommendations, personaPerson, personaNotes, savePersonaPerson, personTags, dislikes, chats, saveChat, gists, timeline, deleteGist, saveRelation, deleteRelation, lookupPerson, lookupChat,
+    affinityOf, nudgeAffinity, setAffinity, personMeta, syncCard, syncAllPersonCards, cardsDir,
     profiles: () => { const s = load(); return Object.entries<Record<string, any>>(s.profiles || {}).map(([qq, p]: [string, any]) => ({ qq, ...p })).sort((a, b) => Number(b.at) - Number(a.at)) },
     setProfile, buildProfile,
     recalls: () => recallLog.slice(),
@@ -695,6 +815,7 @@ export function createMemoryStore({ storage, dsh, generate = (options) => askMod
     list,
     // beta 侧的分页接口（列表和分页共用 prepare，只给当前页构造派生字段）
     page,
-    ...createGraphApi({ load, save, getConfig, setConfig, vector, touch }),
+    touch,
+    stats,
   }
 }

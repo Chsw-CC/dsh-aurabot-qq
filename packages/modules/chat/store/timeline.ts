@@ -166,6 +166,8 @@ export function createTimeline({ database, scope, logIdentity, getConfig, log, s
     }
   }
   restoreProactiveFromChatLog()
+  // 启动时异步预热当日及历史聊天流水快照，避免刚启动就点「现在整理一次」时 snapshot 为空。
+  void Promise.resolve().then(() => openLog()).then(() => restoreProactiveFromChatLog()).catch(() => {})
   function closeLogs() {
     if (closed) return
     closed = true

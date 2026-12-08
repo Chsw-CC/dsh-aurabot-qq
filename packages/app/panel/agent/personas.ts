@@ -8,6 +8,7 @@ import {
   lookImages,
   describeLook,
   saveAppearance,
+  importReferenceImages,
 } from '../../../../src/persona/persona-look.ts'
 import {
   readPersona,
@@ -21,10 +22,10 @@ import {
   personaDataDir,
   personaDir,
 } from '../../../../src/persona/personas.ts'
-import { isValidPersonaId } from '../../../../src/persona/frontmatter.ts'
+import { isValidPersonaId, normalizeReferenceImages } from '../../../../src/persona/frontmatter.ts'
 import { bindingKey, type PersonaTarget } from '../../../../src/persona/bindings.ts'
 import { dataDir } from '../../../../src/core/store/index.ts'
-import { linkSync, rmSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 
@@ -130,17 +131,29 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
         ? '---\n' + header[1] + '\nname: ' + name + '\n---\n' + text.slice(header[0].length)
         : '---\nname: ' + name + '\n---\n\n' + text
     }
-    const dir = dataDir('personas')
-    const tmp = join(dir, '.' + randomUUID() + '.tmp')
+    const folder = join(dataDir('personas'), localId)
+    mkdirSync(folder, { recursive: true })
+    const tmp = join(folder, '.' + randomUUID() + '.tmp')
     try {
       writeFileSync(tmp, installed, { flag: 'wx' })
-      linkSync(tmp, join(dir, localId + '.md'))
+      linkSync(tmp, join(folder, localId + '.md'))
     } catch (error) {
       if (error.code === 'EEXIST') return conflict
       throw error
     } finally { rmSync(tmp, { force: true }) }
+    const refUrls = normalizeReferenceImages([...(parsed.referenceImages || []), ...(card.referenceImages || [])])
+    let lookImport: { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> } | undefined
+    if (refUrls.length) {
+      const transport = typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
+      const resImport = await importReferenceImages(localId, refUrls, {
+        ...(transport?.fetcher ? { fetcher: transport.fetcher } : {}),
+        mirrors: transport?.mirrors ?? getConfig()?.github,
+        log,
+      })
+      lookImport = { imported: resImport.imported, skipped: resImport.skipped, failed: resImport.failed }
+    }
     bridge.refresh()
-    return { ok: true, id: localId }
+    return { ok: true, id: localId, ...(lookImport ? { lookImport } : {}) }
   })
   route('/personas', async () => ({
     ok: true,
@@ -174,8 +187,26 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     if (b.appearance !== undefined && typeof b.appearance !== 'string') throw new Error('外貌描述须为文字')
     const p = savePersona(b.id, b)
     if (b.appearance !== undefined) saveAppearance(p.id, b.appearance, b.appearanceSource)
+    let lookImport: { imported: number; skipped: number; failed: Array<{ url: string; reason: string }> } | undefined
+    const shouldImportRefs = (b.importReferenceImages === true || b.createOnly === true) && p.referenceImages?.length
+    if (shouldImportRefs) {
+      const transport = typeof community?.httpTransport === 'function' ? community.httpTransport() : undefined
+      const resImport = await importReferenceImages(p.id, p.referenceImages, {
+        ...(transport?.fetcher ? { fetcher: transport.fetcher } : {}),
+        mirrors: transport?.mirrors ?? getConfig()?.github,
+        log,
+      })
+      lookImport = { imported: resImport.imported, skipped: resImport.skipped, failed: resImport.failed }
+    }
     bridge.refresh()
-    return { ok: true, persona: p, look: readLook(p.id), message: '人格已保存，下一轮起生效' }
+    const extraMsg = lookImport?.imported ? `，已自动下载 ${lookImport.imported} 张人设图` : ''
+    return {
+      ok: true,
+      persona: p,
+      look: readLook(p.id),
+      ...(lookImport ? { lookImport } : {}),
+      message: `人格已保存${extraMsg}，下一轮起生效`,
+    }
   })
   route('/persona/bind', async (req, res) => {
     if (!personaPost(req, res)) return

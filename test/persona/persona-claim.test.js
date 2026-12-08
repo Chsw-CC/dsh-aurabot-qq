@@ -34,7 +34,8 @@ before(async () => {
   mkdirSync(join(dataDir, 'personas'), { recursive: true })
   mkdirSync(join(dataDir, 'chatlog'), { recursive: true })
   // 老版本留下的数据：主人当时已经切到小星，但根目录里的东西主要是大肥鱼的
-  writeFileSync(join(dataDir, 'personas', 'xiaoxing.md'), '---\nname: 小星\ntags: []\n---\n\n你是小星。\n')
+  mkdirSync(join(dataDir, 'personas', 'xiaoxing'), { recursive: true })
+  writeFileSync(join(dataDir, 'personas', 'xiaoxing', 'xiaoxing.md'), '---\nname: 小星\ntags: []\n---\n\n你是小星。\n')
   writeFileSync(join(dataDir, 'memories.json'), JSON.stringify({ items: [{ id: 'old1', text: '主人喜欢吃辣', about: '', aboutName: '', importance: 0.6, source: 'panel', at: Date.now() }] }))
   writeFileSync(join(dataDir, 'sessions.json'), JSON.stringify({ chats: {} }))
   writeFileSync(join(dataDir,'chatlog','2026-01-01.jsonl'),JSON.stringify({ t: 1, chatId: `private:${OWNER}#qq/adapter-onebot`, who: '主人', text: '老聊天' }))
@@ -120,7 +121,7 @@ test('切换人格不会冲掉认领结果', async () => {
 
 test('删除人格：正在用的人格换个写法也删不掉；可以连数据一起删，根目录不受影响', async () => {
   assert.equal((await fake.call('/persona/delete', { id: 'dafeiyu!' })).json().ok, false)
-  assert.ok(existsSync(dataPath('personas', 'dafeiyu.md')))
+  assert.ok(existsSync(dataPath('personas', 'dafeiyu', 'dafeiyu.md')))
   const r = (await fake.call('/persona/delete', { id: 'xiaoxing', withData: true })).json()
   assert.equal(r.ok, true, JSON.stringify(r))
   assert.equal(existsSync(xiaoxingDir()), false)

@@ -241,12 +241,14 @@ test('内置人格卡补齐默认唤醒词，且未修改旧卡可升级、已�
 
   const dafeiyu = readPersona('dafeiyu')
   const xiaohui = readPersona('xiaohui')
-  assert.deepEqual(dafeiyu.wakeWords, ['大肥鱼', '肥鱼', '鱼鱼', '鲸鱼', '小鲸鱼'])
-  assert.deepEqual(xiaohui.wakeWords, ['小绘精灵', '小绘', '星绘', '绘绘'])
+  const alice = readPersona('alice')
+  assert.deepEqual(dafeiyu.wakeWords, ['大肥鱼', '肥鱼', '鱼鱼', '鲸鱼', '小鲸鱼', 'DeepSeek娘'])
+  assert.deepEqual(xiaohui.wakeWords, ['小绘', '小绘精灵', '星绘', '绘绘', '星绘喵'])
+  assert.deepEqual(alice.wakeWords, ['爱丽丝', '天童爱丽丝', '勇者爱丽丝', 'Aris', 'Alice'])
 
   // 用户改过的旧卡不会被 seedPersonas 覆盖
   const customRaw = '---\nname: 大肥鱼\ntags: [自定义]\nwakeWords: [专属鱼]\n---\n\n我的自定义正文。\n'
-  const dafeiyuPath = join(dataDir('personas'), 'dafeiyu.md')
+  const dafeiyuPath = join(dataDir('personas'), 'dafeiyu', 'dafeiyu.md')
   writeFileSync(dafeiyuPath, customRaw, 'utf8')
   seedPersonas(true)
   assert.equal(readFileSync(dafeiyuPath, 'utf8'), customRaw)
@@ -256,9 +258,9 @@ test('切换默认人格只识别当前人格唤醒词，无 wakeWords 的人格
   withTempDataDir(t)
   savePersona('alpha', { name: '阿法', wakeWords: ['阿法', '阿尔法'], body: '你是阿法。' })
   savePersona('beta', { name: '贝塔', wakeWords: ['贝塔'], body: '你是贝塔。' })
-  mkdirSync(dataDir('personas'), { recursive: true })
+  mkdirSync(join(dataDir('personas'), 'legacy'), { recursive: true })
   writeFileSync(
-    join(dataDir('personas'), 'legacy.md'),
+    join(dataDir('personas'), 'legacy', 'legacy.md'),
     '---\nname: 旧人格\ntags: [旧版]\n---\n\n我是没有 wakeWords 字段的旧人格。\n',
     'utf8',
   )

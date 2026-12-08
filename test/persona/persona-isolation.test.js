@@ -165,9 +165,10 @@ test('会话事件在调用方异步链之外到达时，回复记到会话所�
 
 test('人设图与外貌按会话人格读取，提示词遵循异步上下文人格', async () => {
   const { personaScope } = await import('../../src/persona/personas.ts')
-  const { saveAppearance, saveLookImage } = await import('../../src/persona/persona-look.ts')
+  const { deleteLook, saveAppearance, saveLookImage } = await import('../../src/persona/persona-look.ts')
   const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(64)])
   const other = Buffer.concat([png, Buffer.from([1])])
+  deleteLook('dafeiyu')
   saveAppearance('dafeiyu', '蓝色短发')
   saveAppearance('xiaoxing', '银色长发')
   saveLookImage('dafeiyu', png)

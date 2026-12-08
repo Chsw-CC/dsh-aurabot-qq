@@ -3,9 +3,18 @@ import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync } from 
 import { createHash, randomUUID } from 'node:crypto'
 import { dataDir, readJson, writeJson, ensureDir } from '../core/store/index.ts'
 import { askModel, canSeeImages, type AskModelOptions } from '../core/llm/index.ts'
+import { githubDownload, type DownloadFetch } from '../core/net/github-download.ts'
+import { proxyOptions, type GithubMirrorOptions } from '../core/config/github-mirrors.ts'
+import { normalizeReferenceImages } from './frontmatter.ts'
 
 type LookReferencesOptions = Partial<Record<'lazy', any>>
 type SaveLookImageOptions = Partial<Record<'imageId' | 'append', any>>
+export interface ImportReferenceImagesOptions {
+  fetcher?: DownloadFetch
+  mirrors?: GithubMirrorOptions
+  timeoutMs?: number
+  log?: { warn?: (message: string) => void }
+}
 
 export const MAX_LOOK_BYTES = 5 * 1024 * 1024
 export const MAX_LOOK_IMAGES = 8
@@ -14,7 +23,13 @@ const validImageId = (id) => id === 'legacy' || /^[a-f0-9]{32}$/.test(id)
 
 function paths(id) {
   if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(id)) throw new Error('人格 id 只能用 1–40 位英文字母、数字、- 和 _')
-  return { card: dataDir('personas', `${id}.md`), image: dataDir('personas', `${id}.look.img`), meta: dataDir('personas', `${id}.look.json`) }
+  const dir = dataDir('personas', id)
+  return {
+    dir,
+    card: dataDir('personas', id, `${id}.md`),
+    image: dataDir('personas', id, 'look.img'),
+    meta: dataDir('personas', id, 'look.json'),
+  }
 }
 
 function savedPaths(id) {
@@ -27,7 +42,7 @@ function imagePath(id, item) {
   if (!validImageId(item.id)) throw new Error('人设图 id 无效')
   if (item.legacy) return paths(id).image
   if (!/^[a-f0-9]{64}$/.test(item.hash)) throw new Error('人设图版本无效')
-  return dataDir('personas', `${id}.look.${item.id}.${item.hash}.img`)
+  return dataDir('personas', id, `look.${item.id}.${item.hash}.img`)
 }
 
 /** 校验实际字节签名，不信任上传的扩展名或 Content-Type。 */
@@ -126,7 +141,7 @@ export function saveLookImage(id, buf, { imageId, append = false } : SaveLookIma
   const item = { id: previous?.id || randomUUID().replaceAll('-', ''), hash: hashOf(buf), reference: previous?.reference !== false, note: previous?.note || '' }
   if (previous?.hash === item.hash) return old
   const file = imagePath(id, item)
-  ensureDir(dataDir('personas'))
+  ensureDir(p.dir)
   const tmp = `${file}.tmp-${process.pid}`
   writeFileSync(tmp, buf)
   renameSync(tmp, file)
@@ -170,6 +185,92 @@ export function deleteLook(id) {
     if (existsSync(file)) unlinkSync(file)
   }
   for (const file of [p.image, p.meta]) if (existsSync(file)) unlinkSync(file)
+}
+
+/** 将 GitHub blob/raw 链接规范化为 raw.githubusercontent.com 直链，便于自动下载和镜像竞速。 */
+export function githubRawImageUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim()
+  try {
+    const url = new URL(trimmed)
+    if (url.hostname === 'github.com') {
+      const blobMatch = url.pathname.match(/^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/([^/]+)\/(.+)$/)
+      if (blobMatch) {
+        return `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`
+      }
+    }
+    return url.href
+  } catch {
+    return trimmed
+  }
+}
+
+async function readImageResponse(response: Response): Promise<Buffer> {
+  if (!response.ok) throw new Error(`HTTP ${response.status}`)
+  const chunks: Uint8Array[] = []
+  let total = 0
+  if (response.body) {
+    for await (const chunk of response.body) {
+      const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk)
+      total += bytes.byteLength
+      if (total > MAX_LOOK_BYTES) throw new Error('人设图超过 5MB')
+      chunks.push(bytes)
+    }
+  } else {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.byteLength > MAX_LOOK_BYTES) throw new Error('人设图超过 5MB')
+    chunks.push(bytes)
+  }
+  const buf = Buffer.concat(chunks)
+  lookMime(buf)
+  return buf
+}
+
+/** 按人格卡中的 referenceImages URL 自动下载并注册为人设图（支持 GitHub 多镜像竞速，自动去重、跳过单张失败）。 */
+export async function importReferenceImages(
+  id: string,
+  urls: readonly string[],
+  options: ImportReferenceImagesOptions = {},
+) {
+  savedPaths(id)
+  const normalized = normalizeReferenceImages(urls)
+  const fetcher: DownloadFetch = options.fetcher || ((url, init) => fetch(url, init))
+  const mirrors = proxyOptions(options.mirrors)
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 15_000
+  const current = readLook(id)
+  const hashes = new Set(current.images.map((item) => item.hash))
+  let imported = 0
+  let skipped = 0
+  const failed: Array<{ url: string; reason: string }> = []
+
+  for (const rawUrl of normalized) {
+    if (readLook(id).images.length >= MAX_LOOK_IMAGES) {
+      skipped++
+      continue
+    }
+    const downloadUrl = githubRawImageUrl(rawUrl)
+    try {
+      const buf = await githubDownload(
+        { fetcher, mirrors },
+        downloadUrl,
+        { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' },
+        async (response) => readImageResponse(response),
+      )
+      const digest = hashOf(buf)
+      if (hashes.has(digest)) {
+        skipped++
+        continue
+      }
+      saveLookImage(id, buf, { append: true })
+      hashes.add(digest)
+      imported++
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      options.log?.warn?.(`[persona] 下载人设图失败 (${rawUrl}): ${reason}`)
+      failed.push({ url: rawUrl, reason })
+    }
+  }
+
+  return { imported, skipped, failed, look: readLook(id) }
 }
 
 export function appearanceBlock(id) {

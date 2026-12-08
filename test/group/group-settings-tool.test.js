@@ -101,7 +101,7 @@ test('开启主动插话时恢复零概率，并保留未指定的旧式窗口�
     assert.equal((await read(s)).state.engaged, false)
     const r = await call(s, { proactive: true })
     assert.equal(r.state.proactive, true); assert.equal(r.state.engaged, false)
-    assert.equal(r.state.interject_chance, globalChance || .15)
+    assert.equal(r.state.interject_chance, globalChance || .28)
     assert.equal(s.cfg().group.interjectChance, globalChance)
   }
   const s = setup({ group: { interjectChance: 0 } })
