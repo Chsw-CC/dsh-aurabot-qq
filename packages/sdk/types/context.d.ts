@@ -118,8 +118,14 @@ interface AuraContext {
   commands(session?: Session): CommandInfo[]
   /** 注册给 AI 调用的工具：用户不能直接触发，要模型自己决定调用并传参。 */
   tool(builder: ToolSpec | ((where: ToolContext) => ToolSpec | ToolSpec[] | null)): () => void
-  /** 每轮回复前追加一段上下文。 */
-  prompt(fn: (where: ToolContext) => string | null | undefined): () => void
+  /** 向系统提醒（reminder）写入插件规则或本轮一次性提醒。 */
+  reminder: {
+    add(entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
+    push(entry: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
+    turn(chatId: string, text: string): () => void
+  }
+  /** 每轮回复前追加一段上下文（`ctx.reminder.add` 兼容别名）。 */
+  prompt(fn: string | ((where: ToolContext) => string | string[] | null | undefined)): () => void
   /** 追加到系统提示的规则行；kind 是 private / group / social。 */
   rule(fn: (kind: string, config: Record<string, any>) => string | string[] | null | undefined): () => void
   defineTool(spec: ToolSpec): any

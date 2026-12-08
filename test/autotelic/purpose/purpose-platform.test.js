@@ -37,7 +37,9 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     return { id: 'sent' }
   }
   for (const bot of bots) bot.sendPrivateMessage = sendPrivateMessage
-  let tools, privatePrompt, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
+  let tools, during, answer = '<message>排练顺利吗？</message><message>明天见<br/>晚安</message>\n【目的】私人备忘'
+  const reminderFns = []
+  const privatePrompt = where => reminderFns.map(fn => fn(where)).filter(Boolean).join('\n')
   const initialPersona = cfg.persona.current
   const card = { id: '', name: '小羽', body: '你喜欢听音乐。' }
   const ctx = {
@@ -47,7 +49,10 @@ test('主人私聊按平台、机器人登录身份及人格投递，失效的�
     services:{get:()=>({level:({id,platform,botId})=>isOwnerOf(cfg,id,platform,botId)?4:1})}, dataDir: file => join(dir, file),
     get: name => services.get(name), require: name => services.get(name), provide: (k, v) => services.set(k,v),
     logger: { info() {}, warn() {}, debug() {} },
-    on(event, fn) { if (event === 'dispose') disposers.push(fn) }, prompt: fn => { privatePrompt = fn }, setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
+    on(event, fn) { if (event === 'dispose') disposers.push(fn) },
+    prompt: fn => { reminderFns.push(fn) },
+    reminder: { add: fn => { reminderFns.push(fn) } },
+    setInterval() {}, tool: factory => { tools = factory }, server: { get() {}, post() {} },
     llm: { generate: async prompt => { prompts.push(prompt); await during?.(); return answer } },
   }
   services.set('persona', { current: () => card })

@@ -291,10 +291,10 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
     const baseTools: ToolDefinition[] = [
       defineTool({
         name: 'browser_open',
-        description: '使用真实 Chromium 浏览器打开或跳转到指定网址，返回页面标题、正文摘要及带编号的可交互元素列表。',
+        description: '打开网址，返回标题、正文摘要及可交互元素 ref 列表。',
         properties: {
-          url: str('要打开的 http/https 网址'),
-          waitMs: int('打开后额外等待渲染的毫秒数（可选，默认 900，最大 5000）'),
+          url: str('http/https 网址'),
+          waitMs: int('额外等待渲染毫秒数（默认 900，最大 5000）'),
         },
         required: ['url'],
         slow: '正在打开网页看一下…',
@@ -306,9 +306,9 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_screenshot',
-        description: '截取当前真实浏览器页面的画面并返回图片，供你直接查看页面视觉内容。',
+        description: '截取当前浏览器页面画面并返回图片。',
         properties: {
-          fullPage: bool('是否截取整页长图（默认 false，仅截当前视口）'),
+          fullPage: bool('是否截整页（默认 false）'),
         },
         render: (_args, value) => {
           const val = (value ?? {}) as { ok?: boolean; message?: string; image?: Record<string, unknown> }
@@ -341,10 +341,10 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_click',
-        description: '在当前浏览器页面点击指定元素（优先填元素编号 ref，也可填 CSS selector），并返回更新后的页面快照。',
+        description: '点击页面元素（优先 ref，也支持 selector）并返回快照。',
         properties: {
-          ref: int('上一次快照返回的可交互元素编号'),
-          selector: str('CSS 选择器（未提供 ref 时使用）'),
+          ref: int('元素 ref 编号'),
+          selector: str('CSS 选择器（无 ref 时用）'),
         },
         execute: async args => {
           const entry = sessions.get(key)
@@ -364,12 +364,12 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_type',
-        description: '在当前浏览器页面的输入框填入文本，可选提交回车，返回更新后的页面快照。',
+        description: '在输入框输入文本并可选回车提交，返回快照。',
         properties: {
-          ref: int('目标输入框的 ref 编号'),
-          selector: str('CSS 选择器（未提供 ref 时使用）'),
-          text: str('要输入的文本内容'),
-          submit: bool('输入后是否按回车提交（默认 false）'),
+          ref: int('输入框 ref 编号'),
+          selector: str('CSS 选择器（无 ref 时用）'),
+          text: str('输入文本'),
+          submit: bool('是否按回车提交（默认 false）'),
         },
         required: ['text'],
         execute: async args => {
@@ -395,10 +395,10 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_scroll',
-        description: '滚动当前浏览器页面并读取新区域的内容。',
+        description: '滚动页面并返回新区域快照。',
         properties: {
-          direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'], description: '滚动方向：down/up/top/bottom' },
-          amount: int('滚动像素高度（默认 640）'),
+          direction: { type: 'string', enum: ['down', 'up', 'top', 'bottom'], description: '滚动方向' },
+          amount: int('滚动像素（默认 640）'),
         },
         execute: async ({ direction = 'down', amount = 640 }) => {
           const entry = sessions.get(key)
@@ -424,10 +424,10 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_wait',
-        description: '等待页面加载指定毫秒数或等待某个 CSS 选择器出现，返回最新页面快照。',
+        description: '等待毫秒数或选择器出现并返回快照。',
         properties: {
-          ms: int('等待毫秒数（500~10000，默认 1500）'),
-          selector: str('可选，等待该 CSS 选择器出现'),
+          ms: int('毫秒数（500~10000，默认 1500）'),
+          selector: str('可选：等待出现的 CSS 选择器'),
         },
         execute: async ({ ms = 1500, selector }) => {
           const entry = sessions.get(key)
@@ -442,7 +442,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_back',
-        description: '在当前浏览器页面执行后退操作，返回上一页内容。',
+        description: '页面后退并返回上一页快照。',
         execute: async () => {
           const entry = sessions.get(key)
           if (!entry || entry.page.isClosed()) return { ok: false, message: '当前没有打开的浏览器页面。' }
@@ -455,7 +455,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       }),
       defineTool({
         name: 'browser_close',
-        description: '关闭当前会话使用的浏览器页面，释放资源。',
+        description: '关闭当前浏览器页面释放资源。',
         execute: async () => {
           await closeSession(key)
           return { ok: true, message: '已关闭当前浏览器页面。' }
@@ -467,7 +467,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
       baseTools.push(
         defineTool({
           name: 'browser_search_bing',
-          description: '在真实 Chromium 浏览器中打开必应搜索（cn.bing.com）并提取搜索结果，后续可直接用 browser_click / browser_open 进入页面。',
+          description: '用必应（cn.bing.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
           slow: '正在用必应搜一下…',
@@ -475,7 +475,7 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         }),
         defineTool({
           name: 'browser_search_google',
-          description: '在真实 Chromium 浏览器中打开谷歌搜索（google.com）并提取搜索结果，后续可直接操作页面。',
+          description: '用谷歌（google.com）搜索并返回结果与页面快照。',
           properties: { query: str('搜索关键词') },
           required: ['query'],
           slow: '正在用谷歌搜一下…',
@@ -483,8 +483,8 @@ export function createBrowserTools(ctx: PluginContext, service: BrowserLauncher)
         }),
         defineTool({
           name: 'browser_search_moegirl',
-          description: '在真实 Chromium 浏览器中打开萌娘百科（zh.moegirl.org.cn）搜索词条或直接阅读百科页面。',
-          properties: { query: str('要搜索的二次元/ACG/流行语关键词') },
+          description: '在萌娘百科（zh.moegirl.org.cn）搜索或阅读词条。',
+          properties: { query: str('二次元/ACG/热梗关键词') },
           required: ['query'],
           slow: '正在萌娘百科查一下…',
           execute: async ({ query }) => runSearch(key, 'moegirl', String(query || '')),

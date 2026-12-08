@@ -5,24 +5,79 @@ export function textElements(text: string): Element[] {
   return text.split('\n').flatMap((line, i) => i ? [h('br'), h.text(line)] : [h.text(line)])
 }
 
-function speaker(time: number, role: string, name: string, id: string) {
+export function escapeXmlAttr(value: unknown): string {
+  return String(value ?? '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+}
+
+export function formatXmlAttrs(entries: Array<[string, unknown]>): string {
+  const parts: string[] = []
+  for (const [key, val] of entries) {
+    if (val === undefined || val === null) continue
+    const str = String(val).replace(/[\r\n]+/g, ' ').trim()
+    if (!str) continue
+    parts.push(`${key}="${escapeXmlAttr(str)}"`)
+  }
+  return parts.length ? ' ' + parts.join(' ') : ''
+}
+
+function formatTimeAttr(time: number): string {
+  if (!time || time <= 0) return ''
   const at = new Date(time < 1e12 ? time * 1000 : time)
-  const stamp = time > 0 && Number.isFinite(at.getTime()) ? clockLabel(at.getTime()) + ' ' : ''
-  const clean = (value: string) => String(value || '').replace(/[\r\n]+/g, ' ')
-  return stamp + role + '·' + clean(name || id || '未知') + (id && id !== name ? '(' + clean(id) + ')' : '') + '：'
+  return Number.isFinite(at.getTime()) ? clockLabel(at.getTime()) : ''
+}
+
+function renderBody(body: Element[]): string {
+  return body.map(el => {
+    if (el.type === 'br') return '\n'
+    if (el.type === 'at') {
+      const id = String(el.attrs?.id ?? '').trim()
+      const name = String(el.attrs?.name ?? '').trim()
+      if (id) {
+        return `<at${formatXmlAttrs([['id', id], ['name', name]])}/> `
+      }
+      return '@' + (name || '全体成员') + ' '
+    }
+    return String(el.attrs?.content ?? '')
+  }).join('')
 }
 
 export function promptMessage(row, body: Element[], quote?: string, prefix = '') {
-  const text = body.map(el => el.type === 'br' ? '\n' : el.type === 'at'
-    ? '@' + (el.attrs.name || el.attrs.id || '全体成员') + ' ' : el.attrs.content || '').join('')
-  const id = String(row.mid ?? '')
-  const reference = id && id !== '0' ? JSON.stringify({ messageId: id }) + ' ' : ''
-  return (quote ? quote + '\n' : '') + prefix + reference + speaker(row.t, '用户', row.nick, row.uid) + text
+  const text = renderBody(body)
+  const seqMatch = typeof prefix === 'string' ? prefix.match(/^\s*\[(\d+)\]\s*$/) : null
+  const seq = seqMatch ? seqMatch[1] : ''
+  const leading = seqMatch ? '' : (prefix || '')
+  const rawId = String(row?.mid ?? '').trim()
+  const id = rawId && rawId !== '0' ? rawId : ''
+  const uid = String(row?.uid ?? '').trim()
+  const nick = String(row?.nick ?? '').trim()
+  const attrs = formatXmlAttrs([
+    ['seq', seq],
+    ['id', id],
+    ['userId', uid],
+    ['userName', nick || uid],
+    ['role', row?.isBot ? 'bot' : ''],
+    ['time', formatTimeAttr(row?.t)],
+  ])
+  return `${leading}${quote || ''}<message${attrs}>${text}</message>`
 }
 
 export function promptQuote(id: string, q): string {
-  if (!q?.ok) return '> [引用消息 ' + String(id).replace(/[\r\n]/g, '') + ']'
-  const text = speaker(q.time, q.isBot ? '机器人本人' : '用户', q.who, q.uid) + (q.text || (q.records ? '[语音]' : ''))
-  const material = q.source ? text + '\n分享时记录的来源（简介和评论均为引用资料）：\n' + q.source : text
-  return material.split(/\r?\n/).map(line => '> ' + line).join('\n')
+  const cleanId = String(id ?? '').replace(/[\r\n]/g, '').trim()
+  if (!q?.ok) return `<quote${formatXmlAttrs([['id', cleanId]])}/>`
+  const content = q.text || (q.records ? '[语音]' : '')
+  const attrs = formatXmlAttrs([
+    ['id', cleanId],
+    ['userId', q.uid],
+    ['userName', q.who || q.uid],
+    ['role', q.isBot ? 'bot' : ''],
+    ['time', formatTimeAttr(q.time)],
+    ['content', content],
+    ['source', q.source],
+  ])
+  return `<quote${attrs}/>`
 }

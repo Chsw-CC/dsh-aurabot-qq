@@ -80,7 +80,7 @@ test('本机时间包含日期、星期、时分和时段，跨日重新生成',
   assert.match(currentTimeLine(new Date(2026, 10, 5, 0, 1)), /2026-11-05 星期四 凌晨 00:01/)
 })
 
-for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每轮都有时间，常驻上下文不含时间`, async (t) => {
+for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每轮时间由系统提醒提供，不污染用户消息`, async (t) => {
   const now = new Date(2026, 10, 4, 14, 5).getTime()
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
   const s = setup(t)
@@ -88,17 +88,17 @@ for (const kind of ['private', 'group']) test(`${kind} 普通聊天和看图每�
   t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 1 && s.sent().length === 1)
   await settle()
-  assert.ok(s.fake.turns[0].userText.includes(currentTimeLine()))
-  assert.doesNotMatch(s.fake.turns[0].ctxText, /当前本机时间/)
+  assert.ok(s.fake.turns[0].ctxText.includes(currentTimeLine()))
+  assert.doesNotMatch(s.fake.turns[0].userText, /当前本机时间/)
   const image = { type: 'image', data: { file: 'base64://' + Buffer.from('89504e470d0a1a0a00000000000000000000000100000001', 'hex').toString('base64') } }
   t.mock.timers.setTime(now + 5 * 3600_000)
   await s.hub.onMessage(event(kind, '这张睡觉图好可爱', kind === 'group' ? [at, image] : [image]))
   t.mock.timers.tick(15001)
   await until(() => s.fake.turns.length === 2)
-  assert.ok(s.fake.turns[1].userText.includes(currentTimeLine()))
-  assert.match(s.fake.turns[1].userText, /晚上 19:05/)
+  assert.ok(s.fake.turns[1].ctxText.includes(currentTimeLine()))
+  assert.match(s.fake.turns[1].ctxText, /晚上 19:05/)
   assert.equal(s.fake.turns[1].images, 1)
-  assert.doesNotMatch(s.fake.turns[1].ctxText, /当前本机时间/)
+  assert.doesNotMatch(s.fake.turns[1].userText, /当前本机时间/)
 })
 
 test('主动搭话与目的引擎后台轮次都带当前时间（P5：speakup 侧已删，purpose 侧保留）', async (t) => {
@@ -107,8 +107,8 @@ test('主动搭话与目的引擎后台轮次都带当前时间（P5：speakup �
     ext: { purpose: { enabled: true, initialDelayMinutes: 1, minMaterials: 0 } },
   } })
   await s.hub.runSystemTurn('purpose', '主动搭话', '想主动说一句', { noTools: true })
-  assert.ok(s.fake.turns[0].userText.includes(currentTimeLine()))
-  assert.doesNotMatch(s.fake.turns[0].ctxText, /当前本机时间/)
+  assert.ok(s.fake.turns[0].ctxText.includes(currentTimeLine()))
+  assert.doesNotMatch(s.fake.turns[0].userText, /当前本机时间/)
 })
 
 test('戳一戳轮次结束于插话准备期间，后续私聊改为 followup，不留在空闲 steer 队列', async (t) => {
@@ -151,7 +151,7 @@ test('戳一戳轮次结束于插话准备期间，后续私聊改为 followup�
   await until(() => s.fake.turns.length === 3 && s.sent().length === 3)
 })
 
-test('私聊原轮次仍在运行时保留 steer，插话也带时间', async (t) => {
+test('私聊原轮次仍在运行时保留 steer，用户正文纯净且系统提醒带时间', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const reply = deferred()
   t.after(() => reply.resolve())
@@ -165,9 +165,11 @@ test('私聊原轮次仍在运行时保留 steer，插话也带时间', async (t
   await s.hub.onMessage(Object.assign(followup, { replyTo: '123' }))
   t.mock.timers.tick(15001)
   await until(() => agent.steered.length === 1)
-  assert.ok(agent.steered[0].content.some(c => c.type === 'text' && c.text.includes(currentTimeLine())))
+  assert.ok(agent.steered[0].content.some(c => c.type === 'text' && c.text.includes('继续聊')))
+  assert.ok(agent.steered[0].content.every(c => c.type !== 'text' || !c.text.includes('【当前本机时间】')))
   reply.resolve()
   await settle()
+  assert.ok(s.fake.turns[0].ctxText.includes(currentTimeLine()))
 })
 
 for (const kind of ['private', 'group']) test(`${kind} 戳后普通消息不受戳冷却影响；沉默、发送失败也释放队列`, async (t) => {

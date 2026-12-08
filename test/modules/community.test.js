@@ -218,3 +218,43 @@ test('本机市场可离线安装，校验失败不覆盖已安装插件', async
   assert.match((await market.install(id)).message, /校验失败/)
   assert.equal(JSON.parse(readFileSync(join(target, 'package.json'), 'utf8')).version, entry.version)
 })
+
+test('默认市场源并发竞速 GitHub Raw、Pages 与 5 个镜像，自动排除空响应与无效返回', async () => {
+  const { index, deps, id } = fixture('race-default')
+  const { REGISTRY_URL, PAGES_URL } = await import('../../src/core/module/market/catalog.ts')
+  const rawConfig = { modules: {}, ext: {}, github: { proxyEnabled: true } }
+  const calls = []
+  const aborted = []
+  const market = createCommunity({
+    ...deps,
+    getConfig: () => rawConfig,
+    httpTransport: () => ({
+      mirrors: { proxyEnabled: true },
+      fetcher: async (address, { signal }) => {
+        calls.push(address)
+        signal?.addEventListener('abort', () => aborted.push(address), { once: true })
+        if (address.startsWith(PAGES_URL)) {
+          return Response.json(index)
+        }
+        if (address.startsWith('https://edgeone.gh-proxy.com/')) {
+          return new Response('')
+        }
+        if (address.startsWith('https://hk.gh-proxy.com/')) {
+          return new Response('<html>502 Bad Gateway</html>', { status: 200 })
+        }
+        if (address.startsWith('https://gh-proxy.com/')) {
+          return Response.json({ schema: 2, generatedAt: index.generatedAt, entries: [] })
+        }
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason || Error('aborted')), { once: true }))
+      },
+    }),
+  })
+  const result = await market.list({ force: true })
+  assert.equal(result.list[0].id, id)
+  assert.equal(result.generatedAt, index.generatedAt)
+  assert.ok(calls.some(u => u.startsWith(REGISTRY_URL)), '应并发请求 GitHub 官方 Raw 源')
+  assert.ok(calls.some(u => u.startsWith(PAGES_URL)), '应并发请求 GitHub Pages 源')
+  assert.ok(calls.some(u => u.startsWith('https://edgeone.gh-proxy.com/')), '应并发请求 EdgeOne 镜像')
+  assert.ok(calls.some(u => u.startsWith('https://web-proxy.apifox.cn/')), '应并发请求 Apifox 镜像')
+  assert.ok(aborted.length > 0, '胜出后应自动取消其余在途请求')
+})

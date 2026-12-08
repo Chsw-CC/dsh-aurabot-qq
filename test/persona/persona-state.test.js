@@ -56,10 +56,9 @@ const use = async (id) => {
   assert.equal(r.json().ok, true, r.raw())
 }
 const shokoDir = (...parts) => dataPath('persona-data', 'shoko', ...parts)
-// 「心里想要」附在本轮消息末尾（和心情一样），不进系统提示词，免得它一变整段缓存失效
+// 「心里想要」通过 ctx.reminder 写入系统提醒（不进静态系统提示词，也不污染用户消息正文）
 const turn = async () => {
-  const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { target, chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }, sessionId: 's' })
-  return content.map((c) => c.text).join('\n')
+  return api.modules.contextFor({ target, chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }, sessionId: 's' })
 }
 const drives = (dir, need) => {
   dir = join(dir === dataDir ? dataPath('purpose') : join(dir, 'purpose'), 'rooms', roomDir)
@@ -93,14 +92,14 @@ test('目的引擎的状态跟着人格走：「心里想要什么」只注入�
   assert.match(await turn(), /你最近心里比较想要：陪/)
 })
 
-test('「心里想要」附在本轮消息末尾，不进系统提示词；后台会话不加', async () => {
+test('「心里想要」通过系统提醒注入，不进静态系统提示词也不污染用户正文；后台会话不加', async () => {
   await use('dafeiyu')
   drives(dataDir, 'connect')
   for (const kind of ['private', 'social', 'group_owner']) assert.doesNotMatch(fake.variables.get(`aurabot_rules_${kind}`)(), /心里比较想要/, kind)
+  assert.match(await turn(), /你最近心里比较想要：陪/)
   const content = await api.modules.filter('prompt', [{ type: 'text', text: '【私聊】主人：在吗' }], { target, chat: { kind: 'private', userId: OWNER, chatId: `private:${OWNER}#qq/adapter-onebot` }, sessionId: 's' })
-  assert.match(content.at(-1).text, /你最近心里比较想要：陪/, '放在最后')
-  const system = [{ type: 'text', text: '后台任务' }]
-  assert.deepEqual(await api.modules.filter('prompt', system, { target, chat: { kind: 'system', chatId: 'system:diary' }, sessionId: 's' }), system)
+  assert.doesNotMatch(content.map((c) => c.text).join('\n'), /心里比较想要/, '不再混入用户消息正文')
+  assert.doesNotMatch(api.modules.contextFor({ target, chat: { kind: 'system', chatId: 'system:diary' }, sessionId: 's' }), /心里比较想要/)
 })
 
 test('autotelic 账本按当时的文件取：换了人格就换一本，切回来接着记', (t) => {

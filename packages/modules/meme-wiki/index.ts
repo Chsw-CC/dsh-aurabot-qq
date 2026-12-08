@@ -278,7 +278,7 @@ export function apply(ctx: PluginContext) {
 
   // 低 token 按需查梗：不自动向每轮塞词条，仅提供极简触发提示与查梗工具
   const inChat = (where: { target?: { type: string } }) => ['private', 'group'].includes(where.target?.type)
-  ctx.prompt(where =>
+  ;(ctx.reminder?.add ?? ctx.prompt)(where =>
     inChat(where)
       ? '【梗知识库】仅当你察觉对方消息里出现陌生黑话、网络流行语、缩写或你拿不准的近期热梗时，先调用 aura-tool-lookup_meme 查清背景再自然作答；普通闲聊不要调用。'
       : '',

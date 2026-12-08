@@ -63,7 +63,7 @@ import { sessionStreamProxy } from '../../src/core/llm/usage/proxy.ts'
 import { initUsage, usageReport, closeUsage } from '../../src/core/llm/usage/usage.ts'
 import { createBotsAccessor } from '../../src/core/bot/instance/registry.ts'
 import { registerDebugRoutes } from './debug.ts'
-import { listPersonas, readPersona, currentPersonaText, resolvePersonaId, rulesText, seedPersonas, safeId, dataOwner, claimPending, hasRootData, personaNow } from '../../src/persona/personas.ts'
+import { aurabotSystemPrompt, listPersonas, readPersona, currentPersonaText, resolvePersonaId, rulesText, seedPersonas, safeId, dataOwner, claimPending, hasRootData, personaNow } from '../../src/persona/personas.ts'
 import { readLook, lookReferences, appearanceBlock } from '../../src/persona/persona-look.ts'
 import { createModules, API_VERSION } from '../../src/core/module/index.ts'
 import { createCommunity } from '../../src/core/module/market/community.ts'
@@ -193,6 +193,7 @@ export function apply(ctx) {
   const rulesOpts = (kind) => (mods ? { off: mods.builtinOff(), extra: mods.rules(kind) } : {})
   // 扩展模块能整段改写人格和规则（同步：提示词变量不能等）
   const rewrite = (event, text, ...args) => { const r = mods ? mods.filterSync(event, text, ...args) : text; return typeof r === 'string' ? r : r === null ? '' : text }
+  variable('aurabot_system', () => rewrite('system', aurabotSystemPrompt()))
   variable('aurabot_persona', () => {
     const id = resolvePersonaId(personaNow(cfg))
     return rewrite('persona', currentPersonaText(id) + appearanceBlock(id))

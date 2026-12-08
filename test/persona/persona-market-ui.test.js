@@ -64,9 +64,10 @@ function mountMarket(respond) {
       }
       calls.push(call)
       const reply = await respond(call)
-      return { json: async () => reply }
+      return { ok: true, status: 200, json: async () => reply }
     },
     URLSearchParams,
+    AbortController,
     setTimeout,
     clearTimeout,
     setInterval: () => 1,
@@ -177,7 +178,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
     ].join('\n'),
   }
   const ui = mountMarket((call) => {
-    if (call.path.startsWith('/modules/community')) return { ok: true, items: [] }
+    if (call.path.startsWith('/modules/community')) return { ok: true, list: [], generatedAt: '2026-12-08T06:00:00.000Z' }
     if (call.path === '/modules/builtins') return { ok: true, list: [] }
     if (call.path === '/modules/registry') return { ok: true, url: '', default: '', presets: [] }
     if (call.path.startsWith('/persona/market/preview')) {
@@ -191,7 +192,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
       return { ok: true, message: '已切换默认人格' }
     }
     if (call.path.startsWith('/persona/market')) {
-      return { ok: true, current: 'dafeiyu', cards }
+      return { ok: true, current: 'dafeiyu', generatedAt: '2026-12-08T06:00:00.000Z', cards }
     }
     return { ok: true }
   })
@@ -206,6 +207,8 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   assert.deepEqual(tabs.map(text), ['插件市场', '人格市场'])
   assert.equal(tabs[0].props['aria-selected'], true)
   assert.equal(tabs[1].props['aria-selected'], false)
+  assert.equal(text(tree).includes('模块市场地址'), false, '插件市场不应再展示模块市场地址选择卡片')
+  assert.match(text(tree), /此数据最后更新于/, '插件市场应展示最后更新时间')
 
   // 点击大标题切换到人格市场
   tabs[1].props.onClick()
@@ -215,6 +218,7 @@ test('Spec 65 & 64：顶部大标题切换无重复标题，详情页结构化�
   const tabsAfter = findAll(tree, (n) => n.props?.role === 'tab')
   assert.equal(tabsAfter[0].props['aria-selected'], false)
   assert.equal(tabsAfter[1].props['aria-selected'], true)
+  assert.match(text(tree), /此数据最后更新于/, '人格市场应展示最后更新时间')
 
   // 人格市场内部不应有重复的 <h2>人格市场</h2>
   const duplicateHeadings = findAll(tree, (n) => n.type === 'h2' && text(n).trim() === '人格市场')

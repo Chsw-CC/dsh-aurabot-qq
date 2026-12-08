@@ -66,8 +66,7 @@ test('市场面板标题链接使用经过协议检查的插件清单来源', ()
   assert.ok(panel.includes("/^https?:\\/\\//i.test(String(m.source || ''))"))
   assert.match(panel, /href=\{url\}\s+target="_blank"\s+rel="noreferrer"/)
 })
-test('市场地址设置默认折叠，位于市场列表上方', () => {
-  const settings = panel.indexOf('title="模块市场地址"')
-  assert.ok(settings >= 0 && panel.indexOf('className="ab-grid ab-market-grid"', settings) > settings)
-  assert.match(panel.slice(settings,settings+250), /defaultOpen=\{false\}/)
+test('市场面板已移除模块市场地址选择并展示数据更新时间', () => {
+  assert.equal(panel.includes('title="模块市场地址"'), false)
+  assert.match(panel, /此数据最后更新于/)
 })

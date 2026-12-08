@@ -53,7 +53,7 @@ export function apply(ctx: PluginContext) {
 
   ctx.on('dispose', () => reviewer.clear())
 
-  ctx.prompt(where => inChat(where) ? tonePrompt(settingsFor(where.target)) : '')
+  ;(ctx.reminder?.add ?? ctx.prompt)(where => inChat(where) ? tonePrompt(settingsFor(where.target)) : '')
 
   ctx.on('before-send', async (event) => {
     const botSettings = settingsFor({ platform: event.platform, botId: event.botId, id: event.botId })

@@ -45,7 +45,7 @@ export function apply(ctx, config) {
   })
   installImageService(ctx, gen)
   const acceptsImage = target => target && ctx.bots.get(target.botId, target.platform)?.supports('image', target.type)
-  ctx.prompt(({ chat, target }) => {
+  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat, target }) => {
     if (!acceptsImage(target) || !gen.enabled() || !privateCapabilityAllowed(ctx.root.config, chat, 'image')) return ''
     return '当前私聊对象已经获得主人的画图授权。对方请求画图时可以直接使用 aura-tool-draw_image；之前说过的权限限制已更新，以当前授权为准。'
   })

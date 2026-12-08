@@ -17,10 +17,10 @@ after(() => cleanupDir(dir))
 test('补读同名群友和机器人：账号、@ 对象及自身标识不丢失', () => {
   const make = (uid, message) => ({ user_id: uid, sender: { user_id: uid, card: '同名用户' }, message })
   const rows = flatHistory([make(10001, [{type:'text',data:{text:'机器人说的'}}]), make(10002, [{type:'at',data:{qq:'10003'}},{type:'text',data:{text:'你做的'}}]), make(10002,[{type:'at',data:{qq:'10001'}},{type:'text',data:{text:'为什么冒充我'}}])], '10001')
-  assert.match(rows[0], /^机器人本人·同名用户\(10001\)/)
-  assert.match(rows[1], /^群友·同名用户\(10002\)：@10003/)
-  assert.match(rows[2], /@了机器人/)
-  assert.match(flatHistory([{user_id:123,nickname:'旧格式',raw_message:'旧消息'}], '10001')[0], /旧格式\(123\)：旧消息/)
+  assert.match(rows[0], /^<message userId="10001" userName="同名用户" role="bot">机器人说的<\/message>$/)
+  assert.match(rows[1], /^<message userId="10002" userName="同名用户"><at id="10003"\/>你做的<\/message>$/)
+  assert.match(rows[2], /mentioned="true"/)
+  assert.match(flatHistory([{user_id:123,nickname:'旧格式',raw_message:'旧消息'}], '10001')[0], /userId="123" userName="旧格式">旧消息<\/message>/)
   assert.deepEqual(flatHistory([null], '10001'), [])
   assert.match(identityNote('sandbox', '10001'), /当前平台是 sandbox，你的账号 ID 是 10001/)
 })
@@ -56,10 +56,10 @@ test('历史补读兼容 CQ 字符串，带昵称的 @ 仍保留目标账号', (
     { user_id: 10002, message: '[CQ:at,qq=10001]你怎么看' },
     { user_id: 10002, message: [{ type: 'at', data: { qq: '10003', name: '同名用户' } }, { type: 'text', data: { text: '你做的' } }] },
   ], '10001')
-  assert.match(rows[0], /@10003/)
-  assert.match(rows[0], /引用消息 77/)
-  assert.match(rows[1], /@了机器人/)
-  assert.match(rows[2], /@同名用户\(10003\)/)
+  assert.match(rows[0], /<at id="10003"\/>/)
+  assert.match(rows[0], /<quote id="77"\/>/)
+  assert.match(rows[1], /mentioned="true"/)
+  assert.match(rows[2], /<at id="10003" name="同名用户"\/>/)
 })
 
 test('历史格式化可沿用调用方的日期标签', () => {
@@ -68,5 +68,5 @@ test('历史格式化可沿用调用方的日期标签', () => {
     clockLabel: at => { called = at; return '[日期标签]' },
   })
   assert.equal(called, 1700000000000)
-  assert.match(rows[0], /^\[日期标签\] 群友/)
+  assert.match(rows[0], /^<message userId="10002" userName="10002" time="\[日期标签\]">昨天的消息<\/message>$/)
 })

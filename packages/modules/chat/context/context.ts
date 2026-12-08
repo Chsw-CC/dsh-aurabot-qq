@@ -82,6 +82,7 @@ export interface GroupPromptResult {
   autoReply: any
   directRequester: any
   images: any[]
+  turnNotes?: string[]
   archiveMessages: Array<{ role: 'user'; text: string; speakerId: string; at?: number; id: string }>
   freshCount: number
 }

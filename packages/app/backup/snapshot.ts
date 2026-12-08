@@ -9,13 +9,14 @@ import {
   rmdirSync,
   rmSync,
 } from 'node:fs'
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { homedir, tmpdir } from 'node:os'
 import { storageRoot } from '../../../src/core/store/layout.ts'
 import { dshHome } from '../../../src/core/store/index.ts'
 import { ROOT } from '../../../src/core/support/util/root.ts'
 
+export const BACKUP_DIR_NAME = '.backup'
 export const RESET_MARKER = '.aurabot-reset-request.json'
 export const ROLLBACK_MARKER = '.aurabot-rollback-request.json'
 export const RUNTIME_FILES = new Set([
@@ -59,8 +60,8 @@ export function snapshotRoot(): string {
   return dir
 }
 
-export function snapshotsParentDir(): string {
-  return dirname(snapshotRoot())
+export function snapshotsParentDir(root = snapshotRoot()): string {
+  return join(root, BACKUP_DIR_NAME)
 }
 
 export function hasConfigProof(dir: string): boolean {
@@ -81,7 +82,7 @@ export function measureDir(dir: string, depth = 0): { sizeBytes: number; files: 
     return { sizeBytes, files }
   }
   for (const name of entries) {
-    if (RUNTIME_FILES.has(name)) continue
+    if (name === BACKUP_DIR_NAME || RUNTIME_FILES.has(name)) continue
     const full = join(dir, name)
     try {
       const st = lstatSync(full)
@@ -108,7 +109,7 @@ export function copyDirectory(
 ) {
   if (!existsSync(target)) mkdirSync(target, { recursive: true, mode: 0o700 })
   for (const name of readdirSync(source)) {
-    if (RUNTIME_FILES.has(name)) continue
+    if (name === BACKUP_DIR_NAME || RUNTIME_FILES.has(name)) continue
     const src = join(source, name)
     const dst = join(target, name)
     const rel = relPrefix ? `${relPrefix}/${name}` : name
@@ -188,7 +189,8 @@ export function createFullSnapshot(options: FullSnapshotOptions = {}): HistorySn
   const suffix = (options.id || randomUUID()).slice(0, 8)
   const prefixes = snapshotPrefixes(root)
   const id = `${prefixes[kind]}${formatSnapshotStamp(now)}-${suffix}`
-  const parent = dirname(root)
+  const parent = snapshotsParentDir(root)
+  if (!existsSync(parent)) mkdirSync(parent, { recursive: true, mode: 0o700 })
   const target = join(parent, id)
   const staging = join(parent, `.${id}.tmp-${randomUUID().slice(0, 8)}`)
   const initial = measureDir(root)
@@ -224,7 +226,7 @@ export function listHistorySnapshots(): HistorySnapshot[] {
   } catch {
     return []
   }
-  const parent = dirname(root)
+  const parent = snapshotsParentDir(root)
   if (!existsSync(parent)) return []
   const prefixes = snapshotPrefixes(root)
   const list: HistorySnapshot[] = []
@@ -270,7 +272,7 @@ export function resolveSnapshotDir(root: string, snapshotId: string): string {
   ) {
     throw Error('不支持恢复非 AuraBot 历史快照目录')
   }
-  const full = join(dirname(root), snapshotId)
+  const full = join(snapshotsParentDir(root), snapshotId)
   if (!existsSync(full)) throw Error('找不到对应的历史快照')
   const st = lstatSync(full)
   if (!st.isDirectory() || st.isSymbolicLink() || relative(full, realpathSync(full)) !== '') {

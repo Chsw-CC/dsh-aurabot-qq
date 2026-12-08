@@ -26,6 +26,7 @@ export interface PushToSessionOptions {
   quoteIds?: string[]
   autoReply?: unknown
   archiveMessages?: Record<string, unknown>[]
+  turnNotes?: string[]
   suppressDelivery?: boolean
   wantVoice?: boolean
 }

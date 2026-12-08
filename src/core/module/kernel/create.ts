@@ -212,7 +212,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     }))
     return { revision: healthRevision, entries }
   }
-  const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
+  const { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, addTurnReminder, clearTurnReminders, rules, dshTools } = createContributions(live, getConfig, rejectConflict, note)
   const { status, summarizeModules } = createModuleCatalog({ registeredToolNames, installedDefinition, panelFile, serviceState: probes.state, serviceError: probes.reason, live, errors, routes, userSeen, installed, builtinDefs, discover: scanUser, modCfg, isCoreModule: (id) => coreModules.has(id), isUserOn, routesAtRoot, revision: () => navigationRevisionCounter,
     commandsOf: (id) => (core.pipeline?.list?.(undefined, id) ?? []).filter(c => c.module === id.split('@')[0]).map(c => c.name) })
   const commands = () => core.pipeline?.list?.() ?? []
@@ -227,7 +227,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
       try { fn(matcher) } catch {}
     }
   }
-  const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx, registerScopeDisposer })
+  const apiOf = createApi({ logger, core, chatLog, deliverModule, getConfig, setConfig, version, live, routes, subscribe: events.subscribe, builtinDefs, personaMemoryRuntime, isDisposed: () => disposed, note, cleanup, remove, exportsOf, hasModule, routesAtRoot, emit: (event, ...args) => emit(event, ...args), isEnabled, isUserOn, ctx, registerScopeDisposer, addTurnReminder })
   const makeApi = (id: string, source: string, rec: ModuleRecord) => apiOf(id, source, rec)
 
   /** 插件在面板侧栏注册的页面：路径唯一，模块卸载一起撤。 */
@@ -445,6 +445,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     rec.stopped = true
     rec.lifetime.abort()
     routes.removeOwner(key)
+    clearTurnReminders(undefined, key)
     rec.cleaning = true
     try {
       for (const off of rec.offs.splice(0).reverse()) cleanup(off)
@@ -1056,7 +1057,7 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
     emit, emitAsync, claim, filter, filterSync, buildTools,
     bail: (event: string, ...args: unknown[]) => events.dispatch('bail', undefined, event, args),
     // 插件核心自己听事件（不属于任何模块，不会被撤掉）
-    listen: (event, fn) => events.subscribe('@core', event, fn), contextFor, rules, commands, dshTools, builtinOff,
+    listen: (event, fn) => events.subscribe('@core', event, fn), contextFor, clearTurnReminders, rules, commands, dshTools, builtinOff,
     handle: (path, req, res) => routes.handle(path, req, res),
     hasRoute: (path) => routes.has(path),
     routeAccess: (path, method?: string) => routes.access(path, method),

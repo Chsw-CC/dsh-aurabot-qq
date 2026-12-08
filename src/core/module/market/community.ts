@@ -10,7 +10,7 @@ import type { AreaLogger } from '../../support/log/logger.ts'
 import { pluginPackage } from '../../store/plugin-package.ts'
 import { API_VERSION, ID_RE, idDir, userDir } from '../loader.ts'
 import { readManifest } from '../manifest.ts'
-import { parseCatalog, REGISTRY_URL, LOCAL_REGISTRY, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
+import { parseCatalog, REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY, type CommunityIndex, type CommunityModuleEntry } from './catalog.ts'
 import { fetchMarketBytes, proxyOptions } from './transport.ts'
 import { readZip } from './zip.ts'
 
@@ -66,14 +66,25 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   let busy = false
   let progress: Progress | null = null
   const registry = () => registryUrl || String(getConfig().ext?.market?.registryUrl || process.env.AURABOT_REGISTRY_URL || REGISTRY_URL).trim()
+  const indexUrls = (url: string) => {
+    const clean = url.replace(/\/+$/, '')
+    if (!registryUrl && !process.env.AURABOT_REGISTRY_URL && (clean === REGISTRY_URL || clean === PAGES_URL))
+      return [REGISTRY_URL, PAGES_URL]
+    return [url]
+  }
 
   const transport = () => httpTransport?.() ?? { fetcher, mirrors: proxyOptions(getConfig().github) }
   async function loadIndex(force: boolean, url = registry()) {
     const { fetcher: request, mirrors: options } = transport()
-    const key = JSON.stringify([url, options])
+    const urls = indexUrls(url)
+    const key = JSON.stringify([urls, options])
     if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
-    const parse = (bytes: Buffer) => parseCatalog(JSON.parse(bytes.toString('utf8')))
-    const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(request, [url], options, 'index', 20_000, 4 * 1024 * 1024, parse)
+    const parse = (bytes: Buffer) => {
+      const parsed = parseCatalog(JSON.parse(bytes.toString('utf8')))
+      if (urls.length > 1 && !parsed.entries.length && !(parsed.personas?.length)) throw Error('市场返回空索引')
+      return parsed
+    }
+    const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(request, urls, options, 'index', 20_000, 4 * 1024 * 1024, parse)
     let bytes: Buffer
     try { bytes = await read() } catch (error) {
       if (!(error instanceof TypeError)) throw error
@@ -121,7 +132,12 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
       return readZip(bytes)
     }
     const mirror = entry.artifact.mirror
-    const urls = mirror ? [new URL(mirror, registryUrl).href, url] : [url]
+    const cleanRegistry = registryUrl.replace(/\/+$/, '')
+    const urls = mirror
+      ? cleanRegistry === REGISTRY_URL || cleanRegistry === PAGES_URL
+        ? [new URL(mirror, REGISTRY_URL).href, new URL(mirror, PAGES_URL).href, url]
+        : [new URL(mirror, registryUrl).href, url]
+      : [url]
     const { fetcher: request, mirrors } = transport()
     const bytes = await fetchMarketBytes(request, urls, mirrors, 'archive', 120_000, size, verify, received => { if (progress?.stage === 'download') progress.received = Math.max(progress.received, received) })
     return readZip(bytes)
@@ -288,5 +304,10 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
   }
 
   return { progress: () => progress, registryUrl: registry, list, install, updateMany, remove, source: readSource,
-    personaFile, listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [] }
+    personaFile,
+    listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [],
+    listMarketPersonasInfo: async (force = false) => {
+      const index = await loadIndex(force)
+      return { cards: index.personas ?? [], generatedAt: index.generatedAt || '' }
+    } }
 }

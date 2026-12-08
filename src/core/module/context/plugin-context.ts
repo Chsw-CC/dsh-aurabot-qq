@@ -81,6 +81,7 @@ interface KernelApi {
   later: (ms: number, fn: () => unknown) => () => void
   onDispose: (fn: () => unknown) => () => void
   context: (fn: (args: any) => unknown) => () => void
+  turnReminder?: (chatId: string, text: string) => () => void
   rule: (fn: any) => () => void
   pluginHome?: () => string
   tempDir: (...parts: string[]) => string
@@ -294,7 +295,13 @@ export function createPluginContext(api: KernelApi, extras: PluginContextExtras 
     return client
   })
   value('defineTool', (spec: any) => api.defineTool(spec))
-  value('prompt', (fn: any) => api.context(fn))
+  const addReminder = (entry: any) => api.context(entry)
+  value('reminder', {
+    add: addReminder,
+    push: addReminder,
+    turn: (chatId: string, text: string) => api.turnReminder ? api.turnReminder(chatId, text) : () => {},
+  })
+  value('prompt', addReminder)
   value('rule', (fn: any) => api.rule(fn))
 
   value('proactive', api.proactive)

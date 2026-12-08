@@ -30,7 +30,7 @@ export function createTurnQueue({
   } = turnGuard
   const { groupRefs, groupEngagedRun, groupInterjects, groupMusts } = groups
 
-  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; forwardCaption?: string; groupEntry?: any } = {}) {
+  function enqueue(chat, content, senderId, wantVoice, mode = 'must', extra: { messageId?: string; userText?: string; forwardCaption?: string; groupEntry?: any; turnNotes?: string[] } = {}) {
     if (!groupChatAllowed(chat.chatId)) return
     const head = pending.get(chat.chatId)
     const p = (!chat.replyTo && head) || {
@@ -40,6 +40,7 @@ export function createTurnQueue({
       utterances: new Map(),
       groupEntries: [],
       images: [],
+      turnNotes: [],
       senders: new Set(),
       messageIds: new Set<string>(),
       wantVoice: false,
@@ -50,6 +51,9 @@ export function createTurnQueue({
     }
     if (extra.messageId && extra.messageId !== '0') p.messageIds.add(extra.messageId)
     if (extra.userText) p.queryTexts.push(extra.userText)
+    for (const note of extra.turnNotes || []) {
+      if (note && !p.turnNotes.includes(note)) p.turnNotes.push(note)
+    }
     p.chat = chat
     if (extra.groupEntry) {
       p.groupEntries.push(extra.groupEntry)
@@ -145,6 +149,9 @@ export function createTurnQueue({
       p.groupEntries = [...p.groupEntries, ...next.groupEntries].slice(-20)
       for (const [id, state] of next.utterances) p.utterances.set(id, state)
       p.images = [...p.images, ...next.images].slice(0, mediaLimits(getConfig().media).maxImages)
+      for (const note of next.turnNotes || []) {
+        if (note && !p.turnNotes.includes(note)) p.turnNotes.push(note)
+      }
       for (const id of next.messageIds) p.messageIds.add(id)
       for (const sender of next.senders) p.senders.add(sender)
       p.count += next.count
@@ -179,6 +186,7 @@ export function createTurnQueue({
           extraSenders: rest,
           queryText: query,
           quoteIds: [...p.messageIds],
+          turnNotes: p.turnNotes,
           steer: true,
           turnToken: busyTurns.get(chatId),
         })
@@ -242,6 +250,9 @@ export function createTurnQueue({
           ...(p.retryArchiveMessages || []),
           ...gp.archiveMessages.filter((message) => !retainedIds.has(message.id)),
         ]
+        for (const note of gp.turnNotes || []) {
+          if (note && !p.turnNotes.includes(note)) p.turnNotes.push(note)
+        }
         p.directRequester = gp.directRequester
       } else {
         content = [{ type: 'text', text: p.texts.join('\n') }, ...p.images]
@@ -258,6 +269,7 @@ export function createTurnQueue({
         quoteIds: p.chat.kind === 'group'
           ? Object.values<{ mid: string }>(groupRefs.get(p.chat.chatId) || {}).map(row => row.mid)
           : [...p.messageIds],
+        turnNotes: p.turnNotes,
         turnToken,
         archiveMessages: p.archiveMessages,
         directRequester: p.directRequester,

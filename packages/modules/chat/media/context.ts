@@ -109,11 +109,12 @@ export function createMessageMedia({
   async function freshGroupImages(fresh, room, chatId, refOffset, triggers) {
     const account = currentMedia()
     const batches = groupImageBatches(fresh, triggers)
-    if (!batches.length) return []
+    if (!batches.length) return { blocks: [], notes: [] }
     // 优先保留一组相关原图；其他零散背景图沿用两张的预算。
     const primarySize = batches[0].reduce((n, entry) => n + entry.media.length, 0)
     let remaining = Math.min(room, Math.max(2, primarySize))
     const selected = new Map()
+    const notes: string[] = []
     for (const batch of batches) {
       if (!remaining && selected.size) break
       const count = batch.reduce((n, entry) => n + entry.mediaCount, 0)
@@ -133,7 +134,7 @@ export function createMessageMedia({
           })
         }
         const note = animatedNote(images)
-        if (note) attachments.push({ type: 'text', text: note })
+        if (note && !notes.includes(note)) notes.push(note)
         selected.set(entry, attachments)
         included += images.length
       }
@@ -141,7 +142,7 @@ export function createMessageMedia({
       const rows = batch.map(entry => fresh.indexOf(entry) + 1 + refOffset).join('、')
       selected.set(first, [{ type: 'text', text: `消息 [${rows}] 的图片，发送者 ${first.nick}(${first.uid})，共收到 ${count} 张，读取成功 ${included} 张。` }, ...(selected.get(first) || [])])
     }
-    return fresh.flatMap(entry => selected.get(entry) || [])
+    return { blocks: fresh.flatMap(entry => selected.get(entry) || []), notes }
   }
 
   const { groupPrompt } = createGroupPromptBuilder({

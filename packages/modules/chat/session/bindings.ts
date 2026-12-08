@@ -4,6 +4,7 @@ import { parseReply } from '../../../../src/chat/reply/index.ts'
 import { preserveReplyStickers } from '../../../../src/chat/policy/rules/sticker.ts'
 import { markerApplies, markerInstruction } from '../../../../src/chat/reply/context/reply-marker.ts'
 import { codeFenceInstruction } from '../../../../src/chat/inbound/hooks/guard.ts'
+import { currentTimeLine } from '../../../../src/chat/reply/context/time-context.ts'
 import { cleanText } from '../../../../src/core/support/util/text.ts'
 import { currentPromptSources } from '../../../../src/security/leak-guard.ts'
 
@@ -161,6 +162,13 @@ export function createSessionBindings({
       ? new Set(agent.session.requestHeader()?.tools?.map(tool => tool.name))
       : null
     const legacy = aliases.filter(tool => !names.has(tool.name) && (!historicalNames || historicalNames.has(tool.name)))
+    const mergedTools = []
+    const seenToolNames = new Set<string>()
+    for (const tool of [...tools, ...legacy]) {
+      if (!tool?.name || seenToolNames.has(tool.name)) continue
+      seenToolNames.add(tool.name)
+      mergedTools.push(tool)
+    }
     const denied = (() => {
       try {
         return hooks?.deniedTools?.() || []
@@ -176,7 +184,7 @@ export function createSessionBindings({
       gen = 0
     }
     const toolsKey =
-      [...tools, ...legacy]
+      mergedTools
         .map((t) => t.name)
         .sort()
         .join(',') +
@@ -200,7 +208,7 @@ export function createSessionBindings({
       }
     }
     {
-      for (const tool of [...tools, ...legacy]) {
+      for (const tool of mergedTools) {
         try {
           let reg = tool
           if (tool.slow) {
@@ -289,6 +297,17 @@ export function createSessionBindings({
           text: () => {
             const parts = []
             if (chat.kind === 'group') parts.push(groupReadingGuide)
+            if (chat.kind === 'private' || chat.kind === 'group') {
+              parts.push('【回复格式】请使用 Satori <message>...</message> XML 块包裹要发送的回复；块外文字不会发送。')
+            }
+            try {
+              if (getConfig().ext?.chat?.timeContext !== false) parts.push(currentTimeLine())
+            } catch (error) {}
+            const state = turnState.get(sid)
+            if (state?.requestNote) parts.push(state.requestNote)
+            for (const note of state?.turnNotes || []) {
+              if (note) parts.push(note)
+            }
 
             try {
               if (markerApplies(getConfig(), chat && chat.chatId)) parts.push(markerInstruction())

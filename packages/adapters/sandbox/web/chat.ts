@@ -94,8 +94,44 @@ const cancelRecording = microphoneButton(
   file => addFiles([file]),
 )
 picker.onchange = () => { addFiles(picker.files); picker.value = '' }
+function clipboardFiles(data: DataTransfer | null): File[] {
+  if (!data) return []
+  const found: File[] = []
+  for (const item of Array.from(data.items || [])) {
+    if (item.kind !== 'file') continue
+    const file = item.getAsFile()
+    if (file) found.push(file)
+  }
+  if (!found.length && data.files?.length) found.push(...Array.from(data.files))
+  const extMap: Record<string, string> = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+  }
+  const stamp = Date.now()
+  return found.map((file, idx) => {
+    if (file.name && file.name.trim()) return file
+    const ext = extMap[file.type] || ''
+    const label = file.type.startsWith('image/') ? 'pasted-image' : 'pasted-file'
+    return new File([file], `${label}-${stamp}-${idx + 1}${ext}`, {
+      type: file.type,
+      lastModified: file.lastModified || stamp,
+    })
+  })
+}
+form.addEventListener('paste', e => {
+  const pasted = clipboardFiles(e.clipboardData)
+  if (!pasted.length) return
+  addFiles(pasted)
+  if (!e.clipboardData?.getData('text/plain')) e.preventDefault()
+})
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
-document.addEventListener('drop', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() })
+document.addEventListener('drop', e => {
+  if (!e.dataTransfer?.types.includes('Files')) return
+  e.preventDefault()
+  if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files)
+})
 const suggest = () => { mention.hidden = activeKind !== 'group' || !self.id || !/@[^\s@]*$/.test(input.value.slice(0, input.selectionStart ?? 0)); mention.textContent = '@' + self.name }
 mention.onclick = () => { const at = input.selectionStart ?? input.value.length; input.setRangeText('@' + self.name + ' ', input.value.lastIndexOf('@', at - 1), at, 'end'); mention.hidden = true; input.focus() }
 let commandRequest = 0

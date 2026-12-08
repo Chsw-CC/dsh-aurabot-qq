@@ -71,7 +71,12 @@ export function apply(ctx: PluginContext) {
       }),
     )
     if (!changed) return content
-    return [{ type: 'text', text: `[GIF 关键帧说明] ${notes.join(' ')}` }, ...next]
+    const note = `[GIF 关键帧说明] ${notes.join(' ')}`
+    if (info?.chat?.chatId && typeof ctx.reminder?.turn === 'function') {
+      ctx.reminder.turn(info.chat.chatId, note)
+      return next
+    }
+    return [{ type: 'text', text: note }, ...next]
   })
 
   ctx.tool(where => {

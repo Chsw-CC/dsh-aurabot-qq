@@ -605,6 +605,7 @@ export function createHub({
     release,
     conversationArchive,
     sendChain,
+    hooks,
   })
 
   const { onMessage } = createIncomingMessages({

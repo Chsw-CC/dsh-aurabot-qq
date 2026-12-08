@@ -95,9 +95,17 @@ export function registerPersonaRoutes({ http, ctx, generate, getConfig, bridge, 
     return { ok: true, text, imageHash }
   })
   route('/persona/market', async req => {
-    const cards = await community.listMarketPersonas(query(req).force === '1')
+    const force = query(req).force === '1'
+    const info = typeof community.listMarketPersonasInfo === 'function'
+      ? await community.listMarketPersonasInfo(force)
+      : { cards: await community.listMarketPersonas(force), generatedAt: '' }
     const local = new Set(listPersonas().map(p => p.id))
-    return { ok: true, current: getConfig().persona.current, cards: cards.map(card => ({ ...card, installed: local.has(card.id) })) }
+    return {
+      ok: true,
+      current: getConfig().persona.current,
+      generatedAt: info.generatedAt || '',
+      cards: info.cards.map(card => ({ ...card, installed: local.has(card.id) })),
+    }
   })
   route('/persona/market/preview', async req => {
     const { id, sha256 } = query(req)

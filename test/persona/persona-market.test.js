@@ -34,7 +34,7 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
   let refreshes = 0
   const community = createCommunity({ registryUrl, getConfig: () => cfg,
     httpTransport: () => ({ mirrors: { proxyEnabled: false }, fetcher: async url => {
-      if (String(url) === registryUrl) return Response.json({ schema: 2, entries: [], personas: [card, plain] })
+      if (String(url) === registryUrl) return Response.json({ schema: 2, generatedAt: '2026-12-08T06:00:00.000Z', entries: [], personas: [card, plain] })
       requests.push(String(url))
       return new Response(String(url) === plain.rawUrl ? plainText : file)
     } }),
@@ -45,7 +45,9 @@ test('从市场预览、下载新卡，立即列出并切换，同时保留本�
     getConfig: () => cfg, setConfig: next => { cfg = next },
   })
   const call = (path, data = {}) => routes.get(path)({ method: 'POST', ...data })
-  assert.equal((await call('/persona/market')).cards[0].installed, false)
+  const marketRes = await call('/persona/market')
+  assert.equal(marketRes.cards[0].installed, false)
+  assert.equal(marketRes.generatedAt, '2026-12-08T06:00:00.000Z')
   assert.equal((await call('/persona/market/preview', card)).raw, raw)
   assert.deepEqual(requests, [rawUrl])
   file = raw.replace('看海', '听风')

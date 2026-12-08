@@ -62,13 +62,15 @@ test('旧存档没有来源聊天：按聊天注入时不猜原因，面板/无 
 test('模块事件从模型原始回复读取内联心情标签：主人私聊的原因不会出现在别人的私聊或群里，且入站不再走正则匹配', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
+  const reminders = []
   const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
     effect: () => {}, services: { has: () => false }, server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
+    reminder: { add: fn => reminders.push(fn) },
     route: () => {},
   })
   const activity = handlers.get('activity')
-  const promptOf = (chat) => handlers.get('prompt')([{ type: 'text', text: '你好' }], { chat }).at(-1).text
+  const promptOf = (chat) => reminders.map(fn => fn({ chat })).filter(Boolean).join('\n')
   const initialValue = mood.current()
   // 纯入站关键词不会再用正则改心情
   activity({ kind: 'in', chatId: 'private:10001#qq/adapter-onebot', userId: '10001', nickname: '若青木', text: '谢谢你，真棒', direct: true, owner: true })

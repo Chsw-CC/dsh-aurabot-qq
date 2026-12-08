@@ -62,7 +62,7 @@ export function registerVideoTool(ctx: PluginContext, service: ReturnType<typeof
     }
   }
 
-  ctx.prompt(({ target }) => {
+  ;(ctx.reminder?.add ?? ctx.prompt)(({ target }) => {
     if (!target) return ''
     const bot = ctx.bots.get(target.botId, target.platform)
     const last = bot && descriptions.get(room(target, bot.selfId))

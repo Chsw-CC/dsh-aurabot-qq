@@ -446,7 +446,7 @@ function Backup({ toast, st }) {
       !(await confirmAction(
         '导入「' +
           file.name +
-          '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换，原来的文件留在 backups 文件夹。',
+          '」？\n\n重启 DSH 后，这台电脑上的配置、记忆、人设等会被备份里的内容替换，原来的文件留在 .backup 文件夹。',
       ))
     )
       return
@@ -630,7 +630,7 @@ function Backup({ toast, st }) {
         {s && s.list.length ? (
           <div style={{ marginTop: 10 }}>
             <div className="ab-small ab-muted" style={{ marginBottom: 4 }}>
-              已导出的换机 ZIP 归档（位于 backups 文件夹）：
+              已导出的换机 ZIP 归档（位于 .backup 文件夹）：
             </div>
             {s.list.slice(0, 8).map((b) => (
               <div key={b.name} className="ab-small">
@@ -643,7 +643,7 @@ function Backup({ toast, st }) {
       <RemoteBackup toast={toast} st={st} onRestored={load} />
       <Card
         title="恢复"
-        desc="在新电脑上先装好 DSH 和 Aurabot，再把备份拖进来。重启 DSH 后自动换上设置和数据、重新下载市场模块、放回聊天会话，原来的文件留在 backups 文件夹。"
+        desc="在新电脑上先装好 DSH 和 Aurabot，再把备份拖进来。重启 DSH 后自动换上设置和数据、重新下载市场模块、放回聊天会话，原来的文件留在 .backup 文件夹。"
       >
         {s && s.modules && s.modules.length ? (
           <div className="ab-small ab-muted" style={{ marginBottom: 8 }}>

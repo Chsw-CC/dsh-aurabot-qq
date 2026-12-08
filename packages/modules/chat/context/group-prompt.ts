@@ -15,7 +15,7 @@ export interface GroupPromptDeps {
   getSelfId: () => string
   quotedInfo: (replyId: any, chat: any) => Promise<any>
   quoteImages: (quote: any, take: number) => Promise<any[]>
-  freshGroupImages: (fresh: any[], room: number, chatId: string, refOffset: number, triggers: any[]) => Promise<any[]>
+  freshGroupImages: (fresh: any[], room: number, chatId: string, refOffset: number, triggers: any[]) => Promise<any[] | { blocks: any[]; notes?: string[] }>
 }
 
 export function createGroupPromptBuilder (deps: GroupPromptDeps) {
@@ -84,14 +84,16 @@ export function createGroupPromptBuilder (deps: GroupPromptDeps) {
     }
     await addQuotes(called)
     check()
-    const freshImages = await deps.freshGroupImages(fresh, room, chat.chatId, refOffset, called)
+    const freshResult = await deps.freshGroupImages(fresh, room, chat.chatId, refOffset, called)
+    const freshImages = Array.isArray(freshResult) ? freshResult : freshResult.blocks
+    const turnNotes = Array.isArray(freshResult) ? [] : (freshResult.notes || [])
     images.push(...freshImages)
     room -= freshImages.filter(block => block.type === 'image').length
     await addQuotes(background)
     check()
     const archiveMessages: any[] = fresh.filter(x => x.text).map(x => ({ role: 'user', text: x.text,
       speakerId: String(x.uid || ''), at: x.t, id: chatMessageOrigin(chat.chatId, x.mid, 'in', deps.getSelfId())?.originId || randomUUID() }))
-    return { text, query, speakers, autoReply: pickAutoReply(fresh), directRequester: pickDirectRequester(fresh), images, archiveMessages, freshCount: fresh.length }
+    return { text, query, speakers, autoReply: pickAutoReply(fresh), directRequester: pickDirectRequester(fresh), images, turnNotes, archiveMessages, freshCount: fresh.length }
   }
   return { groupPrompt }
 }

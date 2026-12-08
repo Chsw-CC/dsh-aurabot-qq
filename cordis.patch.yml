@@ -36,7 +36,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
+              prefix: "{{aurabot_system}}\n\n{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
               # 人格独占系统提示词：不带 DSH 那一大段编程助手身份和工具指南（实测私聊从 1~4 分钟一轮降下来）。
               # 工具照样挂着，模型靠工具定义本身就会用。
               complete: true
@@ -93,7 +93,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
+              prefix: "{{aurabot_system}}\n\n{{aurabot_persona}}\n\n{{aurabot_rules_private}}"
               # 人格独占系统提示词：不带 DSH 那一大段编程助手身份和工具指南（实测私聊从 1~4 分钟一轮降下来）。
               # 工具照样挂着，模型靠工具定义本身就会用。
               complete: true
@@ -203,7 +203,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_social}}"
+              prefix: "{{aurabot_system}}\n\n{{aurabot_persona}}\n\n{{aurabot_rules_social}}"
               complete: true
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'
@@ -237,7 +237,7 @@
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: "{{aurabot_persona}}\n\n{{aurabot_rules_group_owner}}"
+              prefix: "{{aurabot_system}}\n\n{{aurabot_persona}}\n\n{{aurabot_rules_group_owner}}"
               complete: true
           - id: time-context
             name: '@deepseek-ai/dsh-time-context'

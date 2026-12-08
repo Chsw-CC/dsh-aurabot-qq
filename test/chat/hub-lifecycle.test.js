@@ -636,16 +636,17 @@ test('用量接入：真实会话事件记一次，失败重试分别记，非 A
 
 test('QQ 私聊模型收到本轮消息 ID，按 Satori 引用且可关闭时间注入', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const inputs = []
+  const inputs = [], contexts = []
   const { hub, calls } = setup(t, {
     cfg: config({ ext: { chat: { timeContext: false } } }),
-    brain: async ({ text }) => { inputs.push(text); return '<message><quote id="1"/>收到</message>' },
+    brain: async ({ text, ctxText }) => { inputs.push(text); contexts.push(ctxText); return '<message><quote id="1"/>收到</message>' },
   })
   await hub.onMessage(event())
   t.mock.timers.tick(60_000)
   await settle()
-  assert.match(inputs[0], /"messageId":"1"/)
+  assert.match(inputs[0], /<message id="1"/)
   assert.doesNotMatch(inputs[0], /【当前本机时间】/)
+  assert.doesNotMatch(contexts[0], /【当前本机时间】/)
   const message = calls.find(c => c.action === 'send_private_msg')?.params.message
   assert.deepEqual(message?.[0], { type: 'reply', data: { id: '1' } })
   assert.equal(message?.[1]?.data.text, '收到')

@@ -158,12 +158,12 @@ export function apply(ctx, config) {
     })
   }
 
-  // 理由的相对时间每轮变化，和相关记忆一样放进本轮消息，避免上下文快照膨胀。
+  // 心情状态与 <mood .../> 标签指引统一写入系统提醒（reminder），不污染用户消息正文。
   // 带上当前 chat：只在原因所属的聊天里显示「因为…」，别的私聊/群不继承。
-  ctx.on('prompt', (content, { chat }) => {
-    if (chat.kind === 'system') return content
-    const line = moodFor(chat).contextLine(chat)
-    return line ? [...content, { type: 'text', text: line }] : content
+  const registerReminder = ctx.reminder?.add ?? ctx.prompt
+  registerReminder?.(({ chat }) => {
+    if (!chat || chat.kind === 'system') return ''
+    return moodFor(chat).contextLine(chat)
   })
   ctx.on('activity', (a) => {
     if (!a || String(a.chatId || '').startsWith('system:')) return

@@ -14,6 +14,43 @@ export function createContributions(
   const claims = new WeakMap<ModuleRecord, Map<unknown, Set<string>>>()
   interface ToolInfo { name: string; description?: string; input?: Record<string, unknown>; output?: Record<string, unknown> }
   const information = new WeakMap<object, Map<string, ToolInfo>>()
+  const turnReminders = new Map<string, Array<{ owner: string; text: string }>>()
+
+  function addTurnReminder(owner: string, chatId: string, text: string) {
+    const room = String(chatId || '').trim()
+    const line = String(text || '').trim()
+    if (!room || !line) return () => {}
+    let list = turnReminders.get(room)
+    if (!list) {
+      if (turnReminders.size >= 128) turnReminders.delete(turnReminders.keys().next().value!)
+      turnReminders.set(room, list = [])
+    }
+    const entry = { owner, text: line }
+    if (!list.some(item => item.text === line)) {
+      list.push(entry)
+      if (list.length > 16) list.shift()
+    }
+    return () => {
+      const cur = turnReminders.get(room)
+      if (!cur) return
+      const idx = cur.indexOf(entry)
+      if (idx >= 0) cur.splice(idx, 1)
+      if (!cur.length) turnReminders.delete(room)
+    }
+  }
+
+  function clearTurnReminders(chatId?: string, owner?: string) {
+    if (owner) {
+      for (const [room, list] of turnReminders) {
+        const rest = list.filter(item => item.owner !== owner)
+        if (rest.length) turnReminders.set(room, rest)
+        else turnReminders.delete(room)
+      }
+      return
+    }
+    if (chatId) turnReminders.delete(String(chatId))
+    else turnReminders.clear()
+  }
 
   function rememberDefinition(builder, tool) {
     if (!tool?.name) return
@@ -157,9 +194,18 @@ export function createContributions(
     for (const rec of live.values()) {
       for (const fn of rec.contexts) {
         try {
-          const t = fn(args)
-          if (t) parts.push(String(t))
+          const raw = typeof fn === 'function' ? fn(args) : fn
+          for (const item of [].concat(raw || [])) {
+            const text = String(item || '').trim()
+            if (text) parts.push(text)
+          }
         } catch (error) {}
+      }
+    }
+    const room = String(args?.chat?.chatId || '').trim()
+    if (room && turnReminders.has(room)) {
+      for (const entry of turnReminders.get(room) || []) {
+        if (live.has(entry.owner) && entry.text) parts.push(entry.text)
       }
     }
     return parts.join('\n\n')
@@ -180,5 +226,5 @@ export function createContributions(
     [...live.values()].flatMap((r) =>
       r.dshTools.map((t) => ({ ...t, name: withAuraToolPrefix(t.name), module: r.moduleId, instance: r.instance })),
     )
-  return { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, rules, dshTools }
+  return { toolCatalog, registeredToolNames, validateTools, buildTools, contextFor, addTurnReminder, clearTurnReminders, rules, dshTools }
 }

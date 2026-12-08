@@ -64,6 +64,7 @@ export interface ApiDeps {
   routesAtRoot: (id: string) => boolean
   emit: (event: string, ...args: unknown[]) => unknown
   registerScopeDisposer?: (fn: (matcher?: BotScopeMatcher) => void) => () => void
+  addTurnReminder?: (owner: string, chatId: string, text: string) => () => void
 }
 
 function freezeTree(value: unknown) {
@@ -261,11 +262,15 @@ export function createApi(deps: ApiDeps) {
         return () => remove(rec.tools, registration)
       },
       defineTool,
-      context: (fn) => {
-        const wrapped = (args: any) => withActiveBot(args, () => fn(args))
+      context: (entry) => {
+        const wrapped = typeof entry === 'function'
+          ? (args: any) => withActiveBot(args, () => entry(args))
+          : () => String(entry ?? '')
         rec.contexts.push(wrapped)
-        return () => remove(rec.contexts, wrapped)
+        return track(() => remove(rec.contexts, wrapped))
       },
+      turnReminder: (chatId: string, text: string) =>
+        deps.addTurnReminder ? track(deps.addTurnReminder(rec.key, chatId, text)) : () => {},
       rule: (fn) => {
         const wrapped = typeof fn === 'function'
           ? (kind: any, cfg: any) => withActiveBot(kind, () => fn(kind, cfg))

@@ -132,12 +132,12 @@ test('单独 @ 仍唤醒，正文不伪称有图片；真实图片按原样呈�
   const s = setup(t)
   await s.hub.onMessage(event(' ', H, [at])); t.mock.timers.tick(10000); await settle()
   const turn = s.fake.turns[0]
-  assert.match(turn.userText, /^\[1\].*@20000002\s*$/m)
+  assert.match(turn.userText, /^<message seq="1"[^>]*>\s*<at id="20000002"\/>\s*<\/message>$/m)
   assert.equal(turn.images, 0)
   await s.hub.onMessage({ ...event('', H, [at, { type: 'image', data: { sub_type: 0, file: 'base64://iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5S8AAAAASUVORK5CYII=' } }]), message_id: 2 }); t.mock.timers.tick(10000); await settle()
-  assert.match(s.fake.turns[1].userText, /^\[1\].*@20000002.*\[图片\]/m)
+  assert.match(s.fake.turns[1].userText, /^<message seq="1"[^>]*>.*<at id="20000002"\/>.*\[图片\].*<\/message>$/m)
   await s.hub.onMessage({ ...event('（没有文字）', H, [at]), message_id: 3 }); t.mock.timers.tick(10000); await settle()
-  assert.match(s.fake.turns[2].userText, /^\[1\].*（没有文字）.*@20000002/m)
+  assert.match(s.fake.turns[2].userText, /^<message seq="1"[^>]*>.*（没有文字）.*<at id="20000002"\/>.*<\/message>$/m)
 })
 
 test('会话触发来源独立，关掉群戳一戳后仍收到 @，其他群可单独放行戳一戳', async t => {

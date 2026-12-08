@@ -40,12 +40,12 @@ export function apply(ctx, config) {
     return [
       defineTool({
         name: 'purpose_set_reminder',
-        description: '预约私聊提醒。主人明确要在某时提醒时，到点直接发送 note 里的提醒正文。只有你自己想届时再决定说不说时，才选 wake。at 必须是 yyyy-mm-dd HH:MM（本地时间），note 是到时要提醒自己的内容/由头。只用于主人私聊；面板里的小闹钟开关关着时不能用。',
+        description: '预约 AuraBot 主人私聊小闹钟（与 DSH schedule_* 区分）。到点发 note；仅自行决定是否搭话时选 wake。',
         properties: {
-          at: str('时间，格式 yyyy-mm-dd HH:MM，例如 2026-11-12 17:30'),
-          note: str('给收件人看的提醒正文，例如「下午 3 点有面试，还有 10 分钟」'),
-          delivery: str('fixed 为明确预约（默认）；wake 为可沉默的自主跟进'),
-          careTopic: str('可选：值得在前一晚顺口关心的已知事项，例如「明天下午有面试」。普通闹钟、敏感事项或主人只想准点收到时省略。'),
+          at: str('本地时间 yyyy-mm-dd HH:MM'),
+          note: str('到点发送的提醒正文'),
+          delivery: str('fixed 明确预约（默认）；wake 自主跟进'),
+          careTopic: str('可选：前一晚可顺口关心的事项，普通闹钟省略'),
         },
         required: ['at', 'note'],
         execute: ({ at, note, delivery, careTopic }) => {
@@ -55,14 +55,14 @@ export function apply(ctx, config) {
       }),
       defineTool({
         name: 'purpose_list_reminders',
-        description: '查看当前主人私聊仍在等待的小闹钟，可以用编号取消。',
+        description: '列出当前主人私聊待发的小闹钟。',
         properties: {},
         execute: () => authorized() ? engine.reminders().map(({ id, atText, note }) => ({ id, at: atText, note }))
           : { ok: false, message: '只有主人能查看小闹钟' },
       }),
       defineTool({
         name: 'purpose_close_reminder',
-        description: '撤销当前私聊的一条待发提醒，包括明确预约。使用待办列表中的 id；根据工具结果向主人说明是否已取消。',
+        description: '按 id 撤销当前私聊的待发小闹钟，按回执告知结果。',
         properties: { id: str('要关闭的小闹钟 id') },
         required: ['id'],
         execute: ({ id }) => {
@@ -72,7 +72,7 @@ export function apply(ctx, config) {
       }),
     ]
   }, ['purpose_set_reminder', 'purpose_list_reminders', 'purpose_close_reminder'])
-  ctx.prompt(where => {
+  ;(ctx.reminder?.add ?? ctx.prompt)(where => {
     const engine = ownerEngine(where)
     if (!engine || purpose.settings(where.target)?.reminderEnabled !== true) return ''
     const list = engine.reminders()
@@ -118,10 +118,9 @@ export function apply(ctx, config) {
     const engine = panelEngine(req)
     return { ok: true, targets: purpose.targets(), preview: engine && await engine.preview() }
   })
-  ctx.on('prompt', (content, where) => {
-    if (where.chat.kind === 'system') return content
-    const line = (where.target && purpose.select(where.target))?.drivesRule()
-    return line ? [...content, { type: 'text', text: line }] : content
+  ;(ctx.reminder?.add ?? ctx.prompt)(where => {
+    if (where.chat.kind === 'system') return ''
+    return (where.target && purpose.select(where.target))?.drivesRule() || ''
   })
   return purpose
 }

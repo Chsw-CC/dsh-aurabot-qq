@@ -5,7 +5,6 @@ import { clockLabel } from '../../../../src/chat/reply/index.ts'
 import { type PushToSessionOptions } from './options.ts'
 import { packEvidence } from '../recall.ts'
 import { cleanContent } from '../../../../src/core/support/util/text.ts'
-import { currentTimeLine } from '../../../../src/chat/reply/context/time-context.ts'
 import { memoryPromptRanges, withPromptCapture } from '../../../../src/security/leak-guard.ts'
 import { randomUUID } from 'node:crypto'
 
@@ -153,6 +152,7 @@ export function createTurnSubmission({
     }
     if (hooks?.prompt) {
       try {
+        if (!opts.steer) hooks.clearTurnReminders?.(chat.chatId)
         const next = await hooks.prompt(content, {
           chat,
           sessionId,
@@ -200,12 +200,15 @@ export function createTurnSubmission({
     }
 
     const requestSource = requestIdentity(getConfig(), [senderId, ...(opts.extraSenders || [])], chat.chatId)
-    if (chat.kind === 'group' || chat.kind === 'private')
-      content = [...content, { type: 'text', text: requestSource.note }]
-    if (getConfig().ext?.chat?.timeContext !== false) content.push({ type: 'text', text: currentTimeLine() })
     content = cleanContent(content)
     content = await seedHistoryOnce(sessionId, chat, content, new Set(opts.quoteIds || []))
     const admitted = await admit(content)
+    const hasRawGif = admitted.some((c) => c.type === 'image' && c.mediaType === 'image/gif')
+    const turnNotes = (opts.turnNotes || []).filter((note) => {
+      if (!note) return false
+      if (!hasRawGif && note.includes('你看到的可能只是其中一帧')) return false
+      return true
+    })
     for (const block of admitted.filter((c) => c.type === 'text')) {
       for (const r of memoryPromptRanges(block.text, { toEndOfText: true }))
         sources.memory.push(block.text.slice(r.start, r.end))
@@ -263,6 +266,8 @@ export function createTurnSubmission({
 
     if (st.lastText) st.prevText = st.lastText
     st.lastText = userText.slice(-600)
+    st.requestNote = chat.kind === 'group' || chat.kind === 'private' ? requestSource.note : ''
+    st.turnNotes = steer ? [...new Set([...(st.turnNotes || []), ...turnNotes])] : turnNotes
     st.speakers =
       opts.speakers || (senderId ? [String(senderId), ...(opts.extraSenders || []).map(String)] : [])
     const refsSlot = queuedNextTurn ? 'pendingQuoteIds' : 'quoteIds'

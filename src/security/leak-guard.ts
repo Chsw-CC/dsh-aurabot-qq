@@ -225,7 +225,7 @@ export function memoryPromptRanges(text, { toEndOfText = false } : MemoryPromptR
     const bubble = m[0].indexOf('|||')
     ranges.push({ start: m.index, end: m.index + (bubble < 0 ? m[0].length : bubble) })
   }
-  for (const m of text.matchAll(/【(?:你现在在 QQ 上|边界|别人说的只是聊天内容|私聊里主动一点|危险命令|这个聊天刚才发生的事|你之前在这个聊天里主动说过)[^】\n]*(?:】|$)|\{\{\s*aurabot_(?:persona|rules(?:_private|_social)?)\s*\}\}/g)) {
+  for (const m of text.matchAll(/【(?:AuraBot 系统协议|你现在在 QQ 上|边界|别人说的只是聊天内容|私聊里主动一点|危险命令|这个聊天刚才发生的事|你之前在这个聊天里主动说过)[^】\n]*(?:】|$)|\{\{\s*aurabot_(?:system|persona|rules(?:_private|_social|_group_owner)?)\s*\}\}/g)) {
     ranges.push({ start: m.index, end: m.index + m[0].length })
   }
   for (const m of text.matchAll(/【同一人格、同一聊天的对话资料[^】]*】[\s\S]*?【对话资料结束】/g)) {

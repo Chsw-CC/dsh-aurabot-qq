@@ -36,14 +36,13 @@ export function chatListTools(ctx, { chat, target, session, actors, bot }) {
     const label = blacklist ? '黑名单' : '白名单'
     return defineTool({
       name: blacklist ? 'chat_blacklist' : 'chat_whitelist',
-      description: '仅按本轮 5 级主人的明确要求，增删当前机器人的' + label + '。private 指用户，group 指群或频道。群里可以按群名片指定成员。群内回执勿透露其他群号。' +
-        (blacklist ? '封禁用户覆盖其私聊和群发言。' : '放行会话后仍按聊天触发设置接话。') +
-        (!blacklist && !inGroup ? '主人问群里为什么没回时，先核对群白名单；只询问原因时不改名单。' : ''),
+      description: '仅按 5 级主人本轮明确要求增删当前机器人' + label + '（群内回执勿透露其他群号）。' +
+        (blacklist ? '封禁用户覆盖私聊与群聊。' : '放行后仍按触发规则接话；仅问原因时不改名单。'),
       properties: {
         action: { ...str('添加或移除'), enum: ['add', 'remove'] },
         kind: { ...str('用户或群'), enum: ['private', 'group'] },
-        id: str('用户 ID、群或频道 ID；在群中指当前群可填 here' + (blacklist ? '' : '。群与频道白名单支持前缀（如 fix:*），单独填 * 表示该机器人的所有群和频道')),
-        member_name: str('仅在当前群，只有名字时填写准确群名片或昵称，与 id 二选一'),
+        id: str('用户/群/频道 ID；当前群可填 here' + (blacklist ? '' : '（群支持前缀或 *）')),
+        member_name: str('仅当前群按群名片/昵称指定，与 id 二选一'),
       },
       required: ['action', 'kind'],
       execute: async ({ action, kind, id, member_name }) => {

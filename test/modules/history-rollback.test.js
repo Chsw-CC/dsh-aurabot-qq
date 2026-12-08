@@ -105,4 +105,49 @@ test('共享完整快照备份：手动完整备份与重置前备份共用同�
   assert.equal(rolled.snapshotId, created.id)
   assert.equal(JSON.parse(readFileSync(join(v2, 'config', 'global.json'), 'utf8')).marker, 'manual-v1')
   assert.equal(readFileSync(join(v2, 'data', 'plugins', 'demo', 'state.db'), 'utf8'), 'sqlite-bytes')
+  assert.equal(created.path.startsWith(join(v2, '.backup')), true, '快照应统一存放在 v2/.backup 下')
+})
+
+test('防嵌套膨胀：连续多次完整备份与重置均跳过 .backup，绝不出现递归嵌套备份', t => {
+  const root = mkdtempSync(join(tmpdir(), 'aurabot-no-nesting-test-'))
+  const v2 = join(root, 'v2')
+  const prev = process.env.AURABOT_DATA_DIR
+  process.env.AURABOT_DATA_DIR = root
+  t.after(() => {
+    if (prev === undefined) delete process.env.AURABOT_DATA_DIR
+    else process.env.AURABOT_DATA_DIR = prev
+    cleanupDir(root)
+  })
+
+  mkdirSync(join(v2, 'config'), { recursive: true })
+  mkdirSync(join(v2, 'data', 'plugins', 'demo'), { recursive: true })
+  writeFileSync(join(v2, 'config', 'global.json'), JSON.stringify({ marker: 'round-1' }), 'utf8')
+  writeFileSync(join(v2, 'data', 'plugins', 'demo', 'payload.txt'), 'A'.repeat(2048), 'utf8')
+
+  const snap1 = createFullSnapshot({ kind: 'backup' })
+  const snap2 = createFullSnapshot({ kind: 'backup' })
+  const snap3 = createFullSnapshot({ kind: 'backup' })
+
+  assert.equal(snap1.files, 2)
+  assert.equal(snap2.files, 2, '第二次备份不应把第一次的 .backup 打包进去')
+  assert.equal(snap3.files, 2, '第三次备份体积与文件数应保持恒定')
+  assert.equal(snap2.sizeBytes, snap1.sizeBytes)
+  assert.equal(snap3.sizeBytes, snap1.sizeBytes)
+  assert.equal(existsSync(join(snap2.path, '.backup')), false)
+  assert.equal(existsSync(join(snap3.path, '.backup')), false)
+
+  for (let i = 1; i <= 3; i++) {
+    mkdirSync(join(v2, 'config'), { recursive: true })
+    writeFileSync(join(v2, 'config', 'global.json'), JSON.stringify({ marker: `reset-${i}` }), 'utf8')
+    scheduleReset(true)
+    const archived = applyPendingReset()
+    assert.ok(archived && archived.startsWith(join(v2, '.backup')))
+    assert.equal(existsSync(join(archived, '.backup')), false, `第 ${i} 次重置归档中不得包含 .backup`)
+  }
+
+  const all = listHistorySnapshots()
+  assert.equal(all.length, 6, '3 次手动备份 + 3 次重置归档全部平铺在 .backup 内')
+  for (const item of all) {
+    assert.equal(existsSync(join(item.path, '.backup')), false)
+  }
 })

@@ -31,6 +31,7 @@ const paths: Record<string, string> = {
   logs: 'logs',
   audit: 'logs/audit',
   chatlog: 'logs/chat',
+  backups: '.backup/zips',
   'config.json': 'config/import.json',
   modules: 'data/modules',
   'modules-data': 'data/plugins',
@@ -147,7 +148,7 @@ export function prepareStorage() {
   const lock = acquireConfigLock(lockFile)
   try {
     if (!existsSync(marker)) {
-      const entries = readdirSync(root).filter((name) => !folders.includes(name))
+      const entries = readdirSync(root).filter((name) => !folders.includes(name) && name !== '.backup')
       if (
         entries.length &&
         existsSync(join(root, 'config.json'))

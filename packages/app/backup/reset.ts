@@ -1,9 +1,10 @@
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, copyFileSync, rmdirSync, rmSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { basename, join, relative } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { storageRoot } from '../../../src/core/store/layout.ts'
 import { tempRoot, cacheDirectory } from '../../../src/core/store/temp.ts'
 import {
+  BACKUP_DIR_NAME,
   RESET_MARKER as marker,
   ROLLBACK_MARKER as rollbackMarker,
   RUNTIME_FILES as runtimeFiles,
@@ -22,6 +23,7 @@ import {
 } from './snapshot.ts'
 
 export {
+  BACKUP_DIR_NAME,
   createFullSnapshot,
   listHistorySnapshots,
   snapshotsParentDir,
@@ -60,7 +62,7 @@ function requestedArchive(root: string) {
     renameSync(temp, file)
   }
   if (typeof request.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(request.id)) throw Error('重置请求编号无效')
-  return join(dirname(root), basename(root) + '-before-reset-' + request.id)
+  return join(snapshotsParentDir(root), basename(root) + '-before-reset-' + request.id)
 }
 
 export function applyPendingReset() {
@@ -68,7 +70,7 @@ export function applyPendingReset() {
   const root = resetRoot()
   const archive = requestedArchive(root)
   const resuming = existsSync(archive)
-  if (resuming && (process.platform !== 'win32' || !lstatSync(archive).isDirectory() || relative(archive, realpathSync(archive)) !== '')) throw Error('重置归档目录无效')
+  if (resuming && (!lstatSync(archive).isDirectory() || relative(archive, realpathSync(archive)) !== '')) throw Error('重置归档目录无效')
   const relativeConfig = [root,archive].some(dir=>existsSync(join(dir,'config','global.json'))) ? 'config/global.json' : 'config.json'
   const config = join(root, relativeConfig)
   const request = JSON.parse(readFileSync(join(root, marker), 'utf8'))
@@ -85,7 +87,7 @@ export function applyPendingReset() {
     }
     if (existsSync(tempRoot())) rmSync(cacheDirectory(), { recursive: true, force: true, maxRetries: 4 })
     for (const entry of readdirSync(root)) {
-      if ([marker, relativeConfig.split('/')[0], 'dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'].includes(entry)) continue
+      if ([BACKUP_DIR_NAME, marker, relativeConfig.split('/')[0], 'dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'].includes(entry)) continue
       rmSync(join(root, entry), { recursive: true, force: true, maxRetries: 4, retryDelay: 100 })
     }
     // Keep the config as proof of ownership until the last potentially locked entry is gone.
@@ -93,45 +95,23 @@ export function applyPendingReset() {
     unlinkSync(join(root, marker))
     return
   }
-  let keepRoot = resuming
-  if (!resuming) {
-    try { renameSync(root, archive) }
-    catch (error) {
-      if (process.platform !== 'win32' || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
-      keepRoot = true
-    }
-  }
-  if (keepRoot) {
-    // Windows permits the host to keep its working directory and launcher logs open during plugin reload.
-    const runtime = new Set(['dev-build.pid', 'dsh-dev.err.log', 'dsh-dev.out.log'])
-    if (!resuming) mkdirSync(archive, { mode: 0o700 })
-    const rollback: Array<() => void> = []
-    try {
-      for (const name of readdirSync(root)) {
-        if (name !== marker && !runtime.has(name)) archiveEntry(join(root, name), join(archive, name), rollback)
-      }
-      for (const name of runtime) {
-        const target = join(archive, name)
-        if (existsSync(join(root, name)) && !existsSync(target)) {
-          copyFileSync(join(root, name), target)
-          rollback.push(() => unlinkSync(target))
-        }
-      }
-      unlinkSync(join(root, marker))
-    } catch (error) {
-      for (const undo of rollback.reverse()) undo()
-      if (!resuming) rmdirSync(archive)
-      throw error
-    }
-    return archive
-  }
+  const backupRoot = snapshotsParentDir(root)
+  if (!existsSync(backupRoot)) mkdirSync(backupRoot, { recursive: true, mode: 0o700 })
+  if (!resuming) mkdirSync(archive, { mode: 0o700 })
+  const rollback: Array<() => void> = []
   try {
-    mkdirSync(root, { mode: 0o700 })
+    for (const name of readdirSync(root)) {
+      if (name === BACKUP_DIR_NAME || runtimeFiles.has(name)) continue
+      archiveEntry(join(root, name), join(archive, name), rollback)
+    }
+    unlinkSync(join(root, marker))
   } catch (error) {
-    if (!existsSync(root)) renameSync(archive, root)
+    for (const undo of rollback.reverse()) undo()
+    if (!resuming) {
+      try { rmdirSync(archive) } catch {}
+    }
     throw error
   }
-  unlinkSync(join(archive, marker))
   return archive
 }
 
@@ -168,38 +148,30 @@ export function applyPendingRollback(): { snapshotId: string; archivedCurrent: s
   const archiveId = typeof request.archiveId === 'string' && request.archiveId ? request.archiveId : randomUUID()
   const stamp = formatSnapshotStamp(new Date(Number(request.createdAt) || Date.now()))
   const archiveName = `${basename(root)}-before-rollback-${stamp}-${archiveId.slice(0, 8)}`
-  const archiveDir = join(dirname(root), archiveName)
+  const backupRoot = snapshotsParentDir(root)
+  if (!existsSync(backupRoot)) mkdirSync(backupRoot, { recursive: true, mode: 0o700 })
+  const archiveDir = join(backupRoot, archiveName)
 
   // 步骤 1：先备份当前活动目录（仅当当前目录存在有效数据时归档）
   const hasCurrent = hasConfigProof(root)
   if (hasCurrent && !existsSync(archiveDir)) {
-    let keepRoot = false
+    mkdirSync(archiveDir, { mode: 0o700 })
+    const rollbackUndo: Array<() => void> = []
     try {
-      renameSync(root, archiveDir)
-      mkdirSync(root, { mode: 0o700 })
-      // 移除归档中的 marker，确保该归档干净可再次恢复
-      if (existsSync(join(archiveDir, rollbackMarker))) unlinkSync(join(archiveDir, rollbackMarker))
-    } catch (error) {
-      if (process.platform !== 'win32' || !['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) throw error
-      keepRoot = true
-    }
-    if (keepRoot) {
-      mkdirSync(archiveDir, { mode: 0o700 })
-      const rollbackUndo: Array<() => void> = []
-      try {
-        for (const name of readdirSync(root)) {
-          if (!runtimeFiles.has(name)) archiveEntry(join(root, name), join(archiveDir, name), rollbackUndo)
-        }
-      } catch (error) {
-        for (const undo of rollbackUndo.reverse()) undo()
-        try { rmdirSync(archiveDir) } catch {}
-        throw error
+      for (const name of readdirSync(root)) {
+        if (name === BACKUP_DIR_NAME || runtimeFiles.has(name)) continue
+        archiveEntry(join(root, name), join(archiveDir, name), rollbackUndo)
       }
+    } catch (error) {
+      for (const undo of rollbackUndo.reverse()) undo()
+      try { rmdirSync(archiveDir) } catch {}
+      throw error
     }
   } else if (!hasCurrent) {
     // 当前已无有效配置（如刚刚不保留备份重置后）：直接清理残留非运行文件即可
     for (const name of readdirSync(root)) {
-      if (!runtimeFiles.has(name)) rmSync(join(root, name), { recursive: true, force: true, maxRetries: 4 })
+      if (name === BACKUP_DIR_NAME || runtimeFiles.has(name)) continue
+      rmSync(join(root, name), { recursive: true, force: true, maxRetries: 4 })
     }
   }
 

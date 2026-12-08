@@ -60,11 +60,11 @@ export function apply(ctx, config) {
     }
     const tools = [defineTool({
       name: 'chat_history',
-      description: '翻翻当前这个聊天之前的聊天记录（只读，最多 50 条）。用返回的最早消息 ID 填 before 可以继续往前翻。',
+      description: '读取当前聊天的历史消息（只读，最多 50 条），可用 before 向前翻页。',
       properties: {
-        count: int('要翻多少条，默认 20，最多 50'),
-        before: str('从这条消息 ID 往前翻，不包含这条消息；不填看最近记录'),
-        ...(!canRecall() ? {} : { group: str('想看白名单里另一个群时填群名或群号；不填就是当前聊天') }),
+        count: int('条数，默认 20，最多 50'),
+        before: str('从此消息 ID 往前翻（不含本条）'),
+        ...(!canRecall() ? {} : { group: str('可选：白名单内其他群的群名或群号') }),
       },
       execute: async ({ count, group, before }) => {
         const n = Math.max(1, Math.min(50, Number(count) || 20))
@@ -113,12 +113,12 @@ export function apply(ctx, config) {
     if (!hub) return tools
     tools.push(defineTool({
       name: 'search_chatlog',
-      description: '在本地聊天流水里按关键词跨天搜旧对话（只读）。记不清以前说过什么、对方提过的人名约定梗，先搜这个再答；想找「几天前那句话」时比 chat_history 管用；记得是哪天的就填 date 定点翻。',
+      description: '按关键词跨天搜索本地聊天流水（只读），查旧对话、约定与人名。',
       properties: {
-        query: str('要搜的关键词，空格分隔表示每个词都要出现'),
-        days: int('往回搜多少天，默认 30；0 表示全部'),
-        date: str('可选：只搜这一天，填 2026-03-05 这种日期；填了就忽略 days'),
-        chat: str('限定群或当前私聊，填 group:群ID 或 private:用户ID。跨群范围遵循记忆设置'),
+        query: str('关键词，空格分隔需同时命中'),
+        days: int('回溯天数，默认 30；0 为全部'),
+        date: str('可选：指定日期 YYYY-MM-DD（优先于 days）'),
+        chat: str('可选：group:群ID 或 private:用户ID'),
       },
       required: ['query'],
       execute: async ({ query, days, date, chat: wanted }) => {
@@ -148,7 +148,7 @@ export function apply(ctx, config) {
     }))
     tools.push(defineTool({
       name: 'read_file',
-      description: '读取当前聊天的文本文件，或查看以文件形式发送的 JPG、PNG 图片（配置大小上限以内）。按当前群的文件工具权限使用。name 填文件名，不填就读最新的一个。',
+      description: '读取当前聊天收到的文本文件或 JPG/PNG 图片文件；不填 name 读最新文件。',
       properties: { name: str('可选：文件名，不填就读最新的') },
       required: [],
       render: (_args, value) => {
@@ -180,11 +180,11 @@ export function apply(ctx, config) {
     if ((level === 'full' || chat.kind === 'group') && ctx.root.config.files?.enabled &&
       [target.type, 'private', 'group'].some(type => bot.supports?.('file', type) || bot.supports?.('image', type))) tools.push(defineTool({
       name: 'send_file',
-      description: '把本机上的文件发到聊天：图片（png/jpg/jpeg/gif/webp/bmp）会直接显示成图，其它当文件发。默认发到当前聊天；主人让你发给别的私聊或群时，target 写 private:用户ID 或 group:群ID（同一个机器人账号，只能发白名单里的人和群）。file 要写这台电脑上的绝对路径，而且必须在允许发送的目录里（工作区，或主人在面板里加的目录）；name 可选，是对方看到的文件名。',
+      description: '发送允许目录内的本机文件到当前聊天或白名单目标（图片格式直接发图，其余作文件）。',
       properties: {
-        file: str('本机文件的绝对路径（必须在允许发送的目录里）'),
-        name: str('对方看到的文件名，可不填'),
-        target: str('可选。private:用户ID 或 group:群ID；省略 = 当前聊天'),
+        file: str('允许目录内的文件绝对路径'),
+        name: str('可选：展示文件名'),
+        target: str('可选：private:用户ID 或 group:群ID，默认当前聊天'),
       },
       required: ['file'],
       execute: async ({ file, name, target: to }) => {
@@ -224,8 +224,12 @@ export function apply(ctx, config) {
 
     if (level === 'full' || chat.kind === 'group') tools.push(defineTool({
       name: 'send_message',
-      description: '主动给同一账号下的另一个私聊或群发一条消息（不是回复当前聊天时用）。主人让你去别的聊天说几句时用。target 写 private:用户ID 或 group:群ID；只能发给白名单里的人和群。',
-      properties: { target: str('private:用户ID 或 group:群ID'), text: str('要发的话；voice=true 时只填要念的正文，不写标签。普通消息每条用 <message>…</message> 包裹，支持<voice>…</voice>、<sticker name="名字"/>'), voice: bool('目标聊天要语音时填 true；省略或 false 保留原有标签和语音设置。只控制这次发送，不改变当前聊天回复；以回执确认实际发送类型') },
+      description: '向同账号下白名单内的其他私聊或群主动发消息（不用于回复当前聊天）。',
+      properties: {
+        target: str('private:用户ID 或 group:群ID'),
+        text: str('消息内容：普通消息用 <message>…</message>；voice=true 时只填纯正文'),
+        voice: bool('true 时发语音（仅影响本次）；以回执为准'),
+      },
       required: ['target', 'text'],
       execute: async ({ target: to, text, voice }) => {
         if (chat.kind === 'group' && !ctx.turnFromOwner(sessionId)) return { ok: false, message: '只有主人开口时才能往别的聊天发，这一轮不是。' }

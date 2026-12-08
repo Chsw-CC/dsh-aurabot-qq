@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from '../../core/ui/react.ts'
 import { get, post } from '../../core/api/api.ts'
 import { parsePersonaFrontMatter } from '../../../src/persona/frontmatter.ts'
+import { formatMarketUpdatedAt } from './market-time.ts'
 
 export function PersonaMarket({ toast, reload }) {
   const [market, setMarket] = useState(null)
@@ -46,6 +47,7 @@ export function PersonaMarket({ toast, reload }) {
   }
   const term = search.trim().toLowerCase()
   const cards = market?.cards || []
+  const updatedAtLabel = formatMarketUpdatedAt(market?.generatedAt)
   const tags = Array.from(new Set<string>(cards.flatMap(card => card.tags || [])))
   const visible = cards.filter(card => (!tag || card.tags?.includes(tag)) &&
     [card.name, card.id, card.description, ...(card.tags || [])].join(' ').toLowerCase().includes(term))
@@ -73,6 +75,7 @@ export function PersonaMarket({ toast, reload }) {
       </div>}
       <button type="button" className="ps-button" disabled={busy} onClick={() => load(true)}>刷新市场</button>
     </div>
+    {updatedAtLabel && <p className="ps-updated">此数据最后更新于 {updatedAtLabel}</p>}
     {!market && <p>正在读取人格市场…</p>}
     {market && !market.ok && <p role="alert">{market.message}</p>}
     {market?.ok && !market.cards.length && <p>当前市场源还没有收录人格。</p>}

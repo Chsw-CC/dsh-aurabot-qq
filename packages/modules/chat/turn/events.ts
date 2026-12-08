@@ -40,7 +40,8 @@ export function createTurnEvents({
   release,
   conversationArchive,
   sendChain,
-}) {
+  hooks,
+}: any) {
   const { pnow, sessionPersona } = store
   const { clearRunning, markRunning } = turnGuard
 
@@ -156,6 +157,8 @@ export function createTurnEvents({
     }
     if (event.type === 'turn/end') {
       st.sawToolCall = false
+      st.turnNotes = []
+      hooks?.clearTurnReminders?.(chatId)
       slowNoticeSent.delete(key)
       clearSlowNotices(key)
       const turnToken = st.turnToken

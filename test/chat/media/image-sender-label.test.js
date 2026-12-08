@@ -32,7 +32,7 @@ test('群聊把同一人的八张连图依次交给模型，群友插话和同�
   assert.deepEqual(pictures(result), series.map(x => x.media[0].attrs.url.slice(9)))
   assert.match(labels(result), /发送者 群友甲\(甲\)，共收到 8 张/)
   assert.doesNotMatch(labels(result), /群友乙/)
-  assert.match(result.text, /\[10\].*这几个角色有什么不同/)
+  assert.match(result.text, /<message seq="10"[^>]*>这几个角色有什么不同/)
 })
 
 test('超限、失效图片及五分钟前的图片不会冒充本轮可见图，原图序号不因失败改变', async () => {

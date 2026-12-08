@@ -21,7 +21,7 @@ test('主动分享的回执可在平台历史缺失时补回来源，撤回、�
   })
   const quote = await resolver.info('sent', { chatId })
   assert.equal(quote.isBot, true)
-  assert.match(promptQuote('sent', quote), /> BV123\n> 精选评论：看到了$/)
+  assert.match(promptQuote('sent', quote), /^<quote id="sent" .*role="bot".*source="BV123 精选评论：看到了"\/>$/)
   visible = false
   assert.equal(await resolver.info('sent', { chatId }), null)
   visible = true
@@ -62,10 +62,9 @@ test('Satori 私聊从真实频道取引用，保留作者、原话、提及和�
   const quote = await resolver.info(msg.replyId, msg)
   const prompt = promptMessage({mid:msg.messageId, uid:msg.userId, nick:msg.nickname, t:1796043600000},
     msg.body, promptQuote(msg.replyId, quote))
-  assert.match(prompt, /^> [^\n]*\d\d:\d\d 机器人本人·机器人\(robot\)：在追剧呢\n/)
-  assert.match(prompt, /用户·A&B\(alice\)：@robot 我的意思是\n你在看什么剧？<\/message>$/)
-  assert.match(prompt, /\{"messageId":"new"\} /)
-  assert.doesNotMatch(promptMessage({ mid: '0' }, [h.text('无编号')]), /messageId/)
-  assert.equal(promptQuote('missing', null), '> [引用消息 missing]')
-  assert.equal(promptQuote('q', {ok:true, who:'甲', text:'第一行\n第二行'}), '> 用户·甲：第一行\n> 第二行')
+  assert.match(prompt, /^<quote id="old" userId="robot" userName="机器人" role="bot" time="[^"]*\d\d:\d\d" content="在追剧呢"\/>/)
+  assert.match(prompt, /<message id="new" userId="alice" userName="A&amp;B" time="[^"]*\d\d:\d\d"><at id="robot"\/> 我的意思是\n你在看什么剧？<\/message><\/message>$/)
+  assert.doesNotMatch(promptMessage({ mid: '0' }, [h.text('无编号')]), /\bid=/)
+  assert.equal(promptQuote('missing', null), '<quote id="missing"/>')
+  assert.equal(promptQuote('q', {ok:true, who:'甲', text:'第一行\n第二行'}), '<quote id="q" userName="甲" content="第一行 第二行"/>')
 })

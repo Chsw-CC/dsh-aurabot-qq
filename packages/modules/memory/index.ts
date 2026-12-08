@@ -278,14 +278,19 @@ export async function apply(ctx, config) {
     return next()
   }, { name: 'memory-natural-language' })
 
-  ctx.prompt(({ chat, sessionId }) => (chat.kind === 'system' ? '' : storeFor(chat).contextFor(chat, sessionId)))
+  ;(ctx.reminder?.add ?? ctx.prompt)(({ chat, sessionId }) => (chat.kind === 'system' ? '' : storeFor(chat).contextFor(chat, sessionId)))
   ctx.on('prompt', async (content, info) => {
     try {
       if (!info || !info.chat || info.chat.kind === 'system' || !Array.isArray(content)) return content
       const botMemory = storeFor(info.chat)
       const hits = botMemory.shouldAutoRecall(info.queryText || '') ? await botMemory.vectorHits(info.queryText || '', { respectForget: true }) : []
       const hint = await botMemory.recallHintAsync(info.chat, info.queryText || '', info.prevText || '', info.sessionId, info.speakers || [], hits, true, info.quoteIds || [])
-      return hint ? [{ type: 'text', text: hint }, ...content] : content
+      if (!hint) return content
+      if (info.chat.chatId && typeof ctx.reminder?.turn === 'function') {
+        ctx.reminder.turn(info.chat.chatId, hint)
+        return content
+      }
+      return [{ type: 'text', text: hint }, ...content]
     } catch (error) { return content }
   })
   ctx.on('prompt', async (content, info) => {
@@ -295,7 +300,12 @@ export async function apply(ctx, config) {
     if (!account?.selfId) return content
     const persona = (hub.available && hub.personaOf(info.sessionId)) || personaNow(ctx.root.config)
     const hint = await supervisor.recall(info.chat.chatId, account.selfId, persona, info.queryText)
-    return hint ? [{ type: 'text', text: hint }, ...content] : content
+    if (!hint) return content
+    if (info.chat.chatId && typeof ctx.reminder?.turn === 'function') {
+      ctx.reminder.turn(info.chat.chatId, hint)
+      return content
+    }
+    return [{ type: 'text', text: hint }, ...content]
   })
   ctx.setInterval(() => memory.tick(), 60_000, '整理记忆')
 

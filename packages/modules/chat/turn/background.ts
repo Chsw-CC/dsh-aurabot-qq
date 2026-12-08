@@ -7,7 +7,6 @@ import { type RunSystemTurnOptions } from './options.ts'
 import { personaScope, safeId } from '../../../../src/persona/personas.ts'
 import { withPromptCapture } from '../../../../src/security/leak-guard.ts'
 import { cleanText } from '../../../../src/core/support/util/text.ts'
-import { currentTimeLine } from '../../../../src/chat/reply/context/time-context.ts'
 
 export function createBackgroundTurns({
   dsh,
@@ -284,7 +283,7 @@ export function createBackgroundTurns({
             agent.followup({
               id: randomUUID(),
               role: 'user',
-              content: [{ type: 'text', text: [cleanText(prompt), getConfig().ext?.chat?.timeContext !== false && currentTimeLine()].filter(Boolean).join('\n') }],
+              content: [{ type: 'text', text: cleanText(prompt) }],
               source: { kind: SOURCE_KIND, speaker: { role: 'none' } },
             }),
           )

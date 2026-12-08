@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { REGISTRY_URL } from './catalog.ts'
+import { PAGES_URL, REGISTRY_URL } from './catalog.ts'
 
 import { githubDownload, type DownloadFetch } from '../../net/github-download.ts'
 import type { GithubMirrorOptions } from '../../config/github-mirrors.ts'
@@ -27,16 +27,18 @@ export async function fetchMarketBytes(fetcher: DownloadFetch, urls: string[], o
       onProgress?.(size)
     }
     const bytes = Buffer.concat(chunks)
+    if (!bytes.length) throw Error('市场返回空内容')
     await verify(bytes)
     return bytes
   }
   const tasks: Promise<Buffer>[] = []
   for (const url of new Set(urls)) {
-    const direct = kind === 'index' && url === REGISTRY_URL ? url + '?refresh=' + Date.now() : url
+    const direct = kind === 'index' && (url === REGISTRY_URL || url === PAGES_URL) ? url + '?refresh=' + Date.now() : url
     const target = new URL(url)
     // ZIP 的摘要来自受信索引。第三方传回的索引必须与 GitHub 返回的 Git blob 摘要一致。
     let oid: Promise<string> | undefined
     const verify = kind === 'archive' ? validate : async (bytes: Buffer) => {
+      validate(bytes)
       if (target.hostname !== 'raw.githubusercontent.com') throw Error('无法核对该索引的来源')
       const [, owner, repo, ref, ...path] = target.pathname.split('/')
       oid ??= fetcher(`https://api.github.com/repos/${owner}/${repo}/contents/${path.join('/')}?ref=${ref}`, { signal })
@@ -48,7 +50,6 @@ export async function fetchMarketBytes(fetcher: DownloadFetch, urls: string[], o
         })
       const blob = createHash('sha1').update('blob ' + bytes.length + '\0').update(bytes).digest('hex')
       if (blob !== await oid) throw Error('代理索引与 GitHub 清单不一致')
-      validate(bytes)
     }
     tasks.push(githubDownload({ fetcher: network, mirrors: options }, url,
       { headers: { 'cache-control': 'no-cache' }, signal },

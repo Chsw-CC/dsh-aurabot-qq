@@ -23,7 +23,7 @@ test('私聊与群聊拼提示词时都带上钟点', () => {
   for (const prefix of ['【私聊】', '【群聊】']) {
     const row = { t: now, uid: '123', nick: '甲', mid: '42' }
     const formatted = promptMessage(row, textElements('在吗'), undefined, prefix)
-    assert.ok(formatted.includes(clockLabel(now) + ' 用户·甲(123)：在吗'))
+    assert.ok(formatted.includes(`<message id="42" userId="123" userName="甲" time="${clockLabel(now)}">在吗</message>`))
     assert.ok(formatted.startsWith(prefix))
   }
 })
@@ -50,8 +50,8 @@ test('补看历史与跨会话转达也带时间标签', () => {
     { user_id: 10002, time: Date.UTC(2026, 10, 8, 15, 5) / 1000, message: '昨天的消息' },
     { user_id: 10002, message: '缺少时间的消息' },
   ], '10001', { clockLabel: at => clockLabel(at, now) })
-  assert.match(rows[0], /^昨天 23:05 群友·10002\(10002\)：昨天的消息$/)
-  assert.match(rows[1], /^群友·10002\(10002\)：缺少时间的消息$/)
+  assert.match(rows[0], /^<message userId="10002" userName="10002" time="昨天 23:05">昨天的消息<\/message>$/)
+  assert.match(rows[1], /^<message userId="10002" userName="10002">缺少时间的消息<\/message>$/)
   // 跨会话转达：原来只有 HH:MM，跨天会错
   assert.match(hub, /earlier\.map\(\(x\) => `\$\{clockLabel\(x\.at\)\} 你：\$\{x\.text\}`\)/)
   assert.doesNotMatch(hub, /toTimeString\(\)\.slice\(0, 5\)/)

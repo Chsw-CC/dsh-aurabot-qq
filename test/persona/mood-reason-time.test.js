@@ -93,26 +93,28 @@ test('心情衰减回基线、平常状态、关闭模块时都不注入理由�
   assert.equal(mood.contextLine(), '')
 })
 
-test('普通聊天和主动搭话共用有时效的心情提示，只放本轮消息，不注册上下文快照', (t) => {
+test('普通聊天和主动搭话共用有时效的心情提示，统一通过 ctx.reminder.add 注入系统提醒', (t) => {
   const { cfg } = setup(t)
   const handlers = new Map()
+  const reminders = []
   const mood = moodModule.apply({ scope: { isActive: true }, root: { config: cfg, read: () => cfg }, logger: {}, harness: null,
     effect: () => {}, services: { has: () => false }, server: { get() {} },
     on: (event, handler) => handlers.set(event, handler),
+    reminder: { add: fn => reminders.push(fn) },
     route: () => {},
     context: () => assert.fail('动态心情不得进入常驻上下文'),
   })
+  assert.equal(handlers.has('prompt'), false, '心情提示不得污染用户消息正文')
+  assert.equal(reminders.length, 1)
   mood.nudge(30, '被主人夸了', 'private:10001#qq/adapter-onebot')
   t.mock.timers.setTime(now + HOUR)
-  for (const prompt of ['你好', '【系统提醒，不是主人说的话】想主动找主人说点什么']) {
-    const content = [{ type: 'text', text: prompt }]
-    const result = handlers.get('prompt')(content, { chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot' } })
-    assert.match(result.at(-1).text, /1 小时前因为被主人夸了/)
-    assert.equal(content.length, 1)
+  for (const kind of ['private', 'group']) {
+    const chat = { kind, chatId: 'private:10001#qq/adapter-onebot' }
+    const result = reminders[0]({ chat })
+    assert.match(result, /1 小时前因为被主人夸了/)
     t.mock.timers.setTime(now + 3 * HOUR)
-    assert.doesNotMatch(handlers.get('prompt')(content, { chat: { kind: 'private', chatId: 'private:10001#qq/adapter-onebot' } }).at(-1).text, /因为|被主人夸了/)
+    assert.doesNotMatch(reminders[0]({ chat }), /因为|被主人夸了/)
     t.mock.timers.setTime(now + HOUR)
   }
-  const content = [{ type: 'text', text: '后台' }]
-  assert.equal(handlers.get('prompt')(content, { chat: { kind: 'system' } }), content)
+  assert.equal(reminders[0]({ chat: { kind: 'system' } }), '')
 })

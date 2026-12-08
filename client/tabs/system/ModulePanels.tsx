@@ -2,6 +2,7 @@ import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
+import { formatMarketUpdatedAt } from './market-time.ts'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
 import { HttpRulesPanel } from '../../../packages/modules/http/web/client.ts'
 import { ConflictNotice } from '../../core/ui/reset-settings.ts'
@@ -361,78 +362,11 @@ function PluginMarket({ st, toast, reload, go }) {
   useEffect(() => {
     load()
   }, [])
-  // 模块市场地址：下拉选官方源（GitHub / Gitee 镜像）或自定义。拉当前值与可选源，改完可保存或恢复默认。
   const [builtins, setBuiltins] = useState([])
   const loadBuiltins = () => get('/modules/builtins').then((r) => setBuiltins((r.list || []).filter((m) => !internalFeatures.has(m.id))))
   useEffect(() => {
     loadBuiltins()
   }, [])
-  const [regUrl, setRegUrl] = useState('')
-  const [regDef, setRegDef] = useState('')
-  const [regSources, setRegSources] = useState([])
-  const [regMode, setRegMode] = useState('')
-  const loadReg = () =>
-    get('/panel/market/registry').then((r) => {
-      if (!r.ok) return
-      setRegUrl(r.registryUrl || '')
-      setRegDef(r.default || '')
-      setRegMode('')
-      if (Array.isArray(r.sources) && r.sources.length) setRegSources(r.sources)
-    })
-  useEffect(() => {
-    loadReg()
-  }, [])
-  const REG_SOURCE_FALLBACK = [
-    {
-      id: 'github',
-      label: 'GitHub 官方源',
-      url: 'https://raw.githubusercontent.com/aureth-labs/dsh-aurabot-qq-market-dev/market/market.json',
-    },
-    {
-      id: 'pages',
-      label: 'GitHub Pages',
-      url: 'https://aureth-labs.github.io/dsh-aurabot-qq-market-dev/market.json',
-    },
-    { id: 'custom', label: '自定义', url: '' },
-  ]
-  const regList = regSources.length ? regSources : REG_SOURCE_FALLBACK
-  const regClean = String(regUrl || '')
-    .trim()
-    .replace(/\/+$/, '')
-  const regMatched = (
-    regList.find((s) => s.id !== 'custom' && s.url && s.url.replace(/\/+$/, '') === regClean) || {}
-  ).id
-  const regPreset = regMode || regMatched || (regClean ? 'custom' : 'github')
-  const pickSource = (id) => {
-    const s = regList.find((x) => x.id === id)
-    setRegMode(id)
-    setRegUrl(s && s.url ? s.url : '')
-  }
-  const regHint =
-    regPreset === 'local'
-      ? '从本机经校验的发行包安装，支持离线开发测试。'
-      : regPreset === 'pages'
-        ? '使用 GitHub Pages 的 V2 市场索引。'
-        : regPreset === 'custom'
-          ? '自定义地址：填指向 index.json 的完整 http(s) 链接；留空等于用 GitHub 官方源。'
-          : 'GitHub 官方源：默认地址，国内访问 raw.githubusercontent.com 可能不稳。'
-  const saveReg = async (override?) => {
-    setBusy('reg')
-    try {
-      const value = typeof override === 'string' ? override : String(regUrl).trim()
-      const r = await post('/panel/market/registry', { registryUrl: value })
-      if (!r.ok) toast(r.message || '没成功', 'err')
-      else {
-        toast(r.message || '保存好了', 'ok')
-        loadReg()
-        load(true)
-      }
-    } catch (e) {
-      toast(e.message)
-    } finally {
-      setBusy('')
-    }
-  }
   // 一直查进度：恢复备份、老用户迁移时模块在后台装，不是从这个页面点的
   useEffect(() => {
     let was = false
@@ -576,6 +510,7 @@ function PluginMarket({ st, toast, reload, go }) {
           .includes(word)),
   )
   const shown = sortMarketModules(filtered, effectiveSort)
+  const updatedAtLabel = formatMarketUpdatedAt(data?.generatedAt)
   const missingTimes = timeMode ? shown.filter((m) => !marketTimeOf(m, timeMode)).length : 0
   const dateTextOf = (m) => {
     const t = marketTimeOf(m, timeMode || 'latest')
@@ -697,60 +632,8 @@ function PluginMarket({ st, toast, reload, go }) {
       {updateList && <MarketUpdates items={updateList} progress={prog} onClose={() => setUpdateList(null)}
         onUpdated={() => Promise.all([load(), reload()])} />}
       <Card
-        title="模块市场地址"
-        collapsible
-        defaultOpen={false}
-        desc="选官方源，或填自己的索引——自建索引、ghproxy 中转、内网部署都行。换好后市场会立即按新地址刷新。"
-      >
-        <Row label="索引源" hint={regHint}>
-          <div className="ab-registry-source">
-            <select
-              className="ab-select"
-              aria-label="模块市场索引源"
-              value={regPreset}
-              onChange={(e) => pickSource(e.target.value)}
-              data-empty={(regPreset ?? '') === '' || undefined}
-            >
-              {regList.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-            {regPreset === 'custom' && (
-              <input
-                className="ab-input"
-                aria-label="自定义市场地址"
-                value={regUrl}
-                placeholder={regDef || 'https://…/registry/index.json'}
-                onChange={(e) => {
-                  setRegMode('custom')
-                  setRegUrl(e.target.value)
-                }}
-                data-empty={(regUrl ?? '') === '' || undefined}
-              />
-            )}
-          </div>
-        </Row>
-        <div className="ab-flex" style={{ marginTop: 8 }}>
-          <Btn small disabled={busy === 'reg'} onClick={() => saveReg()}>
-            {busy === 'reg' ? '保存中…' : '保存市场设置'}
-          </Btn>
-          <Btn
-            small
-            disabled={busy === 'reg' || regPreset === 'github'}
-            onClick={() => {
-              setRegMode('github')
-              setRegUrl(regDef || '')
-              saveReg(regDef || '')
-            }}
-          >
-            恢复默认 GitHub 源
-          </Btn>
-        </div>
-      </Card>
-      <Card
         title="搜索与筛选"
+        desc={updatedAtLabel ? `此数据最后更新于 ${updatedAtLabel}` : undefined}
         right={
           <div className="ab-flex">
           <Btn small kind="ghost" disabled={loading} onClick={() => load(true)}>

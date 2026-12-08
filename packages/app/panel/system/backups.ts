@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs'
 import {
   listBackups,
   pendingRestore,
@@ -59,7 +60,8 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
       localGit: await localGit(),
       pending: pendingRestore(),
       modules: pendingModules(),
-      dir: dataDir('backups'),
+      dir: snapshotsDir,
+      zipDir: dataDir('backups'),
     }
   })
   route(
@@ -120,9 +122,15 @@ export function registerBackups({ database, http, VERSION, getConfig, log, openF
     '/backup/open',
     backupAction(async (req) => {
       const body = await readBody(req).catch(() => ({}))
-      if (body?.target === 'zip') return openFolder(dataDir('backups'))
+      if (body?.target === 'zip') {
+        const dir = dataDir('backups')
+        try { mkdirSync(dir, { recursive: true }) } catch {}
+        return openFolder(dir)
+      }
       try {
-        return openFolder(snapshotsParentDir())
+        const dir = snapshotsParentDir()
+        mkdirSync(dir, { recursive: true })
+        return openFolder(dir)
       } catch {
         return openFolder(dataDir('backups'))
       }

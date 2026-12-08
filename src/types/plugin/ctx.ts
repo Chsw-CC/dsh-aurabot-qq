@@ -243,6 +243,19 @@ export type HttpHelpers = import('./runtime-api.ts').PluginHttp & {
   send(res: any, status: number, body: unknown, type?: string): void
 }
 
+/** 插件写入系统提醒（reminder）的条目：支持静态文本或按会话动态生成的函数。 */
+export type ReminderEntry = string | ((args: any) => string | string[] | null | undefined)
+
+/** `ctx.reminder`：向系统提醒写入规则（持久规则或当前轮次一次性提醒）。 */
+export interface ReminderFacade {
+  /** 注册系统提醒规则（静态文本或动态函数），随插件卸载自动清理。 */
+  add(entry: ReminderEntry): () => void
+  /** `add` 的别名。 */
+  push(entry: ReminderEntry): () => void
+  /** 向指定会话的当前/下一轮注入一次性系统提醒（不污染用户消息正文）。 */
+  turn(chatId: string, text: string): () => void
+}
+
 /** `ctx.text`：模型输出进平台前的清洗。 */
 export interface TextHelpers {
   /** 去掉内部标签、提示词回声、Markdown；返回可以直接发出去的纯文本。 */
@@ -441,8 +454,10 @@ export interface PluginContext extends ScopeFactory {
   has: (id: string) => boolean
   /** 这个 ID 是不是主人（支持多个主人 ID）。 */
   accessOf(session: SessionLike): 'owner' | 'blacklisted' | 'whitelisted' | 'ordinary'
-  /** 每轮回复前追加一段上下文。 */
-  prompt: (fn: (args: any) => unknown) => () => void
+  /** 向系统提醒写入插件规则或当前轮次提醒（优先使用）。 */
+  reminder: ReminderFacade
+  /** 每轮回复前追加一段上下文（`ctx.reminder.add` 兼容别名）。 */
+  prompt: (fn: ReminderEntry) => () => void
   /** 追加到系统提示的规则行。 */
   rule: (fn: any) => () => void
   /** 出站治理面。 */

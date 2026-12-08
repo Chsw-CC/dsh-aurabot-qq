@@ -373,6 +373,7 @@ export function createIncomingMessages({
     // 群图在这一轮收齐后统一读取，触发消息和旁听消息共用顺序和限额。
     const imgs = msg.kind === 'private' ? await imagesOf(msg) : []
     if (isDisposed() || wasCleared()) return
+    const turnNotes: string[] = []
     if (imgs.length) {
       for (let i = 0; i < imgs.length; i++) {
         content.push({
@@ -382,8 +383,8 @@ export function createIncomingMessages({
           name: imgs[i].name || `qq-${msg.userId}-${msg.messageId}-${i + 1}`,
         })
       }
-      if (animatedNote(imgs))
-        content.push({ type: 'text', text: animatedNote(imgs) })
+      const note = animatedNote(imgs)
+      if (note) turnNotes.push(note)
     }
 
     if (quoted?.ok && (quoted.images.length || quoted.stickers.length) && imgs.length < limits.maxImages) {
@@ -418,7 +419,7 @@ export function createIncomingMessages({
       msg.userId,
       wantsVoice(msg.text),
       mode,
-      { messageId: msg.messageId, userText: text, forwardCaption: msg.forwardCaption, groupEntry },
+      { messageId: msg.messageId, userText: text, forwardCaption: msg.forwardCaption, groupEntry, turnNotes },
     )
   }
 

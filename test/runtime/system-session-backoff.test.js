@@ -248,9 +248,9 @@ test('群聊被 @ 后挂载失败，后续重试仍保留已被 groupPrompt 标�
   assert.match(s.fake.turns[0].userText, /群里第一条不能丢/)
   assert.match(s.fake.turns[0].userText, /第二条仍然失败/)
   assert.match(s.fake.turns[0].userText, /第三条重试成功/)
-  assert.match(s.fake.turns[0].userText, /"messageId":"11".*群里第一条不能丢/)
-  assert.match(s.fake.turns[0].userText, /"messageId":"12".*第二条仍然失败/)
-  assert.match(s.fake.turns[0].userText, /"messageId":"13".*第三条重试成功/)
+  assert.match(s.fake.turns[0].userText, /<message[^>]*id="11"[^>]*>.*群里第一条不能丢/)
+  assert.match(s.fake.turns[0].userText, /<message[^>]*id="12"[^>]*>.*第二条仍然失败/)
+  assert.match(s.fake.turns[0].userText, /<message[^>]*id="13"[^>]*>.*第三条重试成功/)
 })
 
 test('QQ 并发创建也只调一次宿主', async (t) => {
