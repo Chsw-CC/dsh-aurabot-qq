@@ -1,12 +1,12 @@
-// B 站扫码登录：自己起一个独立的 headless Chrome，打开 passport 登录页，把二维码交给面板；
+// B 站扫码登录：自己起一个独立的 headless Edge / Chrome，打开 passport 登录页，把二维码交给面板；
 // 主人用手机 B 站 App 扫完确认后，从 CDP 里取出属于这台机器人的票（SESSDATA / bili_jct / 三个设备指纹）。
 //
 // 全程不打印任何 cookie 值，只打状态和公开的 mid。每个会话一个临时 profile，结束就删干净。
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { accessSync, constants, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { buildBiliCookie } from '../core/config.js'
 
 const TTL_MS = 180_000
@@ -14,23 +14,60 @@ const LOGIN_URL = 'https://passport.bilibili.com/login'
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36'
 const PROFILE_LOCKS = ['SingletonLock', 'SingletonCookie', 'SingletonSocket', 'DevToolsActivePort']
 
+/** 完整浏览器（Edge / Chrome）要自己加 --headless=new；chrome-headless-shell 和自定义包装脚本不用。 */
+const needsHeadlessFor = (bin) => /(?:^|[\\/])(?:msedge|chrome)(?:\.exe)?$/i.test(String(bin || ''))
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const isExecutable = (p) => {
   try { accessSync(p, constants.X_OK); return true } catch { return false }
 }
 
-/** 浏览器定位顺序：BILI_CHROME_BIN → /usr/local/bin/aur-chrome → PATH 里的 chrome-headless-shell。 */
-function findChrome() {
-  const fromEnv = String(process.env.BILI_CHROME_BIN || '').trim()
-  if (fromEnv && isExecutable(fromEnv)) return fromEnv
-  if (isExecutable('/usr/local/bin/aur-chrome')) return '/usr/local/bin/aur-chrome'
-  for (const dir of String(process.env.PATH || '').split(process.platform === 'win32' ? ';' : ':')) {
-    if (!dir) continue
-    const p = join(dir, 'chrome-headless-shell')
-    if (isExecutable(p)) return p
+/**
+ * 浏览器候选（纯函数，方便测试）：BILI_CHROME_BIN → /usr/local/bin/aur-chrome
+ * → Windows 上优先 Edge，再 Chrome → PATH 里的 chrome-headless-shell / msedge / chrome。
+ * needsHeadless 表示完整浏览器要自己加 --headless=new；chrome-headless-shell 本身就是无头的。
+ */
+export function browserCandidates({ platform = process.platform, env = process.env } = {}) {
+  const out = []
+  const add = (bin, needsHeadless) => {
+    if (bin && !out.some((item) => item.bin === bin)) out.push({ bin, needsHeadless })
   }
-  return ''
+
+  const fromEnv = String(env.BILI_CHROME_BIN || '').trim()
+  if (fromEnv) add(fromEnv, needsHeadlessFor(fromEnv))
+  add('/usr/local/bin/aur-chrome', false)
+
+  // Windows 没有 chrome-headless-shell，系统自带的 Edge 就是最省事的无头浏览器。
+  if (platform === 'win32') {
+    const addWin = (base, ...parts) => {
+      if (base) {
+        const bin = win32.join(base, ...parts)
+        add(bin, needsHeadlessFor(bin))
+      }
+    }
+    addWin(env.ProgramFiles, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    addWin(env['ProgramFiles(x86)'], 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    addWin(env.LOCALAPPDATA, 'Microsoft', 'Edge', 'Application', 'msedge.exe')
+    addWin(env.ProgramFiles, 'Google', 'Chrome', 'Application', 'chrome.exe')
+    addWin(env['ProgramFiles(x86)'], 'Google', 'Chrome', 'Application', 'chrome.exe')
+    addWin(env.LOCALAPPDATA, 'Google', 'Chrome', 'Application', 'chrome.exe')
+  }
+
+  const names = platform === 'win32'
+    ? ['chrome-headless-shell.exe', 'msedge.exe', 'chrome.exe']
+    : ['chrome-headless-shell', 'chrome']
+  const joinPath = platform === 'win32' ? win32.join : join
+  for (const dir of String(env.PATH || '').split(platform === 'win32' ? ';' : ':')) {
+    if (!dir) continue
+    for (const name of names) add(joinPath(dir, name), needsHeadlessFor(name))
+  }
+  return out
+}
+
+/** 第一个真的能执行的候选。 */
+function findBrowser() {
+  return browserCandidates().find((item) => isExecutable(item.bin)) || { bin: '', needsHeadless: false }
 }
 
 function cleanProfile(dir) {
@@ -50,6 +87,12 @@ function removeProfile(dir) {
  */
 function killTree(child) {
   if (!child || child.exitCode !== null || child.signalCode) return
+  // Windows 没有进程组，Edge / Chrome 会留下一串子进程，必须用 taskkill /T 整棵杀掉
+  if (process.platform === 'win32') {
+    try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }) } catch {}
+    try { child.kill('SIGKILL') } catch {}
+    return
+  }
   try { process.kill(-child.pid, 'SIGKILL') } catch {}
   try { child.kill('SIGKILL') } catch {}
 }
@@ -219,10 +262,10 @@ export function createQrLogin({ log, dataDir } = {}) {
     }
     sessions.set(id, session)
 
-    const bin = findChrome()
-    if (!bin) {
+    const browser = findBrowser()
+    if (!browser.bin) {
       session.state = 'error'
-      session.message = '没找到 chrome-headless-shell，扫码登录不可用'
+      session.message = '没找到可用的浏览器（Windows 用 Edge，其他系统装 chrome-headless-shell），扫码登录不可用'
       session.endedAt = Date.now()
       note('warn', '扫码登录：' + session.message)
       return { id, png: '', expiresAt: session.expiresAt, message: session.message }
@@ -232,7 +275,7 @@ export function createQrLogin({ log, dataDir } = {}) {
       session.dir = dataDir('tmp/qr-' + id)
       mkdirSync(session.dir, { recursive: true })
       cleanProfile(session.dir)
-      session.child = spawn(bin, [
+      session.child = spawn(browser.bin, [
         '--remote-debugging-port=0',
         `--user-data-dir=${session.dir}`,
         '--no-first-run',
@@ -240,6 +283,8 @@ export function createQrLogin({ log, dataDir } = {}) {
         '--disable-gpu',
         '--disable-dev-shm-usage',
         '--window-size=1280,900',
+        // Edge / Chrome 是完整浏览器，得自己开无头；chrome-headless-shell 不用
+        ...(browser.needsHeadless ? ['--headless=new'] : []),
         LOGIN_URL,
       ], { stdio: ['ignore', 'ignore', 'ignore'], detached: process.platform !== 'win32' })
       session.child.on('error', () => {})
