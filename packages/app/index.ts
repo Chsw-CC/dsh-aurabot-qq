@@ -67,6 +67,7 @@ import { aurabotSystemPrompt, listPersonas, readPersona, currentPersonaText, res
 import { readLook, lookReferences, appearanceBlock } from '../../src/persona/persona-look.ts'
 import { createModules, API_VERSION } from '../../src/core/module/index.ts'
 import { createCommunity } from '../../src/core/module/market/community.ts'
+import { proxyOptions } from '../../src/core/config/github-mirrors.ts'
 import { createApprovalRelay } from '../../src/security/approval.ts'
 import { captureSystemPrompt } from '../../src/security/leak-guard.ts'
 import { pauseSessionOpening, resumeSessionOpening } from '../modules/chat/session/reset-guard.ts'
@@ -466,7 +467,7 @@ export function apply(ctx) {
   const community = createCommunity({
     mods, getConfig, setConfig, log: logger.child('modules'), version: VERSION,
     httpTransport: () => mods.services.get('http')?.transport?.('market', 'market', '模块市场')
-      ?? { fetcher: fetch, mirrors: { proxyEnabled: false } },
+      ?? { fetcher: fetch, mirrors: proxyOptions(getConfig().github) },
   })
   mods.listen('bot/online', () => flushOutbox())
   const booted = mods.boot()
