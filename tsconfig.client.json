@@ -7,7 +7,11 @@
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "noEmit": true,
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "types": [],
     "strict": false,
     "noImplicitAny": false,
@@ -15,6 +19,15 @@
     "removeComments": true,
     "declaration": false
   },
-  "include": ["client/**/*.ts", "client/**/*.tsx", "packages/*/*/web/**/*.ts", "packages/*/*/web/**/*.tsx"],
-  "exclude": ["node_modules", "lib", "dist"]
+  "include": [
+    "client/**/*.ts",
+    "client/**/*.tsx",
+    "packages/*/*/web/**/*.ts",
+    "packages/*/*/web/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "lib",
+    "dist"
+  ]
 }

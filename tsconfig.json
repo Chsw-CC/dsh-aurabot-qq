@@ -7,8 +7,12 @@
     "rewriteRelativeImportExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
-    "lib": ["ES2024"],
-    "types": ["node"],
+    "lib": [
+      "ES2024"
+    ],
+    "types": [
+      "node"
+    ],
     "rootDir": ".",
     "outDir": "lib",
     "allowJs": false,
@@ -24,6 +28,17 @@
     "sourceMap": false,
     "noEmitOnError": false
   },
-  "include": ["src/**/*.ts", "packages/**/*.ts"],
-  "exclude": ["packages/*/*/web/**/*.ts", "src/**/*.d.ts", "packages/**/*.d.ts", "node_modules", "lib", "dist", "test"]
+  "include": [
+    "src/**/*.ts",
+    "packages/**/*.ts"
+  ],
+  "exclude": [
+    "packages/*/*/web/**/*.ts",
+    "src/**/*.d.ts",
+    "packages/**/*.d.ts",
+    "node_modules",
+    "lib",
+    "dist",
+    "test"
+  ]
 }
