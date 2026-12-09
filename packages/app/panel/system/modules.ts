@@ -91,6 +91,37 @@ export function registerModuleRoutes({
       return { ok: false, message: error.message, list: [] }
     }
   })
+  route('/modules/scripts/market', async (req) => {
+    try {
+      return { ok: true, ...(await community.listMarketScriptsInfo(query(req).force === '1')) }
+    } catch (error) {
+      return { ok: false, message: error.message, scripts: [] }
+    }
+  })
+  route('/modules/scripts/market/preview', async (req) => {
+    try {
+      const q = query(req)
+      return { ok: true, ...(await community.scriptFile(String(q.id || ''), String(q.sha256 || ''))) }
+    } catch (error) {
+      return { ok: false, message: error.message }
+    }
+  })
+  route('/modules/scripts/market/install', async (req) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const b = await readBody(req)
+    return {
+      ...((await community.installScript(String(b.id || ''), String(b.sha256 || ''))) as Record<string, any>),
+      modules: mods.status(),
+    }
+  })
+  route('/modules/scripts/market/remove', async (req) => {
+    if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }
+    const b = await readBody(req)
+    return {
+      ...((await community.removeScript(String(b.id || ''), { purge: b.purge === true })) as Record<string, any>),
+      modules: mods.status(),
+    }
+  })
   route('/modules/builtins', () => ({ ok: true, list: mods.builtinInventory() }))
   route('/modules/builtins/install-state', async req => {
     if (req.method !== 'POST') return { ok: false, message: '请使用 POST' }

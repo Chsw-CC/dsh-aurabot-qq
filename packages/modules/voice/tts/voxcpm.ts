@@ -66,6 +66,10 @@ export function resolveVoxcpmReferencePath(configured?: string): string {
   const raw = String(configured || '').trim()
   if (!raw) return join(ROOT, DEFAULT_VOXCPM_REF_AUDIO)
   if (isAbsolute(raw)) return raw
+  if (raw.startsWith('data/files/')) {
+    const uploaded = resolve(dataDir('modules-data', 'voice'), 'files', raw.slice('data/files/'.length))
+    if (existsSync(uploaded)) return uploaded
+  }
   const fromRoot = resolve(ROOT, raw)
   if (existsSync(fromRoot)) return fromRoot
   const fromData = resolve(dataDir(), raw)

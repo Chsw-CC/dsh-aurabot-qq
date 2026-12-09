@@ -12,7 +12,9 @@ import { parseSingRequest } from './audio/command.ts'
 export { config } from './config.ts'
 export { cleanFailLine, failPrompt }
 export const name = '翻唱'
-export const usage = '先检查翻唱环境，再导入有权使用的 **RVC 音色模型**。准备就绪后，可在支持语音的平台点歌；开启插件指令后也可发送 `/sing 歌名`。'
+export const usage =
+  '先检查翻唱环境，再导入有权使用的 **RVC 音色模型**。准备就绪后，可在支持语音的平台点歌；开启插件指令后也可发送 `/sing 歌名`。\n\n' +
+  '**硬件与部署说明**：完整安装本地翻唱环境约需 **8 GB** 磁盘空间，且推理运行至少需要 **4 GB 以上空余显存**（注意是实际可用空余显存，而非显卡标称总容量——例如 4 GB 独显在系统与其他软件渲染占用后往往仅剩约 2.5 GB，不足以运行）。建议 **8 GB 及以上显存**再考虑本地部署；否则推荐使用第三方 API，或不部署本地翻唱、仅使用语音点歌功能。因此翻唱插件默认保持关闭。'
 export const version = '2.0.0'
 export const description = '点歌、制作翻唱并将语音发送到发起会话'
 export const tab = 'song'

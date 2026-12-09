@@ -1,7 +1,7 @@
 import React, { useState } from '../../../../client/core/ui/react.ts'
 import { post } from '../../../../client/core/api/api.ts'
 import { setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { BoundField, Btn, Card, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
 import { VoiceSongModel } from './SongVoice.tsx'
 import { VoiceKeyPool, VoiceServiceFields } from './Services.tsx'
 import { ExtPage } from '../../../../client/tabs/system/modules.ts'
@@ -99,24 +99,33 @@ function Voice({ st, draft, setDraft, toast, reload, go, extensions = [] }) {
           <div className="ab-note">有未保存的改动，聊天仍使用之前的声音。</div>
         ) : null}
         <Row label="选择供应商" hint="默认已内置 VoxCPM（大肥鱼音色），开箱即用。">
-          <Select
-            ariaLabel="选择供应商"
-            width={300}
-            value={activeValue}
-            options={providerOptions}
-            onChange={(v) => {
-              if (v === 'custom-service') {
-                go?.('local')
-                return
-              }
-              if (v.startsWith('ext:')) {
-                setSelectedExt(v)
-                return
-              }
+          <BoundField
+            path="voice.engine"
+            draft={draft}
+            setDraft={(next) => {
               setSelectedExt('')
-              setDraft(setPath(draft, 'voice.engine', v))
+              setDraft(next)
             }}
-          />
+          >
+            <Select
+              ariaLabel="选择供应商"
+              width={300}
+              value={activeValue}
+              options={providerOptions}
+              onChange={(v) => {
+                if (v === 'custom-service') {
+                  go?.('local')
+                  return
+                }
+                if (v.startsWith('ext:')) {
+                  setSelectedExt(v)
+                  return
+                }
+                setSelectedExt('')
+                setDraft(setPath(draft, 'voice.engine', v))
+              }}
+            />
+          </BoundField>
         </Row>
         {selectedExt ? (
           <div style={{ marginTop: 10 }}>

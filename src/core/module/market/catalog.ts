@@ -19,8 +19,23 @@ export interface CommunityModuleEntry {
   artifact: { url: string; size: number; sha256: string; mirror?: string }
 }
 
+export interface CommunityScriptEntry {
+  id: string
+  name: string
+  description?: string
+  version?: string
+  author?: string
+  tags?: string[]
+  source: string
+  rawUrl: string
+  mirror?: string
+  size: number
+  sha256: string
+}
+
 export interface CommunityIndex {
   personas?: { id: string; name: string; description?: string; tags?: string[]; referenceImages?: string[]; size: number; sha256: string; source?: string; rawUrl?: string; downloads?: number; downloadUrl?: string }[]
+  scripts?: CommunityScriptEntry[]
   schema: 2
   generatedAt: string
   entries: CommunityModuleEntry[]
@@ -49,6 +64,25 @@ export function parseCatalog(value: unknown): CommunityIndex {
       throw Error('人格市场条目无效或 ID 重复')
     }
     personaIds.add(card.id)
+  }
+  if (index.scripts !== undefined && !Array.isArray(index.scripts)) throw Error('脚本市场索引格式错误')
+  const scriptIds = new Set<string>()
+  for (const script of index.scripts ?? []) {
+    if (!script || typeof script.id !== 'string' || !/^[a-z][a-z0-9-]{1,39}$/.test(script.id)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(script.id) || scriptIds.has(script.id)
+      || typeof script.name !== 'string' || !script.name.trim()
+      || (script.description !== undefined && typeof script.description !== 'string')
+      || (script.version !== undefined && typeof script.version !== 'string')
+      || (script.author !== undefined && typeof script.author !== 'string')
+      || (script.tags !== undefined && (!Array.isArray(script.tags) || !script.tags.every(tag => typeof tag === 'string')))
+      || typeof script.source !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/blob\/[^?#\s]+\.m?js$/i.test(script.source)
+      || typeof script.rawUrl !== 'string' || !/^https:\/\/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/[a-f0-9]{40}\/[^?#\s]+\.m?js$/i.test(script.rawUrl)
+      || (script.mirror !== undefined && script.mirror !== 'artifacts/' + script.sha256 + '.js' && script.mirror !== 'artifacts/' + script.sha256 + '.mjs')
+      || typeof script.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(script.sha256)
+      || !Number.isSafeInteger(script.size) || script.size < 1 || script.size > 262144) {
+      throw Error('脚本市场条目无效或 ID 重复')
+    }
+    scriptIds.add(script.id)
   }
   for (const entry of index.entries) {
     if (!entry || !ID_RE.test(entry.id) || !entry.id.startsWith(entry.owner + '/') || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(entry.name)

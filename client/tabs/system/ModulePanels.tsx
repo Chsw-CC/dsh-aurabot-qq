@@ -1,6 +1,7 @@
 import { SchemaRows } from './SchemaRows.tsx'
 import type { BotScopeOption } from './BotScopeBar.tsx'
 import { PersonaMarket } from './PersonaMarket.tsx'
+import { ScriptMarket } from './ScriptMarket.tsx'
 import { MarketUpdates } from './MarketUpdates.tsx'
 import { formatMarketUpdatedAt } from './market-time.ts'
 import { createFfmpegView } from '../../../packages/modules/ffmpeg/web/client.ts'
@@ -299,6 +300,7 @@ function Market(props) {
   const tabs = [
     { value: 'modules', label: '插件市场' },
     { value: 'personas', label: '人格市场' },
+    { value: 'scripts', label: '脚本市场' },
   ]
   return (
     <div className="ab-grid">
@@ -328,6 +330,8 @@ function Market(props) {
       >
         {section === 'personas' ? (
           <PersonaMarket toast={props.toast} reload={props.reload} />
+        ) : section === 'scripts' ? (
+          <ScriptMarket st={props.st} toast={props.toast} reload={props.reload} go={props.go} />
         ) : (
           <PluginMarket {...props} />
         )}

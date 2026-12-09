@@ -76,15 +76,15 @@ test('技能库（场景 12）：连续 2 次成功 → learned；失败 3 次 �
   cleanupDir(root)
 })
 
-test('用户模块（场景 15）：id 合法性 / 必须 export default / 不许往外 import；写好了给诚实的降级提示', () => {
+test('用户模块（场景 15）：id 合法性 / 必须具名导出 apply / 不许往外 import；落盘为单文件 <id>.js', () => {
   const root = mkdtempSync(join(tmpdir(), 'aurabot-usermod-'))
-  assert.match(writeUserModule({ dir: root, id: 'Bad!', code: 'export default {}' }).why, /id/)
-  assert.match(writeUserModule({ dir: root, id: 'helper', code: 'const x = 1' }).why, /export default/)
-  assert.match(writeUserModule({ dir: root, id: 'helper', code: "import { x } from '../../../src/core/config.js'\nexport default {}" }).why, /不许 import/)
-  const ok = writeUserModule({ dir: root, id: 'kuaishou', code: 'export default { id: "kuaishou", setup() {} }' })
+  assert.match(writeUserModule({ dir: root, id: 'Bad!', code: 'export function apply() {}' }).why, /id/)
+  assert.match(writeUserModule({ dir: root, id: 'helper', code: 'const x = 1' }).why, /apply/)
+  assert.match(writeUserModule({ dir: root, id: 'helper', code: "import { x } from '../../../src/core/config.js'\nexport function apply() {}" }).why, /不许 import/)
+  const ok = writeUserModule({ dir: root, id: 'kuaishou', code: 'export const name = "快手"\nexport function apply(ctx) {}' })
   assert.equal(ok.ok, true)
   assert.match(ok.note, /不可用.*面板|人工清理|回退内置/)
-  assert.ok(existsSync(join(root, 'kuaishou', 'index.mjs')))
+  assert.ok(existsSync(join(root, 'kuaishou.js')))
   cleanupDir(root)
 })
 
@@ -187,13 +187,14 @@ test('autotelic_propose_say（场景 11）：安静时段先攒着不 submit；�
 
 test('autotelic_write_module：关了就拒；写好了提示热加载与降级口径（场景 15）', async (t) => {
   const off = mkApi(t, { settings: { allowUserModules: false } })
-  const r0 = await off.call('autotelic_write_module', { id: 'helper', code: 'export default {}' })
+  const r0 = await off.call('autotelic_write_module', { id: 'helper', code: 'export function apply() {}' })
   assert.match(r0.message, /允许写用户模块/)
   const okCase = mkApi(t, {})
   okCase.api.core.modules = { dir: () => join(okCase.root, 'modules') }
-  const r1 = await okCase.call('autotelic_write_module', { id: 'helper', code: "export default { id: 'helper', setup() {} }" })
+  const r1 = await okCase.call('autotelic_write_module', { id: 'helper', code: 'export const name = "助手"\nexport function apply(ctx) {}' })
   assert.equal(r1.ok, true, r1.message)
   assert.match(r1.message, /热加载|回退内置|不可用/)
+  assert.ok(existsSync(join(okCase.root, 'modules', 'helper.js')))
 })
 
 test('提案通道（P4.4）：写 proposals/*.md，面板可列', async (t) => {

@@ -44,7 +44,9 @@ export function createImporter(root: string) {
         if (path.endsWith('.ts')) {
           return { format: 'module', shortCircuit: true, source: stripTypeScriptTypes(readFileSync(path, 'utf8'), { mode: 'transform' }) }
         }
-        if (path.endsWith('.js')) return next(url, { ...context, format: 'module' })
+        if (path.endsWith('.js')) {
+          return { format: 'module', shortCircuit: true, source: readFileSync(path, 'utf8') }
+        }
         return next(url, context)
       },
     })

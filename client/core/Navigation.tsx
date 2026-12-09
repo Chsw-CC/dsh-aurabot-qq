@@ -6,7 +6,14 @@ import { icon as chatIcon } from '../../packages/modules/chat/client.ts'
 import { settingsIcon } from '../../packages/app/client.ts'
 import { icon as logIcon } from '../../packages/modules/logger/client.ts'
 import { LivingEyes } from './ui/brand-mark.ts'
-import { ordered, collapsedFor, readArchived, writeArchived } from './nav-order.ts'
+import {
+  NAV_ARCHIVE_EVENT,
+  SETTINGS_GROUP_NAMES,
+  collapsedFor,
+  ordered,
+  readArchived,
+  writeArchived,
+} from './nav-order.ts'
 import { MoreApps } from './nav-more.ts'
 import { useNavOrdering } from './nav-drag.ts'
 import React, { useState, useEffect, useRef } from './ui/react.ts'
@@ -30,6 +37,7 @@ type TabDef = {
 const TABS: TabDef[] = [
   { id: 'overview', label: '概览' },
   { id: 'global', label: '全局设置' },
+  { id: 'archive', label: '收纳箱' },
   { id: 'manage', label: '管理功能' },
   { id: 'bots', label: '机器人' },
   { id: 'connect', label: '工作区' },
@@ -162,11 +170,19 @@ const navGroupById = (id) => NAV_GROUPS.find((group) => group.id === id)
 // 固定入口不进入目录分组。
 export const internalFeatures = new Set(['chat-tools', 'image-recovery', sandboxAdapterId])
 const footer = ['appearance', 'about']
-const PINNED = ['global', ...footer]
+const PINNED = ['global', 'archive', ...footer]
 const navGroupOf = (t) =>
   PINNED.includes(t.id)
     ? undefined
     : NAV_GROUPS.find((g) => g.tabs.includes(t.id)) || navGroupById(t.navGroup) || navGroupById('market')
+
+export function settingsGroupOfTab(tab: TabDef) {
+  const id = navGroupOf(tab)?.id
+  return (
+    { builtin: '内置插件', services: '服务', adapters: '平台', plugins: '插件', market: '插件' }[id] ||
+    '控制台'
+  )
+}
 
 const navOrder = (g, t) => {
   const i = g.tabs.indexOf(t.id)
@@ -176,6 +192,7 @@ const navOrder = (g, t) => {
 const NAV_ALIAS = {
   appearance: '外观 主题 配色',
   global: '主人 称呼 指令前缀 指令处理后继续执行中间件 全局设置',
+  archive: '收纳箱 归档 隐藏 插件 移出',
   overview: '首页 状态',
   manage: '管理功能 开关 启用 停用 可选功能',
   bots: '机器人 适配器 平台 在线 多平台 接入 连接 重连 诊断 主人',
@@ -226,8 +243,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
   const [query, setQuery] = useState(''),
     [folded, setFolded] = useState(readFolded)
   const [archived, setArchivedState] = useState(readArchived)
-  const [archiveOpen, setArchiveOpen] = useState(false)
-  const [archiveFolded, setArchiveFolded] = useState(() => [] as string[])
   const archivedSet = new Set(archived)
   const updateArchived = (updater: (prev: string[]) => string[]) => {
     setArchivedState((prev) => {
@@ -236,6 +251,11 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
       return next
     })
   }
+  useEffect(() => {
+    const syncArchived = () => setArchivedState(readArchived())
+    window.addEventListener(NAV_ARCHIVE_EVENT, syncArchived)
+    return () => window.removeEventListener(NAV_ARCHIVE_EVENT, syncArchived)
+  }, [])
   // 导航只在用户主动点击收起/展开时切换，切页不自动收起。
   const [manual, setManualState] = useState(() => {
     try {
@@ -312,30 +332,20 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
   }
   const menu = useNavMenu({ select, rename, add, remove, toast })
   const byId = new Map<string, any>(tabs.map((t) => [t.id, t] as const))
-  const groups = ['控制台', '平台', '服务', '内置插件', '插件']
+  const groups = [...SETTINGS_GROUP_NAMES]
   const pages = tabs.filter((t) => t.page && t.id !== 'page:/sandbox').map((t) => t.id)
-  const pinned = ['overview', 'global', 'page:/sandbox', 'database', 'logs']
+  const pinned = ['overview', 'global', 'archive', 'page:/sandbox', 'database', 'logs']
   const workbench = [...pinned, ...pages].filter((id) => byId.has(id))
   const defaults: Record<string, string[]> = { groups, workbench }
   groups.forEach((g) => (defaults[g] = []))
   for (const t of tabs) {
     if (defaults.workbench.includes(t.id) || footer.includes(t.id)) continue
-    const id = navGroupOf(t)?.id
-    const group =
-      { builtin: '内置插件', services: '服务', adapters: '平台', plugins: '插件', market: '插件' }[id] ||
-      '控制台'
+    const group = settingsGroupOfTab(t)
     defaults[group].push(t.id)
   }
   const sorting = useNavOrdering(root, defaults)
   const archiveEntry = (id: string) => {
     updateArchived((prev) => (prev.includes(id) ? prev : [...prev, id]))
-  }
-  const unarchiveEntry = (group: string, id: string) => {
-    updateArchived((prev) => prev.filter((item) => item !== id))
-    sorting.moveToBottom(group, id)
-  }
-  const toggleArchiveGroup = (group: string) => {
-    setArchiveFolded((prev) => (prev.includes(group) ? prev.filter((item) => item !== group) : [...prev, group]))
   }
   const archivedByGroup = groups
     .map((group) => ({
@@ -344,7 +354,6 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     }))
     .filter((entry) => entry.ids.length > 0)
   const archivedTotal = archivedByGroup.reduce((sum, entry) => sum + entry.ids.length, 0)
-  const archiveActive = archivedByGroup.some((entry) => entry.ids.includes(cur.id))
   const openPalette = () => {
     setQuery('')
     palette.current?.showModal()
@@ -389,7 +398,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     observer.observe(el)
     el.querySelectorAll('.v2-group').forEach((group) => observer.observe(group))
     return () => observer.disconnect()
-  }, [cur.id, narrow, collapsed, folded, openDrawer, sorting.order, tabs, archived, archiveOpen, archiveFolded])
+  }, [cur.id, narrow, collapsed, folded, openDrawer, sorting.order, tabs, archived])
   const icons = {
     overview: '◉',
     'page:/sandbox': '◌',
@@ -408,11 +417,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     about: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
     overview: overviewIcon,
     global: settingsIcon,
+    archive: 'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5',
     group: chatIcon,
     logs: logIcon,
     database: databaseIcon,
   }
-  const isEntry = (id) => Boolean(byId.get(id)?.page) || ['database', 'logs'].includes(id)
+  const isEntry = (id) => Boolean(byId.get(id)?.page) || ['database', 'logs', 'archive'].includes(id)
   const grip = (
     <span className="v2-grip" aria-hidden>
       ⠿
@@ -420,9 +430,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
   )
   const archiveBoxIcon =
     'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM9.5 12h5'
-  const unarchiveBoxIcon =
-    'M3.5 4h17a.5.5 0 0 1 .5.5v3H3v-3a.5.5 0 0 1 .5-.5zM4.5 7.5h15l-1 11.5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19L4.5 7.5zM12 16v-5M9.5 13.5 12 11l2.5 2.5'
-  const item = (id, scope?, options?: { archivedGroup?: string }) => {
+  const item = (id, scope?) => {
     const t = byId.get(id) as any
     if (!t) return null
     const m = plugin(t),
@@ -431,13 +439,12 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     const path = t.page?.icon?.startsWith('M')
       ? t.page.icon
       : m?.sidebarIcon || workbenchIcons[id] || (!icons[id] && overviewIcon)
-    const archivable = Boolean(scope && groups.includes(scope) && !options?.archivedGroup)
-    const inArchiveBin = Boolean(options?.archivedGroup)
+    const archivable = Boolean(scope && groups.includes(scope))
     return (
       <div
         key={id}
-        className={cx('v2-item', (archivable || inArchiveBin) && 'v2-has-archive')}
-        {...(scope && !inArchiveBin ? sorting.bindings(scope, id) : {})}
+        className={cx('v2-item', archivable && 'v2-has-archive')}
+        {...(scope ? sorting.bindings(scope, id) : {})}
       >
         <button
           type="button"
@@ -448,7 +455,7 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           onContextMenu={menu.events(t, m, Boolean(t.page)).onContextMenu}
           onClick={() => select(t)}
         >
-          {(!scope || scope === 'workbench') && !inArchiveBin && (
+          {(!scope || scope === 'workbench') && (
             <span className="v2-symbol" aria-hidden>
               {path ? (
                 <svg
@@ -467,16 +474,16 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
             </span>
           )}
           <span className="v2-label">{label}</span>
+          {id === 'archive' && archivedTotal > 0 && <small className="v2-archive-count">{archivedTotal}</small>}
           {community && <small className="v2-community">社区</small>}
           {!isEntry(id) && mark(t)}
         </button>
-        {archivable && (
+        {archivable ? (
           <button
             type="button"
-            data-nosort
-            className="v2-archive-btn"
-            title="归档到收纳箱（不影响插件开关状态）"
-            aria-label={'归档 ' + label}
+            className="v2-archive-grip"
+            title="点击归档到收纳箱，按住上下拖动排序"
+            aria-label={'归档或拖动 ' + label}
             onClick={(e) => {
               e.stopPropagation()
               archiveEntry(id)
@@ -484,23 +491,9 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           >
             {navIcon(archiveBoxIcon)}
           </button>
+        ) : (
+          scope && grip
         )}
-        {inArchiveBin && (
-          <button
-            type="button"
-            data-nosort
-            className="v2-archive-btn v2-unarchive-btn"
-            title="移出收纳箱（放回原分组底部）"
-            aria-label={'移出 ' + label}
-            onClick={(e) => {
-              e.stopPropagation()
-              unarchiveEntry(options!.archivedGroup!, id)
-            }}
-          >
-            {navIcon(unarchiveBoxIcon)}
-          </button>
-        )}
-        {scope && !inArchiveBin && grip}
       </div>
     )
   }
@@ -510,7 +503,8 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
     ...orderedApps.filter((id) => pinned.includes(id)),
     ...orderedApps.filter((id) => !pinned.includes(id)),
   ]
-  const overflow = apps.slice(5)
+  const pinnedCount = apps.filter((id) => pinned.includes(id)).length
+  const overflow = apps.slice(pinnedCount)
   const resetMenu = (scope) =>
     context === scope && (
       <button
@@ -574,84 +568,9 @@ function NavBar({ tour, tabs, cur, go, mark, runtimeStatus = null, mods = [], re
           {indicator('workbench')}
           <h3 onContextMenu={(e) => toggleContext(e, 'workbench')}>工作台</h3>
           {resetMenu('workbench')}
-          {apps.slice(0, overflow.length ? 4 : 5).map((id) => (
-            <React.Fragment key={id}>
-              {item(id, 'workbench')}
-              {id === 'global' && (
-                <div className="v2-archive-box" data-open={archiveOpen || undefined}>
-                  <button
-                    type="button"
-                    className="v2-archive-toggle"
-                    title="收纳箱（已归档插件入口）"
-                    aria-label="收纳箱"
-                    aria-expanded={archiveOpen}
-                    data-active={archiveActive || undefined}
-                    onClick={() => {
-                      if (collapsed) {
-                        dock(true)
-                        setArchiveOpen(true)
-                      } else {
-                        setArchiveOpen((prev) => !prev)
-                      }
-                    }}
-                  >
-                    <span className="v2-symbol" aria-hidden>
-                      {navIcon(archiveBoxIcon)}
-                    </span>
-                    <span className="v2-label">收纳箱</span>
-                    {archivedTotal > 0 && <small className="v2-archive-count">{archivedTotal}</small>}
-                    <small className="v2-archive-caret" aria-hidden>
-                      {navIcon('M9.5 6.5 15 12l-5.5 5.5')}
-                    </small>
-                  </button>
-                  <div
-                    className="v2-group-body v2-archive-body"
-                    data-open={archiveOpen || undefined}
-                    ref={(el) => {
-                      if (el) el.inert = !archiveOpen
-                    }}
-                  >
-                    <div>
-                      {archivedByGroup.length === 0 ? (
-                        <div className="v2-archive-empty">暂无归档插件，点插件右侧盒子即可收纳</div>
-                      ) : (
-                        archivedByGroup.map(({ group, ids: archivedIds }) => {
-                          const subOpen = !archiveFolded.includes(group)
-                          return (
-                            <div key={group} className="v2-archive-subgroup">
-                              <button
-                                type="button"
-                                className="v2-archive-subhead"
-                                aria-expanded={subOpen}
-                                onClick={() => toggleArchiveGroup(group)}
-                              >
-                                <span className="v2-label">{group}</span>
-                                <small className="v2-archive-count">{archivedIds.length}</small>
-                                <small className="v2-archive-caret" aria-hidden>
-                                  {navIcon('M9.5 6.5 15 12l-5.5 5.5')}
-                                </small>
-                              </button>
-                              <div
-                                className="v2-group-body"
-                                data-open={subOpen || undefined}
-                                ref={(el) => {
-                                  if (el) el.inert = !subOpen
-                                }}
-                              >
-                                <div>{archivedIds.map((entryId) => item(entryId, group, { archivedGroup: group }))}</div>
-                              </div>
-                            </div>
-                          )
-                        })
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </React.Fragment>
-          ))}
+          {apps.slice(0, overflow.length ? Math.max(0, pinnedCount - 1) : pinnedCount).map((id) => item(id, 'workbench'))}
           {overflow.length > 0 && (
-            <MoreApps entry={item(apps[4], 'workbench')} active={overflow.includes(cur.id)} route={cur.id}>
+            <MoreApps entry={item(apps[Math.max(0, pinnedCount - 1)], 'workbench')} active={overflow.includes(cur.id)} route={cur.id}>
               {overflow.map((id) => item(id, 'workbench'))}
             </MoreApps>
           )}

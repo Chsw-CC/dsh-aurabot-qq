@@ -152,26 +152,39 @@ export const entryOf = (dir) => entryOfManifest(dir)
  * 三种布局：
  * - modules/<id>/            普通多文件模块
  * - modules/<owner>/<name>/  带 scope 的模块（id 是 owner/name）
- * - modules/<id>.mjs         单文件插件（只认 ESM；写起来就是一个 apply 函数）
+ * - modules/<id>.js / .mjs   单文件 JS 脚本插件（ESM；无需 package.json，写起来就是一个 apply 函数）
  */
 export function scanUser() {
   const out = []
   const root = userDir()
   let names = []
   try { names = readdirSync(root, { withFileTypes: true }) } catch (error) { return out }
+  const seenIds = new Set<string>()
   const push = (dir, id) => {
+    if (seenIds.has(id)) return
     const { manifest } = readManifest(dir, { id })
     const file = manifest?.entry ?? entryOf(dir)
-    if (file) out.push({ id, dir, file, manifest })
+    if (file) {
+      seenIds.add(id)
+      out.push({ id, dir, file, manifest })
+    }
   }
-  for (const e of names) {
+  // 先扫目录模块，再扫单文件脚本（同名时 .js 优先于 .mjs），保证结果确定且不重复
+  const sorted = [...names].sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1
+    if (a.name.endsWith('.js') !== b.name.endsWith('.js')) return a.name.endsWith('.js') ? -1 : 1
+    return a.name.localeCompare(b.name)
+  })
+  for (const e of sorted) {
     if (/^[_.]/.test(e.name)) continue
-    // 单文件插件：直接躺在 modules/ 下的 .mjs。
-    // 不认 .js —— 用户目录里没有 package.json 兜 type，.js 会被 Node 当成 CommonJS，import 必炸。
+    // 单文件脚本插件：直接躺在 modules/ 下的 .js 或 .mjs（importer.ts 强制按 ESM 加载）。
     if (!e.isDirectory()) {
-      if (!e.isFile() || !e.name.endsWith('.mjs')) continue
-      const id = e.name.slice(0, -4)
-      if (!ID_RE.test(id)) continue
+      if (!e.isFile()) continue
+      const extLen = e.name.endsWith('.mjs') ? 4 : e.name.endsWith('.js') ? 3 : 0
+      if (!extLen) continue
+      const id = e.name.slice(0, -extLen)
+      if (!ID_RE.test(id) || seenIds.has(id)) continue
+      seenIds.add(id)
       out.push({ id, dir: root, file: join(root, e.name), single: true })
       continue
     }

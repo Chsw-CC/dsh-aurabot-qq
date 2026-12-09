@@ -12,7 +12,7 @@ function EntryIcon({ directory }) {
   </svg>
 }
 
-export function SchemaPath({ field, value, onChange }) {
+export function SchemaPath({ field, value, onChange, placeholder = '' }) {
   const [open, setOpen] = useState(false)
   const filters: string[] = field.path?.filters || []
   const directories = filters.includes('directory')
@@ -26,7 +26,7 @@ export function SchemaPath({ field, value, onChange }) {
       data-empty={!value || String(value).trim() === '' ? '' : undefined}
       onClick={() => setOpen(true)}
     >
-      {value || label}
+      {value || placeholder || label}
     </button>
     {open && <PathDialog field={field} label={label} files={files} directories={directories}
       value={value} onCancel={() => setOpen(false)} onSelect={path => { onChange(path); setOpen(false) }} />}

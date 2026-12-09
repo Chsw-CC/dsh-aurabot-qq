@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from './ui/react.ts'
-import { appendToBottom, moveEntry, readOrder, resetOrder, ordered } from './nav-order.ts'
+import { appendToBottom, moveEntry, NAV_ORDER_EVENT, ordered, readOrder, resetOrder, writeOrder } from './nav-order.ts'
 
 export function useNavOrdering(root, defaults) {
   const [order, setOrder] = useState(readOrder)
@@ -12,13 +12,19 @@ export function useNavOrdering(root, defaults) {
   }
   const commit = next => {
     setOrder(next)
-    try { localStorage.setItem('aurabot.navOrder', JSON.stringify(next)) } catch {}
+    writeOrder(next)
   }
   const reset = (scope?: string) => { commit(resetOrder(order, scope)); announce('已恢复默认顺序') }
   const moveToBottom = (scope: string, id: string) => {
     const list = defaults[scope] || []
     commit(appendToBottom(order, scope, id, list))
   }
+
+  useEffect(() => {
+    const syncOrder = () => setOrder(readOrder())
+    window.addEventListener(NAV_ORDER_EVENT, syncOrder)
+    return () => window.removeEventListener(NAV_ORDER_EVENT, syncOrder)
+  }, [])
 
   useEffect(() => {
     let frame = 0
@@ -49,7 +55,10 @@ export function useNavOrdering(root, defaults) {
     }
     const move = e => {
       const wait = pending.current
-      if (wait?.pointer === e.pointerId && Math.hypot(e.clientX - wait.x, e.clientY - wait.y) > 4) cancelTimer()
+      if (wait?.pointer === e.pointerId && Math.hypot(e.clientX - wait.x, e.clientY - wait.y) > 4) {
+        if (wait.triggerOnMove) wait.startFn()
+        else cancelTimer()
+      }
       const g = gesture.current
       if (!g || g.pointer !== e.pointerId) return
       e.preventDefault()
@@ -113,6 +122,9 @@ export function useNavOrdering(root, defaults) {
         setDrag({scope,id,over:id,valid:true})
       }
       if (e.target.closest('.v2-grip')) { e.preventDefault(); start() }
+      else if (e.target.closest('.v2-archive-grip')) {
+        pending.current = { x, y, pointer, triggerOnMove: true, startFn: start, timer: setTimeout(start, touch ? 360 : 260) }
+      }
       else pending.current = {x,y,pointer,timer:setTimeout(start,touch?400:250)}
     },
     onClickCapture:e => { if (blockClick.current) { blockClick.current=false; e.preventDefault(); e.stopPropagation() } },

@@ -81,6 +81,7 @@ import { personaPages } from '../../packages/modules/persona/web/client.ts'
 import { stickerPages } from '../../packages/modules/stickers/web/client.ts'
 import { songPages } from '../../packages/modules/song/web/client.ts'
 import { Backup, LocalApi, Security } from '../tabs/system/system.ts'
+import { ArchiveBox } from '../tabs/system/ArchiveBox.tsx'
 import { voicePages } from '../../packages/modules/voice/web/client.ts'
 
 // ---------------- 面板主体 ----------------
@@ -102,6 +103,7 @@ function usePanelSubview(key: string, fallback: string, alternatives: string[]) 
 
 const nativePages = {
   global: GlobalAccess,
+  archive: ArchiveBox,
   overview: Overview,
   manage: Manage,
   bots: Bots,
@@ -1493,6 +1495,53 @@ function AurabotPage() {
   const toggleRuntime = (key: 'enabled' | 'debug', v: boolean) =>
     key === 'enabled' ? quickToggle('enabled', v) : toggleRun('debug', v)
   const isSandboxPage = Boolean(curTab.page && isLocalSandboxPage(curTab.page))
+  const renderTabMark = (t) => {
+    const mod = mods.find((m) => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
+    const instance = mod?.instances?.find((row) => row.id === t.instance)
+    const saved = t.instance && cfg.ext?.[mod?.id]?.instances?.find((row) => row.id === t.instance)
+    const account =
+      mod?.kind === 'adapter' && st.connections?.find((row) => row.instanceId === t.id.slice(4))
+    const changing =
+      transition?.id === mod?.id &&
+      transition &&
+      (!transition.instance || transition.instance === t.instance)
+    const dot = (status, label) => (
+      <i
+        className="ab-dot v2-status"
+        data-status={status}
+        role="img"
+        aria-label={label}
+        title={label}
+      />
+    )
+    const status = () => {
+      if (changing) return dot('pending', transition.enabled ? '正在启动' : '正在停用')
+      if (mod) {
+        if (!pluginEnabled(mod) || saved?.enabled === false || account?.stage === 'disabled')
+          return dot('off', '已停用')
+        const item = instance || mod
+        if (item.error) return dot('error', item.error)
+        if (account) {
+          if (account.status === 'online') return dot('ready', '已连接')
+          if (account.stage === 'connecting') return dot('pending', '正在连接')
+          return dot('error', account.reason || '未连接')
+        }
+        if (item.serviceState === 'testing') return dot('pending', '正在检测服务')
+        if (item.serviceState === 'failed') return dot('error', item.serviceError || '服务检测失败')
+        if (item.serviceState === 'configured' || item.serviceState === 'untested') return dot(item.running ? 'unknown' : 'error', item.running ? '尚无实际调用结果' : '已启用，尚未运行')
+        return item.running ? dot('ready', '运行中') : dot('error', '已启用，尚未运行')
+      }
+      if (!t.flag && !t.flagFn) return null
+      const active = t.flagFn ? t.flagFn(cfg) : (getPath(cfg, t.flag) ?? t.flagDefault)
+      return active ? dot('ready', '已启用') : dot('off', '已停用')
+    }
+    return (
+      <Fragment>
+        {tabDirty(t.id) && <i className="dirty" title="有未保存的改动" />}
+        {status()}
+      </Fragment>
+    )
+  }
   return (
     <div
       className="ab-root"
@@ -1545,53 +1594,7 @@ function AurabotPage() {
               await loadConfigDraft()
               go('ext:' + m.id + '@' + result.instance)
             }}
-            mark={(t) => {
-              const mod = mods.find((m) => m.id === (t.page?.moduleId || t.ext || pagePlugin(t.id)))
-              const instance = mod?.instances?.find((row) => row.id === t.instance)
-              const saved = t.instance && cfg.ext?.[mod?.id]?.instances?.find((row) => row.id === t.instance)
-              const account =
-                mod?.kind === 'adapter' && st.connections?.find((row) => row.instanceId === t.id.slice(4))
-              const changing =
-                transition?.id === mod?.id &&
-                transition &&
-                (!transition.instance || transition.instance === t.instance)
-              const dot = (status, label) => (
-                <i
-                  className="ab-dot v2-status"
-                  data-status={status}
-                  role="img"
-                  aria-label={label}
-                  title={label}
-                />
-              )
-              const status = () => {
-                if (changing) return dot('pending', transition.enabled ? '正在启动' : '正在停用')
-                if (mod) {
-                  if (!pluginEnabled(mod) || saved?.enabled === false || account?.stage === 'disabled')
-                    return dot('off', '已停用')
-                  const item = instance || mod
-                  if (item.error) return dot('error', item.error)
-                  if (account) {
-                    if (account.status === 'online') return dot('ready', '已连接')
-                    if (account.stage === 'connecting') return dot('pending', '正在连接')
-                    return dot('error', account.reason || '未连接')
-                  }
-                  if (item.serviceState === 'testing') return dot('pending', '正在检测服务')
-                  if (item.serviceState === 'failed') return dot('error', item.serviceError || '服务检测失败')
-                  if (item.serviceState === 'configured' || item.serviceState === 'untested') return dot(item.running ? 'unknown' : 'error', item.running ? '尚无实际调用结果' : '已启用，尚未运行')
-                  return item.running ? dot('ready', '运行中') : dot('error', '已启用，尚未运行')
-                }
-                if (!t.flag && !t.flagFn) return null
-                const active = t.flagFn ? t.flagFn(cfg) : (getPath(cfg, t.flag) ?? t.flagDefault)
-                return active ? dot('ready', '已启用') : dot('off', '已停用')
-              }
-              return (
-                <Fragment>
-                  {tabDirty(t.id) && <i className="dirty" title="有未保存的改动" />}
-                  {status()}
-                </Fragment>
-              )
-            }}
+            mark={renderTabMark}
           />
         }
       >
@@ -1777,6 +1780,8 @@ function AurabotPage() {
               <TabBoundary onHome={() => go('overview')}>
                 <PageView
                   {...pageViewProps}
+                  navTabs={navTabs}
+                  markTab={renderTabMark}
                   activeBotScope={activeBotScope}
                   lastSyncAt={lastSyncAt}
                   onAddBot={() =>

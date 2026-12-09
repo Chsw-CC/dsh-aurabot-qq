@@ -535,8 +535,11 @@ export function apply(ctx, config) {
       }),
       ctx.defineTool({
         name: 'autotelic_write_module',
-        description: '给自己写一个用户模块（扩展能力，升级不丢）。只能写你自己的模块目录；框架代码永远写不到。',
-        properties: { id: { type: 'string', description: '模块 id（小写字母开头，小写字母/数字/-）' }, code: { type: 'string', description: 'index.mjs 完整内容，必须 export default 模块对象' } },
+        description: '给自己写一个单文件 JS 脚本插件（落盘为 data/modules/<id>.js，无需 package.json）。只允许写单文件 ESM JS，可使用 @aurabot/plugin-api（Schema、h）与具名导出 name/description/usage/config/apply(ctx, config)；框架代码永远写不到。',
+        properties: {
+          id: { type: 'string', description: '脚本 id（小写字母开头，小写字母/数字/-，2~40 字），写入 data/modules/<id>.js' },
+          code: { type: 'string', description: '单文件 ESM JS 完整代码：可 import { Schema, h } from "@aurabot/plugin-api"，必须具名导出 apply(ctx, config)（推荐同时导出 name、description、usage、config）' },
+        },
         required: ['id', 'code'],
         execute: async ({ id, code }) => {
           if (!settings().allowUserModules) return { ok: false, message: '「允许写用户模块」没开（主人关的）' }

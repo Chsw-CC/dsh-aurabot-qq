@@ -618,19 +618,24 @@ export function createSkills(dir) {
 }
 
 /**
- * 【旧】写用户模块。dir = 用户模块根目录（plugins-data/aurabot/modules）。
- * 写入成功后由插件的 3 秒 watcher 自动热加载——这里不主动 reload（watcher 是唯一加载通道，别抢）。
+ * 写单文件 JS 脚本插件。dir = 用户模块根目录（data/modules）。
+ * AI 自主开发能力时只能写单文件 ESM JavaScript 脚本（modules/<id>.js），不写 package.json 或多文件目录。
+ * 写入成功后由宿主的 watcher 自动热加载——这里不主动 reload（watcher 是唯一加载通道，别抢）。
  * @returns {{ok:boolean, why?:string, file?:string, note?:string}}
  */
+const NAMED_APPLY_RE = /\bexport\s+(?:async\s+)?function\s+apply\b|\bexport\s+(?:const|let|var)\s+apply\b|\bexport\s*\{[^}]*\bapply\b[^}]*\}/
+
 export function writeUserModule({ dir, id, code }) {
   const key = String(id || '').trim()
   if (!ID_RE.test(key)) return { ok: false, why: `模块 id「${key}」不对：小写字母开头，小写字母/数字/-，2~40 字` }
-  if (typeof code !== 'string' || !code.includes('export default')) return { ok: false, why: '入口文件必须 export default 一个模块对象（照面板「模块市场→模板」的样子写）' }
+  if (typeof code !== 'string' || !NAMED_APPLY_RE.test(code)) {
+    return { ok: false, why: '单文件脚本必须使用 ESM 具名导出 apply(ctx, config)（例如 `export function apply(ctx, config) { ... }`）' }
+  }
   if (code.length > MAX_CODE) return { ok: false, why: '模块太大（>256KB）' }
   if (/from\s+['"](\.\.\/)+/.test(code)) return { ok: false, why: '不许 import 用户模块目录外面的东西（写不到框架，src/ 对她锁死）' }
-  const file = join(dir, key, 'index.mjs')
+  const file = join(dir, `${key}.js`)
   try {
-    mkdirSync(join(dir, key), { recursive: true })
+    mkdirSync(dir, { recursive: true })
     writeFileSync(file, code, 'utf8')
   } catch (error) {
     return { ok: false, why: `写不了：${error?.message || error}` }

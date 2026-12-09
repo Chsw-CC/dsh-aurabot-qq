@@ -17,8 +17,10 @@ import { readZip } from './zip.ts'
 export { REGISTRY_URL, PAGES_URL, LOCAL_REGISTRY } from './catalog.ts'
 export { readZip, compareVersions }
 export const SOURCE_FILE = '.aurabot-source.json'
+export const SCRIPTS_FILE = '.aurabot-scripts.json'
 
 interface Source { id: string; version: string; sha256: string }
+interface ScriptRecord { id: string; version: string; sha256: string; source: string; filename: string; installedAt: string }
 interface ModuleStatus { id: string; name: string; enabled?: boolean; error?: string; description?: string }
 interface MarketModules {
   isBuiltinAdapter?(id: string): boolean
@@ -45,6 +47,30 @@ function readSource(id: string): Source | undefined {
     const source = JSON.parse(readFileSync(join(idDir(id), SOURCE_FILE), 'utf8')) as Source
     if (source.id === id && typeof source.version === 'string') return source
   } catch {}
+}
+
+const SCRIPT_ID_RE = /^[a-z][a-z0-9-]{1,39}$/
+
+function readScriptsMeta(): Record<string, ScriptRecord> {
+  try {
+    const raw = JSON.parse(readFileSync(join(userDir(), SCRIPTS_FILE), 'utf8'))
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw as Record<string, ScriptRecord>
+  } catch {}
+  return {}
+}
+
+function writeScriptsMeta(records: Record<string, ScriptRecord>) {
+  directory(userDir())
+  writeFileSync(join(userDir(), SCRIPTS_FILE), JSON.stringify(records, null, 2) + '\n', 'utf8')
+}
+
+function existingSingleScriptFile(id: string): string {
+  if (!SCRIPT_ID_RE.test(id)) return ''
+  for (const ext of ['.js', '.mjs']) {
+    const candidate = join(userDir(), id + ext)
+    if (existsSync(candidate)) return candidate
+  }
+  return ''
 }
 
 function directory(path: string) {
@@ -81,7 +107,7 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     if (!force && cache?.url === key && Date.now() - cache.at < 300_000) return cache.index
     const parse = (bytes: Buffer) => {
       const parsed = parseCatalog(JSON.parse(bytes.toString('utf8')))
-      if (urls.length > 1 && !parsed.entries.length && !(parsed.personas?.length)) throw Error('市场返回空索引')
+      if (urls.length > 1 && !parsed.entries.length && !(parsed.personas?.length) && !(parsed.scripts?.length)) throw Error('市场返回空索引')
       return parsed
     }
     const read = () => url === LOCAL_REGISTRY ? readLocalMarketFile('market.json', 4 * 1024 * 1024) : fetchMarketBytes(request, urls, options, 'index', 20_000, 4 * 1024 * 1024, parse)
@@ -303,8 +329,164 @@ export function createCommunity({ mods, getConfig, setConfig, log, version, regi
     return { card, raw: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
   }
 
+  async function listMarketScriptsInfo(force = false) {
+    const index = await loadIndex(force)
+    const meta = readScriptsMeta()
+    const scripts = (index.scripts ?? []).map(entry => {
+      const record = meta[entry.id]
+      const fileOnDisk = existingSingleScriptFile(entry.id)
+      const folderExists = existsSync(idDir(entry.id))
+      const managed = Boolean(record && fileOnDisk)
+      const installed = Boolean(fileOnDisk)
+      const foreign = Boolean((fileOnDisk || folderExists) && !managed)
+      const update = Boolean(
+        managed && (
+          record.sha256 !== entry.sha256 ||
+          (entry.version && record.version && compareVersions(entry.version, record.version) > 0)
+        ),
+      )
+      return {
+        ...entry,
+        installed,
+        managed,
+        foreign,
+        update,
+        installedVersion: managed ? record.version || '' : '',
+        installedSha256: managed ? record.sha256 || '' : '',
+      }
+    })
+    return { scripts, generatedAt: index.generatedAt || '' }
+  }
+
+  async function scriptFile(id: string, digest: string) {
+    const url = registry()
+    let index = await loadIndex(false, url)
+    let script = index.scripts?.find(row => row.id === id && (!digest || row.sha256 === digest))
+    if (!script) {
+      index = await loadIndex(true, url)
+      script = index.scripts?.find(row => row.id === id && (!digest || row.sha256 === digest))
+    }
+    if (!script) throw Error('脚本市场条目已变化，请刷新市场')
+    const verify = (bytes: Buffer) => {
+      if (bytes.length !== script!.size || createHash('sha256').update(bytes).digest('hex') !== script!.sha256) {
+        throw Error('脚本文件校验失败：大小或 SHA-256 与索引不符')
+      }
+    }
+    const { fetcher: request, mirrors } = transport()
+    let bytes: Buffer
+    if (url === LOCAL_REGISTRY && script.mirror) {
+      bytes = await readLocalMarketFile(script.mirror, script.size)
+    } else {
+      const cleanRegistry = url.replace(/\/+$/, '')
+      const urls = script.mirror
+        ? cleanRegistry === REGISTRY_URL || cleanRegistry === PAGES_URL
+          ? [new URL(script.mirror, REGISTRY_URL).href, new URL(script.mirror, PAGES_URL).href, script.rawUrl]
+          : [new URL(script.mirror, url).href, script.rawUrl]
+        : [script.rawUrl]
+      bytes = await fetchMarketBytes(request, urls, mirrors, 'archive', 20_000, script.size, verify)
+    }
+    verify(bytes)
+    return { script, raw: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) }
+  }
+
+  const installScript = (id: string, digest = '') => exclusive(async () => {
+    if (!SCRIPT_ID_RE.test(id)) throw Error('脚本 ID 无效')
+    progress = { id, name: id, stage: 'index', received: 0, total: 0 }
+    const { script, raw } = await scriptFile(id, digest)
+    progress = { id: script.id, name: script.name, stage: 'install', received: script.size, total: script.size }
+    directory(userDir())
+    if (existsSync(idDir(id))) throw Error('同名文件夹插件已存在，请先移除它再安装脚本')
+    const meta = readScriptsMeta()
+    const existingFile = existingSingleScriptFile(id)
+    const managed = Boolean(meta[id] && existingFile)
+    if (existingFile && !managed) throw Error('这是你本地自建的脚本文件，请先移走它')
+    const target = join(userDir(), `${id}.js`)
+    const tmp = join(userDir(), `.script-${id}-${randomUUID()}.tmp`)
+    const backup = join(userDir(), `.script-prev-${id}-${randomUUID()}.bak`)
+    const previousSwitch = getConfig().modules[id]
+    const previousMeta = meta[id]
+    let placed = false
+    try {
+      writeFileSync(tmp, raw, 'utf8')
+      if (existingFile) renameSync(existingFile, backup)
+      if (!managed) {
+        const cfg = getConfig()
+        setConfig({ ...cfg, modules: { ...cfg.modules, [id]: { ...previousSwitch, enabled: false } } })
+      }
+      renameSync(tmp, target)
+      placed = true
+      meta[id] = {
+        id,
+        version: script.version || '1.0.0',
+        sha256: script.sha256,
+        source: script.source,
+        filename: `${id}.js`,
+        installedAt: new Date().toISOString(),
+      }
+      writeScriptsMeta(meta)
+      progress.stage = 'start'
+      await mods.sync()
+      const status = mods.status().find(m => m.id === id)
+      if (!status || status.error) throw Error(status?.error || '宿主没有发现安装的脚本')
+      if (existsSync(backup)) rmSync(backup, { force: true })
+    } catch (error) {
+      if (existsSync(tmp)) rmSync(tmp, { force: true })
+      if (placed && existsSync(target)) rmSync(target, { force: true })
+      if (existsSync(backup) && existingFile) renameSync(backup, existingFile)
+      const nextMeta = readScriptsMeta()
+      if (previousMeta) nextMeta[id] = previousMeta
+      else delete nextMeta[id]
+      writeScriptsMeta(nextMeta)
+      if (!managed) {
+        const cfg = getConfig()
+        const modules = { ...cfg.modules }
+        if (previousSwitch) modules[id] = previousSwitch
+        else delete modules[id]
+        setConfig({ ...cfg, modules })
+      }
+      await mods.sync()
+      throw error
+    }
+    log.info(`已安装脚本「${script.name}」(${id}.js)`)
+    return { ok: true, message: `已安装脚本「${script.name}」` }
+  })
+
+  const removeScript = (id: string, { purge = false } = {}) => exclusive(async () => {
+    if (!SCRIPT_ID_RE.test(id)) throw Error('脚本 ID 无效')
+    const file = existingSingleScriptFile(id)
+    const meta = readScriptsMeta()
+    if (!file || !meta[id]) throw Error('只能卸载脚本市场安装的脚本')
+    const filename = file.endsWith('.mjs') ? `${id}.mjs` : `${id}.js`
+    const trash = join(userDir(), '.trash')
+    directory(trash)
+    const folder = `${id}-${randomUUID()}`
+    const archive = 'modules/.trash/' + folder
+    mods.stop(id)
+    try {
+      mkdirSync(join(trash, folder), { recursive: true })
+      renameSync(file, join(trash, folder, filename))
+      delete meta[id]
+      writeScriptsMeta(meta)
+      if (purge) {
+        rmSync(dataDir('modules-data', id), { recursive: true, force: true })
+        const cfg = getConfig()
+        const { [id]: _settings, ...ext } = cfg.ext || {}
+        const { [id]: _module, ...modules } = cfg.modules || {}
+        setConfig({ ...cfg, ext, modules })
+      }
+    } finally {
+      await mods.sync()
+    }
+    log.info(`已卸载脚本「${id}」，源码归档到 ${archive}，${purge ? '已清除数据和设置' : '已保留数据和设置'}`)
+    return { ok: true, archive, message: '已卸载，源码已归档到 ' + archive }
+  })
+
   return { progress: () => progress, registryUrl: registry, list, install, updateMany, remove, source: readSource,
     personaFile,
+    listMarketScriptsInfo,
+    scriptFile,
+    installScript,
+    removeScript,
     httpTransport: transport,
     listMarketPersonas: async (force = false) => (await loadIndex(force)).personas ?? [],
     listMarketPersonasInfo: async (force = false) => {

@@ -5,6 +5,18 @@ import { randomUUID } from 'node:crypto'
 import { dataDir } from '../../../../src/core/store/index.ts'
 import { validPickerPath, type SettingsField } from '../../../../src/core/config/shape/schema.ts'
 
+const BUILTIN_PATH_FIELDS: Record<string, SettingsField> = {
+  'voice:["voxcpm","referenceAudio"]': {
+    key: 'referenceAudio',
+    label: '参考音频',
+    type: 'path',
+    path: {
+      allowCreate: true,
+      filters: ['.wav', '.mp3', '.ogg', '.m4a', '.aac', '.flac', '.opus', '.webm'],
+    },
+  },
+}
+
 function fieldAt(fields: SettingsField[], selector: string) {
   const steps = JSON.parse(selector)
   if (!Array.isArray(steps) || !steps.length || steps.length > 64) throw Error('字段路径无效')
@@ -23,7 +35,8 @@ export function registerSchemaFiles(http, mods, getConfig) {
     const q = http.query(req)
     const mod = mods.status().find((m) => m.id === q.id)
     if (!mod) throw Error('插件不存在')
-    const field = fieldAt(mod.settings || [], q.field)
+    const builtinKey = `${mod.id}:${JSON.stringify(JSON.parse(q.field || '[]'))}`
+    const field = BUILTIN_PATH_FIELDS[builtinKey] ?? fieldAt(mod.settings || [], q.field)
     if (q.instance && (!/^[\w-]+$/.test(q.instance) || !mod.instances?.some((i) => i.id === q.instance)))
       throw Error('实例不存在')
     const home = dataDir('modules-data', mod.id, ...(q.instance ? ['instances', q.instance] : []))

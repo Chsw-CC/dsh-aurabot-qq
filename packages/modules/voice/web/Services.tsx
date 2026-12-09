@@ -2,7 +2,8 @@ import { PasswordInput } from '../../../../client/core/ui/PasswordInput.tsx'
 import React, { useState, Fragment } from '../../../../client/core/ui/react.ts'
 import { get, post } from '../../../../client/core/api/api.ts'
 import { getPath, setPath } from '../../../../client/core/ui/format.ts'
-import { Btn, Card, Range, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { BoundField, Btn, Card, Range, Row, Select, useField } from '../../../../client/core/ui/ui.ts'
+import { PickerScope, SchemaPath } from '../../../../client/tabs/system/SchemaPath.tsx'
 import { pitchLabel, pitchNum, pitchText } from './SongVoice.tsx'
 import { ExtPage } from '../../../../client/tabs/system/modules.ts'
 import { BreezeVoices, BreezeQuota, VolcanoVoice } from './CloudVoices.tsx'
@@ -278,12 +279,26 @@ export function VoiceServiceFields({ id, st, draft, setDraft, toast, reload, go 
       <Row
         key="ref"
         label="参考音频路径"
-        hint="留空默认使用内置大肥鱼音频（data/personas/dafeiyu/dafeiyu_voice.mp3），最长 40 秒。"
+        hint="点击选择或上传本地音频文件（支持 wav / mp3 / ogg / m4a / flac 等，最长 40 秒）；留空默认使用内置大肥鱼音频。"
       >
-        {f.text('voice.voxcpm.referenceAudio', {
-          size: 'wide',
-          placeholder: '留空使用默认大肥鱼参考音频',
-        })}
+        <PickerScope.Provider value={{ id: 'voice', trail: ['voxcpm', 'referenceAudio'] }}>
+          <BoundField path="voice.voxcpm.referenceAudio" draft={draft} setDraft={setDraft}>
+            <SchemaPath
+              field={{
+                key: 'referenceAudio',
+                label: '参考音频',
+                type: 'path',
+                path: {
+                  allowCreate: true,
+                  filters: ['.wav', '.mp3', '.ogg', '.m4a', '.aac', '.flac', '.opus', '.webm'],
+                },
+              }}
+              value={draft.voice?.voxcpm?.referenceAudio || ''}
+              placeholder="选择参考音频（留空用默认大肥鱼）"
+              onChange={(next) => setDraft(setPath(draft, 'voice.voxcpm.referenceAudio', next))}
+            />
+          </BoundField>
+        </PickerScope.Provider>
       </Row>,
       <Row
         key="tr"

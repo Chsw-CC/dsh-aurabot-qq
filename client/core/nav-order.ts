@@ -26,6 +26,9 @@ export function appendToBottom(state:Order,scope:string,id:string,defaults:strin
   return scope==='groups'?{...state,groups:ids}:scope==='workbench'?{...state,workbench:ids}:{...state,items:{...state.items,[scope]:ids}}
 }
 export const ARCHIVED_STORAGE_KEY = 'aurabot.nav-archived'
+export const NAV_ARCHIVE_EVENT = 'aurabot:nav-archive-changed'
+export const NAV_ORDER_EVENT = 'aurabot:nav-order-changed'
+export const SETTINGS_GROUP_NAMES = ['控制台', '平台', '服务', '内置插件', '插件'] as const
 export function readArchived(): string[] {
   try {
     const raw = JSON.parse(localStorage.getItem(ARCHIVED_STORAGE_KEY) || '[]')
@@ -35,8 +38,20 @@ export function readArchived(): string[] {
   }
 }
 export function writeArchived(ids: string[]) {
+  const next = [...new Set(ids)]
   try {
-    localStorage.setItem(ARCHIVED_STORAGE_KEY, JSON.stringify([...new Set(ids)]))
+    localStorage.setItem(ARCHIVED_STORAGE_KEY, JSON.stringify(next))
+  } catch {}
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NAV_ARCHIVE_EVENT, { detail: next }))
+  } catch {}
+}
+export function writeOrder(order: Order) {
+  try {
+    localStorage.setItem('aurabot.navOrder', JSON.stringify(order))
+  } catch {}
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(NAV_ORDER_EVENT, { detail: order }))
   } catch {}
 }
 export function readOrder():Order {

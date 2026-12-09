@@ -658,7 +658,7 @@ function Autotelic({ st, draft, setDraft, toast }) {
           step: 5000,
           suffix: '毫秒',
         })}
-        <Row label="允许写用户模块" hint="只能写她自己的 modules/<id>/，写不到框架">
+        <Row label="允许写用户脚本" hint="只能写单文件 ESM 脚本 data/modules/<id>.js，写不到框架">
           {f.sw('ext.autotelic.allowUserModules')}
         </Row>
         <div className="ab-small ab-muted" style={{ margin: '6px 0 2px 2px' }}>

@@ -29,10 +29,19 @@ export function apply(ctx: Ctx, config: { reply: string }) {
 
 | 形态 | 放哪 | 适合 |
 | --- | --- | --- |
-| 单文件 | `modules/<id>.mjs` | 关键词回复、链接解析 |
+| 单文件脚本 | `data/modules/<id>.js` 或 `.mjs` | 关键词回复、链接解析、提醒工具、AI 自主扩展脚本（无需 `package.json`） |
 | 文件夹 | `modules/<id>/index.ts` 或 `package.json` 的 `main` | 分文件、带依赖、带面板 |
 
 发行插件以 package.json 的作用域包名标识，例如 `@aurabot-plugin/ping`。模板仓的每个 modules 子目录都是独立的包。
+
+### 单文件 JS 脚本与 AI 自主开发规范
+
+单文件脚本直接放在 `data/modules/<id>.js`（也兼容 `.mjs`），无需 `package.json` 或编译步骤。宿主加载器会自动按 ESM 解析，并把 `@aurabot/plugin-api` 映射到宿主内置的 `Schema`、`h` 与类型实现：
+
+- 命名规则：`<id>` 必须匹配 `^[a-z][a-z0-9-]{1,39}$`（小写字母开头，仅含小写字母、数字和 `-`），单文件不超过 256 KB。
+- 导出约定：必须具名导出 `export function apply(ctx, config)`；推荐同时导出 `name`、`description`、`version`、`author`、`tags`、`usage`、`config`（`Schema.object({...})`）。
+- 类型提示：脚本顶部可添加 `/// <reference path="./aurabot.d.ts" />` 与 JSDoc `@param {import('@aurabot/plugin-api').Ctx} ctx`，无需写 TypeScript 也能在编辑器里获得完整补全。
+- AI 自主开发约束：模型为自己或主人扩展功能时，**只允许**编写单文件 ESM JS 脚本并写入 `data/modules/<id>.js`（禁止创建多文件目录或引用目录外的框架内部源码 `../`）。
 
 ## 导出
 

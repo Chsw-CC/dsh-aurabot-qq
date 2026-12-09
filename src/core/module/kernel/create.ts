@@ -9,6 +9,7 @@ import { observeService } from '../../service/observe.ts'
 import { serviceHealth } from './service-health.ts'
 import { ModuleRoutes } from './routes.ts'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, watch } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { createPluginContext } from '../context/plugin-context.ts'
 import { isSchema, Schema, schemaDefaults, schemaToSettings } from '../../config/shape/schema.ts'
@@ -601,9 +602,17 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
         userSeen.delete(id)
         const cached = inspected.get(id)
         if (cached && (!u || u.file !== cached.file || stampOfTarget(u) !== cached.stamp)) inspected.delete(id)
+        for (const key of errors.keys()) if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith) errors.delete(key)
+        if (u?.single && !inspected.has(id)) {
+          try {
+            const imported = await loadDefinition(importer, u)
+            inspected.set(id, { def: prepareDef(imported.def), file: u.file, stamp: imported.stamp })
+          } catch (error) {
+            errors.set(id, { message: String(error?.message || error).slice(0, 800), at: Date.now(), source: 'user', fallback: builtinDefs.has(id) })
+          }
+        }
         const def = installedDefinition(id, u)
         fields.set(id, (def.settings ?? []) as SettingsField[])
-        for (const key of errors.keys()) if ((key === id || key.startsWith(id + '@')) && !errors.get(key)?.conflictWith) errors.delete(key)
         continue
       }
       if (modCfg(id).baseDisabled) {
@@ -882,16 +891,27 @@ export function createModules({ ctx, core, getConfig, setConfig, logger, version
   async function removeModule(id, { purge = false } : RemoveModuleOptions = {}) {
     if (typeof id !== 'string' || !ID_RE.test(id)) return { ok: false, message: 'id 不对' }
     if (builtinDefs.get(id)?.kind === 'adapter') return { ok: false, message: '内置适配器随框架提供，请在机器人页面删除对应实例' }
-    // 单文件插件：modules/<id>.mjs。归档方式和文件夹模块一样，只是搬的是一个文件。
-    const singleFile = join(userDir(), `${id}.mjs`)
-    if (existsSync(singleFile)) {
+    // 单文件插件：modules/<id>.js 或 modules/<id>.mjs。归档方式和文件夹模块一样，只是搬的是一个文件。
+    const singleName = existsSync(join(userDir(), `${id}.js`)) ? `${id}.js` : existsSync(join(userDir(), `${id}.mjs`)) ? `${id}.mjs` : ''
+    if (singleName) {
+      const singleFile = join(userDir(), singleName)
       const trashDir = join(userDir(), '.trash')
       mkdirSync(trashDir, { recursive: true })
       const folder = `${id}-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`
       stopModule(id)
       try {
         mkdirSync(join(trashDir, folder), { recursive: true })
-        renameSync(singleFile, join(trashDir, folder, `${id}.mjs`))
+        renameSync(singleFile, join(trashDir, folder, singleName))
+        const scriptsMetaFile = join(userDir(), '.aurabot-scripts.json')
+        if (existsSync(scriptsMetaFile)) {
+          try {
+            const meta = JSON.parse(readFileSync(scriptsMetaFile, 'utf8'))
+            if (meta && typeof meta === 'object' && id in meta) {
+              delete meta[id]
+              writeFileSync(scriptsMetaFile, JSON.stringify(meta, null, 2) + '\n', 'utf8')
+            }
+          } catch {}
+        }
         log.info(`已卸载单文件插件「${id}」，源码归档到 modules/.trash/${folder}`)
         if (purge) {
           rmSync(dataDir('modules-data', id), { recursive: true, force: true })
